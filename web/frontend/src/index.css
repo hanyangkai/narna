@@ -844,12 +844,13 @@ pre.code-block {
   max-width: 280px;
 }
 
-.footer-col h4 {
+.footer-col-title {
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
   margin: 0 0 0.75rem;
+  font-weight: 600;
 }
 
 .footer-col a {
@@ -869,6 +870,81 @@ pre.code-block {
   padding: 1.25rem 0;
   color: var(--muted);
   font-size: 0.8rem;
+  text-align: center;
+}
+
+.footer-bottom p {
+  margin: 0.35rem 0;
+}
+
+.footer-bottom a {
+  color: var(--navy);
+  font-weight: 500;
+}
+
+.footer-legal-links a {
+  color: var(--muted);
+}
+
+.footer-legal-links a:hover {
+  color: var(--accent);
+}
+
+.static-shell {
+  max-width: 42rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.page-loading {
+  min-height: 40vh;
+}
+
+.legal-page {
+  max-width: 720px;
+  padding-top: 2.5rem;
+  padding-bottom: 4rem;
+}
+
+.legal-doc h1 {
+  font-family: "Sora Variable", system-ui, sans-serif;
+  font-size: 1.85rem;
+  margin-bottom: 1rem;
+}
+
+.legal-doc h2 {
+  font-size: 1.15rem;
+  margin-top: 1.75rem;
+}
+
+.legal-doc ul {
+  padding-left: 1.25rem;
+}
+
+.legal-doc li {
+  margin-bottom: 0.35rem;
+}
+
+.legal-note {
+  border-left: 3px solid var(--border);
+  margin: 1rem 0;
+  padding: 0.5rem 0 0.5rem 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.legal-page-footer {
+  margin-top: 2rem;
+}
+
+.fx-particles-static,
+.fx-final-static {
+  background:
+    radial-gradient(ellipse 50% 40% at 50% 20%, rgba(0, 194, 215, 0.12), transparent 55%),
+    linear-gradient(165deg, #041018 0%, #0a2a35 50%, #061820 100%);
 }
 
 @media (max-width: 768px) {
@@ -1158,7 +1234,7 @@ table.data-table th {
 
 /* —— Landing (cmem-style clarity) —— */
 :root {
-  --font-display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Sora Variable", "Segoe UI", system-ui, sans-serif;
 }
 
 .land-hero {

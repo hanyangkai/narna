@@ -1,7 +1,10 @@
-/** NARNA — Open-source AI agent bot. */
+/** Nana AI — user-facing brand (technical / package name remains `narna`). */
 
 export const BRAND = {
-  name: "NARNA",
+  name: "Nana AI",
+  legalEntity: "AVA Investment Group JSC dba Nana AI",
+  enterpriseNo: "0110137092",
+  contactEmail: "ed@narna.org",
   expand: "Neural Autonomous Rules Native Architecture",
   letters: ["Neural", "Autonomous", "Rules", "Native", "Architecture"] as const,
   /** Public category — agent bot first */
@@ -10,7 +13,7 @@ export const BRAND = {
   productCore: "ADQA",
   productCoreExpand: "Autonomous Decision Quality Assurance",
   altTagline: "Run Claude / Codex on Desktop. Control from your phone. Every action scored.",
-  heroTitle: "NARNA",
+  heroTitle: "Nana AI",
   heroLead: "Your AI agent bot — on your machine.",
   heroSub:
     "Like MausBot: Desktop runs Claude CLI or Codex CLI (your subscription) or BYOK. Pair the phone. ADQA scores risky actions before they execute.",
@@ -18,7 +21,7 @@ export const BRAND = {
     "Every autonomous action is evidence-based, policy-compliant, risk-aware, and human-approved when needed.",
   primary: "Ship the agent bot. ADQA is why it is safer than a raw CLI.",
   oneLiner:
-    "NARNA is an open-source agent bot: Desktop engines + mobile remote + ADQA decision gate.",
+    "Nana AI is an open-source agent bot: Desktop engines + mobile remote + ADQA decision gate.",
   mission:
     "Make open agent bots usable day-to-day — with decision quality as the default safety layer.",
   vision:

@@ -63,7 +63,7 @@ function LiveBotPanel() {
     >
       <div className="land-trace-bar">
         <span className="land-trace-dot" />
-        <span>NARNA BOT</span>
+        <span>NANA BOT</span>
         <span className="land-trace-live">LIVE</span>
       </div>
       <div className="land-trace-body">
@@ -116,7 +116,7 @@ export default function Landing() {
               Open-source AI agent bot
             </p>
             <p className="land-brand-mark" aria-hidden>
-              NARNA
+              {BRAND.heroTitle}
             </p>
             <h1 className="land-headline-main">
               Agent bot on Desktop.
@@ -139,7 +139,7 @@ export default function Landing() {
               </a>
             </div>
             <p className="land-hero-meta">
-              Free Desktop forever · App Store &amp; Google Play listing ready · Pro optional
+              Free Desktop forever · mobile apps in development (not on stores yet) · Pro optional
             </p>
           </motion.div>
 
@@ -155,9 +155,12 @@ export default function Landing() {
               <img
                 className="land-phone-shot land-phone-shot-front"
                 src="/store/02-bots.png"
-                alt="NARNA mobile bots screen"
+                alt="Nana AI mobile bots screen"
                 width={240}
                 height={480}
+                fetchPriority="high"
+                loading="eager"
+                decoding="async"
               />
             </div>
             <div className="land-hero-hud">
@@ -194,31 +197,32 @@ export default function Landing() {
         <div className="layout-wide">
           <Reveal>
             <p className="section-label">Download</p>
-            <h2 className="land-h2 land-h2-wide">Get NARNA on every device</h2>
+            <h2 className="land-h2 land-h2-wide">Get Nana AI on every device</h2>
           </Reveal>
           <RevealStagger className="land-store-grid" stagger={0.1}>
             <RevealItem className="land-store-card">
               <p className="land-strip-label">iOS</p>
-              <h3>App Store</h3>
+              <h3>Mobile app (in development)</h3>
               <p className="land-desc">
-                Bundle <code>{BRAND.bundleId}</code>. Listing assets ready — submit from your Apple
-                account to go live.
+                Bundle <code>{BRAND.bundleId}</code>. Source and store assets live in the repo — not
+                published on the App Store yet.
               </p>
-              <a className="btn btn-primary" href={BRAND.appStoreUrl} target="_blank" rel="noreferrer">
-                Open App Store search
-              </a>
-              <p className="land-store-note">Status: ready to upload · awaiting Submit for Review</p>
+              <Link className="btn btn-secondary" to="/download">
+                Use Desktop + browser for now
+              </Link>
+              <p className="land-store-note">Not available on the App Store</p>
             </RevealItem>
             <RevealItem className="land-store-card">
               <p className="land-strip-label">Android</p>
-              <h3>Google Play</h3>
+              <h3>Mobile app (in development)</h3>
               <p className="land-desc">
-                Package <code>{BRAND.bundleId}</code>. Feature graphic + screenshots packed in repo.
+                Package <code>{BRAND.bundleId}</code>. Play listing assets are prepared in-repo only —
+                not live on Google Play.
               </p>
-              <a className="btn btn-primary" href={BRAND.playStoreUrl} target="_blank" rel="noreferrer">
-                Open Play listing
-              </a>
-              <p className="land-store-note">Status: ready to upload · awaiting Send for review</p>
+              <Link className="btn btn-secondary" to="/download">
+                Use Desktop + browser for now
+              </Link>
+              <p className="land-store-note">Not available on Google Play</p>
             </RevealItem>
             <RevealItem className="land-store-card land-store-card-accent">
               <p className="land-strip-label">Desktop · available now</p>
@@ -277,9 +281,9 @@ export default function Landing() {
             <RevealItem>
               <div className="land-product land-product-adqa">
                 <p className="land-strip-label">Path B · Optional</p>
-                <h3>NARNA Pro</h3>
+                <h3>Nana AI Pro</h3>
                 <p className="land-desc" style={{ marginBottom: "1rem" }}>
-                  Always-on cloud via App Store / Play IAP. Hosting only — model tokens stay BYOK.
+                  Always-on cloud hosting on the web (USDC/USDT). Model tokens stay BYOK.
                 </p>
                 <Link className="btn btn-secondary" to="/pricing">
                   See Pro $20 →
@@ -349,8 +353,7 @@ apps/mobile-ios · android`}</pre>
         </div>
       </section>
 
-      <section className="land-final-strong">
-        <ParticleNetwork className="fx-final-particles" />
+      <section className="land-final-strong fx-final-static">
         <div className="layout-wide land-center fx-final-content">
           <Reveal y={16}>
             <h2 className="land-final-h">

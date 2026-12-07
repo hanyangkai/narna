@@ -182,7 +182,7 @@ export default function Checkout() {
     <div className="layout-wide checkout-page">
       <header className="page-header how-hero">
         <p className="pill-label">Checkout</p>
-        <h1>NARNA Pro — ${proUsd}/mo</h1>
+        <h1>Nana AI Pro — ${proUsd}/mo</h1>
         <p className="how-hero-lead">
           Pay with <strong>USDC or USDT</strong> on any supported EVM chain — same treasury wallet on
           Ethereum, Base, Polygon, Arbitrum, BNB Chain. Base recommended (lowest fees).

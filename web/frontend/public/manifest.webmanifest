@@ -1,7 +1,7 @@
 {
-  "name": "Ask NARNA",
-  "short_name": "NARNA",
-  "description": "Decision-quality AI agent — Ask NARNA on your phone.",
+  "name": "Nana AI",
+  "short_name": "Nana AI",
+  "description": "Decision-quality AI agent — Ask Nana AI in your browser.",
   "start_url": "/ask",
   "scope": "/",
   "display": "standalone",
