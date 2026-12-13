@@ -155,7 +155,8 @@ install_shop(app)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*")],
+    # comma-separated, e.g. "https://narna.org,https://shop.narna.org"
+    allow_origins=[o.strip() for o in os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*").split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

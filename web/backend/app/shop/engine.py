@@ -107,11 +107,13 @@ def is_paused(conv: ShopConversation, now: datetime) -> bool:
 
 
 def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> None:
+    conv.handoff_reason = reason
+    if conv.channel == "playground":  # owner test traffic: never sticky, never alerts
+        return
     hours = config.handoff_pause_hours()
     conv.status = status
     conv.bot_paused = True
     conv.paused_until = now + timedelta(hours=hours) if hours > 0 else None
-    conv.handoff_reason = reason
 
 
 def _deliver(db: Session, conv: ShopConversation, send: Sender, text: str, now: datetime,
@@ -133,8 +135,9 @@ def _handoff(db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any],
     reply = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
     _deliver(db, conv, send, reply, now, {"handoff": reason})
     db.commit()
-    emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
-                               "text": text, "conversation_id": conv.id})
+    if conv.channel != "playground":
+        emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
+                                   "text": text, "conversation_id": conv.id})
     return EngineResult("handoff", conv.id, reply, reason)
 
 
@@ -183,8 +186,9 @@ def handle_customer_message(
         db.commit()
         if notify:
             emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
-        emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
-                                   "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
+        if conv.channel != "playground":
+            emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
+                                       "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
         return EngineResult("quota_exhausted", conv.id, QUOTA_FALLBACK, "quota_exhausted")
 
     redirect = guardrails.detect_redirect(k, text)
@@ -228,7 +232,7 @@ def handle_customer_message(
     if result.handoff or not result.reply_text.strip():
         res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now)
         res.order_id = order_obj.id if order_obj else None
-        _emit_order(db, shop, order_obj, created)
+        _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
     if (k.get("business_type") == "service" and k.get("redirect_rules")
@@ -244,7 +248,7 @@ def handle_customer_message(
         logger.warning("price guard blocked reply (amounts %s)", bad)
         res = _handoff(db, shop, conv, k, send, text, "unverified_price", now)
         res.order_id = order_obj.id if order_obj else None
-        _emit_order(db, shop, order_obj, created)
+        _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
     sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent})
@@ -257,7 +261,7 @@ def handle_customer_message(
     db.commit()
     if crossed:
         emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
-    _emit_order(db, shop, order_obj, created)
+    _emit_order(db, shop, order_obj, created and conv.channel != "playground")
     return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
                         order_id=order_obj.id if order_obj else None, counted=counted)
 

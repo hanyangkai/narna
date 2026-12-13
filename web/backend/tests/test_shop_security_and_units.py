@@ -211,3 +211,21 @@ def test_live_mode_without_keys_falls_back_to_mock_provider(monkeypatch):
     assert isinstance(build_provider(), MockProvider)
     monkeypatch.setenv("NANA_GEMINI_API_KEY", "k")
     assert isinstance(build_provider(), GeminiProvider)
+
+
+def test_playground_traffic_is_never_sticky_alerting_or_counted(client, make_shop, db):
+    from app.shop.addons import telegram
+
+    shop = make_shop("bebe")
+    shop.put("/addons/telegram", {"enabled": True, "config": {"bot_token": "1:T", "chat_id": "7"}})
+    r = shop.post("/playground", {"message": "phí ship về Hải Phòng bao nhiêu"}).json()
+    assert r["status"] == "handoff"
+    r = shop.post("/playground", {"message": "tã quần size XXL giá sao"}).json()
+    assert r["status"] == "replied", "a test handoff must not pause the playground conversation"
+    r = shop.post("/playground", {"message": "lấy 1 tã quần size XXL, sđt 0912345678"}).json()
+    assert r["order_id"]
+    assert telegram.OUTBOX == [], "test traffic never pages the owner"
+    o = shop.get("").json()
+    assert o["needs_human"] == 0 and o["today_orders"] == 0 and o["new_orders"] == 0
+    listed = shop.get("/orders").json()["orders"]
+    assert listed[0]["source"] == "playground"

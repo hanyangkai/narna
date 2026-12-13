@@ -49,7 +49,7 @@ def _today_start_utc(now: datetime) -> datetime:
 
 def _orders_today(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
     since = _today_start_utc(now)
-    orders = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since).order_by(
+    orders = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since, ShopOrder.source != "playground").order_by(
         ShopOrder.id.desc()).all()
     active = [o for o in orders if o.status != "canceled"]
     if not orders:

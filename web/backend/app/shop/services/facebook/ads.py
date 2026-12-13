@@ -130,7 +130,7 @@ def summarize(db: Session, shop: Shop, graph: FacebookGraph, level: str = "campa
     msgs = sum(r["messages"] for r in rows)
     since = now - timedelta(days=PRESET_DAYS[date_preset])
     orders = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since,
-                                        ShopOrder.status != "canceled").count()
+                                        ShopOrder.status != "canceled", ShopOrder.source != "playground").count()
     totals = {
         "spend": spend, "impressions": sum(r["impressions"] for r in rows), "clicks": sum(r["clicks"] for r in rows),
         "messages": msgs, "orders": orders,

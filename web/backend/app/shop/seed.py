@@ -66,8 +66,8 @@ def main() -> None:
     init_db()
     db = SessionLocal()
     try:
-        q = db.query(Organization)
-        org = q.get(args.org_id) if args.org_id else q.filter(Organization.email == (args.org_email or "").lower()).first()
+        org = (db.get(Organization, args.org_id) if args.org_id
+               else db.query(Organization).filter(Organization.email == (args.org_email or "").lower()).first())
         if org is None:
             raise SystemExit("organization not found (use --org-id or --org-email)")
         shop, created = seed_preset(db, org.id, args.preset, reset=args.reset)

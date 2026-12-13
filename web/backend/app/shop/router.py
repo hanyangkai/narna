@@ -250,10 +250,13 @@ def shop_overview(shop_id: int, org: Organization = Depends(get_org_from_api_key
         "shop": shop_dict(shop),
         "plan": {"key": effective_plan(shop), **plan_spec(shop)},
         "quota": quota_status(db, shop),
-        "today_orders": db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since).count(),
-        "new_orders": db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.status == "new").count(),
+        "today_orders": db.query(ShopOrder).filter(
+            ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since, ShopOrder.source != "playground").count(),
+        "new_orders": db.query(ShopOrder).filter(
+            ShopOrder.shop_id == shop.id, ShopOrder.status == "new", ShopOrder.source != "playground").count(),
         "needs_human": db.query(ShopConversation).filter(
-            ShopConversation.shop_id == shop.id, ShopConversation.status == "needs_human").count(),
+            ShopConversation.shop_id == shop.id, ShopConversation.status == "needs_human",
+            ShopConversation.channel != "playground").count(),
         "pages": [pages_service.page_dict(p) for p in pages],
         "ad_account": ads_service.ad_account_dict(ads_service.get_account(db, shop)),
         "mode": config.shop_mode(),
