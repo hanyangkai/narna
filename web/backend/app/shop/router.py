@@ -1,0 +1,655 @@
+"""HTTP API for the shop assistant, mounted at /v1/shop."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ..auth import get_org_from_api_key
+from ..database import get_db
+from ..models import Organization
+from . import addons as addon_registry
+from . import billing, config, deletion, owner_assistant, security
+from .engine import handle_customer_message, owner_reply, set_takeover
+from .knowledge import load_knowledge, save_knowledge
+from .llm import get_provider
+from .models import (
+    Shop, ShopAddon, ShopAdDraft, ShopComment, ShopConversation, ShopInvoice, ShopMessage, ShopOrder,
+    ShopOwnerChat, ShopPage, ShopPost,
+)
+from .orders import ORDER_STATUSES, order_dict
+from .plans import PLANS, effective_plan, plan_spec
+from .seed import preset_catalog, seed_preset
+from .services.facebook import WebhookContext, registry
+from .services.facebook import ads as ads_service
+from .services.facebook import pages as pages_service
+from .services.facebook.graph import GraphError, GuardrailViolation, get_graph
+from .usage import quota_status
+
+logger = logging.getLogger("nana-shop")
+router = APIRouter(prefix="/v1/shop", tags=["shop"])
+
+_STATUS = {
+    "plan_required": 402, "plan_limit": 402, "page_taken": 409, "no_page": 409, "no_ad_account": 409,
+    "already_published": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
+    "subscribe_failed": 502, "vietqr_not_configured": 503,
+}
+
+
+def install_shop(app: FastAPI) -> None:
+    """Mount the router and translate module errors into clean JSON responses."""
+
+    @app.exception_handler(pages_service.PageError)
+    @app.exception_handler(ads_service.AdsError)
+    async def _coded(_: Request, exc: Exception) -> JSONResponse:  # type: ignore[misc]
+        code = getattr(exc, "code", "error")
+        return JSONResponse(status_code=_STATUS.get(code, 400), content={"detail": str(exc), "code": code})
+
+    @app.exception_handler(billing.BillingError)
+    async def _billing(_: Request, exc: billing.BillingError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc), "code": exc.code})
+
+    @app.exception_handler(GuardrailViolation)
+    async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
+
+    app.include_router(router)
+
+
+# --------------------------------------------------------------------------- helpers
+def _shop(db: Session, org: Organization, shop_id: int) -> Shop:
+    shop = db.get(Shop, shop_id)
+    if shop is None or shop.org_id != org.id:
+        raise HTTPException(status_code=404, detail="shop not found")
+    return shop
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def shop_dict(shop: Shop) -> dict[str, Any]:
+    eff = effective_plan(shop)
+    return {"id": shop.id, "name": shop.name, "preset": shop.preset, "plan": shop.plan, "effective_plan": eff,
+            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"]}
+
+
+def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[str, Any]:
+    d = {"id": c.id, "psid": c.psid, "customer_name": c.customer_name, "channel": c.channel, "status": c.status,
+         "bot_paused": c.bot_paused, "handoff_reason": c.handoff_reason, "last_message_at": _iso(c.last_message_at),
+         "paused_until": _iso(c.paused_until)}
+    if with_last:
+        m = db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id).order_by(ShopMessage.id.desc()).first()
+        d["last_text"] = m.text[:140] if m else ""
+    return d
+
+
+# --------------------------------------------------------------------------- public
+@router.get("/presets")
+def list_presets() -> dict[str, Any]:
+    return {"presets": preset_catalog()}
+
+
+@router.get("/plans")
+def list_plans() -> dict[str, Any]:
+    return {"plans": [{"key": k, **{kk: vv for kk, vv in v.items()}} for k, v in PLANS.items()]}
+
+
+@router.get("/facebook/webhook")
+def fb_webhook_verify(request: Request) -> Response:
+    q = request.query_params
+    expected = config.fb_verify_token()
+    if q.get("hub.mode") == "subscribe" and expected and security.safe_equals(q.get("hub.verify_token", ""), expected):
+        return PlainTextResponse(q.get("hub.challenge", ""))
+    raise HTTPException(status_code=403, detail="invalid verify token")
+
+
+def process_webhook_payload(db: Session, payload: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
+    now = now or datetime.now(timezone.utc)
+    results: list[dict[str, Any]] = []
+    for entry in payload.get("entry") or []:
+        page = db.query(ShopPage).filter(ShopPage.page_id == str(entry.get("id") or "")).first()
+        if page is None:
+            results.append({"status": "ignored", "reason": "unknown_page", "page_id": entry.get("id")})
+            continue
+        shop = db.get(Shop, page.shop_id)
+        if shop is None:
+            continue
+        ctx = WebhookContext(db=db, shop=shop, page=page, graph=get_graph(), now=now)
+        results.extend(registry.dispatch_entry(ctx, entry))
+    return results
+
+
+@router.post("/facebook/webhook")
+async def fb_webhook_receive(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    secret = config.fb_app_secret()
+    if not secret:
+        raise HTTPException(status_code=503, detail="NANA_FB_APP_SECRET not configured")
+    body = await request.body()
+    sig = request.headers.get("X-Hub-Signature-256")
+    if not sig:
+        raise HTTPException(status_code=401, detail="missing X-Hub-Signature-256")
+    if not security.verify_meta_signature(secret, body, sig):
+        raise HTTPException(status_code=403, detail="invalid signature")
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail="invalid JSON") from e
+    if not isinstance(payload, dict) or payload.get("object") != "page":
+        return {"status": "ignored", "results": []}
+    results = await run_in_threadpool(process_webhook_payload, db, payload)
+    return {"status": "ok", "results": results}
+
+
+@router.post("/billing/webhooks/sepay")
+async def sepay_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        payload = await request.json()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail="invalid JSON") from e
+    return billing.handle_sepay(db, request.headers.get("Authorization"), payload if isinstance(payload, dict) else {})
+
+
+@router.post("/billing/webhooks/casso")
+async def casso_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        payload = await request.json()
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail="invalid JSON") from e
+    token = request.headers.get("secure-token") or request.headers.get("Secure-Token")
+    return billing.handle_casso(db, token, payload if isinstance(payload, dict) else {})
+
+
+@router.post("/admin/invoices/{ref_code}/confirm")
+def admin_confirm_invoice(ref_code: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    expected = config.admin_token()
+    if not expected:
+        raise HTTPException(status_code=503, detail="NANA_SHOP_ADMIN_TOKEN not configured")
+    if not security.safe_equals(request.headers.get("X-Admin-Token", ""), expected):
+        raise HTTPException(status_code=401, detail="invalid admin token")
+    inv = db.query(ShopInvoice).filter(ShopInvoice.ref_code == ref_code.upper()).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="invoice not found")
+    already = inv.status == "paid"
+    billing.confirm_invoice(db, inv, "manual", f"manual:{inv.ref_code}")
+    return {"ok": True, "already_paid": already, "invoice": billing.invoice_dict(inv)}
+
+
+@router.post("/data-deletion")
+async def meta_data_deletion(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Meta 'Data Deletion Request Callback URL' (signed_request form post)."""
+    secret = config.fb_app_secret()
+    if not secret:
+        raise HTTPException(status_code=503, detail="NANA_FB_APP_SECRET not configured")
+    form = await request.form()
+    data = deletion.parse_signed_request(str(form.get("signed_request") or ""), secret)
+    if data is None or not data.get("user_id"):
+        raise HTTPException(status_code=403, detail="invalid signed_request")
+    req = deletion.request_deletion(db, str(data["user_id"]))
+    return {"url": deletion.status_url(req.confirmation_code), "confirmation_code": req.confirmation_code}
+
+
+@router.get("/data-deletion/status")
+def data_deletion_status(code: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .models import ShopDeletionRequest
+
+    row = db.query(ShopDeletionRequest).filter(ShopDeletionRequest.confirmation_code == code).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="unknown confirmation code")
+    return {"confirmation_code": code, "status": row.status, "deleted_conversations": row.deleted_conversations,
+            "requested_at": _iso(row.created_at)}
+
+
+# --------------------------------------------------------------------------- shops
+class ShopCreate(BaseModel):
+    name: str = Field("", max_length=255)
+    preset: str | None = None
+
+
+@router.get("/shops")
+def list_shops(org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+    shops = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).all()
+    return {"shops": [shop_dict(s) for s in shops]}
+
+
+@router.post("/shops")
+def create_shop(body: ShopCreate, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .presets import PRESETS
+
+    if body.preset:
+        if body.preset not in PRESETS:
+            raise HTTPException(status_code=404, detail="unknown preset")
+        shop, created = seed_preset(db, org.id, body.preset)
+        return {"shop": shop_dict(shop), "created": created}
+    if not body.name.strip():
+        raise HTTPException(status_code=422, detail="name required")
+    shop = Shop(org_id=org.id, name=body.name.strip(), preset="custom", plan="free")
+    db.add(shop)
+    db.commit()
+    return {"shop": shop_dict(shop), "created": True}
+
+
+@router.get("/shops/{shop_id}")
+def shop_overview(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id).all()
+    return {
+        "shop": shop_dict(shop),
+        "plan": {"key": effective_plan(shop), **plan_spec(shop)},
+        "quota": quota_status(db, shop),
+        "today_orders": db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since).count(),
+        "new_orders": db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.status == "new").count(),
+        "needs_human": db.query(ShopConversation).filter(
+            ShopConversation.shop_id == shop.id, ShopConversation.status == "needs_human").count(),
+        "pages": [pages_service.page_dict(p) for p in pages],
+        "ad_account": ads_service.ad_account_dict(ads_service.get_account(db, shop)),
+        "mode": config.shop_mode(),
+    }
+
+
+@router.get("/shops/{shop_id}/facebook/capabilities")
+def capabilities(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                 db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"mode": config.shop_mode(), "subscribed_fields": registry.subscribed_fields(),
+            "services": registry.manifest(db, shop)}
+
+
+# --------------------------------------------------------------------------- knowledge
+@router.get("/shops/{shop_id}/knowledge")
+def get_knowledge(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"knowledge": load_knowledge(db, shop.id)}
+
+
+@router.put("/shops/{shop_id}/knowledge")
+def put_knowledge(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"knowledge": save_knowledge(db, shop.id, body.get("knowledge", body))}
+
+
+# --------------------------------------------------------------------------- pages / posts
+class PageConnect(BaseModel):
+    page_id: str
+    access_token: str
+
+
+@router.get("/shops/{shop_id}/pages")
+def get_pages(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"pages": [pages_service.page_dict(p) for p in db.query(ShopPage).filter(ShopPage.shop_id == shop.id)]}
+
+
+@router.post("/shops/{shop_id}/pages")
+def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_org_from_api_key),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    page = pages_service.connect_page(db, shop, get_graph(), body.page_id, body.access_token)
+    return {"page": pages_service.page_dict(page)}
+
+
+@router.delete("/shops/{shop_id}/pages/{page_pk}")
+def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    page = db.get(ShopPage, page_pk)
+    if page is None or page.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="page not found")
+    page.status, page.token_enc, page.token_last4 = "disabled", "", ""
+    db.commit()
+    return {"page": pages_service.page_dict(page)}
+
+
+class PostCreate(BaseModel):
+    message: str
+    page_pk: int | None = None
+
+
+class PostSchedule(BaseModel):
+    scheduled_at: datetime
+
+
+def _post(db: Session, shop: Shop, post_id: int) -> ShopPost:
+    post = db.get(ShopPost, post_id)
+    if post is None or post.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="post not found")
+    return post
+
+
+@router.get("/shops/{shop_id}/posts")
+def list_posts(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    pages_service.sync_scheduled(db, shop, get_graph())
+    posts = db.query(ShopPost).filter(ShopPost.shop_id == shop.id).order_by(ShopPost.id.desc()).limit(100).all()
+    return {"posts": [pages_service.post_dict(p) for p in posts]}
+
+
+@router.post("/shops/{shop_id}/posts")
+def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"post": pages_service.post_dict(pages_service.create_draft(db, shop, body.message, body.page_pk))}
+
+
+@router.post("/shops/{shop_id}/posts/{post_id}/publish")
+def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_org_from_api_key),
+                 db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"post": pages_service.post_dict(pages_service.publish_now(db, shop, get_graph(), _post(db, shop, post_id)))}
+
+
+@router.post("/shops/{shop_id}/posts/{post_id}/schedule")
+def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    post = pages_service.schedule(db, shop, get_graph(), _post(db, shop, post_id), body.scheduled_at)
+    return {"post": pages_service.post_dict(post)}
+
+
+@router.get("/shops/{shop_id}/comments")
+def list_comments(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    rows = db.query(ShopComment).filter(ShopComment.shop_id == shop.id).order_by(ShopComment.id.desc()).limit(100).all()
+    return {"comments": [{
+        "id": c.id, "comment_id": c.comment_id, "post_id": c.post_id, "from_name": c.from_name, "message": c.message,
+        "status": c.status, "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent, "note": c.note,
+        "created_at": _iso(c.created_at)} for c in rows]}
+
+
+# --------------------------------------------------------------------------- inbox
+@router.get("/shops/{shop_id}/conversations")
+def list_conversations(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel == "messenger")
+    if status:
+        q = q.filter(ShopConversation.status == status)
+    rows = q.order_by(ShopConversation.last_message_at.desc()).limit(100).all()
+    return {"conversations": [conv_dict(db, c) for c in rows]}
+
+
+def _conv(db: Session, shop: Shop, cid: int) -> ShopConversation:
+    conv = db.get(ShopConversation, cid)
+    if conv is None or conv.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return conv
+
+
+@router.get("/shops/{shop_id}/conversations/{cid}")
+def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conv(db, shop, cid)
+    msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
+    return {"conversation": conv_dict(db, conv, with_last=False),
+            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at)} for m in msgs]}
+
+
+class TakeoverBody(BaseModel):
+    human_takeover: bool
+
+
+@router.patch("/shops/{shop_id}/conversations/{cid}")
+def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conv(db, shop, cid)
+    set_takeover(db, conv, body.human_takeover)
+    return {"conversation": conv_dict(db, conv)}
+
+
+class ReplyBody(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/shops/{shop_id}/conversations/{cid}/reply")
+def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conv(db, shop, cid)
+    page = db.get(ShopPage, conv.page_pk) if conv.page_pk else None
+    token = security.decrypt(page.token_enc) if page else ""
+    graph = get_graph()
+    try:
+        owner_reply(db, shop, conv, body.text, lambda t: graph.send_message(token, conv.psid, t))
+    except PermissionError:
+        raise HTTPException(status_code=409, detail="Đã quá 24 giờ kể từ tin nhắn cuối của khách") from None
+    except GraphError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    return {"conversation": conv_dict(db, conv)}
+
+
+class PlaygroundBody(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/shops/{shop_id}/playground")
+def playground(shop_id: int, body: PlaygroundBody, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Try the bot as a customer. Replies are returned, never sent to Facebook."""
+    shop = _shop(db, org, shop_id)
+    sent: list[str] = []
+    res = handle_customer_message(db, shop, page=None, psid=f"playground-{shop.id}", text=body.message, mid=None,
+                                  send=sent.append, channel="playground")
+    return {"status": res.status, "reason": res.reason, "replies": sent, "order_id": res.order_id}
+
+
+@router.delete("/shops/{shop_id}/playground")
+def reset_playground(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"deleted": deletion.erase_customer(db, f"playground-{shop.id}", shop.id)}
+
+
+@router.delete("/shops/{shop_id}/customers/{psid}")
+def erase_customer(shop_id: int, psid: str, org: Organization = Depends(get_org_from_api_key),
+                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"deleted_conversations": deletion.erase_customer(db, psid, shop.id)}
+
+
+# --------------------------------------------------------------------------- orders
+@router.get("/shops/{shop_id}/orders")
+def list_orders(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    q = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id)
+    if status:
+        q = q.filter(ShopOrder.status == status)
+    return {"orders": [order_dict(o) for o in q.order_by(ShopOrder.id.desc()).limit(200).all()]}
+
+
+class OrderPatch(BaseModel):
+    status: str
+
+
+@router.patch("/shops/{shop_id}/orders/{order_id}")
+def patch_order(shop_id: int, order_id: int, body: OrderPatch, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    order = db.get(ShopOrder, order_id)
+    if order is None or order.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="order not found")
+    if body.status not in ORDER_STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of {ORDER_STATUSES}")
+    order.status = body.status
+    db.commit()
+    return {"order": order_dict(order)}
+
+
+@router.get("/shops/{shop_id}/orders.csv")
+def export_orders(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> Response:
+    shop = _shop(db, org, shop_id)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["id", "created_at", "status", "customer_name", "phone", "address", "items", "total_amount", "notes"])
+    for o in db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id).order_by(ShopOrder.id):
+        items = "; ".join(f"{i['qty']}x {i['name']}" for i in json.loads(o.items_json or "[]"))
+        w.writerow([o.id, _iso(o.created_at), o.status, o.customer_name, o.phone, o.address, items, o.total_amount, o.notes])
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8")
+
+
+# --------------------------------------------------------------------------- ads
+class AdAccountBody(BaseModel):
+    ad_account_id: str
+    access_token: str
+
+
+@router.post("/shops/{shop_id}/ads/account")
+def connect_ad_account(shop_id: int, body: AdAccountBody, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    acct = ads_service.connect_account(db, shop, get_graph(), body.ad_account_id, body.access_token)
+    return {"ad_account": ads_service.ad_account_dict(acct)}
+
+
+@router.get("/shops/{shop_id}/ads/summary")
+def ads_summary(shop_id: int, level: str = "campaign", date_preset: str = "last_7d",
+                org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return ads_service.summarize(db, shop, get_graph(), level, date_preset)
+
+
+class ProposalBody(BaseModel):
+    goal: str = ""
+
+
+@router.post("/shops/{shop_id}/ads/proposals")
+def ads_proposals(shop_id: int, body: ProposalBody, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"proposals": ads_service.propose(db, shop, get_provider(), body.goal)}
+
+
+@router.post("/shops/{shop_id}/ads/drafts")
+def ads_create_draft(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_org_from_api_key),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Creates PAUSED campaign + ad set + ad. There is intentionally no activate endpoint."""
+    shop = _shop(db, org, shop_id)
+    return {"draft": ads_service.draft_dict(ads_service.create_paused_draft(db, shop, get_graph(), body))}
+
+
+@router.get("/shops/{shop_id}/ads/drafts")
+def ads_list_drafts(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    rows = db.query(ShopAdDraft).filter(ShopAdDraft.shop_id == shop.id).order_by(ShopAdDraft.id.desc()).all()
+    return {"drafts": [ads_service.draft_dict(d) for d in rows]}
+
+
+# --------------------------------------------------------------------------- add-ons
+class AddonBody(BaseModel):
+    enabled: bool
+    config: dict[str, Any] | None = None
+
+
+@router.get("/shops/{shop_id}/addons")
+def get_addons(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"addons": addon_registry.list_for_shop(db, shop)}
+
+
+@router.put("/shops/{shop_id}/addons/{key}")
+def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depends(get_org_from_api_key),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    try:
+        return {"addon": addon_registry.configure(db, shop, key, body.enabled, body.config)}
+    except KeyError:
+        raise HTTPException(status_code=404, detail="unknown add-on") from None
+    except PermissionError as e:
+        code = str(e)
+        raise HTTPException(status_code=402 if code == "plan_required" else 409,
+                            detail="Tiện ích mở rộng cần gói Pro trở lên" if code == "plan_required"
+                            else "Tiện ích này sắp ra mắt") from None
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(e)) from None
+
+
+@router.post("/shops/{shop_id}/addons/{key}/test")
+def test_addon(shop_id: int, key: str, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    row = db.query(ShopAddon).filter(ShopAddon.shop_id == shop.id, ShopAddon.addon_key == key).first()
+    addon = addon_registry.ADDONS.get(key)
+    if addon is None or row is None or not row.enabled:
+        raise HTTPException(status_code=409, detail="Tiện ích chưa được bật")
+    try:
+        res = addon.dispatch(addon_registry.registry.load_config(row), "handoff", {
+            "shop_name": shop.name, "customer_name": "Khách thử", "psid": "test", "reason": "Tin nhắn thử từ NaNa",
+            "text": "Đây là tin nhắn thử."})
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Gửi thử thất bại: {e}") from e
+    return {"ok": True, **res}
+
+
+# --------------------------------------------------------------------------- owner assistant
+class ChatBody(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/shops/{shop_id}/assistant/chat")
+def assistant_chat(shop_id: int, body: ChatBody, org: Organization = Depends(get_org_from_api_key),
+                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return owner_assistant.handle(db, shop, body.message, get_graph(), get_provider())
+
+
+@router.get("/shops/{shop_id}/assistant/history")
+def assistant_history(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                      db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    rows = db.query(ShopOwnerChat).filter(ShopOwnerChat.shop_id == shop.id).order_by(ShopOwnerChat.id.desc()).limit(50).all()
+    return {"messages": [{"role": m.role, "text": m.text, "created_at": _iso(m.created_at)} for m in reversed(rows)]}
+
+
+# --------------------------------------------------------------------------- billing
+class InvoiceBody(BaseModel):
+    plan: str
+
+
+@router.post("/shops/{shop_id}/billing/invoices")
+def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(get_org_from_api_key),
+                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"invoice": billing.invoice_dict(billing.create_invoice(db, shop, body.plan))}
+
+
+@router.get("/shops/{shop_id}/billing/invoices")
+def list_invoices(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    rows = db.query(ShopInvoice).filter(ShopInvoice.shop_id == shop.id).order_by(ShopInvoice.id.desc()).limit(20).all()
+    return {"invoices": [billing.invoice_dict(i) for i in rows]}
+
+
+@router.get("/shops/{shop_id}/billing/invoices/{ref_code}")
+def get_invoice(shop_id: int, ref_code: str, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    inv = db.query(ShopInvoice).filter(ShopInvoice.shop_id == shop.id, ShopInvoice.ref_code == ref_code.upper()).first()
+    if inv is None:
+        raise HTTPException(status_code=404, detail="invoice not found")
+    db.refresh(shop)
+    return {"invoice": billing.invoice_dict(inv), "shop": shop_dict(shop)}

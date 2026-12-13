@@ -1,0 +1,296 @@
+"""Channel-agnostic conversation engine: memory, quota, handoff, orders, guardrails."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+from sqlalchemy.orm import Session
+
+from . import config, guardrails
+from .addons import emit
+from .knowledge import build_system_prompt, load_knowledge, match_products
+from .llm import ReplyRequest, get_provider
+from .models import Shop, ShopConversation, ShopMessage, ShopPage, ShopOrder
+from .orders import (
+    compute_total,
+    load_draft,
+    merge_draft,
+    order_dict,
+    upsert_order_from_draft,
+)
+from .plans import aware, plan_spec
+from .usage import consume, get_usage
+
+logger = logging.getLogger("nana-shop")
+
+MEMORY_TURNS = 10  # one turn = one customer message plus the replies that followed it
+DEFAULT_HANDOFF_MESSAGE = "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ."
+SAFE_SERVICE_INTENTS = {"greeting", "faq", "redirect"}
+QUOTA_FALLBACK = "Dạ nhân viên sẽ trả lời mình ngay ạ, bạn vui lòng đợi chút nhé."
+
+Sender = Callable[[str], Any]
+
+
+@dataclass
+class EngineResult:
+    status: str  # replied | handoff | paused | duplicate | quota_exhausted | send_failed
+    conversation_id: int | None = None
+    reply: str | None = None
+    reason: str = ""
+    order_id: int | None = None
+    counted: bool = False
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def get_or_create_conversation(
+    db: Session, shop: Shop, page: ShopPage | None, psid: str, channel: str = "messenger", name: str = ""
+) -> ShopConversation:
+    q = db.query(ShopConversation).filter(
+        ShopConversation.shop_id == shop.id, ShopConversation.psid == psid,
+        ShopConversation.page_pk == (page.id if page else None),
+    )
+    conv = q.first()
+    if conv is None:
+        conv = ShopConversation(shop_id=shop.id, page_pk=page.id if page else None, psid=psid,
+                                channel=channel, customer_name=name)
+        db.add(conv)
+        db.flush()
+    elif name and not conv.customer_name:
+        conv.customer_name = name
+    return conv
+
+
+def add_message(db: Session, conv: ShopConversation, role: str, text: str, mid: str | None = None,
+                meta: dict[str, Any] | None = None, now: datetime | None = None) -> ShopMessage:
+    msg = ShopMessage(conversation_id=conv.id, role=role, text=text, mid=mid,
+                      meta_json=json.dumps(meta or {}, ensure_ascii=False), created_at=now or _now())
+    db.add(msg)
+    conv.last_message_at = now or _now()
+    db.flush()
+    return msg
+
+
+def recent_history(db: Session, conv: ShopConversation, exclude_id: int | None = None) -> list[dict[str, str]]:
+    rows = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id.desc()).all()
+    picked: list[ShopMessage] = []
+    customers = 0
+    for m in rows:
+        if m.id == exclude_id:
+            continue
+        if m.role == "customer":
+            customers += 1
+            if customers > MEMORY_TURNS:
+                break
+        picked.append(m)
+    picked.reverse()
+    return [{"role": m.role, "text": m.text} for m in picked]
+
+
+def is_paused(conv: ShopConversation, now: datetime) -> bool:
+    if not conv.bot_paused:
+        return False
+    until = aware(conv.paused_until)
+    if until is not None and until <= now:
+        conv.bot_paused = False
+        conv.paused_until = None
+        if conv.status == "needs_human":
+            conv.status = "open"
+        return False
+    return True
+
+
+def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> None:
+    hours = config.handoff_pause_hours()
+    conv.status = status
+    conv.bot_paused = True
+    conv.paused_until = now + timedelta(hours=hours) if hours > 0 else None
+    conv.handoff_reason = reason
+
+
+def _deliver(db: Session, conv: ShopConversation, send: Sender, text: str, now: datetime,
+             meta: dict[str, Any]) -> bool:
+    try:
+        send(text)
+        ok = True
+    except Exception as e:  # noqa: BLE001
+        logger.warning("send failed for conversation %s: %s", conv.id, e)
+        meta = {**meta, "send_error": str(e)[:200]}
+        ok = False
+    add_message(db, conv, "bot", text, meta=meta, now=now)
+    return ok
+
+
+def _handoff(db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any], send: Sender,
+             text: str, reason: str, now: datetime) -> EngineResult:
+    _pause(conv, now, "needs_human", reason)
+    reply = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
+    _deliver(db, conv, send, reply, now, {"handoff": reason})
+    db.commit()
+    emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
+                               "text": text, "conversation_id": conv.id})
+    return EngineResult("handoff", conv.id, reply, reason)
+
+
+def _resolve_items(k: dict[str, Any], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out = []
+    for it in items:
+        it = dict(it)
+        if it.get("unit_price") is None:
+            matches, amb = match_products(k, it.get("name", ""))
+            if matches and not amb:
+                it["name"] = matches[0]["name"]
+                it["unit_price"] = matches[0].get("price")
+        out.append(it)
+    return out
+
+
+def handle_customer_message(
+    db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
+    send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
+    force_handoff: str | None = None,
+) -> EngineResult:
+    now = now or _now()
+    if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
+        return EngineResult("duplicate")
+
+    k = load_knowledge(db, shop.id)
+    conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name)
+    msg = add_message(db, conv, "customer", text, mid=mid, now=now)
+    conv.last_customer_at = now
+
+    if is_paused(conv, now):
+        db.commit()
+        return EngineResult("paused", conv.id, reason=conv.handoff_reason)
+
+    reason = force_handoff or guardrails.detect_handoff(k, text)
+    if reason:
+        return _handoff(db, shop, conv, k, send, text, reason, now)
+
+    usage = get_usage(db, shop, now)
+    limit = plan_spec(shop, now)["monthly_replies"]
+    if usage.ai_replies >= limit:
+        _pause(conv, now, "needs_human", "quota_exhausted")
+        _deliver(db, conv, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
+        notify = not usage.exhausted_notified
+        usage.exhausted_notified = True
+        db.commit()
+        if notify:
+            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
+        emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
+                                   "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
+        return EngineResult("quota_exhausted", conv.id, QUOTA_FALLBACK, "quota_exhausted")
+
+    redirect = guardrails.detect_redirect(k, text)
+    if redirect:
+        sent = _deliver(db, conv, send, redirect, now, {"redirect": True})
+        row, crossed = consume(db, shop, now)
+        db.commit()
+        if crossed:
+            emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
+        return EngineResult("replied" if sent else "send_failed", conv.id, redirect, "redirect", counted=True)
+
+    draft = load_draft(conv)
+    req = ReplyRequest(
+        system_prompt=build_system_prompt(k),
+        history=recent_history(db, conv, exclude_id=msg.id),
+        user_text=text, knowledge=k, order_draft=draft,
+    )
+    try:
+        result = get_provider().generate_reply(req)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("provider failed: %s", e)
+        return _handoff(db, shop, conv, k, send, text, "provider_error", now)
+
+    order_obj: ShopOrder | None = None
+    created = False
+    extra_allowed: set[int] = set()
+    if result.order:
+        new = dict(result.order)
+        if new.get("items"):
+            new["items"] = _resolve_items(k, new["items"])
+        merged = merge_draft(draft, new)
+        conv.order_draft_json = json.dumps(merged, ensure_ascii=False)
+        if merged.get("customer_name") and not conv.customer_name:
+            conv.customer_name = merged["customer_name"]
+        order_obj, created = upsert_order_from_draft(db, conv, merged)
+        for i in merged.get("items", []):
+            if i.get("unit_price"):
+                extra_allowed.add(int(i["unit_price"]) * int(i.get("qty") or 1))
+        extra_allowed.add(compute_total(merged.get("items", [])))
+
+    if result.handoff or not result.reply_text.strip():
+        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now)
+        res.order_id = order_obj.id if order_obj else None
+        _emit_order(db, shop, order_obj, created)
+        return res
+
+    if (k.get("business_type") == "service" and k.get("redirect_rules")
+            and result.intent not in SAFE_SERVICE_INTENTS):
+        # Service pages (e.g. Huyền Cơ) may only answer onboarding/FAQ themselves; anything else the
+        # model produced is replaced with the redirect so it can never improvise a reading.
+        logger.warning("service-page guard replaced a free-form model reply (intent=%s)", result.intent)
+        result.reply_text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
+        result.intent = "redirect"
+
+    bad = guardrails.invalid_amounts(k, result.reply_text, extra_allowed)
+    if bad:
+        logger.warning("price guard blocked reply (amounts %s)", bad)
+        res = _handoff(db, shop, conv, k, send, text, "unverified_price", now)
+        res.order_id = order_obj.id if order_obj else None
+        _emit_order(db, shop, order_obj, created)
+        return res
+
+    sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent})
+    counted = False
+    crossed = False
+    row = usage
+    if sent:
+        row, crossed = consume(db, shop, now)
+        counted = True
+    db.commit()
+    if crossed:
+        emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
+    _emit_order(db, shop, order_obj, created)
+    return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
+                        order_id=order_obj.id if order_obj else None, counted=counted)
+
+
+def _emit_order(db: Session, shop: Shop, order: ShopOrder | None, created: bool) -> None:
+    if order is not None and created:
+        db.commit()
+        d = order_dict(order)
+        emit(db, shop, "new_order", {"order_id": order.id, **d})
+
+
+def owner_reply(db: Session, shop: Shop, conv: ShopConversation, text: str, send: Sender,
+                now: datetime | None = None) -> None:
+    """Human reply from the web inbox. Enforces Messenger's 24h standard-messaging window."""
+    now = now or _now()
+    last = aware(conv.last_customer_at)
+    if conv.channel == "messenger" and (last is None or now - last > timedelta(hours=24)):
+        raise PermissionError("outside_24h_window")
+    send(text)
+    add_message(db, conv, "owner", text, now=now)
+    conv.bot_paused = True
+    conv.paused_until = None
+    db.commit()
+
+
+def set_takeover(db: Session, conv: ShopConversation, human: bool) -> None:
+    if human:
+        conv.bot_paused = True
+        conv.paused_until = None
+        conv.handoff_reason = conv.handoff_reason or "owner_takeover"
+    else:
+        conv.bot_paused = False
+        conv.paused_until = None
+        conv.status = "open"
+        conv.handoff_reason = ""
+    db.commit()
