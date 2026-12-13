@@ -1,0 +1,307 @@
+import { useState } from "react";
+import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
+import { Badge, Card, errMsg, Field, Notice, useAsync } from "./ui";
+
+type Post = { id: number; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
+type Conv = { id: number; psid: string; customer_name: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
+type Msg = { id: number; role: string; text: string; created_at: string };
+type Comment = { id: number; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; created_at: string };
+
+const POST_STATUS: Record<string, { label: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
+  draft: { label: "Nháp", tone: "muted" },
+  scheduled: { label: "Đã lên lịch", tone: "info" },
+  published: { label: "Đã đăng", tone: "ok" },
+  failed: { label: "Lỗi", tone: "bad" },
+};
+
+const COMMENT_STATUS: Record<string, { label: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
+  replied: { label: "Đã trả lời + inbox", tone: "ok" },
+  ignored: { label: "Bỏ qua", tone: "muted" },
+  skipped_spam: { label: "Spam", tone: "warn" },
+  skipped_quota: { label: "Hết hạn mức", tone: "bad" },
+  needs_human: { label: "Cần người", tone: "warn" },
+  error: { label: "Lỗi gửi", tone: "bad" },
+};
+
+function PageConnect({ shop, overview, onDone }: { shop: ShopSummary; overview: Overview; onDone: () => void }) {
+  const awaiting = overview.pages.find((p) => p.status === "awaiting_token");
+  const [pageId, setPageId] = useState(awaiting?.page_id ?? "");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const connected = overview.pages.filter((p) => p.status === "connected");
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/shops/${shop.id}/pages`, { method: "POST", json: { page_id: pageId.trim(), access_token: token.trim() } });
+      setToken("");
+      onDone();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Page Facebook">
+      {connected.map((p) => (
+        <p key={p.id}>
+          <strong>{p.name || p.page_id}</strong> <span className="shop-muted">({p.page_id})</span> <Badge tone="ok">Đã kết nối</Badge>{" "}
+          <span className="shop-muted">token …{p.token_last4}</span>
+        </p>
+      ))}
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      <div className="shop-form-row">
+        <Field label="Page ID">
+          <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
+        </Field>
+        <Field label="Page access token" hint="Token được mã hóa khi lưu và không bao giờ hiển thị lại.">
+          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
+        </Field>
+        <button type="button" className="btn btn-primary" disabled={busy || !pageId || !token} onClick={submit}>
+          {connected.length ? "Cập nhật / thêm Page" : "Kết nối Page"}
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+function Posts({ shop }: { shop: ShopSummary }) {
+  const posts = useAsync(() => api<{ posts: Post[] }>(`/shops/${shop.id}/posts`), [shop.id]);
+  const [text, setText] = useState("");
+  const [when, setWhen] = useState<Record<number, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const run = async (fn: () => Promise<unknown>, okMsg?: string) => {
+    setError(null);
+    setInfo(null);
+    try {
+      await fn();
+      if (okMsg) setInfo(okMsg);
+      posts.reload();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  };
+
+  return (
+    <Card title="Bài đăng trên Page">
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      {info && <Notice kind="ok" onClose={() => setInfo(null)}>{info}</Notice>}
+      <Field label="Soạn bài mới">
+        <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Nội dung bài đăng…" />
+      </Field>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={!text.trim()}
+        onClick={() =>
+          run(async () => {
+            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text } });
+            setText("");
+          }, "Đã lưu bản nháp")
+        }
+      >
+        Lưu nháp
+      </button>
+      <ul className="shop-posts">
+        {posts.data?.posts.map((p) => (
+          <li key={p.id} className="shop-post">
+            <div className="shop-post-top">
+              <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{POST_STATUS[p.status]?.label ?? p.status}</Badge>
+              {p.scheduled_at && p.status === "scheduled" && <span className="shop-muted">đăng lúc {fmtTime(p.scheduled_at)}</span>}
+              {p.published_at && <span className="shop-muted">{fmtTime(p.published_at)}</span>}
+            </div>
+            <p className="shop-pre">{p.message}</p>
+            {p.error && <p className="shop-err-text">{p.error}</p>}
+            {(p.status === "draft" || p.status === "failed") && (
+              <div className="shop-post-actions">
+                <button type="button" className="btn btn-primary" onClick={() => run(() => api(`/shops/${shop.id}/posts/${p.id}/publish`, { method: "POST" }), "Đã đăng lên Page")}>
+                  Đăng ngay
+                </button>
+                <input type="datetime-local" aria-label="Thời gian đăng" value={when[p.id] ?? ""} onChange={(e) => setWhen({ ...when, [p.id]: e.target.value })} />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!when[p.id]}
+                  onClick={() =>
+                    run(
+                      () => api(`/shops/${shop.id}/posts/${p.id}/schedule`, { method: "POST", json: { scheduled_at: new Date(when[p.id]).toISOString() } }),
+                      "Đã lên lịch đăng",
+                    )
+                  }
+                >
+                  Lên lịch
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {posts.data?.posts.length === 0 && <p className="shop-muted">Chưa có bài viết. Bạn cũng có thể nhờ NaNa soạn: «Soạn bài đăng về …».</p>}
+    </Card>
+  );
+}
+
+function Inbox({ shop }: { shop: ShopSummary }) {
+  const [filter, setFilter] = useState("");
+  const [sel, setSel] = useState<number | null>(null);
+  const [reply, setReply] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${filter ? `?status=${filter}` : ""}`), [shop.id, filter]);
+  const thread = useAsync(
+    () => (sel ? api<{ conversation: Conv; messages: Msg[] }>(`/shops/${shop.id}/conversations/${sel}`) : Promise.resolve(null)),
+    [shop.id, sel],
+  );
+  const conv = thread.data?.conversation;
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await fn();
+      thread.reload();
+      convs.reload();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  };
+
+  return (
+    <Card
+      title="Hộp thư Messenger"
+      actions={
+        <select aria-label="Lọc hội thoại" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <option value="">Tất cả</option>
+          <option value="needs_human">Cần người xử lý</option>
+          <option value="open">Đang mở</option>
+        </select>
+      }
+    >
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      <div className="shop-inbox">
+        <ul className="shop-convs">
+          {convs.data?.conversations.map((c) => (
+            <li key={c.id}>
+              <button type="button" className={`shop-conv ${sel === c.id ? "shop-conv-active" : ""}`} onClick={() => setSel(c.id)}>
+                <span className="shop-conv-top">
+                  <strong>{c.customer_name || `Khách …${c.psid.slice(-4)}`}</strong>
+                  {c.status === "needs_human" ? <Badge tone="warn">Cần người</Badge> : c.bot_paused ? <Badge tone="info">Bạn đang chat</Badge> : null}
+                </span>
+                <span className="shop-muted shop-clip">{c.last_text}</span>
+              </button>
+            </li>
+          ))}
+          {convs.data?.conversations.length === 0 && <li className="shop-muted">Chưa có hội thoại.</li>}
+        </ul>
+        <div className="shop-thread">
+          {!conv && <p className="shop-muted">Chọn một hội thoại để xem.</p>}
+          {conv && thread.data && (
+            <>
+              <div className="shop-thread-head">
+                <div>
+                  <strong>{conv.customer_name || conv.psid}</strong>
+                  {conv.handoff_reason && <div className="shop-muted">Lý do chuyển người: {conv.handoff_reason}</div>}
+                </div>
+                <button
+                  type="button"
+                  className={`btn ${conv.bot_paused ? "btn-primary" : "btn-secondary"}`}
+                  onClick={() => act(() => api(`/shops/${shop.id}/conversations/${conv.id}`, { method: "PATCH", json: { human_takeover: !conv.bot_paused } }))}
+                >
+                  {conv.bot_paused ? "Bật lại bot" : "Tự trả lời (tắt bot)"}
+                </button>
+              </div>
+              <div className="shop-thread-log">
+                {thread.data.messages.map((m) => (
+                  <div key={m.id} className={`shop-bubble shop-bubble-${m.role === "customer" ? "nana" : "owner"}`}>
+                    <small>{m.role === "customer" ? "Khách" : m.role === "bot" ? "Bot" : "Bạn"}</small>
+                    <div>{m.text}</div>
+                  </div>
+                ))}
+              </div>
+              <form
+                className="shop-chat-input"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!reply.trim()) return;
+                  act(async () => {
+                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text: reply } });
+                    setReply("");
+                  });
+                }}
+              >
+                <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Trả lời khách (bot sẽ tạm dừng)…" aria-label="Trả lời khách" />
+                <button className="btn btn-primary" type="submit" disabled={!reply.trim()}>
+                  Gửi
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function Comments({ shop }: { shop: ShopSummary }) {
+  const comments = useAsync(() => api<{ comments: Comment[] }>(`/shops/${shop.id}/comments`), [shop.id]);
+  return (
+    <Card title="Bình luận → Tin nhắn riêng" actions={<button type="button" className="btn btn-secondary" onClick={comments.reload}>Làm mới</button>}>
+      <p className="shop-muted">Khi khách bình luận hỏi giá («giá sao shop», «ib giá»), NaNa trả lời công khai và gửi tin nhắn riêng kèm thông tin. Spam bị lọc, tuân thủ hạn mức.</p>
+      <div className="shop-table-wrap">
+        <table className="shop-table">
+          <thead>
+            <tr>
+              <th>Khách</th>
+              <th>Bình luận</th>
+              <th>Kết quả</th>
+              <th>Tin nhắn riêng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {comments.data?.comments.map((c) => (
+              <tr key={c.id}>
+                <td>{c.from_name || "—"}</td>
+                <td>{c.message}</td>
+                <td>
+                  <Badge tone={COMMENT_STATUS[c.status]?.tone ?? "muted"}>{COMMENT_STATUS[c.status]?.label ?? c.status}</Badge>
+                  {c.note && <div className="shop-muted">{c.note}</div>}
+                </td>
+                <td className="shop-pre">{c.dm_sent ? c.dm_text : "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {comments.data?.comments.length === 0 && <p className="shop-muted">Chưa có bình luận nào.</p>}
+    </Card>
+  );
+}
+
+export default function ContentTab({ shop, overview, reloadOverview }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void }) {
+  const [sub, setSub] = useState<"posts" | "inbox" | "comments">("inbox");
+  return (
+    <div className="shop-stack">
+      <PageConnect shop={shop} overview={overview} onDone={reloadOverview} />
+      <div className="shop-subtabs" role="tablist">
+        {(
+          [
+            ["inbox", "Hộp thư"],
+            ["comments", "Bình luận"],
+            ["posts", "Bài đăng"],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={sub === k} type="button" className={`shop-subtab ${sub === k ? "active" : ""}`} onClick={() => setSub(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {sub === "posts" && <Posts shop={shop} />}
+      {sub === "inbox" && <Inbox shop={shop} />}
+      {sub === "comments" && <Comments shop={shop} />}
+    </div>
+  );
+}

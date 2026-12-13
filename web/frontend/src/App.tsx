@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
@@ -28,6 +28,8 @@ const Plugins = lazy(() => import("./pages/Plugins"));
 const Pricing = lazy(() => import("./pages/Pricing"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
+const DataDeletion = lazy(() => import("./pages/DataDeletion"));
+const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
 const Registry = lazy(() => import("./pages/Registry"));
 const Rfcs = lazy(() => import("./pages/Rfcs"));
 const RunDetail = lazy(() => import("./pages/RunDetail"));
@@ -40,14 +42,19 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
+const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
+
 export default function App() {
+  const { pathname } = useLocation();
+  const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
   return (
     <>
-      <Nav />
+      {!shopShell && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
-            <Route path="/" element={<Landing />} />
+            <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
+            <Route path="/shop" element={<ShopApp />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/checkout" element={<Checkout />} />
             <Route path="/account" element={<Account />} />
@@ -73,6 +80,7 @@ export default function App() {
             <Route path="/pricing" element={<Pricing />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
+            <Route path="/data-deletion" element={<DataDeletion />} />
             <Route path="/support" element={<Support />} />
             <Route path="/billing" element={<Billing />} />
             <Route path="/console" element={<Console />} />
@@ -83,7 +91,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {!shopShell && <Footer />}
     </>
   );
 }

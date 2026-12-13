@@ -45,6 +45,7 @@ export default function Footer() {
           <Link to="/docs/quickstart">Quickstart</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
+          <Link to="/data-deletion">Data deletion</Link>
           <Link to="/support">Support</Link>
           <Link to="/enterprise">Enterprise</Link>
         </div>
