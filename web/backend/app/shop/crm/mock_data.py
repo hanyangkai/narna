@@ -170,7 +170,7 @@ def seed_demo(db: Session, shop: Shop, now: datetime | None = None, reset: bool 
                                shipped_at=shipped if ship != "pending" else None))
             stats["orders"] += 1
             t += timedelta(days=rnd.uniform(6, 38), hours=rnd.uniform(-6, 6))
-    for j in range(320):
+    for j in range(190):
         at = now - timedelta(days=rnd.uniform(0, HISTORY_DAYS), hours=rnd.uniform(0, 12))
         c = conv_for(rnd.choice(CHAT_CHANNELS), 500 + j, f"Người xem (mẫu) {j:03d}", at)
         reply_pair(c, rnd.choice(OPENERS).format(p=rnd.choice(PRODUCTS)[0]), BOT_REPLIES[1].format(p="sản phẩm"), at)

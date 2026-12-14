@@ -1,0 +1,154 @@
+import { getKey, ShopApiError } from "./shopApi";
+
+const API_BASE = import.meta.env.VITE_API_URL || "";
+
+export const CHANNEL_LABEL: Record<string, string> = {
+  messenger: "Messenger",
+  instagram: "Instagram",
+  zalo_oa: "Zalo OA",
+  threads: "Threads",
+  tiktok_shop: "TikTok Shop",
+  shopee: "Shopee",
+  lazada: "Lazada",
+  unknown: "Khác",
+};
+export const channelLabel = (c: string): string => CHANNEL_LABEL[c] ?? c;
+
+export const CHANNEL_COLOR: Record<string, string> = {
+  messenger: "#2563eb",
+  instagram: "#db2777",
+  zalo_oa: "#0891b2",
+  threads: "#475569",
+  tiktok_shop: "#111827",
+  shopee: "#ea580c",
+  lazada: "#7c3aed",
+};
+export const channelColor = (c: string): string => CHANNEL_COLOR[c] ?? "#64748b";
+
+export const PAYMENT_LABEL: Record<string, string> = { paid: "Đã thanh toán", unpaid: "Chưa thanh toán", cod: "COD chờ thu", partial: "Thanh toán một phần", refunded: "Đã hoàn tiền" };
+export const METHOD_LABEL: Record<string, string> = { vietqr: "VietQR", bank_transfer: "Chuyển khoản", cod: "COD", cash: "Tiền mặt", momo: "MoMo", zalopay: "ZaloPay", card: "Thẻ", marketplace: "Sàn TMĐT", unknown: "Chưa rõ" };
+export const SHIPPING_LABEL: Record<string, string> = { pending: "Chờ xử lý", packed: "Đã đóng gói", in_transit: "Đang giao", delivered: "Đã giao", returned: "Hoàn hàng", failed: "Giao thất bại", unknown: "Chưa rõ" };
+export const SEGMENT_LABEL: Record<string, string> = { new: "Mới", returning: "Quay lại", vip: "VIP", unpaid: "Chưa thanh toán", inactive: "Lâu không mua", lead: "Tiềm năng" };
+
+export type Delta = number | null;
+export type Kpis = {
+  revenue: number;
+  orders: number;
+  avg_order_value: number;
+  canceled_orders: number;
+  conversations: number;
+  converted: number;
+  conversion_rate: number;
+  new_customers: number;
+  returning_customers: number;
+  new_revenue: number;
+  returning_revenue: number;
+  repeat_rate: number;
+  new_contacts: number;
+  delta_pct: Record<string, Delta>;
+};
+export type SeriesPoint = { bucket: string; revenue: number; orders: number; by_channel: Record<string, { revenue: number; orders: number }> };
+export type ChannelRow = { channel: string; revenue: number; orders: number; avg_order_value: number; revenue_share_pct: number; conversations: number; converted: number; conversion_rate: number };
+export type RespStat = { n: number; median_seconds: number | null; avg_seconds: number | null };
+export type Dashboard = {
+  schema_version: number;
+  mode: "mock" | "live";
+  is_empty: boolean;
+  range: { from: string; to: string; days: number; granularity: Granularity };
+  kpis: Kpis;
+  series: SeriesPoint[];
+  by_channel: ChannelRow[];
+  conversion: { conversations: number; converted: number; conversion_rate: number };
+  top_products: { name: string; qty: number; revenue: number; orders: number }[];
+  customers: { new_customers: number; returning_customers: number; new_revenue: number; returning_revenue: number; repeat_rate: number };
+  receivables: { unpaid_orders: number; unpaid_amount: number; cod_orders: number; cod_amount: number; total_outstanding: number; unknown_payment_orders: number };
+  payments: { vietqr_received_amount: number; vietqr_received_count: number; total_received_amount: number; total_received_count: number; by_method: { method: string; amount: number; count: number }[] };
+  shipping: { counts: Record<string, number>; total: number; inferred: number };
+  bot: { customer_messages: number; bot_replies: number; human_replies: number; auto_rate: number; needs_human_now: number; response_time: { bot: RespStat; human: RespStat } };
+  quota: { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean; plan: string };
+  quota_history: { period: string; ai_replies: number }[];
+  followups: { open: number; due: number };
+};
+export type Granularity = "day" | "week" | "month";
+
+export type CustomerRow = {
+  id: number;
+  display_name: string;
+  phone: string;
+  channels: string[];
+  tags: string[];
+  segments: string[];
+  orders: number;
+  canceled_orders: number;
+  ltv: number;
+  avg_order_value: number;
+  collected: number;
+  outstanding: number;
+  first_seen_at: string | null;
+  last_activity_at: string | null;
+  last_order_at: string | null;
+  open_reminders: number;
+  due_reminders: number;
+  next_reminder_at: string | null;
+};
+export type CustomerList = { total: number; segment_counts: Record<string, number>; customers: CustomerRow[]; thresholds: { vip_min: number; inactive_days: number } };
+export type OrderBrief = {
+  id: number;
+  created_at: string;
+  status: string;
+  total: number;
+  channel: string;
+  items: { name: string; qty: number; unit_price: number | null }[];
+  payment_status: string | null;
+  payment_method: string | null;
+  paid_amount: number;
+  shipping_status: string | null;
+  carrier: string | null;
+  tracking_code: string | null;
+};
+export type Note = { id: number; text: string; created_at: string };
+export type Reminder = { id: number; customer_id: number; text: string; due_at: string; done_at: string | null; overdue: boolean; customer_name?: string };
+export type CustomerDetail = CustomerRow & {
+  identities: { id: number; kind: string; channel: string | null; value: string }[];
+  notes: Note[];
+  reminders: Reminder[];
+  recent_orders: OrderBrief[];
+  merged_from: number[];
+};
+export type TimelineEvent = { type: "message" | "order" | "payment" | "shipment" | "note" | "reminder"; at: string; title: string; detail: string; [k: string]: unknown };
+
+export function vndShort(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  const a = Math.abs(n);
+  const f = (x: number, u: string) => `${(Math.round(x * 10) / 10).toLocaleString("vi-VN")} ${u}`;
+  if (a >= 1e9) return f(n / 1e9, "tỷ");
+  if (a >= 1e6) return f(n / 1e6, "tr");
+  if (a >= 1e4) return f(n / 1e3, "k");
+  return `${Math.round(n).toLocaleString("vi-VN")}đ`;
+}
+
+export function fmtDuration(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined) return "—";
+  if (sec < 60) return `${Math.round(sec)} giây`;
+  if (sec < 3600) return `${Math.round(sec / 60)} phút`;
+  return `${(Math.round((sec / 3600) * 10) / 10).toLocaleString("vi-VN")} giờ`;
+}
+
+export const vnToday = (): string => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+export const vnDaysAgo = (n: number): string => new Date(Date.now() + 7 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
+
+export const fmtDay = (iso: string, gran: Granularity = "day"): string => {
+  const [y, m, d] = iso.split("-");
+  return gran === "month" ? `${m}/${y}` : `${d}/${m}`;
+};
+
+export async function downloadCsv(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/shop${path}`, { headers: { Authorization: `Bearer ${getKey()}` } });
+  if (!res.ok) throw new ShopApiError(res.status, "Không tải được file CSV");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

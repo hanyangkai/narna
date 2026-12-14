@@ -6,6 +6,8 @@ import AdsTab from "./AdsTab";
 import AssistantTab from "./AssistantTab";
 import BillingTab from "./BillingTab";
 import ContentTab from "./ContentTab";
+import CustomersTab from "./CustomersTab";
+import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
 import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
@@ -15,6 +17,8 @@ import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 const TABS: [string, string, string][] = [
   ["assistant", "Trợ lý NaNa", "💬"],
   ["overview", "Tổng quan", "📊"],
+  ["business", "Tổng quan kinh doanh", "📈"],
+  ["customers", "Khách hàng", "👥"],
   ["content", "Page & Nội dung", "📣"],
   ["orders", "Đơn hàng", "🧾"],
   ["ads", "Quảng cáo FB", "🎯"],
@@ -209,6 +213,8 @@ export default function ShopApp() {
             <>
               {tab === "assistant" && <AssistantTab shop={current} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
+              {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} />}
+              {tab === "customers" && <CustomersTab shop={current} />}
               {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
               {tab === "orders" && <OrdersTab shop={current} />}
               {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} />}
