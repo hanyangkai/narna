@@ -13,11 +13,13 @@ import KnowledgeTab from "./KnowledgeTab";
 import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
+import SkillsTab from "./SkillsTab";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TABS: [string, string, string][] = [
   ["assistant", "Trợ lý Nana", "💬"],
+  ["skills", "Kỹ năng", "✨"],
   ["overview", "Tổng quan", "📊"],
   ["business", "Tổng quan kinh doanh", "📈"],
   ["customers", "Khách hàng", "👥"],
@@ -216,6 +218,7 @@ export default function ShopApp() {
           {current && ov && (
             <>
               {tab === "assistant" && <AssistantTab shop={current} />}
+              {tab === "skills" && <SkillsTab shop={current} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
               {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} />}
               {tab === "customers" && <CustomersTab shop={current} />}

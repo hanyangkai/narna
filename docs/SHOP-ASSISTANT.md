@@ -32,6 +32,7 @@ web/backend/app/shop/
   presets/             Huyền Cơ (primary pilot) + BEBE STORE (secondary demo)
   seed.py              idempotent seeding CLI
   shipping/            GHN / GHTK waybills, address normalization, tracking — see [SHIPPING.md](SHIPPING.md)
+  skills/              Nana agent skills (sales + customer care): triggers, steps, tools, Vietnamese templates
 web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop), incl. ChannelsTab (connection cards)
 web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
