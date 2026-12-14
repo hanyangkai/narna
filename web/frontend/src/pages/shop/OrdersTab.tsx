@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, downloadOrdersCsv, fmtTime, vnd, type ShopSummary } from "./shopApi";
+import OrderShipping, { useShipments } from "./shipping/OrderShipping";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 type Order = {
@@ -30,6 +31,8 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
     () => api<{ orders: Order[] }>(`/shops/${shop.id}/orders${filter ? `?status=${filter}` : ""}`),
     [shop.id, filter],
   );
+
+  const shipments = useShipments(shop.id);
 
   const setStatus = async (id: number, status: string) => {
     try {
@@ -73,6 +76,7 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                 <th>Tổng</th>
                 <th>Thời gian</th>
                 <th>Trạng thái</th>
+                <th>Vận chuyển</th>
               </tr>
             </thead>
             <tbody>
@@ -103,6 +107,17 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    <OrderShipping
+                      shop={shop}
+                      order={o}
+                      shipment={shipments.byOrder.get(o.id)}
+                      onChanged={() => {
+                        shipments.reload();
+                        orders.reload();
+                      }}
+                    />
                   </td>
                 </tr>
               ))}

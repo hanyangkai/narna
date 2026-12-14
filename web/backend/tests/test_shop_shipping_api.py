@@ -3,7 +3,6 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from conftest import fb_post, msg_event
 from shipping_helpers import (  # noqa: F401
     ADDRESS, ADDRESS_PREFIXED, PAGE, connect_ghn, connect_ghtk, get_mock, make_order, reset_shipping, webhook,
 )
