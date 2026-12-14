@@ -66,7 +66,25 @@ struct ChatView: View {
             }
             .navigationTitle(viewModel.bot.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { chatToolbar }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button("Close") {
+                        viewModel.disconnect()
+                        dismiss()
+                    }
+                }
+                
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 8, height: 8)
+                        
+                        Text(viewModel.botStatus.capitalized)
+                            .font(.caption)
+                    }
+                }
+            }
             .alert("Error", isPresented: $viewModel.showError) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -74,28 +92,6 @@ struct ChatView: View {
             }
             .onAppear {
                 viewModel.loadMessages()
-            }
-        }
-    }
-    
-    // Declared as ToolbarContent so Xcode 16's SwiftUI does not see `.toolbar { … }` as ambiguous.
-    @ToolbarContentBuilder
-    private var chatToolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigationBarLeading) {
-            Button("Close") {
-                viewModel.disconnect()
-                dismiss()
-            }
-        }
-        
-        ToolbarItem(placement: .navigationBarTrailing) {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
-                
-                Text(viewModel.botStatus.capitalized)
-                    .font(.caption)
             }
         }
     }

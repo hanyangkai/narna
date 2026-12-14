@@ -15,18 +15,6 @@ struct PairingView: View {
     @State private var isScanning = false
     @State private var scannedCode: String?
     
-    // Declared as ToolbarContent so Xcode 16's SwiftUI does not see `.toolbar { … }` as ambiguous.
-    @ToolbarContentBuilder
-    private var pairingToolbar: some ToolbarContent {
-        if let onBack {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button("Back") {
-                    onBack()
-                }
-            }
-        }
-    }
-    
     var body: some View {
         NavigationView {
             VStack(spacing: 30) {
@@ -106,7 +94,15 @@ struct PairingView: View {
             }
             .navigationTitle("Pairing")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { pairingToolbar }
+            .toolbar {
+                if let onBack {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Back") {
+                            onBack()
+                        }
+                    }
+                }
+            }
             .sheet(isPresented: $showScanner) {
                 QRScannerSheet(
                     isScanning: $isScanning,

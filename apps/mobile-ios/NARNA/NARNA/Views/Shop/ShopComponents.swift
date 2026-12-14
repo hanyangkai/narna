@@ -110,7 +110,7 @@ struct ShopCloseButton: ViewModifier {
 
     func body(content: Content) -> some View {
         content.toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
+            ToolbarItem(placement: .navigation) {
                 Button {
                     close()
                 } label: {
