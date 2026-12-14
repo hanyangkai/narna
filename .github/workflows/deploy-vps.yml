@@ -32,10 +32,22 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Setup SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
+          set -euo pipefail
           mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          # Secrets UI often stores keys with literal \n; normalize before OpenSSH loads them.
+          printf '%s\n' "$VPS_SSH_KEY" | sed 's/\r$//' | sed 's/\\n/\n/g' > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key >/tmp/deploy_key.pub 2>/tmp/deploy_key.err; then
+            echo "::error::VPS_SSH_KEY is not a valid OpenSSH private key (see docs/SECRETS.md)"
+            cat /tmp/deploy_key.err >&2 || true
+            exit 1
+          fi
+          echo "Deploy key fingerprint: $(ssh-keygen -lf /tmp/deploy_key.pub | awk '{print $2}')"
+          echo "Authorize this public key on the VPS if SSH fails:"
+          cat /tmp/deploy_key.pub
 
       - name: Pack, sync, patch env, rebuild, smoke
         env:
@@ -62,20 +74,31 @@ jobs:
           H="${{ secrets.VPS_HOST }}"
           U="${{ secrets.VPS_SSH_USER }}"
           if [[ "$H" == *"@"* ]]; then TARGET="$H"; else TARGET="${U:-root}@$H"; fi
-          ssh-keyscan -H "${H##*@}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          HOST_ONLY="${H##*@}"
+          ssh-keyscan -H "$HOST_ONLY" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSH=(ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
+          SCP=(scp -i ~/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new)
+
+          if ! "${SSH[@]}" -o ConnectTimeout=15 "$TARGET" 'echo ssh-ok'; then
+            echo "::error::SSH to ${TARGET} failed (Permission denied / unreachable). See docs/SECRETS.md"
+            echo "On a host that can already SSH to the VPS, authorize the public key from Setup SSH:"
+            echo "  ssh root@${HOST_ONLY} 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' < deploy_key.pub"
+            echo "Required GitHub secrets: VPS_HOST=46.62.163.209, VPS_SSH_KEY=<matching private key>, VPS_SSH_USER=root"
+            exit 255
+          fi
 
           tar -czf /tmp/narna-prod-sync.tar.gz \
             --exclude=.git --exclude=node_modules --exclude=.deploy-secrets \
             --exclude='**/__pycache__' --exclude=.pytest_cache --exclude=web/frontend/dist --exclude=.uap \
             .
-          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
+          "${SCP[@]}" \
             /tmp/narna-prod-sync.tar.gz scripts/patch_vps_agent_env.py \
             "$TARGET:/tmp/"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$TARGET" \
+          "${SSH[@]}" "$TARGET" \
             'cd /opt/narna && tar -xzf /tmp/narna-prod-sync.tar.gz && rm -f /tmp/narna-prod-sync.tar.gz'
 
           # Patch env from Actions secrets (empty vars are no-ops)
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
+          "${SSH[@]}" "$TARGET" \
             "OPENROUTER_API_KEY='$OPENROUTER_API_KEY' \
              TELEGRAM_BOT_TOKEN='$TELEGRAM_BOT_TOKEN' \
              DISCORD_BOT_TOKEN='$DISCORD_BOT_TOKEN' \
@@ -96,11 +119,11 @@ jobs:
              UAP_RESEND_FROM='$UAP_RESEND_FROM' \
              python3 /tmp/patch_vps_agent_env.py"
 
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
+          "${SSH[@]}" "$TARGET" \
             'cd /opt/narna/web/deploy/selfhost && docker compose -f docker-compose.vps.yml up -d --build api web'
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
+          "${SSH[@]}" "$TARGET" \
             'for i in $(seq 1 40); do st=$(docker inspect -f "{{.State.Health.Status}}" selfhost-api-1 2>/dev/null || echo starting); echo health=$st; [ "$st" = healthy ] && exit 0; sleep 3; done; exit 1'
-          ssh -i ~/.ssh/deploy_key "$TARGET" 'python3 - <<"PY"
+          "${SSH[@]}" "$TARGET" 'python3 - <<"PY"
           import json, urllib.request
           body=json.dumps({"message":"gha smoke"}).encode()
           req=urllib.request.Request(

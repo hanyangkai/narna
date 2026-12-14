@@ -11,11 +11,40 @@ NARNA does **not** require a company OpenRouter key. Users bring their own LLM k
 
 ## GitHub Actions — deploy only
 
-| Secret | Purpose |
-|--------|---------|
-| `VPS_HOST` | `46.62.163.209` |
-| `VPS_SSH_KEY` | Private key (`hetzner_963x_nopass`) |
-| `VPS_SSH_USER` | `root` (optional) |
+| Secret | Required value |
+|--------|----------------|
+| `VPS_HOST` | `46.62.163.209` (host only, or `root@46.62.163.209`) |
+| `VPS_SSH_KEY` | Full OpenSSH **private** key PEM/OpenSSH text (the `hetzner_963x_nopass` key, including `BEGIN`/`END` lines). Must match a public key in `/root/.ssh/authorized_keys` on the VPS. |
+| `VPS_SSH_USER` | `root` (optional if `VPS_HOST` already includes `user@`) |
+
+These three are the only secrets required for deploy SSH. Channel/email secrets are optional (empty = no-op patch).
+
+### Fix “Permission denied (publickey)”
+
+1. On a machine that already has VPS access, authorize the GitHub Actions deploy public key:
+
+```bash
+# From the machine that can SSH today (replace KEY.pub with your deploy public key file):
+ssh root@46.62.163.209 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys' < /path/to/deploy_key.pub
+```
+
+Or one-liner if you have the public key string:
+
+```bash
+PUB='ssh-ed25519 AAAA… github-actions-deploy@narna'
+ssh root@46.62.163.209 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && grep -qxF '$PUB' ~/.ssh/authorized_keys || echo '$PUB' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+2. Set / refresh GitHub Actions secrets (repo → Settings → Secrets and variables → Actions):
+
+```bash
+# Private key file must be the pair of the public key you just authorized:
+gh secret set VPS_HOST --body '46.62.163.209'
+gh secret set VPS_SSH_USER --body 'root'
+gh secret set VPS_SSH_KEY < /path/to/deploy_key   # private key file
+```
+
+3. Re-run **Deploy VPS Ask Agent** (`workflow_dispatch` or push to `main` under watched paths). The Setup SSH step prints the public key + fingerprint used by Actions — that exact line must appear in `authorized_keys`.
 
 **P0 checklist:** [`docs/P0-NEEDS.md`](./P0-NEEDS.md) — Telegram token + crypto wallet confirm.
 
