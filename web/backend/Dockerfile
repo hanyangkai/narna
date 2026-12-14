@@ -4,8 +4,10 @@ ARG INSTALL_BROWSER=0
 COPY web/backend/requirements.txt /app/web/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/web/backend/requirements.txt \
     && pip install --no-cache-dir PyYAML jsonschema cryptography \
-    && if [ "$INSTALL_BROWSER" = "1" ]; then pip install --no-cache-dir playwright \
-    && playwright install chromium --with-deps; fi
+    && if [ "$INSTALL_BROWSER" = "1" ]; then \
+         apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/* \
+         && pip install --no-cache-dir playwright \
+         && playwright install chromium --with-deps; fi
 COPY src/uap /app/src/uap
 COPY src/narna /app/src/narna
 COPY specs/schemas /app/specs/schemas
