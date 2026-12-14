@@ -3,7 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { BRAND } from "../brand";
 
 const links = [
-  { to: "/facebook-shop", label: "Facebook Shop", highlight: true },
+  { to: "/business", label: "For online shops", highlight: true },
+  { to: "/facebook-shop", label: "Facebook Shop" },
   { to: "/how-it-works", label: "How it works" },
   { to: "/download", label: "Download" },
   { to: "/pricing", label: "Pricing" },

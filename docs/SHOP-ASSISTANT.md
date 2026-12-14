@@ -49,6 +49,15 @@ static `facebook-shop/index.html` and `en/facebook-shop/index.html` with per-lan
 **Content rule:** only list features whose registry status is `available` (plus the Telegram add-on). When a planned service ships
 (or plan limits in `plans.py` change), update `content.ts`; never announce a service before it is live.
 
+## Multichannel page (`/business`, `/en/business`)
+
+Positioning page for shops that sell on several platforms: `web/frontend/src/pages/business/` (`content.ts` = copy and the
+per-channel status, `seo.ts` = head tags; prerendered by the same Vite plugin as `/facebook-shop`). It reuses the `.fbs` styles.
+
+**Status rule:** a channel is `live` only when real shops can connect it in production today; everything built but still
+waiting on platform approval (App Review, partner registration, IM/CS scopes) is `early`. Move a channel to `live` in
+`content.ts` when that changes, and never list a capability the channel docs mark as not possible (e.g. Shopee buyer chat).
+
 ## Facebook Services Registry
 
 `services/facebook/registry.py` holds one `FacebookService` per Facebook product, each with a `ServiceSpec`

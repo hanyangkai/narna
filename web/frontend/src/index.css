@@ -4106,3 +4106,91 @@ table.data-table th {
 .land-fbs-strip-go {
   text-decoration: underline;
 }
+
+/* Multichannel business landing (/business, /en/business) — builds on the .fbs styles */
+.biz-board {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem 0 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.biz-board-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.25rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.biz-board-channel {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.biz-board-text {
+  font-size: 0.92rem;
+  color: var(--text);
+}
+.biz-board-state {
+  justify-self: start;
+}
+.biz-channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.biz-channel-head h3 {
+  margin: 0;
+}
+.biz-status {
+  flex: none;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+}
+.biz-status-live {
+  background: #e7f6ec;
+  border-color: #9fd8b1;
+  color: #156b33;
+}
+.biz-status-early {
+  background: var(--surface-2);
+  color: var(--navy);
+}
+.biz-does {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+.biz-limit {
+  margin: 0.6rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-style: italic;
+}
+.biz-early {
+  margin-top: 1.5rem;
+}
+.biz-early .btn {
+  margin-top: 0.5rem;
+}
+@media (min-width: 720px) {
+  .biz-channels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1080px) {
+  .biz-channels {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
