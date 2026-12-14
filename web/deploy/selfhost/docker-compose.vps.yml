@@ -12,7 +12,7 @@ services:
     environment:
       UAP_DATABASE_URL: postgresql+psycopg2://uap:${POSTGRES_PASSWORD}@postgres:5432/uap_cloud
       UAP_REDIS_URL: redis://redis:6379/0
-      UAP_CLOUD_CORS_ORIGIN: ${UAP_CLOUD_CORS_ORIGIN:-https://narna.org}
+      UAP_CLOUD_CORS_ORIGIN: ${UAP_CLOUD_CORS_ORIGIN:-https://narna.org,https://app.narna.org,https://shop.narna.org}
       UAP_TENANT_ROOT: /data/tenants
       UAP_ADQA_REQUIRE_AUTH: ${UAP_ADQA_REQUIRE_AUTH:-1}
       UAP_RATE_LIMIT_PER_MIN: ${UAP_RATE_LIMIT_PER_MIN:-120}
@@ -75,7 +75,7 @@ services:
       NANA_SHOP_MODE: ${NANA_SHOP_MODE:-mock}
       NANA_SHOP_SECRET_KEY: ${NANA_SHOP_SECRET_KEY:-}
       NANA_SHOP_ADMIN_TOKEN: ${NANA_SHOP_ADMIN_TOKEN:-}
-      NANA_SHOP_PUBLIC_URL: ${NANA_SHOP_PUBLIC_URL:-https://shop.narna.org}
+      NANA_SHOP_PUBLIC_URL: ${NANA_SHOP_PUBLIC_URL:-https://app.narna.org}
       NANA_SHOP_HANDOFF_PAUSE_HOURS: ${NANA_SHOP_HANDOFF_PAUSE_HOURS:-6}
       NANA_FB_APP_SECRET: ${NANA_FB_APP_SECRET:-}
       NANA_FB_VERIFY_TOKEN: ${NANA_FB_VERIFY_TOKEN:-}

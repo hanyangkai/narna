@@ -89,7 +89,7 @@ def main() -> None:
 
     demo = _req("POST", f"/v1/shop/shops/{shop_id}/crm/demo-data?reset=true")
     print("demo seed:", {k: demo.get(k) for k in ("seeded", "reason", "orders", "customers", "conversations")})
-    print("OK — login at https://narna.org/shop with email", me.get("email"))
+    print("OK — login at https://app.narna.org/ with email", me.get("email"))
 
 
 if __name__ == "__main__":
