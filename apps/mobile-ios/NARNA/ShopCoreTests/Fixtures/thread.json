@@ -7,6 +7,7 @@
     "id": 1,
     "last_message_at": "2026-01-01T00:00:00+00:00",
     "paused_until": "2026-01-01T00:00:00+00:00",
+    "platform": "facebook",
     "psid": "cus-human",
     "status": "needs_human"
   },
