@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..models import Shop, ShopChannelAccount, ShopChannelPost, ShopConversation, ShopPage
+from ..models import Shop, ShopChannelPost, ShopConversation
 from . import fixtures, registry
 from .base import ChannelAccountRef, ChannelAdapter, ChannelError, PublishRequest
 from .store import ChannelStoreError, load_meta, posts_in_last_day
@@ -19,13 +19,10 @@ def ref_for_conversation(db: Session, shop: Shop, conv: ShopConversation) -> Cha
     if adapter is None:
         return None
     refs = adapter.accounts(db, shop.id)
-    if adapter.key in ("facebook", "instagram") and conv.page_pk:
-        page = db.get(ShopPage, conv.page_pk)
-        if page is None:
+    if adapter.key in ("facebook", "instagram"):
+        if not conv.page_pk:
             return None
-        if adapter.key == "facebook":
-            return next((r for r in refs if r.page is not None and r.page.id == page.id), None)
-        return next((r for r in refs if r.page is not None and r.page.id == page.id), None)
+        return next((r for r in refs if r.page is not None and r.page.id == conv.page_pk), None)
     return refs[0] if refs else None
 
 

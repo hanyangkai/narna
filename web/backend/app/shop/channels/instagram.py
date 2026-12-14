@@ -24,7 +24,7 @@ from ..http import Transport, urllib_transport
 from ..models import ShopChannelAccount, ShopMessage, ShopPage
 from .base import (
     ChannelAccountRef, ChannelAdapter, ChannelCapabilities, ChannelError, EnvVar, InboundEvent, PublishRequest,
-    PublishResult, Unsupported, WebhookAuthError, first_chunk, split_utf8,
+    PublishResult, Unsupported, first_chunk, split_utf8,
 )
 from .facebook import check_meta_signature, meta_challenge
 from .registry import register
