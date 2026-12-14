@@ -1,0 +1,262 @@
+"""SQLAlchemy models for the multi-tenant shop assistant (all tables prefixed `shop_`)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..database import Base
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _dt() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class Shop(Base):
+    __tablename__ = "shops"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    preset: Mapped[str] = mapped_column(String(32), default="custom")
+    plan: Mapped[str] = mapped_column(String(16), default="free")
+    plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopPage(Base):
+    __tablename__ = "shop_pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    page_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    category: Mapped[str] = mapped_column(String(128), default="")
+    token_enc: Mapped[str] = mapped_column(Text, default="")
+    token_last4: Mapped[str] = mapped_column(String(8), default="")
+    # awaiting_token | connected | disabled
+    status: Mapped[str] = mapped_column(String(24), default="awaiting_token")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopKnowledge(Base):
+    __tablename__ = "shop_knowledge"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), unique=True, index=True)
+    data_json: Mapped[str] = mapped_column(Text, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ShopConversation(Base):
+    __tablename__ = "shop_conversations"
+    __table_args__ = (UniqueConstraint("shop_id", "page_pk", "psid", name="uq_shop_conv"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    page_pk: Mapped[int | None] = mapped_column(ForeignKey("shop_pages.id"), nullable=True)
+    psid: Mapped[str] = mapped_column(String(128), index=True)
+    channel: Mapped[str] = mapped_column(String(16), default="messenger")  # messenger|playground
+    customer_name: Mapped[str] = mapped_column(String(255), default="")
+    # open | needs_human | closed
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    bot_paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    handoff_reason: Mapped[str] = mapped_column(String(128), default="")
+    order_draft_json: Mapped[str] = mapped_column(Text, default="{}")
+    active_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_customer_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_message_at: Mapped[datetime] = _dt()
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopMessage(Base):
+    __tablename__ = "shop_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("shop_conversations.id"), index=True)
+    role: Mapped[str] = mapped_column(String(12))  # customer | bot | owner
+    text: Mapped[str] = mapped_column(Text, default="")
+    mid: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    meta_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopOrder(Base):
+    __tablename__ = "shop_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("shop_conversations.id"), nullable=True)
+    customer_name: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    address: Mapped[str] = mapped_column(Text, default="")
+    items_json: Mapped[str] = mapped_column(Text, default="[]")
+    total_amount: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    # new | confirmed | shipping | completed | canceled
+    status: Mapped[str] = mapped_column(String(16), default="new", index=True)
+    source: Mapped[str] = mapped_column(String(16), default="messenger")
+    created_at: Mapped[datetime] = _dt()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ShopUsageMonthly(Base):
+    __tablename__ = "shop_usage_monthly"
+    __table_args__ = (UniqueConstraint("shop_id", "period", name="uq_shop_usage"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    period: Mapped[str] = mapped_column(String(7))  # YYYY-MM (UTC)
+    ai_replies: Mapped[int] = mapped_column(Integer, default=0)
+    warned_80: Mapped[bool] = mapped_column(Boolean, default=False)
+    exhausted_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ShopAddon(Base):
+    __tablename__ = "shop_addons"
+    __table_args__ = (UniqueConstraint("shop_id", "addon_key", name="uq_shop_addon"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    addon_key: Mapped[str] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    config_enc: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ShopPost(Base):
+    __tablename__ = "shop_posts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    page_pk: Mapped[int | None] = mapped_column(ForeignKey("shop_pages.id"), nullable=True)
+    message: Mapped[str] = mapped_column(Text, default="")
+    # draft | scheduled | published | failed
+    status: Mapped[str] = mapped_column(String(12), default="draft", index=True)
+    scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fb_post_id: Mapped[str] = mapped_column(String(128), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopComment(Base):
+    __tablename__ = "shop_comments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    page_pk: Mapped[int | None] = mapped_column(ForeignKey("shop_pages.id"), nullable=True)
+    comment_id: Mapped[str] = mapped_column(String(128), unique=True)
+    post_id: Mapped[str] = mapped_column(String(128), default="")
+    from_id: Mapped[str] = mapped_column(String(128), default="")
+    from_name: Mapped[str] = mapped_column(String(255), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    # replied | ignored | skipped_spam | skipped_quota | needs_human | error
+    status: Mapped[str] = mapped_column(String(16), default="ignored", index=True)
+    reply_text: Mapped[str] = mapped_column(Text, default="")
+    dm_text: Mapped[str] = mapped_column(Text, default="")
+    dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopAdAccount(Base):
+    __tablename__ = "shop_ad_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), unique=True, index=True)
+    ad_account_id: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(255), default="")
+    currency: Mapped[str] = mapped_column(String(8), default="VND")
+    token_enc: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="connected")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopAdDraft(Base):
+    __tablename__ = "shop_ad_drafts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    objective: Mapped[str] = mapped_column(String(48), default="OUTCOME_ENGAGEMENT")
+    daily_budget: Mapped[int] = mapped_column(Integer, default=0)
+    targeting_json: Mapped[str] = mapped_column(Text, default="{}")
+    copy_json: Mapped[str] = mapped_column(Text, default="{}")
+    # Always PAUSED. There is no code path in this module that activates ads.
+    status: Mapped[str] = mapped_column(String(12), default="PAUSED")
+    fb_campaign_id: Mapped[str] = mapped_column(String(64), default="")
+    fb_adset_id: Mapped[str] = mapped_column(String(64), default="")
+    fb_ad_id: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopInvoice(Base):
+    __tablename__ = "shop_invoices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    ref_code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    plan: Mapped[str] = mapped_column(String(16))
+    amount: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending|paid|expired
+    provider: Mapped[str] = mapped_column(String(16), default="")
+    txn_id: Mapped[str] = mapped_column(String(128), default="")
+    created_at: Mapped[datetime] = _dt()
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ShopPaymentEvent(Base):
+    """One row per distinct bank transaction seen on a payment webhook (idempotency ledger)."""
+
+    __tablename__ = "shop_payment_events"
+    __table_args__ = (UniqueConstraint("provider", "txn_id", name="uq_shop_payment_txn"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    txn_id: Mapped[str] = mapped_column(String(128))
+    amount: Mapped[int] = mapped_column(Integer, default=0)
+    ref_code: Mapped[str] = mapped_column(String(24), default="")
+    result: Mapped[str] = mapped_column(String(24), default="")
+    invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    raw_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopOwnerChat(Base):
+    __tablename__ = "shop_owner_chat"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    role: Mapped[str] = mapped_column(String(12))  # owner | nana
+    text: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopDeletionRequest(Base):
+    __tablename__ = "shop_deletion_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    confirmation_code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    fb_user_id: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(16), default="completed")
+    deleted_conversations: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = _dt()

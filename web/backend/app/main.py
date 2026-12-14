@@ -67,6 +67,7 @@ from .invoice_utils import (
 from .database import get_db, init_db
 from .metrics import METRICS
 from .mcp_http import router as mcp_router
+from .shop.router import install_shop
 from .plan_features import feature_enabled, plan_features_payload, require_feature
 from .quota import bump_adqa_usage, bump_agent_turns, enforce_plan_limit
 from .tenants import tenant_id_for_org, tenant_workspace
@@ -150,10 +151,12 @@ configure_logging()
 
 app = FastAPI(title="NARNA Cloud API", version="0.2.0")
 app.include_router(mcp_router)
+install_shop(app)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*")],
+    # comma-separated, e.g. "https://narna.org,https://shop.narna.org"
+    allow_origins=[o.strip() for o in os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*").split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

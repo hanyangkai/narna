@@ -1,0 +1,115 @@
+const API_BASE = import.meta.env.VITE_API_URL || "";
+
+export const KEY_STORAGE = "uap_api_key";
+export const SHOP_STORAGE = "nana_shop_id";
+
+export class ShopApiError extends Error {
+  status: number;
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function getKey(): string {
+  return localStorage.getItem(KEY_STORAGE) || "";
+}
+
+export async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${getKey()}` };
+  let body = init.body;
+  if (init.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(init.json);
+  }
+  const res = await fetch(`${API_BASE}/v1/shop${path}`, { ...init, headers: { ...headers, ...(init.headers as object) }, body });
+  if (!res.ok) {
+    let detail = res.statusText;
+    let code: string | undefined;
+    try {
+      const j = await res.json();
+      detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
+      code = j.code;
+    } catch {
+      /* non-JSON error */
+    }
+    throw new ShopApiError(res.status, detail, code);
+  }
+  const ct = res.headers.get("content-type") || "";
+  return (ct.includes("json") ? res.json() : res.text()) as Promise<T>;
+}
+
+export async function downloadOrdersCsv(shopId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/shop/shops/${shopId}/orders.csv`, {
+    headers: { Authorization: `Bearer ${getKey()}` },
+  });
+  if (!res.ok) throw new ShopApiError(res.status, "Không tải được file CSV");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `don-hang-${shopId}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export type ShopSummary = {
+  id: number;
+  name: string;
+  preset: string;
+  plan: string;
+  effective_plan: string;
+  plan_name: string;
+  plan_expires_at: string | null;
+};
+
+export type Quota = { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean };
+
+export type PageInfo = { id: number; page_id: string; name: string; status: string; token_last4: string };
+
+export type Overview = {
+  shop: ShopSummary;
+  plan: { key: string; name: string; price_vnd: number; max_pages: number; monthly_replies: number; features: { ads: boolean; addons: boolean } };
+  quota: Quota;
+  today_orders: number;
+  new_orders: number;
+  needs_human: number;
+  pages: PageInfo[];
+  ad_account: { ad_account_id: string; name: string; currency: string; status: string } | null;
+  mode: "mock" | "live";
+};
+
+export type Product = { name: string; price: number | null; old_price: number | null; unit: string; note: string; aliases: string[]; combos: { label: string; price: number }[]; stock: number | boolean | null };
+
+export type Knowledge = {
+  shop_name: string;
+  business_type: "retail" | "service";
+  description: string;
+  website: string;
+  address: string;
+  hotline: string;
+  opening_hours: string;
+  shipping_policy: string;
+  payment_policy: string;
+  return_policy: string;
+  buyback_policy: string;
+  consignment_policy: string;
+  tone: string;
+  greeting: string;
+  products: Product[];
+  promos: string[];
+  faq: { q: string; a: string }[];
+  [k: string]: unknown;
+};
+
+export type Preset = { key: string; title: string; subtitle: string; page_id: string; page_url: string; primary: boolean };
+
+export const vnd = (n: number | null | undefined): string =>
+  n === null || n === undefined ? "—" : `${Math.round(n).toLocaleString("vi-VN")}đ`;
+
+export const fmtTime = (iso: string | null | undefined): string => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleString("vi-VN", { hour12: false, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};

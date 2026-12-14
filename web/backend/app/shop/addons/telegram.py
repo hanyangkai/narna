@@ -1,0 +1,62 @@
+"""Telegram instant alerts (optional add-on)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .. import config
+from ..http import Transport, urllib_transport
+from ..textutil import format_vnd
+from .base import Addon
+
+OUTBOX: list[dict[str, Any]] = []  # mock-mode delivery log (inspected by tests / dry runs)
+_transport: Transport | None = None
+
+
+def set_transport(t: Transport | None) -> None:
+    global _transport
+    _transport = t
+
+
+def format_alert(event: str, p: dict[str, Any]) -> str:
+    shop = p.get("shop_name", "Shop")
+    if event == "new_order":
+        items = ", ".join(f"{i['qty']}x {i['name']}" for i in p.get("items", [])) or "-"
+        total = f"\nTổng: {format_vnd(p['total_amount'])}" if p.get("total_amount") else ""
+        return (
+            f"🛒 [{shop}] ĐƠN MỚI #{p.get('order_id')}\nKhách: {p.get('customer_name') or '-'}\n"
+            f"SĐT: {p.get('phone') or '-'}\nĐịa chỉ: {p.get('address') or '(chưa có)'}\nSản phẩm: {items}{total}"
+        )
+    if event == "handoff":
+        return (
+            f"🙋 [{shop}] CẦN NGƯỜI TRẢ LỜI\nKhách: {p.get('customer_name') or p.get('psid')}\n"
+            f"Lý do: {p.get('reason')}\nTin nhắn: {p.get('text', '')[:300]}"
+        )
+    if event == "quota_warning":
+        return f"⚠️ [{shop}] Đã dùng {p.get('used')}/{p.get('limit')} tin nhắn AI tháng này (80%)."
+    if event == "quota_exhausted":
+        return f"⛔ [{shop}] Hết hạn mức tin nhắn AI ({p.get('limit')}). Bot đã dừng trả lời tự động — nâng cấp gói để tiếp tục."
+    return f"[{shop}] {event}"
+
+
+class TelegramAddon(Addon):
+    key = "telegram"
+    title = "Cảnh báo Telegram tức thì"
+    description = "Đẩy thông báo đơn mới và hội thoại cần người xử lý về Telegram của chủ shop."
+    plan_feature = None  # owner alerts are part of the core loop: every plan
+    config_fields = (
+        {"name": "bot_token", "label": "Bot token", "secret": True},
+        {"name": "chat_id", "label": "Chat ID", "secret": False},
+    )
+
+    def dispatch(self, cfg: dict[str, Any], event: str, payload: dict[str, Any]) -> dict[str, Any]:
+        text = format_alert(event, payload)
+        if not config.is_live():
+            OUTBOX.append({"chat_id": cfg["chat_id"], "event": event, "text": text})
+            return {"mode": "mock", "sent": True}
+        t = _transport or urllib_transport
+        out = t("POST", f"https://api.telegram.org/bot{cfg['bot_token']}/sendMessage",
+                {"chat_id": cfg["chat_id"], "text": text}, {})
+        if not out.get("ok", True):
+            raise RuntimeError(f"telegram rejected message: {out}")
+        return {"mode": "live", "sent": True}

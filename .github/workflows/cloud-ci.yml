@@ -5,16 +5,49 @@ on:
     paths:
       - "src/**"
       - "web/backend/**"
+      - "web/frontend/**"
       - "tests/**"
       - "pyproject.toml"
   pull_request:
     paths:
       - "src/**"
       - "web/backend/**"
+      - "web/frontend/**"
       - "tests/**"
       - "pyproject.toml"
 
 jobs:
+  shop-backend:
+    name: Shop assistant (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -e ".[dev,cloud]"
+          pip install -r web/backend/requirements.txt pytest
+      - name: Shop assistant end-to-end tests (mock mode, no network)
+        working-directory: web/backend
+        run: python -m pytest tests -q
+
+  shop-frontend:
+    name: Web build (typecheck + vite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/frontend/package-lock.json
+      - run: npm ci
+        working-directory: web/frontend
+      - run: npm run build
+        working-directory: web/frontend
+
   test:
     runs-on: ubuntu-latest
     steps:
