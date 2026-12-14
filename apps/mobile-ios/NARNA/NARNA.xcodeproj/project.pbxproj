@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000000001 /* NARNAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000002 /* NARNAApp.swift */; };
+		A100000000F1 /* NARNAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000002 /* NARNAApp.swift */; };
 		A10000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000004 /* ContentView.swift */; };
 		A10000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000006 /* Assets.xcassets */; };
 		A10000000007 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000008 /* PairingView.swift */; };
@@ -305,7 +305,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000003 /* ContentView.swift in Sources */,
-				A10000000001 /* NARNAApp.swift in Sources */,
+				A100000000F1 /* NARNAApp.swift in Sources */,
 				A1000000004C /* OnboardingView.swift in Sources */,
 				A10000000007 /* PairingView.swift in Sources */,
 				A10000000009 /* BotListView.swift in Sources */,
