@@ -67,6 +67,9 @@ def install_shop(app: FastAPI) -> None:
     async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
+    from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
+
+    install_marketplaces(app)
     install_channel_errors(app)
     channel_registry.ensure_loaded()
     app.include_router(router)

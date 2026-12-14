@@ -36,6 +36,8 @@ web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
 ```
 
+Marketplace connectors (Shopee, Lazada: orders, products, review replies, Lazada IM) live in `web/backend/app/shop/channels/` — see [docs/channels/](channels/PLUGGING-IN.md).
+
 ## Marketing page (`/facebook-shop`, `/en/facebook-shop`)
 
 Public bilingual landing page for shop owners: `web/frontend/src/pages/facebookShop/` (`content.ts` = copy, `seo.ts` = head tags).
