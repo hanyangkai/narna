@@ -109,6 +109,45 @@ BEBE STORE (secondary demo, Page `100069381623482`) follows the same steps with 
 opening hours, shipping/COD, payment, returns, buy-back and consignment rules in *Kiến thức Shop* — until then the bot hands those
 questions to a human.
 
+## iPhone app (Nana AI, `org.narna.mobile`)
+
+The existing Nana AI screens (Bots, Inbox, Routines, Voice, Settings, chat) are unchanged. The Shop area is **added**:
+a prominent *NaNa Shop* card on the Bots home list and on the welcome screen opens it full screen (it also works for owners
+who never pair a Desktop).
+
+| Shop screen | File (`apps/mobile-ios/NARNA/NARNA/Views/Shop/`) |
+|---|---|
+| Sign-in (create account / paste API key) and shop onboarding (Huyền Cơ preselected) | `ShopRootView.swift` |
+| Tabs: Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm | `ShopMainView.swift` |
+| Trợ lý NaNa (owner chat) | `ShopAssistantView.swift` |
+| Tổng quan (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
+| Inbox & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |
+| Đơn hàng (list + status) | `ShopOrdersView.swift` |
+| Page & bài đăng (connect, drafts, publish, schedule) | `ShopContentView.swift` |
+| Quảng cáo FB (read-only summary, PAUSED drafts only) | `ShopAdsView.swift` |
+| Kiến thức Shop | `ShopKnowledgeView.swift` |
+| Tiện ích (Telegram) | `ShopAddonsView.swift` |
+| Gói dịch vụ (VietQR + payment polling) | `ShopBillingView.swift` |
+
+Auth reuses the existing cloud API key (`POST /v1/auth/signup`, or paste a `uap_live_…` key); it is stored in the iOS Keychain
+and sent as `Authorization: Bearer`. The Shop talks to `https://api.narna.org` (override with the `shop_api_base_url` default);
+the older Desktop pairing URL used by the bot features is untouched. No backend change was needed.
+
+`apps/mobile-ios/NARNA/NARNA/ShopCore/` is Foundation-only (models, API client, session, view models) and is compiled both into the
+app and into a SwiftPM package (`apps/mobile-ios/NARNA/Package.swift`) so it can be unit-tested without a simulator:
+
+```bash
+cd apps/mobile-ios/NARNA && swift test      # 66 tests (Linux or macOS)
+```
+
+The JSON fixtures those tests decode are generated from the **real backend** by
+`web/backend/tests/test_shop_mobile_contract.py` (regenerate with `UPDATE_SHOP_FIXTURES=1`), so a backend response change fails
+CI until the Swift models follow. The `iOS CI` workflow also builds the full app for the iOS Simulator on macOS.
+
+App Store note: the *Gói dịch vụ* screen sells a subscription with VietQR bank transfer. Apple may require In-App Purchase for
+digital subscriptions (guideline 3.1.1); `ShopFeatureFlags.vietQRUpgradeEnabled = false` hides the in-app upgrade buttons for a
+store build while keeping the web upgrade available.
+
 ## Tests
 
 ```bash

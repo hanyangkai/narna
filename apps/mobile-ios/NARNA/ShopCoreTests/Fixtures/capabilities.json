@@ -1,0 +1,191 @@
+{
+  "mode": "mock",
+  "services": [
+    {
+      "connected": true,
+      "description": "Trợ lý AI trả lời tin nhắn Messenger, chốt đơn, chuyển nhân viên khi cần.",
+      "enabled": true,
+      "key": "messenger",
+      "mode": "mock",
+      "permissions": [
+        "pages_messaging",
+        "pages_manage_metadata",
+        "pages_show_list"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "available",
+      "title": "Messenger Inbox",
+      "webhook_fields": [
+        "messages",
+        "messaging_postbacks"
+      ]
+    },
+    {
+      "connected": true,
+      "description": "Tự trả lời công khai bình luận hỏi giá và gửi tin nhắn riêng (private reply) kèm thông tin.",
+      "enabled": true,
+      "key": "feed",
+      "mode": "mock",
+      "permissions": [
+        "pages_read_engagement",
+        "pages_manage_engagement",
+        "pages_messaging"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "available",
+      "title": "Bình luận → Tin nhắn riêng",
+      "webhook_fields": [
+        "feed"
+      ]
+    },
+    {
+      "connected": true,
+      "description": "Kết nối Page, soạn nháp, lên lịch và đăng bài lên Page.",
+      "enabled": true,
+      "key": "pages",
+      "mode": "mock",
+      "permissions": [
+        "pages_show_list",
+        "pages_manage_posts",
+        "pages_read_engagement"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "available",
+      "title": "Page & Bài đăng",
+      "webhook_fields": []
+    },
+    {
+      "connected": false,
+      "description": "Tóm tắt hiệu quả quảng cáo, gợi ý nội dung/đối tượng, tạo bản nháp chiến dịch ở trạng thái TẠM DỪNG.",
+      "enabled": false,
+      "key": "ads",
+      "mode": "mock",
+      "permissions": [
+        "ads_read",
+        "ads_management",
+        "business_management"
+      ],
+      "plan_allowed": true,
+      "plan_feature": "ads",
+      "requires": "ad_account",
+      "status": "available",
+      "title": "Trợ lý Quảng cáo FB",
+      "webhook_fields": []
+    },
+    {
+      "connected": true,
+      "description": "Báo cáo tiếp cận, tương tác, tăng trưởng Page.",
+      "enabled": false,
+      "key": "insights",
+      "mode": null,
+      "permissions": [
+        "read_insights",
+        "pages_read_engagement"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "planned",
+      "title": "Page Insights",
+      "webhook_fields": []
+    },
+    {
+      "connected": false,
+      "description": "Nhận và chăm sóc khách từ biểu mẫu quảng cáo khách hàng tiềm năng.",
+      "enabled": false,
+      "key": "lead_ads",
+      "mode": null,
+      "permissions": [
+        "leads_retrieval",
+        "pages_manage_ads"
+      ],
+      "plan_allowed": true,
+      "plan_feature": "ads",
+      "requires": "ad_account",
+      "status": "planned",
+      "title": "Lead Ads",
+      "webhook_fields": [
+        "leadgen"
+      ]
+    },
+    {
+      "connected": false,
+      "description": "Gửi sự kiện đơn hàng về Meta để tối ưu quảng cáo.",
+      "enabled": false,
+      "key": "capi",
+      "mode": null,
+      "permissions": [
+        "ads_management"
+      ],
+      "plan_allowed": true,
+      "plan_feature": "ads",
+      "requires": "ad_account",
+      "status": "planned",
+      "title": "Conversions API (CAPI)",
+      "webhook_fields": []
+    },
+    {
+      "connected": true,
+      "description": "Đồng bộ danh mục sản phẩm với Meta Catalog.",
+      "enabled": false,
+      "key": "catalog",
+      "mode": null,
+      "permissions": [
+        "catalog_management",
+        "business_management"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "planned",
+      "title": "Catalog / Commerce",
+      "webhook_fields": []
+    },
+    {
+      "connected": true,
+      "description": "Soạn và đăng Reels lên Page.",
+      "enabled": false,
+      "key": "reels",
+      "mode": null,
+      "permissions": [
+        "pages_manage_posts"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "planned",
+      "title": "Reels",
+      "webhook_fields": []
+    },
+    {
+      "connected": true,
+      "description": "Theo dõi và phản hồi đánh giá/recommendations.",
+      "enabled": false,
+      "key": "reviews",
+      "mode": null,
+      "permissions": [
+        "pages_read_user_content",
+        "pages_manage_engagement"
+      ],
+      "plan_allowed": true,
+      "plan_feature": null,
+      "requires": "page",
+      "status": "planned",
+      "title": "Đánh giá Page (Reviews)",
+      "webhook_fields": [
+        "ratings"
+      ]
+    }
+  ],
+  "subscribed_fields": [
+    "messages",
+    "messaging_postbacks",
+    "feed"
+  ]
+}

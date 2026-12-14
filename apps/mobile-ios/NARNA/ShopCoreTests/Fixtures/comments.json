@@ -1,0 +1,30 @@
+{
+  "comments": [
+    {
+      "comment_id": "c2",
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "dm_sent": false,
+      "dm_text": "",
+      "from_name": "Spam",
+      "id": 2,
+      "message": "xem tại http://spam.xyz giá",
+      "note": "link",
+      "post_id": "100069381623482_post1",
+      "reply_text": "",
+      "status": "skipped_spam"
+    },
+    {
+      "comment_id": "c1",
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "dm_sent": true,
+      "dm_text": "Dạ BEBE STORE gửi bạn bảng giá ạ:\n• Tã quần 3 size M, L, XL giá 149.000đ (giá cũ 235.000đ) — Giá thanh lý\n• Tã quần 3 size L, XL, XXL giá 139.000đ (giá cũ 225.000đ) — Giá thanh lý\n• Băng vệ sinh gói nhỏ giá 28.000đ (giá cũ 35.000đ) — Combo 5+1\n• Băng vệ sinh Beauty Hip giá 80.000đ (giá cũ 99.000đ) · Combo 2 gói: 145.000đ\n• Băng vệ sinh Comfy Night giá 65.000đ (giá cũ 89.000đ) · Combo 2 bịch: 110.000đ\nƯu đãi:\n• Thanh lý tã quần và băng vệ sinh (giá đã giảm so với giá cũ).\nBạn quan tâm loại nào nhắn lại để shop tư vấn nhé!",
+      "from_name": "Mẹ Bắp",
+      "id": 1,
+      "message": "giá sao shop",
+      "note": "",
+      "post_id": "100069381623482_post1",
+      "reply_text": "Dạ shop đã inbox bạn chi tiết rồi ạ, bạn kiểm tra tin nhắn giúp shop nhé! ❤️",
+      "status": "replied"
+    }
+  ]
+}

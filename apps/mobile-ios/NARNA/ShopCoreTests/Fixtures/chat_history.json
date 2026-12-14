@@ -1,0 +1,14 @@
+{
+  "messages": [
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "role": "owner",
+      "text": "Tóm tắt đơn hôm nay"
+    },
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "role": "nana",
+      "text": "Hôm nay có 1 đơn (1 đơn hiệu lực), tạm tính 278.000đ.\n• #1 Lan · 0912345678 · 2x Tã quần 3 size L, XL, XXL · 278.000đ [new]"
+    }
+  ]
+}

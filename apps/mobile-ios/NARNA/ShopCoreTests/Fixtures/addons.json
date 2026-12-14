@@ -1,0 +1,101 @@
+{
+  "addons": [
+    {
+      "config": {
+        "bot_token": "",
+        "chat_id": ""
+      },
+      "config_fields": [
+        {
+          "label": "Bot token",
+          "name": "bot_token",
+          "secret": true
+        },
+        {
+          "label": "Chat ID",
+          "name": "chat_id",
+          "secret": false
+        }
+      ],
+      "configured": false,
+      "description": "Đẩy thông báo đơn mới và hội thoại cần người xử lý về Telegram của chủ shop.",
+      "enabled": false,
+      "events": [
+        "new_order",
+        "handoff",
+        "quota_warning",
+        "quota_exhausted"
+      ],
+      "implemented": true,
+      "key": "telegram",
+      "plan_allowed": true,
+      "plan_feature": null,
+      "title": "Cảnh báo Telegram tức thì"
+    },
+    {
+      "config": {
+        "access_token": "",
+        "oa_id": ""
+      },
+      "config_fields": [
+        {
+          "label": "OA ID",
+          "name": "oa_id",
+          "secret": false
+        },
+        {
+          "label": "Access token",
+          "name": "access_token",
+          "secret": true
+        }
+      ],
+      "configured": false,
+      "description": "Thông báo và trả lời qua Zalo Official Account (sắp ra mắt).",
+      "enabled": false,
+      "events": [
+        "new_order",
+        "handoff",
+        "quota_warning",
+        "quota_exhausted"
+      ],
+      "implemented": false,
+      "key": "zalo_oa",
+      "plan_allowed": true,
+      "plan_feature": "addons",
+      "title": "Zalo OA"
+    },
+    {
+      "config": {
+        "secret": "",
+        "url": ""
+      },
+      "config_fields": [
+        {
+          "label": "Webhook URL",
+          "name": "url",
+          "secret": false
+        },
+        {
+          "label": "Secret",
+          "name": "secret",
+          "required": false,
+          "secret": true
+        }
+      ],
+      "configured": false,
+      "description": "Xuất đơn hàng ra webhook hoặc Google Sheets (sắp ra mắt).",
+      "enabled": false,
+      "events": [
+        "new_order",
+        "handoff",
+        "quota_warning",
+        "quota_exhausted"
+      ],
+      "implemented": false,
+      "key": "webhook_export",
+      "plan_allowed": true,
+      "plan_feature": "addons",
+      "title": "Webhook / Google Sheets"
+    }
+  ]
+}
