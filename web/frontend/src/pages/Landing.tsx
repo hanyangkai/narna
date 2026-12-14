@@ -102,9 +102,9 @@ export default function Landing() {
 
   return (
     <>
-      <Link to="/facebook-shop" className="land-fbs-strip">
+      <Link to="/business" className="land-fbs-strip">
         <span className="land-fbs-strip-badge">Mới</span>
-        <span>Nana Shop: trợ lý trả lời Messenger và gom đơn cho shop Facebook</span>
+        <span>Nana cho shop online đa kênh: Facebook, Zalo, TikTok Shop, Shopee, Lazada trong một hộp thư</span>
         <span className="land-fbs-strip-go">Xem ngay →</span>
       </Link>
       <section className="hero hero-navy land-hero fx-hero">
@@ -180,26 +180,30 @@ export default function Landing() {
           <div className="land-fbs-card">
             <div>
               <p className="section-label" style={{ marginBottom: "0.25rem" }}>
-                Nana Shop · Facebook
+                Nana Shop · Đa kênh
               </p>
-              <h2 id="land-fbs-title">Trợ lý online chạy Facebook shop giúp bạn</h2>
+              <h2 id="land-fbs-title">Một trợ lý AI cho mọi nơi bạn bán hàng</h2>
               <p>
-                Tự trả lời Messenger và bình luận, gom đơn chờ bạn duyệt, đăng bài hẹn giờ. Dành cho
-                chủ shop Việt Nam bán hàng trên Facebook.
+                Tin nhắn, bình luận và đơn hàng từ Facebook, Instagram, Zalo OA, TikTok Shop, Shopee và
+                Lazada về một chỗ. Nana trả lời theo thông tin shop, lên đơn chờ bạn duyệt, tạo vận đơn
+                GHN/GHTK. Facebook dùng được ngay, các kênh khác mở dần theo duyệt của nền tảng.
               </p>
               <p className="land-fbs-en">
-                English: an assistant for Vietnamese Facebook shops. Auto-replies, order capture,
-                scheduled posts.
+                English: one AI agent for online shops that sell on several platforms. One inbox, one
+                order list, one customer record.
               </p>
             </div>
             <div className="land-fbs-actions">
-              <Link className="btn btn-primary" to="/facebook-shop">
+              <Link className="btn btn-primary" to="/business">
                 Xem chi tiết
               </Link>
               <Link className="btn btn-secondary" to="/shop">
                 Dùng thử miễn phí
               </Link>
-              <Link className="btn btn-ghost" to="/en/facebook-shop" hrefLang="en">
+              <Link className="btn btn-ghost" to="/facebook-shop">
+                Chỉ bán trên Facebook
+              </Link>
+              <Link className="btn btn-ghost" to="/en/business" hrefLang="en">
                 English
               </Link>
             </div>
