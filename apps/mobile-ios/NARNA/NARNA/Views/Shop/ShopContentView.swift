@@ -55,7 +55,7 @@ struct ShopContentView: View {
                     Task { if await vm.createDraft(newPost) { newPost = "" } }
                 }
                 .disabled(newPost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Text("Mẹo: nhờ Trợ lý NaNa «Soạn bài đăng về …» rồi quay lại đây để duyệt và đăng.").font(.caption).foregroundColor(.secondary)
+                Text("Mẹo: nhờ Trợ lý Nana «Soạn bài đăng về …» rồi quay lại đây để duyệt và đăng.").font(.caption).foregroundColor(.secondary)
             }
 
             Section(header: Text("Bài đăng")) {

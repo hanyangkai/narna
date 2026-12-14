@@ -2,7 +2,7 @@
 //  ShopKeychainStore.swift
 //  NARNA
 //
-//  Stores the NaNa Shop cloud API key in the iOS Keychain (same service as the pairing token,
+//  Stores the Nana Shop cloud API key in the iOS Keychain (same service as the pairing token,
 //  different account) and the selected shop id in UserDefaults.
 //
 

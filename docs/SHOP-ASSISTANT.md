@@ -1,4 +1,4 @@
-# NaNa Shop Assistant (Facebook) — runbook
+# Nana Shop Assistant (Facebook) — runbook
 
 Multi-tenant Facebook shop assistant that lives inside the existing NARNA cloud API (`/v1/shop/...`)
 and web app (`/shop`, ready for `shop.narna.org`). It does **not** touch the legacy
@@ -17,7 +17,7 @@ web/backend/app/shop/
   knowledge.py         knowledge schema, product matching, system prompt
   orders.py            Vietnamese order extraction + draft merge
   billing.py           plans, VietQR invoices, SePay + Casso webhooks (idempotent)
-  owner_assistant.py   "Trợ lý NaNa" owner chat commands
+  owner_assistant.py   "Trợ lý Nana" owner chat commands
   deletion.py          Meta data-deletion callback + customer erasure
   services/facebook/   Facebook Services Registry (see below)
   addons/              add-on registry (Telegram live; Zalo OA / Webhook-Sheets config slots)
@@ -98,7 +98,7 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
    `pages_manage_engagement`, `pages_manage_posts`.
 6. **Seed + connect.** Log in at `shop.narna.org/shop` with your API key; the onboarding screen preselects **Huyền Cơ**
    (or operator: `python -m app.shop.seed --preset huyenco --org-email <email>`). Open *Page & Nội dung*, the Page ID is prefilled —
-   paste the token and press *Kết nối Page* (NaNa verifies it with Graph and subscribes the webhook fields).
+   paste the token and press *Kết nối Page* (Nana verifies it with Graph and subscribes the webhook fields).
 7. **Smoke test.** Message the Page from a role account (admin/tester) and check *Page & Nội dung → Hộp thư*; try the *Thử bot*
    playground in *Kiến thức Shop*. Then test with a **non-role** account — if it never reaches the webhook, the app still needs
    Advanced Access (App Review) for `pages_messaging`.
@@ -112,14 +112,14 @@ questions to a human.
 ## iPhone app (Nana AI, `org.narna.mobile`)
 
 The existing Nana AI screens (Bots, Inbox, Routines, Voice, Settings, chat) are unchanged. The Shop area is **added**:
-a prominent *NaNa Shop* card on the Bots home list and on the welcome screen opens it full screen (it also works for owners
+a prominent *Nana Shop* card on the Bots home list and on the welcome screen opens it full screen (it also works for owners
 who never pair a Desktop).
 
 | Shop screen | File (`apps/mobile-ios/NARNA/NARNA/Views/Shop/`) |
 |---|---|
 | Sign-in (create account / paste API key) and shop onboarding (Huyền Cơ preselected) | `ShopRootView.swift` |
 | Tabs: Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm | `ShopMainView.swift` |
-| Trợ lý NaNa (owner chat) | `ShopAssistantView.swift` |
+| Trợ lý Nana (owner chat) | `ShopAssistantView.swift` |
 | Tổng quan (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
 | Inbox & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |
 | Đơn hàng (list + status) | `ShopOrdersView.swift` |

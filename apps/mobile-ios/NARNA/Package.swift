@@ -1,6 +1,6 @@
 // swift-tools-version:5.9
 //
-// ShopCore: the Foundation-only part of the NaNa Shop area (models, API client, session, view models).
+// ShopCore: the Foundation-only part of the Nana Shop area (models, API client, session, view models).
 // The same source files are compiled into the NARNA app target; this package lets them be built and
 // unit-tested without a simulator:   cd apps/mobile-ios/NARNA && swift test
 //

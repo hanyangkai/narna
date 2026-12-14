@@ -18,7 +18,7 @@ struct ShopRootView: View {
             case .signedOut:
                 ShopSignInView()
             case .loading:
-                ProgressView("Đang tải NaNa Shop…")
+                ProgressView("Đang tải Nana Shop…")
             case .needsShop:
                 ShopOnboardingView()
             case .failed:
@@ -47,7 +47,7 @@ struct ShopRetryView: View {
                 Button("Đăng xuất", role: .destructive) { session.signOut() }
             }
             .padding(24)
-            .navigationTitle("NaNa Shop")
+            .navigationTitle("Nana Shop")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
         }
@@ -67,7 +67,7 @@ struct ShopSignInView: View {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("NaNa Shop").font(.title2.weight(.bold))
+                        Text("Nana Shop").font(.title2.weight(.bold))
                         Text("Trợ lý AI chạy shop Facebook của bạn: trả lời Messenger, chốt đơn, đăng bài, đọc quảng cáo. Không cần Desktop.")
                             .font(.subheadline).foregroundColor(.secondary)
                     }

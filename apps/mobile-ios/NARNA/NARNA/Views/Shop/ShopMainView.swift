@@ -16,7 +16,7 @@ struct ShopMainView: View {
         if let shop = session.current {
             TabView(selection: $tab) {
                 ShopAssistantView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Trợ lý", systemImage: "sparkles") }
+                    .tabItem { Label("Trợ lý Nana", systemImage: "sparkles") }
                     .tag(0)
 
                 ShopOverviewView(client: session.client, shopId: shop.id)
@@ -98,12 +98,12 @@ struct ShopMoreView: View {
                         Link(destination: URL(string: "https://narna.org/data-deletion")!) {
                             Label("Xóa dữ liệu & quyền riêng tư", systemImage: "hand.raised.fill")
                         }
-                        Button("Đăng xuất NaNa Shop", role: .destructive) { confirmSignOut = true }
+                        Button("Đăng xuất Nana Shop", role: .destructive) { confirmSignOut = true }
                     }
                 }
                 .navigationTitle("Thêm")
                 .shopCloseButton()
-                .confirmationDialog("Đăng xuất khỏi NaNa Shop?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                .confirmationDialog("Đăng xuất khỏi Nana Shop?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                     Button("Đăng xuất", role: .destructive) { session.signOut() }
                     Button("Hủy", role: .cancel) {}
                 }

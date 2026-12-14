@@ -25,7 +25,7 @@ struct ShopAdsView: View {
         ScrollView {
             VStack(spacing: 14) {
                 ShopBanner(
-                    text: "NaNa không bao giờ tự bật quảng cáo hay tiêu ngân sách. Mọi chiến dịch tạo ở đây đều ở trạng thái TẠM DỪNG; bạn tự xem lại và bật trong Meta Ads Manager.",
+                    text: "Nana không bao giờ tự bật quảng cáo hay tiêu ngân sách. Mọi chiến dịch tạo ở đây đều ở trạng thái TẠM DỪNG; bạn tự xem lại và bật trong Meta Ads Manager.",
                     tone: .info, systemImage: "shield.lefthalf.filled")
 
                 if let notice = vm.notice { ShopBanner(text: notice, tone: .ok, systemImage: "checkmark.circle.fill") }
@@ -134,7 +134,7 @@ struct ShopAdsView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(vm.isLoading)
             if vm.proposals.isEmpty {
-                Text("NaNa viết nội dung và đề xuất đối tượng từ sản phẩm/giá trong «Kiến thức Shop». Chưa gửi gì lên Facebook.")
+                Text("Nana viết nội dung và đề xuất đối tượng từ sản phẩm/giá trong «Kiến thức Shop». Chưa gửi gì lên Facebook.")
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(vm.proposals) { p in

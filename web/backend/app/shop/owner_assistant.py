@@ -1,4 +1,4 @@
-"""Trợ lý NaNa: the owner's chat assistant. Command-oriented, deterministic, grounded in shop data.
+"""Trợ lý Nana: the owner's chat assistant. Command-oriented, deterministic, grounded in shop data.
 
 It can read orders/conversations/ads, draft posts and edit knowledge. It can NOT publish posts,
 spend ad budget or message customers - those stay explicit actions in the UI.

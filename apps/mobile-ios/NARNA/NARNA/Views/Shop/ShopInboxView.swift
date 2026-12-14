@@ -89,7 +89,7 @@ struct ShopInboxView: View {
 
     private var commentList: some View {
         List {
-            Section(footer: Text("Khi khách bình luận hỏi giá, NaNa trả lời công khai và gửi tin nhắn riêng kèm thông tin. Spam bị lọc và tuân thủ hạn mức.")) {
+            Section(footer: Text("Khi khách bình luận hỏi giá, Nana trả lời công khai và gửi tin nhắn riêng kèm thông tin. Spam bị lọc và tuân thủ hạn mức.")) {
                 if vm.comments.isEmpty { Text("Chưa có bình luận nào.").foregroundColor(.secondary) }
                 ForEach(vm.comments) { c in
                     VStack(alignment: .leading, spacing: 6) {
@@ -192,7 +192,7 @@ struct ShopThreadView: View {
     private func bubble(_ m: ShopThreadMessage) -> some View {
         let isCustomer = m.role == "customer"
         return VStack(alignment: isCustomer ? .leading : .trailing, spacing: 2) {
-            Text(m.role == "customer" ? "Khách" : (m.role == "bot" ? "NaNa bot" : "Bạn"))
+            Text(m.role == "customer" ? "Khách" : (m.role == "bot" ? "Nana bot" : "Bạn"))
                 .font(.caption2).foregroundColor(.secondary)
             Text(m.text)
                 .padding(.horizontal, 12).padding(.vertical, 8)

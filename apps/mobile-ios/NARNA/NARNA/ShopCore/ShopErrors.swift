@@ -16,7 +16,7 @@ enum ShopAPIError: Error, Equatable {
     /// Vietnamese, owner-facing message.
     var userMessage: String {
         switch self {
-        case .notSignedIn: return "Bạn chưa đăng nhập NaNa Shop."
+        case .notSignedIn: return "Bạn chưa đăng nhập Nana Shop."
         case .invalidURL: return "Địa chỉ máy chủ không hợp lệ."
         case .unauthorized: return "API key không hợp lệ hoặc đã bị thu hồi. Vui lòng đăng nhập lại."
         case .server(let status, let message, let code):

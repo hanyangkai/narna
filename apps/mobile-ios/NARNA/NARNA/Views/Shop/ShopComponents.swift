@@ -142,7 +142,7 @@ struct ShopEntryCard: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("NaNa Shop").font(.headline).foregroundColor(.white)
+                        Text("Nana Shop").font(.headline).foregroundColor(.white)
                         Text("MỚI")
                             .font(.caption2.weight(.heavy))
                             .padding(.horizontal, 6).padding(.vertical, 2)
@@ -150,7 +150,7 @@ struct ShopEntryCard: View {
                             .foregroundColor(Color(red: 0.05, green: 0.29, blue: 0.36))
                             .clipShape(Capsule())
                     }
-                    Text("NaNa vận hành shop Facebook của bạn: trả lời inbox, chốt đơn, đăng bài, đọc quảng cáo.")
+                    Text("Nana vận hành shop Facebook của bạn: trả lời inbox, chốt đơn, đăng bài, đọc quảng cáo.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.9))
                         .multilineTextAlignment(.leading)
@@ -167,7 +167,7 @@ struct ShopEntryCard: View {
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Mở NaNa Shop")
+        .accessibilityLabel("Mở Nana Shop")
         .accessibilityHint("Trợ lý bán hàng Facebook: inbox, đơn hàng, bài đăng, quảng cáo")
     }
 }

@@ -2,7 +2,7 @@
 //  ShopAssistantView.swift
 //  NARNA
 //
-//  Trợ lý NaNa: the owner's chat with the shop assistant.
+//  Trợ lý Nana: the owner's chat with the shop assistant.
 //
 
 import SwiftUI
@@ -24,7 +24,7 @@ struct ShopAssistantView: View {
                         LazyVStack(spacing: 10) {
                             if vm.messages.isEmpty && !vm.isSending {
                                 VStack(spacing: 8) {
-                                    Text("Xin chào! Mình là NaNa 👋").font(.title3.weight(.semibold))
+                                    Text("Xin chào! Mình là Nana 👋").font(.title3.weight(.semibold))
                                     Text("Mình giúp bạn chạy shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ.")
                                         .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
                                 }
@@ -34,7 +34,7 @@ struct ShopAssistantView: View {
                                 bubble(m).id(m.id)
                             }
                             if vm.isSending {
-                                HStack { ProgressView(); Text("NaNa đang trả lời…").font(.footnote).foregroundColor(.secondary); Spacer() }
+                                HStack { ProgressView(); Text("Nana đang trả lời…").font(.footnote).foregroundColor(.secondary); Spacer() }
                                     .padding(.horizontal, 16)
                                     .id("typing")
                             }
@@ -61,7 +61,7 @@ struct ShopAssistantView: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("Hỏi NaNa về shop của bạn…", text: $vm.draft, axis: .vertical)
+                    TextField("Hỏi Nana về shop của bạn…", text: $vm.draft, axis: .vertical)
                         .lineLimit(1...4)
                         .focused($focused)
                         .padding(10)
@@ -80,7 +80,7 @@ struct ShopAssistantView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Trợ lý NaNa")
+            .navigationTitle("Trợ lý Nana")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
             .shopErrorAlert($vm.errorMessage)

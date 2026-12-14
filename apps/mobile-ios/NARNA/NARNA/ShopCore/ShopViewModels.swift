@@ -32,7 +32,7 @@ class ShopViewModel: ObservableObject {
     }
 }
 
-// MARK: - Trợ lý NaNa
+// MARK: - Trợ lý Nana
 
 @MainActor
 final class ShopAssistantViewModel: ShopViewModel {
