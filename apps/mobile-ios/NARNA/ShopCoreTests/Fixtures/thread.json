@@ -1,0 +1,28 @@
+{
+  "conversation": {
+    "bot_paused": true,
+    "channel": "messenger",
+    "customer_name": "",
+    "handoff_reason": "human_requested",
+    "id": 1,
+    "last_message_at": "2026-01-01T00:00:00+00:00",
+    "paused_until": "2026-01-01T00:00:00+00:00",
+    "platform": "facebook",
+    "psid": "cus-human",
+    "status": "needs_human"
+  },
+  "messages": [
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "id": 1,
+      "role": "customer",
+      "text": "cho mình gặp nhân viên"
+    },
+    {
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "id": 2,
+      "role": "bot",
+      "text": "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ."
+    }
+  ]
+}

@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from .channels.registry import platform_of
 from .knowledge import match_products
 from .models import ShopConversation, ShopOrder
 from .textutil import normalize, strip_accents
@@ -139,6 +140,7 @@ def order_dict(o: ShopOrder) -> dict[str, Any]:
         "notes": o.notes,
         "status": o.status,
         "source": o.source,
+        "channel": platform_of(o.source),
         "conversation_id": o.conversation_id,
         "created_at": o.created_at.isoformat() if o.created_at else None,
     }

@@ -1,0 +1,108 @@
+{
+  "knowledge": {
+    "address": "Ruby City 3, Phúc Lợi, Long Biên, Hà Nội",
+    "business_type": "retail",
+    "buyback_policy": "",
+    "comment_keywords": [],
+    "comment_reply_template": "",
+    "consignment_policy": "",
+    "description": "",
+    "faq": [],
+    "greeting": "Dạ Bebe chào mẹ ạ! Mẹ cần Bebe tư vấn sản phẩm nào ạ?",
+    "handoff_message": "",
+    "handoff_rules": [],
+    "hotline": "0906112891",
+    "never_do": [
+      "Không bịa giờ mở cửa, phí ship/COD, đổi trả, giá thu mua lại, quy định ký gửi, tồn kho: nếu chưa có trong kiến thức → chuyển nhân viên."
+    ],
+    "opening_hours": "8h-21h",
+    "payment_policy": "",
+    "products": [
+      {
+        "aliases": [
+          "ta quan size m",
+          "ta quan m l xl"
+        ],
+        "combos": [],
+        "name": "Tã quần 3 size M, L, XL",
+        "note": "Giá thanh lý",
+        "old_price": 235000,
+        "price": 149000,
+        "stock": null,
+        "unit": ""
+      },
+      {
+        "aliases": [
+          "ta quan size xxl",
+          "ta quan l xl xxl"
+        ],
+        "combos": [],
+        "name": "Tã quần 3 size L, XL, XXL",
+        "note": "Giá thanh lý",
+        "old_price": 225000,
+        "price": 139000,
+        "stock": null,
+        "unit": ""
+      },
+      {
+        "aliases": [
+          "bvs goi nho",
+          "bang ve sinh goi nho"
+        ],
+        "combos": [],
+        "name": "Băng vệ sinh gói nhỏ",
+        "note": "Combo 5+1",
+        "old_price": 35000,
+        "price": 28000,
+        "stock": null,
+        "unit": ""
+      },
+      {
+        "aliases": [
+          "bvs beauty hip",
+          "beauty hip"
+        ],
+        "combos": [
+          {
+            "label": "Combo 2 gói",
+            "price": 145000
+          }
+        ],
+        "name": "Băng vệ sinh Beauty Hip",
+        "note": "",
+        "old_price": 99000,
+        "price": 80000,
+        "stock": null,
+        "unit": ""
+      },
+      {
+        "aliases": [
+          "bvs comfy night",
+          "comfy night"
+        ],
+        "combos": [
+          {
+            "label": "Combo 2 bịch",
+            "price": 110000
+          }
+        ],
+        "name": "Băng vệ sinh Comfy Night",
+        "note": "",
+        "old_price": 89000,
+        "price": 65000,
+        "stock": null,
+        "unit": ""
+      }
+    ],
+    "promos": [
+      "Thanh lý tã quần và băng vệ sinh (giá đã giảm so với giá cũ)."
+    ],
+    "redirect_rules": [],
+    "redirect_url": "",
+    "return_policy": "",
+    "shipping_policy": "",
+    "shop_name": "BEBE STORE",
+    "tone": "gọi khách là «mẹ», xưng «Bebe»; thân thiện, ngắn gọn",
+    "website": ""
+  }
+}

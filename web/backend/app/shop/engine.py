@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from . import config, guardrails
 from .addons import emit
+from .channels import windows
 from .knowledge import build_system_prompt, load_knowledge, match_products
 from .llm import ReplyRequest, get_provider
 from .models import Shop, ShopConversation, ShopMessage, ShopPage, ShopOrder
@@ -274,14 +275,21 @@ def _emit_order(db: Session, shop: Shop, order: ShopOrder | None, created: bool)
 
 
 def owner_reply(db: Session, shop: Shop, conv: ShopConversation, text: str, send: Sender,
-                now: datetime | None = None) -> None:
-    """Human reply from the web inbox. Enforces Messenger's 24h standard-messaging window."""
+                now: datetime | None = None, send_tagged: Callable[[str, str], Any] | None = None) -> None:
+    """Human reply from the web inbox. Enforces the channel's messaging window (see channels.windows)."""
     now = now or _now()
-    last = aware(conv.last_customer_at)
-    if conv.channel == "messenger" and (last is None or now - last > timedelta(hours=24)):
-        raise PermissionError("outside_24h_window")
-    send(text)
-    add_message(db, conv, "owner", text, now=now)
+    mode = windows.plan_owner_reply(conv, now)
+    meta: dict[str, Any] = {}
+    if mode == windows.HUMAN_AGENT:
+        if send_tagged is None:
+            raise windows.WindowError("outside_24h_window", "Kênh này chưa hỗ trợ trả lời có thẻ Human Agent")
+        send_tagged(text, "HUMAN_AGENT")
+        meta["human_agent"] = True
+    else:
+        send(text)
+        if mode == windows.PAID:
+            meta["billable"] = True
+    add_message(db, conv, "owner", text, meta=meta or None, now=now)
     conv.bot_paused = True
     conv.paused_until = None
     db.commit()

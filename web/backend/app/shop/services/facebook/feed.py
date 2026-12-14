@@ -1,43 +1,26 @@
-"""Page feed service: comment-to-DM automation (`feed` webhook field)."""
+"""Page feed service: comment-to-DM automation (`feed` webhook field).
+
+The decision logic lives in `channels.comments` (shared with Instagram / Threads); this module only
+parses Facebook's `feed` events and wires Graph calls into that flow.
+"""
 
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from typing import Any
 
-from ... import guardrails, security
-from ...addons import emit
-from ...engine import add_message, get_or_create_conversation
-from ...knowledge import load_knowledge, match_products, product_price_line
+from ... import security
+from ...channels.comments import (  # noqa: F401  (re-exported for backwards compatibility)
+    DEFAULT_PUBLIC_REPLY,
+    MAX_AUTOMATIONS_PER_USER_PER_HOUR,
+    CommentOps,
+    build_comment_dm,
+    process_comment,
+)
 from ...models import ShopComment
-from ...plans import plan_spec
-from ...usage import consume, get_usage
 from .registry import AVAILABLE, FacebookService, ServiceSpec, WebhookContext, registry
 
 logger = logging.getLogger("nana-shop")
-
-DEFAULT_PUBLIC_REPLY = "Dạ shop đã inbox bạn chi tiết rồi ạ, bạn kiểm tra tin nhắn giúp shop nhé! ❤️"
-MAX_AUTOMATIONS_PER_USER_PER_HOUR = 3
-
-
-def build_comment_dm(k: dict[str, Any], comment: str) -> str | None:
-    """Private-reply text built only from knowledge; None => a human must answer."""
-    redirect = guardrails.detect_redirect(k, comment)
-    if redirect:
-        return redirect
-    products, ambiguous = match_products(k, comment)
-    name = k.get("shop_name") or "shop"
-    if products and not ambiguous:
-        return (f"Dạ {name} gửi bạn thông tin ạ:\n• {product_price_line(products[0])}\n"
-                "Bạn muốn lấy size/số lượng nào cứ nhắn lại để shop lên đơn nhé!")
-    if k.get("products"):
-        lines = "\n".join(f"• {product_price_line(p)}" for p in k["products"][:6])
-        promos = ("\nƯu đãi:\n" + "\n".join(f"• {x}" for x in k["promos"][:3])) if k.get("promos") else ""
-        return f"Dạ {name} gửi bạn bảng giá ạ:\n{lines}{promos}\nBạn quan tâm loại nào nhắn lại để shop tư vấn nhé!"
-    if k.get("greeting"):
-        return k["greeting"]
-    return None
 
 
 class FeedService(FacebookService):
@@ -78,87 +61,13 @@ class FeedService(FacebookService):
         return self._process(ctx, row)
 
     def _process(self, ctx: WebhookContext, row: ShopComment) -> dict[str, Any]:
-        db, shop, page, now = ctx.db, ctx.shop, ctx.page, ctx.now
-        k = load_knowledge(db, shop.id)
-
-        spam = guardrails.spam_reason(row.message)
-        if spam:
-            row.status, row.note = "skipped_spam", spam
-            db.commit()
-            return {"status": row.status, "reason": spam}
-        if not guardrails.comment_wants_info(k, row.message):
-            row.note = "no_intent"
-            db.commit()
-            return {"status": "ignored", "reason": "no_intent"}
-
-        since = now - timedelta(hours=1)
-        recent = db.query(ShopComment).filter(
-            ShopComment.shop_id == shop.id, ShopComment.from_id == row.from_id,
-            ShopComment.status == "replied", ShopComment.created_at >= since,
-        ).count()
-        if row.from_id and recent >= MAX_AUTOMATIONS_PER_USER_PER_HOUR:
-            row.status, row.note = "skipped_spam", "rate_limit"
-            db.commit()
-            return {"status": row.status, "reason": "rate_limit"}
-
-        reason = guardrails.detect_handoff(k, row.message)
-        dm = None if reason else build_comment_dm(k, row.message)
-        if reason or dm is None:
-            reason = reason or "no_knowledge_match"
-            row.status, row.note = "needs_human", reason
-            db.commit()
-            emit(db, shop, "handoff", {"psid": row.from_id, "customer_name": row.from_name, "reason": f"comment:{reason}",
-                                       "text": row.message})
-            return {"status": "needs_human", "reason": reason}
-
-        usage = get_usage(db, shop, now)
-        limit = plan_spec(shop, now)["monthly_replies"]
-        if usage.ai_replies >= limit:
-            row.status = "skipped_quota"
-            notify = not usage.exhausted_notified
-            usage.exhausted_notified = True
-            db.commit()
-            if notify:
-                emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
-            return {"status": "skipped_quota"}
-        bad = guardrails.invalid_amounts(k, dm)
-        if bad:
-            row.status, row.note = "needs_human", "unverified_price"
-            db.commit()
-            return {"status": "needs_human", "reason": "unverified_price"}
-
-        token = security.decrypt(page.token_enc)
-        reply_text = k.get("comment_reply_template") or DEFAULT_PUBLIC_REPLY
-        row.reply_text, row.dm_text = reply_text, dm
-        recipient = row.from_id
-        try:
-            out = ctx.graph.private_reply(token, row.comment_id, dm)
-            recipient = str(out.get("recipient_id") or row.from_id)
-            row.dm_sent = True
-        except Exception as e:  # noqa: BLE001
-            logger.warning("private reply failed for %s: %s", row.comment_id, e)
-            row.note = f"private_reply_failed: {str(e)[:120]}"
-        try:
-            ctx.graph.reply_comment(token, row.comment_id, reply_text)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("public reply failed for %s: %s", row.comment_id, e)
-            row.note = (row.note + "; " if row.note else "") + f"public_reply_failed: {str(e)[:120]}"
-
-
-        row.status = "replied" if row.dm_sent else "error"
-
-        if row.dm_sent and recipient:
-            conv = get_or_create_conversation(db, shop, page, recipient, "messenger", row.from_name)
-            add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
-            add_message(db, conv, "bot", dm, meta={"source": "private_reply"}, now=now)
-            conv.last_customer_at = now
-            _, crossed = consume(db, shop, now)
-            db.commit()
-            if crossed:
-                emit(db, shop, "quota_warning", {"used": usage.ai_replies, "limit": limit})
-        else:
-            db.commit()
-        return {"status": row.status, "dm_sent": row.dm_sent}
+        token = security.decrypt(ctx.page.token_enc)
+        ops = CommentOps(
+            private_reply=lambda text: ctx.graph.private_reply(token, row.comment_id, text),
+            public_reply=lambda text: ctx.graph.reply_comment(token, row.comment_id, text),
+            conv_channel="messenger",
+        )
+        return process_comment(ctx.db, ctx.shop, ctx.page, row, ops, ctx.now)
 
 
 registry.register(FeedService())

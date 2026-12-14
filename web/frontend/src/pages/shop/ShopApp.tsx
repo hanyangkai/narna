@@ -14,11 +14,11 @@ import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, typ
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TABS: [string, string, string][] = [
-  ["assistant", "Trợ lý NaNa", "💬"],
+  ["assistant", "Trợ lý Nana", "💬"],
   ["overview", "Tổng quan", "📊"],
+  ["channels", "Kênh bán hàng", "🔗"],
   ["content", "Page & Nội dung", "📣"],
   ["orders", "Đơn hàng", "🧾"],
-  ["channels", "Kênh bán hàng", "🛒"],
   ["ads", "Quảng cáo FB", "🎯"],
   ["knowledge", "Kiến thức Shop", "📚"],
   ["addons", "Tiện ích mở rộng", "🧩"],
@@ -29,7 +29,7 @@ function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | 
   const [v, setV] = useState("");
   return (
     <div className="shop-center">
-      <Card title="Đăng nhập NaNa Shop">
+      <Card title="Đăng nhập Nana">
         <p>Dán API key (<code>uap_live_…</code>) của bạn để vào không gian làm việc. Chưa có tài khoản? <Link to="/signup">Đăng ký miễn phí</Link>.</p>
         {error && <Notice kind="error">{error}</Notice>}
         <form
@@ -47,7 +47,7 @@ function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | 
             <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="uap_live_…" />
           </label>
           <button className="btn btn-primary" type="submit" disabled={!v.trim()}>
-            Vào NaNa Shop
+            Vào Nana
           </button>
         </form>
       </Card>
@@ -124,7 +124,7 @@ export default function ShopApp() {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
-    document.title = "NaNa Shop — Trợ lý bán hàng trên Facebook";
+    document.title = "Nana — Trợ lý bán hàng đa kênh";
   }, []);
 
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
@@ -161,8 +161,8 @@ export default function ShopApp() {
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>NaNa Shop</strong>
-            <small>Trợ lý bán hàng Facebook</small>
+            <strong>Nana</strong>
+            <small>Trợ lý bán hàng đa kênh</small>
           </div>
         </div>
         <div className="shop-topbar-right">
@@ -211,9 +211,9 @@ export default function ShopApp() {
             <>
               {tab === "assistant" && <AssistantTab shop={current} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
+              {tab === "channels" && <ChannelsTab shop={current} goto={goto} />}
               {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
               {tab === "orders" && <OrdersTab shop={current} />}
-              {tab === "channels" && <ChannelsTab shop={current} />}
               {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} />}
               {tab === "knowledge" && <KnowledgeTab shop={current} />}
               {tab === "addons" && <AddonsTab shop={current} />}
