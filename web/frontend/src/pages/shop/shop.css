@@ -96,6 +96,16 @@
 .shop-preset { text-align: left; border: 2px solid var(--shop-line); border-radius: 12px; padding: 12px; background: #fff; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .shop-preset-on { border-color: var(--shop-accent); background: #f0fbfd; }
 
+.shop-chbadge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: #eef2f6; color: #334155; white-space: nowrap; }
+.shop-chbadge-facebook { background: #e7f0ff; color: #1d4ed8; } .shop-chbadge-instagram { background: #fde7f3; color: #be185d; }
+.shop-chbadge-zalo { background: #e0f2fe; color: #0369a1; } .shop-chbadge-threads { background: #e5e7eb; color: #111827; }
+.shop-caps { list-style: none; padding: 0; margin: 10px 0 6px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 12px; font-size: 13.5px; }
+.shop-cap-on { color: #166534; } .shop-cap-off { color: var(--shop-muted); }
+.shop-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.shop-details { border-top: 1px solid var(--shop-line); margin-top: 10px; padding-top: 8px; } .shop-details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.shop-copy { display: flex; gap: 8px; } .shop-inline-input { max-width: 280px; } .shop-check { display: flex; gap: 8px; align-items: center; margin: 6px 0; } .shop-check input { width: auto; }
+.shop-channel { display: flex; flex-direction: column; }
+
 @media (max-width: 900px) {
   .shop-body { grid-template-columns: 1fr; }
   .shop-nav { position: static; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--shop-line); padding: 8px; }

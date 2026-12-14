@@ -17,7 +17,7 @@ class _Stub(Addon):
 class ZaloOAAddon(_Stub):
     key = "zalo_oa"
     title = "Zalo OA"
-    description = "Thông báo và trả lời qua Zalo Official Account (sắp ra mắt)."
+    description = "Đã chuyển thành kênh Zalo OA — xem mục «Kênh bán hàng» (kết nối OA, trả lời khách, ZNS)."
     config_fields = (
         {"name": "oa_id", "label": "OA ID", "secret": False},
         {"name": "access_token", "label": "Access token", "secret": True},

@@ -260,3 +260,67 @@ class ShopDeletionRequest(Base):
     status: Mapped[str] = mapped_column(String(16), default="completed")
     deleted_conversations: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _dt()
+
+
+class ShopChannelAccount(Base):
+    """One connected social account per channel (Instagram / Zalo OA / Threads).
+
+    Facebook Pages keep living in `shop_pages`; Instagram borrows the linked Page's token.
+    """
+
+    __tablename__ = "shop_channel_accounts"
+    __table_args__ = (UniqueConstraint("channel", "external_id", name="uq_shop_channel_account"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(16), index=True)  # instagram | zalo | threads
+    external_id: Mapped[str] = mapped_column(String(64))  # IG user id | Zalo OA id | Threads user id
+    name: Mapped[str] = mapped_column(String(255), default="")
+    token_enc: Mapped[str] = mapped_column(Text, default="")
+    refresh_token_enc: Mapped[str] = mapped_column(Text, default="")
+    token_last4: Mapped[str] = mapped_column(String(8), default="")
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # connected | needs_reauth | disabled
+    status: Mapped[str] = mapped_column(String(16), default="connected")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    last_error: Mapped[str] = mapped_column(String(255), default="")
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopChannelOAuthState(Base):
+    """Pending OAuth handshake (state -> PKCE verifier). Single use, short lived."""
+
+    __tablename__ = "shop_channel_oauth_states"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    state: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(16))
+    verifier_enc: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopChannelPost(Base):
+    """Posts published through a channel adapter (Instagram / Threads / ...)."""
+
+    __tablename__ = "shop_channel_posts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(16), index=True)
+    account_id: Mapped[str] = mapped_column(String(64), default="")
+    kind: Mapped[str] = mapped_column(String(12), default="post")  # post | reel
+    text: Mapped[str] = mapped_column(Text, default="")
+    media_url: Mapped[str] = mapped_column(Text, default="")
+    # processing | published | failed
+    status: Mapped[str] = mapped_column(String(12), default="processing", index=True)
+    container_id: Mapped[str] = mapped_column(String(128), default="")
+    external_id: Mapped[str] = mapped_column(String(128), default="")
+    permalink: Mapped[str] = mapped_column(String(512), default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _dt()
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

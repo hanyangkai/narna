@@ -50,7 +50,7 @@
         }
       ],
       "configured": false,
-      "description": "Thông báo và trả lời qua Zalo Official Account (sắp ra mắt).",
+      "description": "Đã chuyển thành kênh Zalo OA — xem mục «Kênh bán hàng» (kết nối OA, trả lời khách, ZNS).",
       "enabled": false,
       "events": [
         "new_order",

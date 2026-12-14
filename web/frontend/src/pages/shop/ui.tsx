@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { CHANNELS, type PlatformKey } from "./shopApi";
 
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -63,4 +64,28 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | 
 
 export function errMsg(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+export function ChannelBadge({ platform }: { platform: string | null | undefined }) {
+  const meta = platform ? CHANNELS[platform as PlatformKey] : undefined;
+  if (!meta) return null;
+  return (
+    <span className={`shop-chbadge shop-chbadge-${platform}`} title={meta.label}>
+      <span aria-hidden>{meta.icon}</span> {meta.label}
+    </span>
+  );
+}
+
+export function ChannelFilter({ value, onChange, label = "Lọc theo kênh", only }: { value: string; onChange: (v: string) => void; label?: string; only?: PlatformKey[] }) {
+  const keys = (only ?? (Object.keys(CHANNELS) as PlatformKey[]));
+  return (
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">Tất cả kênh</option>
+      {keys.map((k) => (
+        <option key={k} value={k}>
+          {CHANNELS[k].icon} {CHANNELS[k].label}
+        </option>
+      ))}
+    </select>
+  );
 }

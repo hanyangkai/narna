@@ -1,8 +1,10 @@
-# Nana Shop Assistant (Facebook) — runbook
+# Nana Shop Assistant — runbook
 
-Multi-tenant Facebook shop assistant that lives inside the existing NARNA cloud API (`/v1/shop/...`)
-and web app (`/shop`, ready for `shop.narna.org`). It does **not** touch the legacy
-`/v1/agent/facebook/webhook`.
+Multi-tenant, multi-channel shop assistant (Facebook, Instagram, Zalo OA, Threads) that lives inside the
+existing NARNA cloud API (`/v1/shop/...`) and web app (`/shop`, ready for `shop.narna.org`). One unified
+inbox, one orders list and one shop knowledge base serve every channel; the monthly AI-reply quota is shared.
+It does **not** touch the legacy `/v1/agent/facebook/webhook`. Channel research, official-doc citations and the
+list of unverified items: [`docs/CHANNELS-RD.md`](CHANNELS-RD.md).
 
 **Safe by default:** `NANA_SHOP_MODE=mock` (the default) never calls Meta, Telegram or an LLM. Live traffic only
 happens with `NANA_SHOP_MODE=live`.
@@ -20,11 +22,16 @@ web/backend/app/shop/
   owner_assistant.py   "Trợ lý Nana" owner chat commands
   deletion.py          Meta data-deletion callback + customer erasure
   services/facebook/   Facebook Services Registry (see below)
-  addons/              add-on registry (Telegram live; Zalo OA / Webhook-Sheets config slots)
+  channels/            channel abstraction (see "Channels"): base.py adapter interface, registry.py,
+                       facebook.py / instagram.py / zalo.py / threads.py adapters, pipeline.py (inbound),
+                       comments.py (shared comment flow), windows.py (reply windows), zns.py, tokens.py,
+                       fixtures.py (documented webhook shapes), router.py (/v1/shop/channels/...)
+  addons/              add-on registry (Telegram live; Webhook-Sheets config slot; the old Zalo OA slot is retired —
+                       Zalo is now a channel)
   llm/                 provider adapter (mock rule-based, Gemini, OpenAI-compatible)
   presets/             Huyền Cơ (primary pilot) + BEBE STORE (secondary demo)
   seed.py              idempotent seeding CLI
-web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop)
+web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop), incl. ChannelsTab (connection cards)
 web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
 ```
@@ -55,6 +62,74 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
 `planned.py`. Router, webhook, manifest and Page subscription pick it up automatically
 (`test_new_service_plugs_in_without_touching_core` proves the contract).
 
+## Channels (Facebook · Instagram · Zalo OA · Threads)
+
+Every platform is a `ChannelAdapter` (`channels/base.py`): **verify webhook**, **parse inbound** message/comment into a
+neutral `InboundEvent`, **send reply**, **reply to comment / private reply**, **publish**, plus declared
+**capabilities** and the platform's hard limits. The engine, quota, handoff, order extraction, guardrails and knowledge
+base are channel-agnostic: `ShopConversation.channel` and `ShopOrder.source` carry the channel (`messenger`,
+`instagram`, `zalo`; API responses add a normalized `platform`/`channel` of `facebook|instagram|zalo|threads`).
+Comments of non-Facebook channels are stored with a namespaced id (`ig:…`, `threads:…`), conversation message ids with
+`ig:` / `zalo:` — so no existing table was altered (only new tables: `shop_channel_accounts`,
+`shop_channel_oauth_states`, `shop_channel_posts`).
+
+| Channel | Connect | Inbound | Reply | Publish |
+|---|---|---|---|---|
+| Facebook | Page token (existing) | Messenger + feed comments | 24h window, private reply | posts, schedule |
+| Instagram | linked Page → «Kết nối Instagram» | DMs + comments | 24h (+7d HUMAN_AGENT for humans), private + public comment reply | image, Reels |
+| Zalo OA | OAuth v4 + PKCE | user messages | free 48h, paid up to 7d (flag), ZNS add-on (flag) | – |
+| Threads | OAuth (long-lived token) | replies (webhook or polling) | public reply (no DMs exist) | text/image/video |
+
+API (all under `/v1/shop`; per-shop routes need the owner API key):
+
+* `GET /channels` — public capability catalogue (what iOS renders); `GET /shops/{id}/channels` — same + status per channel
+* `GET|POST /channels/{facebook|instagram|zalo|threads}/webhook` — verified webhooks (Facebook keeps `/facebook/webhook`)
+* `POST /shops/{id}/channels/instagram/connect`; `POST /shops/{id}/channels/{zalo|threads}/oauth/connect-url`;
+  `GET /channels/{zalo|threads}/oauth/callback`; `DELETE /shops/{id}/channels/{key}`
+* `POST /shops/{id}/channels/{key}/publish`, `GET /shops/{id}/channels/posts`, `POST …/posts/{id}/refresh` (Reels/Threads processing)
+* `POST /shops/{id}/channels/threads/sync` (poll replies), `GET …/threads/insights`, `PUT …/zalo/zns`
+* `GET /shops/{id}/conversations?channel=`, `/orders?channel=`, `/comments?channel=`
+* `POST /shops/{id}/channels/{key}/simulate` — **mock mode only**, feeds a documented-shape fixture through the real pipeline
+* `POST /admin/channels/refresh-tokens` (`X-Admin-Token`) — rotate expiring Zalo/Threads tokens; call from cron every ~6 h
+
+Adding a channel = one module implementing `ChannelAdapter` + `register()` + a name in `registry._ADAPTER_MODULES`.
+
+### What each channel needs from the owner (live setup)
+
+**Facebook** — unchanged (see the Huyền Cơ steps below).
+
+**Instagram** (Facebook Login, Page-linked)
+1. Instagram **Business/Creator** account, linked to the shop's Facebook Page; allow message access in Instagram settings.
+2. Same Meta app as Facebook: add *Instagram → API setup with Facebook login* and *Webhooks → Instagram* with callback
+   `https://api.narna.org/v1/shop/channels/instagram/webhook`, verify token `NANA_IG_VERIFY_TOKEN` (or the Facebook one);
+   subscribe `messages`, `messaging_postbacks`, `comments`.
+3. Page token must carry: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
+   `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `pages_manage_metadata`.
+4. **App Review + Advanced Access** for those permissions and **Business Verification** (needed for any Instagram account you
+   do not own/manage; comment webhooks always need Advanced Access; account must be public).
+5. Optional **Human Agent** feature (App Review) → set `NANA_HUMAN_AGENT_ENABLED=1`; lets humans answer 24h–7d.
+6. Complete Page Publishing Authorization if the Page requires it (needed to publish).
+7. In Nana: connect the Page first, then «Kênh bán hàng → Instagram → Kết nối Instagram».
+
+**Zalo OA**
+1. Zalo for Developers: create an app, activate it, register *Official Account API*; OA must be verified for some features.
+2. Callback URL (OAuth) `https://api.narna.org/v1/shop/channels/zalo/oauth/callback`; Webhook URL
+   `https://api.narna.org/v1/shop/channels/zalo/webhook`; verify the webhook domain in the dashboard; tick message + follow events.
+3. Server secrets: `NANA_ZALO_APP_ID`, `NANA_ZALO_APP_SECRET`, **`NANA_ZALO_OA_SECRET_KEY`** (Webhook page).
+4. Permissions to grant: send messages/notifications via OA, manage user messages, manage user info, receive message and user events.
+5. The OA admin clicks «Kết nối Zalo OA» in Nana and authorizes. Schedule the token job (`/admin/channels/refresh-tokens`).
+6. ZNS (optional, paid by Zalo per message): register + get a template approved (Zalo gives `template_id`), set
+   `NANA_ZALO_ZNS_ENABLED=1`, Pro plan, test in `development` mode, then `NANA_ZALO_ZNS_MODE=production`.
+7. Only the official OA API is used. There is **no** personal-Zalo automation.
+
+**Threads**
+1. Meta app with the *Access the Threads API* use case; redirect URI
+   `https://api.narna.org/v1/shop/channels/threads/oauth/callback`; Threads App ID/secret.
+2. Scopes: `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_replies`, `threads_manage_insights`.
+3. Until App Review passes, only Threads **testers** can connect. Webhooks (`replies`) need Advanced Access + Business Verification;
+   until then use «Đồng bộ bình luận» (polling). Webhook URL `https://api.narna.org/v1/shop/channels/threads/webhook`.
+4. Threads has no DMs: nothing appears in the inbox; replies live in the comments list and are answered publicly.
+
 ## Safety guarantees (enforced in code, covered by tests)
 
 * Webhook POST requires a valid `X-Hub-Signature-256` (missing → 401, invalid → 403, no app secret configured → 503).
@@ -65,7 +140,12 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
   answer on a service page is replaced by the redirect. Pricing, refund, custom consultation and account/payment issues → human.
 * Ads: every campaign/ad set/ad is created `PAUSED`; non-PAUSED status is rejected at the Graph layer, a daily budget cap
   applies (`NANA_ADS_MAX_DAILY_BUDGET`), and **no endpoint exists that activates ads**.
-* Page / ad / Telegram tokens are encrypted at rest (`NANA_SHOP_SECRET_KEY`) and never returned by the API.
+* Page / ad / Telegram / Instagram / Zalo / Threads tokens are encrypted at rest (`NANA_SHOP_SECRET_KEY`) and never returned by the API.
+* Every channel webhook is authenticated: Meta channels with `X-Hub-Signature-256`; Zalo with `X-ZEvent-Signature`
+  (`sha256(app_id + raw body + timestamp + OA secret)`). Unknown signature → 401/403, missing server secret → 503.
+* The bot never uses Instagram's `HUMAN_AGENT` tag (humans only) and never sends outside a channel's window.
+* Zalo: refresh tokens are single use and rotated atomically; OAuth `state` is single use and expires in 10 minutes.
+* ZNS is off by default, plan-gated, and defaults to Zalo's `development` mode (admins only) until switched to production.
 
 ## Environment variables
 
@@ -82,6 +162,19 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
 | `NANA_SHOP_LLM_PROVIDER` / `NANA_SHOP_LLM_MODEL` | – | `gemini` (default, `gemini-2.5-flash-lite`) or `openai`/`deepseek` |
 | `NANA_GEMINI_API_KEY` / `NANA_OPENAI_API_KEY` / `NANA_OPENAI_BASE_URL` | live | LLM credentials (no key → rule-based fallback) |
 | `NANA_ADS_MAX_DAILY_BUDGET` | – | cap per draft ad set, default `1000000` |
+| `NANA_SHOP_API_URL` | live | public API base used for webhook/OAuth URLs shown in the UI, default `https://api.narna.org` |
+| `NANA_IG_GRAPH_VERSION` | – | Graph version for Instagram calls, default `v27.0` |
+| `NANA_IG_APP_SECRET` / `NANA_IG_VERIFY_TOKEN` | – | only if Instagram uses a different secret/verify token than `NANA_FB_APP_SECRET` / `NANA_FB_VERIFY_TOKEN` |
+| `NANA_HUMAN_AGENT_ENABLED` | – | `1` once Meta approved Human Agent: owner replies 24h–7d on Instagram use the `HUMAN_AGENT` tag |
+| `NANA_CHANNEL_POSTS_PER_DAY_CAP` | – | local cap of API posts per account per 24h, default `25` (platform limits: IG 100, Threads 250) |
+| `NANA_ZALO_APP_ID` / `NANA_ZALO_APP_SECRET` | live (Zalo) | Zalo app id and secret (OAuth token exchange/refresh) |
+| `NANA_ZALO_OA_SECRET_KEY` | live (Zalo) | OA Secret Key that signs webhook events |
+| `NANA_ZALO_REDIRECT_URI` | – | OAuth callback, default `{NANA_SHOP_API_URL}/v1/shop/channels/zalo/oauth/callback` |
+| `NANA_ZALO_PAID_CS_ENABLED` | – | `1` allows owner replies 48h–7d after the customer's last Zalo interaction (Zalo bills them) |
+| `NANA_ZALO_ZNS_ENABLED` / `NANA_ZALO_ZNS_MODE` | – | ZNS order notifications (paid): flag, and `development` (default) / `production` |
+| `NANA_THREADS_APP_ID` / `NANA_THREADS_APP_SECRET` | live (Threads) | Threads app id/secret (token exchange + webhook signature) |
+| `NANA_THREADS_VERIFY_TOKEN` | live (Threads) | Threads webhook verify token |
+| `NANA_THREADS_REDIRECT_URI` | – | OAuth callback, default `{NANA_SHOP_API_URL}/v1/shop/channels/threads/oauth/callback` |
 | `NANA_VIETQR_BANK_ID` / `NANA_VIETQR_ACCOUNT_NO` / `NANA_VIETQR_ACCOUNT_NAME` | billing | receiving bank account for VietQR |
 | `NANA_SEPAY_API_KEY` | billing | SePay webhook `Authorization: Apikey …` |
 | `NANA_CASSO_SECURE_TOKEN` | billing | Casso webhook `secure-token` |
@@ -93,6 +186,7 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
   fields `messages`, `messaging_postbacks`, `feed`
 * Meta → Data deletion request callback: `https://api.narna.org/v1/shop/data-deletion`
   (instructions URL: `https://narna.org/data-deletion`, privacy URL: `https://narna.org/privacy`)
+* Instagram / Zalo / Threads: `https://api.narna.org/v1/shop/channels/{instagram|zalo|threads}/webhook` (details above)
 * SePay: `https://api.narna.org/v1/shop/billing/webhooks/sepay` · Casso: `.../billing/webhooks/casso`
 
 ## Connecting the Huyền Cơ Page (primary pilot) — after Ed approves go-live
@@ -161,6 +255,6 @@ store build while keeping the web upgrade available.
 
 ```bash
 pip install -e ".[dev,cloud]" -r web/backend/requirements.txt pytest
-cd web/backend && python -m pytest tests -q      # mock mode, no network
+cd web/backend && python -m pytest tests -q      # mock mode, no network (Facebook + Instagram + Zalo + Threads)
 cd web/frontend && npm ci && npm run build        # tsc -b + vite build
 ```

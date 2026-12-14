@@ -9,6 +9,7 @@
       "last_message_at": "2026-01-01T00:00:00+00:00",
       "last_text": "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ.",
       "paused_until": "2026-01-01T00:00:00+00:00",
+      "platform": "facebook",
       "psid": "cus-human",
       "status": "needs_human"
     }
