@@ -104,7 +104,7 @@ export default function Landing() {
     <>
       <Link to="/facebook-shop" className="land-fbs-strip">
         <span className="land-fbs-strip-badge">Mới</span>
-        <span>NaNa Shop: trợ lý trả lời Messenger và gom đơn cho shop Facebook</span>
+        <span>Nana Shop: trợ lý trả lời Messenger và gom đơn cho shop Facebook</span>
         <span className="land-fbs-strip-go">Xem ngay →</span>
       </Link>
       <section className="hero hero-navy land-hero fx-hero">
@@ -180,7 +180,7 @@ export default function Landing() {
           <div className="land-fbs-card">
             <div>
               <p className="section-label" style={{ marginBottom: "0.25rem" }}>
-                NaNa Shop · Facebook
+                Nana Shop · Facebook
               </p>
               <h2 id="land-fbs-title">Trợ lý online chạy Facebook shop giúp bạn</h2>
               <p>

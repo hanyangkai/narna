@@ -151,7 +151,7 @@ function Page({ lang }: { lang: Lang }) {
             <div className="fbs-chat">
               <p className="fbs-bubble fbs-bubble-customer">{c.hero.demo.customer}</p>
               <p className="fbs-bubble fbs-bubble-bot">
-                <span className="fbs-bubble-who">NaNa</span>
+                <span className="fbs-bubble-who">Nana</span>
                 {c.hero.demo.bot}
               </p>
               <div className="fbs-order">

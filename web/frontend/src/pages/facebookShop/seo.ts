@@ -38,20 +38,20 @@ export const FB_SHOP_SEO: Record<
   vi: {
     htmlLang: "vi",
     ogLocale: "vi_VN",
-    title: "NaNa — Trợ lý trả lời Messenger, bình luận và chốt đơn cho shop Facebook",
+    title: "Nana — Trợ lý trả lời Messenger, bình luận và chốt đơn cho shop Facebook",
     description:
-      "NaNa trực Page Facebook giúp bạn: tự trả lời Messenger và bình luận theo thông tin shop, gom đơn chờ bạn duyệt, đăng bài hẹn giờ, xem số liệu quảng cáo. Dùng thử miễn phí 300 tin nhắn AI mỗi tháng.",
-    ogTitle: "NaNa — Trợ lý online chạy Facebook shop giúp bạn",
+      "Nana trực Page Facebook giúp bạn: tự trả lời Messenger và bình luận theo thông tin shop, gom đơn chờ bạn duyệt, đăng bài hẹn giờ, xem số liệu quảng cáo. Dùng thử miễn phí 300 tin nhắn AI mỗi tháng.",
+    ogTitle: "Nana — Trợ lý online chạy Facebook shop giúp bạn",
     ogDescription:
       "Tự trả lời Messenger và bình luận, gom đơn chờ bạn duyệt, đăng bài hẹn giờ. Quảng cáo luôn tạo ở trạng thái tạm dừng. Dùng thử miễn phí.",
   },
   en: {
     htmlLang: "en",
     ogLocale: "en_US",
-    title: "NaNa — Messenger and comment auto-reply plus order capture for Facebook shops",
+    title: "Nana — Messenger and comment auto-reply plus order capture for Facebook shops",
     description:
-      "NaNa watches your Facebook Page for you: auto-replies to Messenger and comments from your shop info, drafts orders for your approval, schedules posts, and summarises ad performance. Free plan with 300 AI replies per month.",
-    ogTitle: "NaNa — an online assistant that runs your Facebook shop",
+      "Nana watches your Facebook Page for you: auto-replies to Messenger and comments from your shop info, drafts orders for your approval, schedules posts, and summarises ad performance. Free plan with 300 AI replies per month.",
+    ogTitle: "Nana — an online assistant that runs your Facebook shop",
     ogDescription:
       "Auto-reply to Messenger and comments, collect orders for your approval, schedule Page posts. Ads are always created paused. Try it free.",
   },
