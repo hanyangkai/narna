@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from .models import ApiKey, AuthToken, Organization, generate_api_key
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RECOVERY_TTL_HOURS = 1
+_PASSWORD_ITERS = 210_000
 
 
 def normalize_email(email: str) -> str:
@@ -23,6 +25,31 @@ def normalize_email(email: str) -> str:
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def hash_password(password: str) -> str:
+    """PBKDF2-SHA256 password hash (`pbkdf2_sha256$iters$salt$digest`)."""
+    pw = (password or "").encode("utf-8")
+    if len(pw) < 10:
+        raise HTTPException(status_code=400, detail="password must be at least 10 characters")
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pw, salt.encode(), _PASSWORD_ITERS).hex()
+    return f"pbkdf2_sha256${_PASSWORD_ITERS}${salt}${digest}"
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    if not stored or not password:
+        return False
+    try:
+        algo, iters_s, salt, digest = stored.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        check = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode(), int(iters_s)
+        ).hex()
+        return hmac.compare_digest(check, digest)
+    except (ValueError, TypeError):
+        return False
 
 
 def _issue_api_key(db: Session, org: Organization, *, label: str) -> str:
@@ -171,4 +198,34 @@ def account_me(org: Organization) -> dict:
             org.plan_expires_at.isoformat() if getattr(org, "plan_expires_at", None) else None
         ),
         "smtpConfigured": mail_configured(),
+        "hasPassword": bool(getattr(org, "password_hash", None)),
+    }
+
+
+def set_password(*, db: Session, org: Organization, password: str) -> dict:
+    org.password_hash = hash_password(password)
+    db.add(org)
+    db.commit()
+    return {"ok": True, "email": org.email, "hasPassword": True}
+
+
+def login_with_password(*, db: Session, email: str, password: str) -> dict:
+    """Email + password → fresh API key (for shop dashboard login)."""
+    norm = normalize_email(email)
+    if not norm or not _EMAIL_RE.match(norm):
+        raise HTTPException(status_code=400, detail="valid email required")
+    org = db.query(Organization).filter(Organization.email == norm).first()
+    if org is None or not verify_password(password, getattr(org, "password_hash", None)):
+        raise HTTPException(status_code=401, detail="invalid email or password")
+    full = _issue_api_key(db, org, label="password-login")
+    db.commit()
+    return {
+        "ok": True,
+        "orgId": org.id,
+        "email": org.email,
+        "name": org.name,
+        "plan": org.plan,
+        "apiKey": full,
+        "keyPrefix": full[:16],
+        "message": "Signed in. Store this API key or keep the session in the shop dashboard.",
     }

@@ -35,7 +35,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from .account import account_me, claim_recovery, request_recovery, signup_account
+from .account import (
+    account_me,
+    claim_recovery,
+    login_with_password,
+    request_recovery,
+    set_password,
+    signup_account,
+)
 from .cloud_sync import sync_pull, sync_push, sync_status
 from .auth import get_org_from_api_key, get_org_optional
 from .billing import (
@@ -130,6 +137,10 @@ from .schemas import (
     SignupRequest,
     SignupResponse,
     AccountMeResponse,
+    PasswordSetRequest,
+    PasswordSetResponse,
+    LoginRequest,
+    LoginResponse,
     RecoveryRequest,
     RecoveryResponse,
     RecoveryClaimRequest,
@@ -554,6 +565,22 @@ def auth_config() -> AuthConfigResponse:
         paymentRail="usdc_usdt",
         proUsd=20.0,
     )
+
+
+@app.post("/v1/auth/login", response_model=LoginResponse)
+def auth_login(body: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
+    """Email + password → API key for shop dashboard / account."""
+    return LoginResponse(**login_with_password(db=db, email=body.email, password=body.password))
+
+
+@app.post("/v1/auth/password", response_model=PasswordSetResponse)
+def auth_set_password(
+    body: PasswordSetRequest,
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> PasswordSetResponse:
+    """Set or rotate password for the authenticated org (Bearer API key)."""
+    return PasswordSetResponse(**set_password(db=db, org=org, password=body.password))
 
 
 @app.post("/v1/auth/recovery", response_model=RecoveryResponse)

@@ -172,6 +172,9 @@ export default function Signup() {
             <button type="button" className="btn btn-secondary" onClick={() => setStep("pay")}>
               Upgrade Pro ($20/mo)
             </button>
+            <Link to="/shop" className="btn btn-secondary">
+              Continue → Nana Shop
+            </Link>
             <Link to="/ask" className="btn btn-secondary">
               Continue free → Ask
             </Link>
