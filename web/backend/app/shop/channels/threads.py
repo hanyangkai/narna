@@ -7,6 +7,7 @@ to the shop's own posts (webhook `replies` or polling), and basic insights. Fact
 from __future__ import annotations
 
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
@@ -45,9 +46,14 @@ def set_sleep(fn: Callable[[float], None] | None) -> None:
     _sleep = fn or time.sleep
 
 
+def _is_emoji(ch: str) -> bool:
+    o = ord(ch)
+    return o >= 0x1F000 or 0x2190 <= o <= 0x2BFF or o in (0x200D, 0xFE0F, 0x00A9, 0x00AE, 0x203C, 0x2049, 0x3030, 0x303D)
+
+
 def threads_text_len(text: str) -> int:
-    """Threads counts emoji as their UTF-8 byte length; other characters count once."""
-    return sum(len(ch.encode()) if ord(ch) > 0xFFFF else 1 for ch in text)
+    """Threads counts emoji as their UTF-8 byte length; other characters (incl. Vietnamese) count once."""
+    return sum(len(ch.encode()) if _is_emoji(ch) else 1 for ch in text)
 
 
 # --------------------------------------------------------------------------- clients
@@ -110,7 +116,10 @@ class MockThreadsClient(ThreadsClient):
 
     def exchange_code(self, code):
         self._rec("exchange_code", code=code)
-        return {"access_token": "mock_threads_short", "user_id": 17841400000000001}
+        # `mock-<n>` (sent by the web UI in mock mode) gives each shop its own Threads user; anything else is user 1
+        m = re.fullmatch(r"mock-(\d+)", code)
+        self._user = 17841400000000000 + (int(m.group(1)) if m else 1)
+        return {"access_token": "mock_threads_short", "user_id": self._user}
 
     def long_lived(self, token):
         self._rec("long_lived")
@@ -122,7 +131,7 @@ class MockThreadsClient(ThreadsClient):
 
     def profile(self, token):
         self._rec("profile")
-        return {"id": "17841400000000001", "username": "mock_shop"}
+        return {"id": str(getattr(self, "_user", 17841400000000001)), "username": "mock_shop"}
 
     def create_container(self, token, user_id, params):
         self._rec("create_container", user_id=user_id, params=params)

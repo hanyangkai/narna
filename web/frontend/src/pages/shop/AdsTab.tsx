@@ -69,7 +69,7 @@ export default function AdsTab({ shop, overview, reloadOverview, goto }: { shop:
   return (
     <div className="shop-stack">
       <Notice kind="info">
-        🛡️ NaNa <strong>không bao giờ tự bật quảng cáo hoặc tiêu ngân sách</strong>. Mọi chiến dịch tạo ở đây đều ở trạng thái <strong>TẠM DỪNG</strong>; bạn tự xem lại và bật trong Meta Ads Manager.
+        🛡️ Nana <strong>không bao giờ tự bật quảng cáo hoặc tiêu ngân sách</strong>. Mọi chiến dịch tạo ở đây đều ở trạng thái <strong>TẠM DỪNG</strong>; bạn tự xem lại và bật trong Meta Ads Manager.
       </Notice>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {info && <Notice kind="ok" onClose={() => setInfo(null)}>{info}</Notice>}
@@ -159,7 +159,7 @@ export default function AdsTab({ shop, overview, reloadOverview, goto }: { shop:
           </button>
         }
       >
-        {proposals.length === 0 && <p className="shop-muted">NaNa viết nội dung quảng cáo và đề xuất đối tượng từ danh mục sản phẩm/giá trong «Kiến thức Shop». Chưa gửi gì lên Facebook.</p>}
+        {proposals.length === 0 && <p className="shop-muted">Nana viết nội dung quảng cáo và đề xuất đối tượng từ danh mục sản phẩm/giá trong «Kiến thức Shop». Chưa gửi gì lên Facebook.</p>}
         <div className="shop-proposals">
           {proposals.map((p, i) => (
             <article key={i} className="shop-proposal">

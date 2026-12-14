@@ -239,3 +239,19 @@ def test_live_client_wire_format():
     assert "grant_type=th_exchange_token" in gets[2][1] and gets[2][1].startswith("https://graph.threads.com/access_token")
     c.exchange_code("CODE")
     assert forms[2][1] == "https://graph.threads.com/oauth/access_token" and forms[2][2]["grant_type"] == "authorization_code"
+
+
+def test_threads_length_counts_emoji_as_bytes_but_not_vietnamese_letters():
+    assert threads_text_len("Tã quần XXL giá rẻ ệ") == len("Tã quần XXL giá rẻ ệ")
+    assert threads_text_len("😀") == 4 and threads_text_len("❤️") == 3 + 3  # heart + variation selector
+    assert threads_text_len("a" * 500) == 500
+
+
+def test_mock_mode_gives_each_shop_its_own_threads_user(client, make_shop, other_owner, th):
+    a, b = make_shop("bebe"), make_shop("huyenco", headers=other_owner["headers"])
+    for shop in (a, b):
+        state = shop.post("/channels/threads/oauth/connect-url").json()["state"]
+        cb = client.get(f"/v1/shop/channels/threads/oauth/callback?code=mock-{shop.id}&state={state}", follow_redirects=False)
+        assert "oauth=ok" in cb.headers["location"], cb.headers["location"]
+    ids = {s.get("/channels/threads/insights").json()["account"] for s in (a, b)}
+    assert ids == {"@mock_shop"}  # same display name, different accounts: no cross-shop collision
