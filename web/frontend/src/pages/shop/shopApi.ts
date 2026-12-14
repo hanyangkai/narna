@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || "";
+export const API_BASE = import.meta.env.VITE_API_URL || "";
 
 export const KEY_STORAGE = "uap_api_key";
 export const SHOP_STORAGE = "nana_shop_id";
@@ -112,4 +112,62 @@ export const fmtTime = (iso: string | null | undefined): string => {
   if (!iso) return "—";
   const d = new Date(iso);
   return d.toLocaleString("vi-VN", { hour12: false, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+
+export type PlatformKey = "facebook" | "instagram" | "zalo" | "threads";
+
+export const CHANNELS: Record<PlatformKey, { label: string; icon: string }> = {
+  facebook: { label: "Facebook", icon: "📘" },
+  instagram: { label: "Instagram", icon: "📸" },
+  zalo: { label: "Zalo OA", icon: "💬" },
+  threads: { label: "Threads", icon: "🧵" },
+};
+
+export const channelLabel = (p: string | null | undefined): string => (p && CHANNELS[p as PlatformKey]?.label) || p || "—";
+
+export type ChannelCapabilities = {
+  inbound_messages: boolean;
+  reply_messages: boolean;
+  inbound_comments: boolean;
+  reply_comments: boolean;
+  private_reply: boolean;
+  publish_post: boolean;
+  publish_kinds: string[];
+  schedule_post: boolean;
+  poll_replies: boolean;
+  insights: boolean;
+  message_window_hours: number | null;
+  human_agent_window_hours: number | null;
+  max_text_chars: number | null;
+  paid_addons: string[];
+};
+
+export type ChannelAccount = {
+  id: number;
+  external_id: string;
+  name: string;
+  status: string;
+  username?: string;
+  token_expires_at?: string | null;
+  last_error?: string;
+  zns?: { enabled: boolean; template_id: string } | null;
+};
+
+export type ChannelInfo = {
+  key: PlatformKey;
+  title: string;
+  description: string;
+  capabilities: ChannelCapabilities;
+  unsupported: { capability: string; reason: string }[];
+  permissions: string[];
+  webhook_url: string;
+  connect_mode: "page" | "link_instagram" | "oauth";
+  connect_steps: string[];
+  review_requirements: string[];
+  env_vars: { name: string; purpose: string; required_live: boolean; secret: boolean }[];
+  status: "not_connected" | "connected" | "needs_reauth";
+  accounts: ChannelAccount[];
+  live_ready: boolean;
+  missing_env: string[];
+  mode: "mock" | "live";
 };

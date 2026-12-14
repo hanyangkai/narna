@@ -1,0 +1,11 @@
+{
+  "apiKey": "uap_live_FIXTURE",
+  "email": "mobile@example.com",
+  "emailSent": false,
+  "keyPrefix": "uap_live_FIXTURE",
+  "message": "Store this API key securely — it is shown only once.",
+  "name": "Chủ shop",
+  "ok": true,
+  "orgId": 2,
+  "plan": "free"
+}

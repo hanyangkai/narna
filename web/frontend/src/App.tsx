@@ -30,6 +30,12 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
+const FacebookShopVi = lazy(() =>
+  import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
+);
+const FacebookShopEn = lazy(() =>
+  import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopEn }))
+);
 const Registry = lazy(() => import("./pages/Registry"));
 const Rfcs = lazy(() => import("./pages/Rfcs"));
 const RunDetail = lazy(() => import("./pages/RunDetail"));
@@ -55,6 +61,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
             <Route path="/shop" element={<ShopApp />} />
+            <Route path="/facebook-shop" element={<FacebookShopVi />} />
+            <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/checkout" element={<Checkout />} />
             <Route path="/account" element={<Account />} />
