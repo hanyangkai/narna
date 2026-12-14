@@ -94,7 +94,7 @@ struct PairingView: View {
             }
             .navigationTitle("Pairing")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .toolbarItems {
                 if let onBack {
                     ToolbarItem(placement: .navigation) {
                         Button("Back") {

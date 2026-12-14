@@ -93,6 +93,15 @@ extension View {
     }
 }
 
+extension View {
+    /// `.toolbar { … }` is reported as ambiguous between the View and ToolbarContent overloads by the
+    /// Xcode 16 SDK in some files. Taking the builder through this generic helper selects the
+    /// ToolbarContent overload unambiguously.
+    func toolbarItems<C: ToolbarContent>(@ToolbarContentBuilder _ content: () -> C) -> some View {
+        toolbar(content: content)
+    }
+}
+
 private struct ShopCloseKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
@@ -109,7 +118,7 @@ struct ShopCloseButton: ViewModifier {
     @Environment(\.shopClose) private var close
 
     func body(content: Content) -> some View {
-        content.toolbar {
+        content.toolbarItems {
             ToolbarItem(placement: .navigation) {
                 Button {
                     close()

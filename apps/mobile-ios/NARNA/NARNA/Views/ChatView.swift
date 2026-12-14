@@ -66,7 +66,7 @@ struct ChatView: View {
             }
             .navigationTitle(viewModel.bot.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+            .toolbarItems {
                 ToolbarItem(placement: .navigation) {
                     Button("Close") {
                         viewModel.disconnect()
