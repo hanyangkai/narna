@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { BRAND } from "../brand";
 
 const links = [
+  { to: "/facebook-shop", label: "Facebook Shop", highlight: true },
   { to: "/how-it-works", label: "How it works" },
   { to: "/download", label: "Download" },
   { to: "/pricing", label: "Pricing" },
@@ -41,11 +42,17 @@ export default function Nav() {
                   key={l.to}
                   to={l.to}
                   className={
-                    pathname === l.to ||
-                    pathname.startsWith(l.to + "/") ||
-                    (l.to.startsWith("/docs") && pathname.startsWith("/docs"))
-                      ? "active"
-                      : ""
+                    [
+                      "highlight" in l && l.highlight ? "nav-highlight" : "",
+                      pathname === l.to ||
+                      ("highlight" in l && l.highlight && pathname === "/en" + l.to) ||
+                      pathname.startsWith(l.to + "/") ||
+                      (l.to.startsWith("/docs") && pathname.startsWith("/docs"))
+                        ? "active"
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
                   }
                   onClick={() => setOpen(false)}
                 >
