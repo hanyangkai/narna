@@ -38,6 +38,7 @@ from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
 from .channels.base import ChannelError
 from .services.facebook.graph import GraphError, GuardrailViolation, get_graph
+from .shipping import router as shipping_router
 from .usage import quota_status
 
 logger = logging.getLogger("nana-shop")
@@ -74,6 +75,7 @@ def install_shop(app: FastAPI) -> None:
     channel_registry.ensure_loaded()
     app.include_router(router)
     app.include_router(channels_router)
+    app.include_router(shipping_router)
 
 
 # --------------------------------------------------------------------------- helpers
