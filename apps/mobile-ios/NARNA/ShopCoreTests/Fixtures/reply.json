@@ -1,0 +1,15 @@
+{
+  "conversation": {
+    "bot_paused": true,
+    "channel": "messenger",
+    "customer_name": "Lan",
+    "handoff_reason": "",
+    "id": 2,
+    "last_message_at": "2026-01-01T00:00:00+00:00",
+    "last_text": "Dạ shop xác nhận đơn ạ",
+    "paused_until": null,
+    "platform": "facebook",
+    "psid": "cus-order",
+    "status": "open"
+  }
+}

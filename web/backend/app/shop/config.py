@@ -50,3 +50,80 @@ def ads_max_daily_budget() -> int:
 
 def public_base_url() -> str:
     return env("NANA_SHOP_PUBLIC_URL", "https://shop.narna.org").rstrip("/")
+
+
+# --------------------------------------------------------------------------- multi-channel
+def api_base_url() -> str:
+    """Public base of this API; OAuth redirect URIs and webhook URLs are derived from it."""
+    return env("NANA_SHOP_API_URL", "https://api.narna.org").rstrip("/")
+
+
+def ig_graph_version() -> str:
+    return env("NANA_IG_GRAPH_VERSION", "v27.0") or "v27.0"
+
+
+def ig_app_secret() -> str:
+    return env("NANA_IG_APP_SECRET") or fb_app_secret()
+
+
+def ig_verify_token() -> str:
+    return env("NANA_IG_VERIFY_TOKEN") or fb_verify_token()
+
+
+def human_agent_enabled() -> bool:
+    """True once Meta approved the Human Agent feature for the app (App Review + Business Verification)."""
+    return env("NANA_HUMAN_AGENT_ENABLED").lower() in ("1", "true", "yes")
+
+
+def zalo_app_id() -> str:
+    return env("NANA_ZALO_APP_ID")
+
+
+def zalo_app_secret() -> str:
+    return env("NANA_ZALO_APP_SECRET")
+
+
+def zalo_oa_secret() -> str:
+    """OA Secret Key from Zalo for Developers > Webhook; signs every webhook event."""
+    return env("NANA_ZALO_OA_SECRET_KEY")
+
+
+def zalo_redirect_uri() -> str:
+    return env("NANA_ZALO_REDIRECT_URI") or f"{api_base_url()}/v1/shop/channels/zalo/oauth/callback"
+
+
+def zalo_zns_enabled() -> bool:
+    return env("NANA_ZALO_ZNS_ENABLED").lower() in ("1", "true", "yes")
+
+
+def zalo_paid_cs_enabled() -> bool:
+    """Allow owner replies 48h-7d after the customer's last interaction (Zalo bills these)."""
+    return env("NANA_ZALO_PAID_CS_ENABLED").lower() in ("1", "true", "yes")
+
+
+def threads_app_id() -> str:
+    return env("NANA_THREADS_APP_ID")
+
+
+def threads_app_secret() -> str:
+    return env("NANA_THREADS_APP_SECRET")
+
+
+def threads_verify_token() -> str:
+    return env("NANA_THREADS_VERIFY_TOKEN")
+
+
+def threads_redirect_uri() -> str:
+    return env("NANA_THREADS_REDIRECT_URI") or f"{api_base_url()}/v1/shop/channels/threads/oauth/callback"
+
+
+def channel_posts_per_day_cap() -> int:
+    try:
+        return int(env("NANA_CHANNEL_POSTS_PER_DAY_CAP", "25"))
+    except ValueError:
+        return 25
+
+
+def zalo_zns_mode() -> str:
+    """`development` (default: Zalo only delivers to the app/OA admins) or `production`."""
+    return "production" if env("NANA_ZALO_ZNS_MODE").lower() == "production" else "development"

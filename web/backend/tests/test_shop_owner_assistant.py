@@ -1,4 +1,4 @@
-"""Trợ lý NaNa: owner chat commands."""
+"""Trợ lý Nana: owner chat commands."""
 
 from datetime import datetime, timedelta, timezone
 

@@ -20,6 +20,9 @@ from ..database import get_db
 from ..models import Organization
 from . import addons as addon_registry
 from . import billing, config, deletion, owner_assistant, security
+from .channels import registry as channel_registry
+from .channels import service as channel_service
+from .channels.router import channels_router, install_channel_errors
 from .engine import handle_customer_message, owner_reply, set_takeover
 from .knowledge import load_knowledge, save_knowledge
 from .llm import get_provider
@@ -33,6 +36,7 @@ from .seed import preset_catalog, seed_preset
 from .services.facebook import WebhookContext, registry
 from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
+from .channels.base import ChannelError
 from .services.facebook.graph import GraphError, GuardrailViolation, get_graph
 from .shipping import router as shipping_router
 from .usage import quota_status
@@ -64,7 +68,13 @@ def install_shop(app: FastAPI) -> None:
     async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
+    from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
+
+    install_marketplaces(app)
+    install_channel_errors(app)
+    channel_registry.ensure_loaded()
     app.include_router(router)
+    app.include_router(channels_router)
     app.include_router(shipping_router)
 
 
@@ -87,7 +97,8 @@ def shop_dict(shop: Shop) -> dict[str, Any]:
 
 
 def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[str, Any]:
-    d = {"id": c.id, "psid": c.psid, "customer_name": c.customer_name, "channel": c.channel, "status": c.status,
+    d = {"id": c.id, "psid": c.psid, "customer_name": c.customer_name, "channel": c.channel,
+         "platform": channel_registry.platform_of(c.channel), "status": c.status,
          "bot_paused": c.bot_paused, "handoff_reason": c.handoff_reason, "last_message_at": _iso(c.last_message_at),
          "paused_until": _iso(c.paused_until)}
     if with_last:
@@ -369,22 +380,39 @@ def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organizat
 
 
 @router.get("/shops/{shop_id}/comments")
-def list_comments(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_comments(shop_id: int, channel: str | None = None, org: Organization = Depends(get_org_from_api_key),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    rows = db.query(ShopComment).filter(ShopComment.shop_id == shop.id).order_by(ShopComment.id.desc()).limit(100).all()
-    return {"comments": [{
+    q = db.query(ShopComment).filter(ShopComment.shop_id == shop.id)
+    rows = q.order_by(ShopComment.id.desc()).limit(300 if channel else 100).all()
+    out = [{
         "id": c.id, "comment_id": c.comment_id, "post_id": c.post_id, "from_name": c.from_name, "message": c.message,
+        "channel": _comment_platform(c.comment_id),
         "status": c.status, "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent, "note": c.note,
-        "created_at": _iso(c.created_at)} for c in rows]}
+        "created_at": _iso(c.created_at)} for c in rows]
+    if channel:
+        out = [c for c in out if c["channel"] == channel][:100]
+    return {"comments": out}
+
+
+def _comment_platform(stored_id: str) -> str:
+    """Stored comment ids are namespaced per channel (`ig:`, `threads:`); legacy Facebook ids are bare."""
+    for prefix, platform in (("ig:", "instagram"), ("threads:", "threads")):
+        if stored_id.startswith(prefix):
+            return platform
+    return "facebook"
 
 
 # --------------------------------------------------------------------------- inbox
 @router.get("/shops/{shop_id}/conversations")
-def list_conversations(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_conversations(shop_id: int, status: str | None = None, channel: str | None = None,
+                       org: Organization = Depends(get_org_from_api_key),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Unified inbox: every channel except the owner's playground. `channel` = facebook|instagram|zalo|threads."""
     shop = _shop(db, org, shop_id)
-    q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel == "messenger")
+    q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground")
+    if channel:
+        q = q.filter(ShopConversation.channel.in_(channel_registry.stored_channels(channel)))
     if status:
         q = q.filter(ShopConversation.status == status)
     rows = q.order_by(ShopConversation.last_message_at.desc()).limit(100).all()
@@ -430,14 +458,19 @@ def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organizatio
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conv(db, shop, cid)
-    page = db.get(ShopPage, conv.page_pk) if conv.page_pk else None
-    token = security.decrypt(page.token_enc) if page else ""
-    graph = get_graph()
+    adapter = channel_registry.adapter_for_conversation_channel(conv.channel)
+    ref = channel_service.ref_for_conversation(db, shop, conv)
+    if adapter is None or ref is None:
+        raise HTTPException(status_code=409, detail="Kênh của hội thoại này chưa được kết nối")
+    restriction = adapter.can_free_text(db, conv)
+    if restriction:
+        raise HTTPException(status_code=409, detail=restriction)
     try:
-        owner_reply(db, shop, conv, body.text, lambda t: graph.send_message(token, conv.psid, t))
-    except PermissionError:
-        raise HTTPException(status_code=409, detail="Đã quá 24 giờ kể từ tin nhắn cuối của khách") from None
-    except GraphError as e:
+        owner_reply(db, shop, conv, body.text, lambda t: adapter.send_text(ref, conv.psid, t),
+                    send_tagged=lambda t, tag: adapter.send_text(ref, conv.psid, t, tag=tag))
+    except PermissionError as e:
+        raise HTTPException(status_code=409, detail=getattr(e, "detail", None) or "Đã quá thời hạn trả lời") from None
+    except (GraphError, ChannelError) as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     return {"conversation": conv_dict(db, conv)}
 
@@ -473,12 +506,15 @@ def erase_customer(shop_id: int, psid: str, org: Organization = Depends(get_org_
 
 # --------------------------------------------------------------------------- orders
 @router.get("/shops/{shop_id}/orders")
-def list_orders(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_orders(shop_id: int, status: str | None = None, channel: str | None = None,
+                org: Organization = Depends(get_org_from_api_key),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id)
     if status:
         q = q.filter(ShopOrder.status == status)
+    if channel:
+        q = q.filter(ShopOrder.source.in_(channel_registry.stored_channels(channel)))
     return {"orders": [order_dict(o) for o in q.order_by(ShopOrder.id.desc()).limit(200).all()]}
 
 
@@ -506,10 +542,11 @@ def export_orders(shop_id: int, org: Organization = Depends(get_org_from_api_key
     shop = _shop(db, org, shop_id)
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["id", "created_at", "status", "customer_name", "phone", "address", "items", "total_amount", "notes"])
+    w.writerow(["id", "created_at", "status", "customer_name", "phone", "address", "items", "total_amount", "notes", "channel"])
     for o in db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id).order_by(ShopOrder.id):
         items = "; ".join(f"{i['qty']}x {i['name']}" for i in json.loads(o.items_json or "[]"))
-        w.writerow([o.id, _iso(o.created_at), o.status, o.customer_name, o.phone, o.address, items, o.total_amount, o.notes])
+        w.writerow([o.id, _iso(o.created_at), o.status, o.customer_name, o.phone, o.address, items, o.total_amount, o.notes,
+                    channel_registry.platform_of(o.source)])
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8")
 
 
@@ -586,6 +623,7 @@ def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depen
         code = str(e)
         raise HTTPException(status_code=402 if code == "plan_required" else 409,
                             detail="Tiện ích mở rộng cần gói Pro trở lên" if code == "plan_required"
+                            else "Zalo OA đã chuyển sang mục Kênh bán hàng" if key == "zalo_oa"
                             else "Tiện ích này sắp ra mắt") from None
     except ValueError as e:
         db.rollback()
@@ -602,7 +640,7 @@ def test_addon(shop_id: int, key: str, org: Organization = Depends(get_org_from_
         raise HTTPException(status_code=409, detail="Tiện ích chưa được bật")
     try:
         res = addon.dispatch(addon_registry.registry.load_config(row), "handoff", {
-            "shop_name": shop.name, "customer_name": "Khách thử", "psid": "test", "reason": "Tin nhắn thử từ NaNa",
+            "shop_name": shop.name, "customer_name": "Khách thử", "psid": "test", "reason": "Tin nhắn thử từ Nana",
             "text": "Đây là tin nhắn thử."})
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Gửi thử thất bại: {e}") from e

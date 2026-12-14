@@ -1,0 +1,9 @@
+{
+  "ad_account": {
+    "ad_account_id": "123456789",
+    "currency": "VND",
+    "name": "Mock Ad Account",
+    "status": "connected",
+    "token_set": true
+  }
+}
