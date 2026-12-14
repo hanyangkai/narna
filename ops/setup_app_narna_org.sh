@@ -15,9 +15,17 @@ if [[ ! -f "$CONF_SRC" ]]; then
   exit 2
 fi
 
-# Discover local web upstream (prefer existing narna.org proxy_pass)
-UPSTREAM="$(grep -RhoE 'proxy_pass http://127\.0\.0\.1:[0-9]+' /etc/nginx/sites-enabled 2>/dev/null | head -1 | sed 's/proxy_pass //;s/;//' || true)"
+# Discover Nana web upstream ONLY (never read 99x.exchange site files).
+UPSTREAM=""
+for f in /etc/nginx/sites-enabled/*narna* /etc/nginx/sites-available/*narna*; do
+  [[ -f "$f" ]] || continue
+  [[ "$(basename "$f")" == *99x* ]] && continue
+  hit="$(grep -Eo 'proxy_pass http://127\.0\.0\.1:[0-9]+' "$f" 2>/dev/null | head -1 | sed 's/proxy_pass //;s/;//' || true)"
+  if [[ -n "$hit" ]]; then UPSTREAM="$hit"; break; fi
+done
+# docker-compose.vps.yml publishes web on host; common Nana binds:
 UPSTREAM="${UPSTREAM:-http://127.0.0.1:8080}"
+echo "Using Nana upstream: $UPSTREAM (99x site blocks are not modified)"
 
 tmp="$(mktemp)"
 sed "s|http://127.0.0.1:8080|${UPSTREAM}|g" "$CONF_SRC" > "$tmp"
