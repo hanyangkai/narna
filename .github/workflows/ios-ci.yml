@@ -36,7 +36,14 @@ jobs:
       - name: Build app for iOS Simulator
         working-directory: apps/mobile-ios/NARNA
         run: |
+          set +e
           xcodebuild -project NARNA.xcodeproj -scheme NARNA \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -60
-          exit ${PIPESTATUS[0]}
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > /tmp/build.log 2>&1
+          status=$?
+          echo "---- compiler errors ----"
+          grep -E -A8 "error:" /tmp/build.log | head -150
+          echo "---- warnings in Shop files ----"
+          grep -E "warning:" /tmp/build.log | grep -E "Shop|ShopCore" | sort -u | head -40
+          tail -5 /tmp/build.log
+          exit $status
