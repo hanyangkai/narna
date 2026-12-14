@@ -1,4 +1,4 @@
-/* NaNa Shop workspace — scoped under .shop-* */
+/* Nana Shop workspace — scoped under .shop-* */
 .shop-app { --shop-bg: #f4f7fa; --shop-line: #e2e8f0; --shop-ink: #0f172a; --shop-muted: #64748b; --shop-brand: #0e4a5c; --shop-accent: #00a9bd;
   min-height: 100vh; background: var(--shop-bg); color: var(--shop-ink); display: flex; flex-direction: column; font-size: 15px; }
 .shop-app *, .shop-center * { box-sizing: border-box; }

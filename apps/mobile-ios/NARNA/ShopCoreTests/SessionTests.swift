@@ -1,0 +1,152 @@
+import XCTest
+@testable import ShopCore
+
+@MainActor
+final class SessionTests: XCTestCase {
+    func testBootstrapWithoutKeyStaysSignedOut() async {
+        let h = Harness(signedIn: false)
+        let s = h.session()
+        await s.bootstrap()
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertTrue(h.transport.recorded.isEmpty)
+    }
+
+    func testSignInLoadsShopOverviewAndRemembersSelection() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.signIn(apiKey: "  uap_live_abc123  ")
+        XCTAssertEqual(s.phase, .ready)
+        XCTAssertEqual(h.credentials.apiKey, "uap_live_abc123")
+        XCTAssertEqual(h.credentials.selectedShopId, 1)
+        XCTAssertEqual(s.overview?.quota.limit, 3000)
+        XCTAssertEqual(s.current?.name, "BEBE STORE")
+    }
+
+    func testSignInRejectsKeysWithoutThePrefixLocally() async {
+        let h = Harness(signedIn: false)
+        let s = h.session()
+        await s.signIn(apiKey: "sk-something")
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertNil(h.credentials.apiKey)
+        XCTAssertTrue(s.errorMessage?.contains("uap_live_") == true)
+        XCTAssertTrue(h.transport.recorded.isEmpty)
+    }
+
+    func testRejectedKeyIsNotKept() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("GET", "/v1/shop/shops", status: 401, json: #"{"detail":"invalid API key"}"#)
+        let s = h.session()
+        await s.signIn(apiKey: "uap_live_wrong")
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertNil(h.credentials.apiKey)
+        XCTAssertEqual(s.errorMessage, ShopAPIError.unauthorized.userMessage)
+    }
+
+    func testNewAccountWithoutShopsGetsPresetsWithHuyenCoFirst() async {
+        let h = Harness(signedIn: true)
+        h.transport.route("GET", "/v1/shop/shops", json: #"{"shops":[]}"#)
+        h.transport.route("GET", "/v1/shop/presets", fixture: "presets")
+        let s = h.session()
+        await s.bootstrap()
+        XCTAssertEqual(s.phase, .needsShop)
+        XCTAssertEqual(s.presets.first?.key, "huyenco")
+        XCTAssertEqual(s.presets.first?.primary, true)
+    }
+
+    func testCreatePresetShopThenReady() async {
+        let h = Harness(signedIn: true)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("POST", "/v1/shop/shops", fixture: "create_shop_preset")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.createShop(preset: "huyenco")
+        XCTAssertEqual(h.transport.bodyJSON(h.transport.requests("POST", "/v1/shop/shops")[0])["preset"] as? String, "huyenco")
+        XCTAssertEqual(s.phase, .ready)
+    }
+
+    func testSignUpStoresKeyAndHandlesExistingEmail() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("POST", "/v1/auth/signup", fixture: "signup")
+        h.transport.route("GET", "/v1/shop/shops", json: #"{"shops":[]}"#)
+        h.transport.route("GET", "/v1/shop/presets", fixture: "presets")
+        let s = h.session()
+        await s.signUp(email: " Owner@Example.com ", name: "Chủ shop")
+        XCTAssertEqual(h.credentials.apiKey, "uap_live_FIXTURE")
+        XCTAssertEqual(s.phase, .needsShop)
+        XCTAssertEqual(h.transport.recorded.first?.auth, nil, "signup is unauthenticated")
+        XCTAssertEqual(h.transport.bodyJSON(h.transport.requests("POST", "/v1/auth/signup")[0])["email"] as? String, "Owner@Example.com")
+
+        let h2 = Harness(signedIn: false)
+        h2.transport.route("POST", "/v1/auth/signup", status: 409, json: #"{"detail":"email already registered — use recovery at /account"}"#)
+        let s2 = h2.session()
+        await s2.signUp(email: "a@b.co", name: "")
+        XCTAssertNil(h2.credentials.apiKey)
+        XCTAssertTrue(s2.errorMessage?.contains("API key") == true)
+    }
+
+    func testExpiredKeyDuringUseSendsOwnerBackToSignIn() async {
+        let h = Harness()
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.bootstrap()
+        XCTAssertEqual(s.phase, .ready)
+        h.transport.route("GET", shopPrefix, status: 401, json: #"{"detail":"API key revoked"}"#)
+        await s.refreshOverview()
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertNil(h.credentials.apiKey)
+    }
+
+    func testOfflineKeepsCachedShopReady() async {
+        let h = Harness()
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.bootstrap()
+        h.transport.failure = URLError(.notConnectedToInternet)
+        await s.loadShops()
+        XCTAssertEqual(s.phase, .ready, "a flaky network must not log the owner out")
+        XCTAssertNotNil(h.credentials.apiKey)
+    }
+
+    func testSignOutClearsEverything() async {
+        let h = Harness()
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.bootstrap()
+        s.signOut()
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertNil(h.credentials.apiKey)
+        XCTAssertNil(h.credentials.selectedShopId)
+        XCTAssertNil(s.overview)
+    }
+}
+
+@MainActor
+final class SessionOfflineTests: XCTestCase {
+    func testColdStartOfflineShowsRetryNotLogin() async {
+        let h = Harness()
+        h.transport.failure = URLError(.notConnectedToInternet)
+        let s = h.session()
+        await s.bootstrap()
+        XCTAssertEqual(s.phase, .failed)
+        XCTAssertNotNil(h.credentials.apiKey, "the stored key is kept so a retry works")
+        h.transport.failure = nil
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        await s.bootstrap()
+        XCTAssertEqual(s.phase, .ready)
+    }
+
+    func testSignInOfflineDoesNotKeepAnUnverifiedKey() async {
+        let h = Harness(signedIn: false)
+        h.transport.failure = URLError(.notConnectedToInternet)
+        let s = h.session()
+        await s.signIn(apiKey: "uap_live_typed")
+        XCTAssertEqual(s.phase, .signedOut)
+        XCTAssertNil(h.credentials.apiKey)
+    }
+}

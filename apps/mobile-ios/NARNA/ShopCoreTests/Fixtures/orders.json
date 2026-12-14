@@ -1,0 +1,23 @@
+{
+  "orders": [
+    {
+      "address": "12 Ruby City 3 Long Biên",
+      "conversation_id": 2,
+      "created_at": "2026-01-01T00:00:00+00:00",
+      "customer_name": "Lan",
+      "id": 1,
+      "items": [
+        {
+          "name": "Tã quần 3 size L, XL, XXL",
+          "qty": 2,
+          "unit_price": 139000
+        }
+      ],
+      "notes": "",
+      "phone": "0912345678",
+      "source": "messenger",
+      "status": "new",
+      "total_amount": 278000
+    }
+  ]
+}

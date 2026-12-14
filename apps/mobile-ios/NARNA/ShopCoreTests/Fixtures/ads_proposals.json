@@ -1,0 +1,79 @@
+{
+  "proposals": [
+    {
+      "copy": {
+        "description": "BEBE STORE",
+        "headline": "Tã quần 3 size M, L, XL chỉ 149.000đ",
+        "link": "",
+        "primary_text": "Tã quần 3 size M, L, XL đang ưu đãi 149.000đ (giá cũ 235.000đ). Nhắn tin ngay để được tư vấn!"
+      },
+      "daily_budget": 100000,
+      "name": "BEBE STORE - Tã quần 3 size M, L, XL",
+      "objective": "OUTCOME_ENGAGEMENT",
+      "status": "PAUSED",
+      "targeting": {
+        "age_max": 55,
+        "age_min": 18,
+        "geo_locations": {
+          "countries": [
+            "VN"
+          ]
+        },
+        "publisher_platforms": [
+          "facebook",
+          "instagram"
+        ]
+      }
+    },
+    {
+      "copy": {
+        "description": "BEBE STORE",
+        "headline": "Tã quần 3 size L, XL, XXL chỉ 139.000đ",
+        "link": "",
+        "primary_text": "Tã quần 3 size L, XL, XXL đang ưu đãi 139.000đ (giá cũ 225.000đ). Nhắn tin ngay để được tư vấn!"
+      },
+      "daily_budget": 100000,
+      "name": "BEBE STORE - Tã quần 3 size L, XL, XXL",
+      "objective": "OUTCOME_ENGAGEMENT",
+      "status": "PAUSED",
+      "targeting": {
+        "age_max": 55,
+        "age_min": 18,
+        "geo_locations": {
+          "countries": [
+            "VN"
+          ]
+        },
+        "publisher_platforms": [
+          "facebook",
+          "instagram"
+        ]
+      }
+    },
+    {
+      "copy": {
+        "description": "BEBE STORE",
+        "headline": "Băng vệ sinh gói nhỏ chỉ 28.000đ",
+        "link": "",
+        "primary_text": "Băng vệ sinh gói nhỏ đang ưu đãi 28.000đ (giá cũ 35.000đ). Nhắn tin ngay để được tư vấn!"
+      },
+      "daily_budget": 100000,
+      "name": "BEBE STORE - Băng vệ sinh gói nhỏ",
+      "objective": "OUTCOME_ENGAGEMENT",
+      "status": "PAUSED",
+      "targeting": {
+        "age_max": 55,
+        "age_min": 18,
+        "geo_locations": {
+          "countries": [
+            "VN"
+          ]
+        },
+        "publisher_platforms": [
+          "facebook",
+          "instagram"
+        ]
+      }
+    }
+  ]
+}

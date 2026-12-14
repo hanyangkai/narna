@@ -1,0 +1,266 @@
+{
+  "presets": [
+    {
+      "key": "huyenco",
+      "knowledge": {
+        "address": "",
+        "business_type": "service",
+        "buyback_policy": "",
+        "comment_keywords": [
+          "xem",
+          "lá số",
+          "tử vi",
+          "bát tự",
+          "link",
+          "web",
+          "website",
+          "đăng ký"
+        ],
+        "comment_reply_template": "Dạ Huyền Cơ đã gửi thông tin qua tin nhắn cho bạn rồi ạ, bạn kiểm tra inbox giúp mình nhé 🌙",
+        "consignment_policy": "",
+        "description": "Huyền Cơ (huyenco.net) là nền tảng Tử Vi, Bát Tự và Đông phương học: lập lá số và luận giải theo quy tắc (rule-based) ngay trên website.",
+        "faq": [
+          {
+            "a": "Huyền Cơ (huyenco.net) là nền tảng Tử Vi, Bát Tự và Đông phương học: lập lá số và luận giải theo quy tắc (rule-based) ngay trên website.",
+            "q": "huyenco.net là gì"
+          },
+          {
+            "a": "Huyền Cơ (huyenco.net) là nền tảng Tử Vi, Bát Tự và Đông phương học: lập lá số và luận giải theo quy tắc (rule-based) ngay trên website.",
+            "q": "huyền cơ là gì"
+          },
+          {
+            "a": "Huyền Cơ (huyenco.net) là nền tảng Tử Vi, Bát Tự và Đông phương học: lập lá số và luận giải theo quy tắc (rule-based) ngay trên website.",
+            "q": "web này làm gì"
+          },
+          {
+            "a": "Bạn truy cập https://huyenco.net, nhập thông tin ngày giờ sinh theo hướng dẫn trên trang để lập lá số và xem phần luận giải của chính bạn ạ.",
+            "q": "làm sao để lập lá số"
+          },
+          {
+            "a": "Bạn truy cập https://huyenco.net rồi làm theo hướng dẫn trên trang để lập lá số của mình ạ. Nếu gặp khó khăn, bạn cứ nhắn mình nhé!",
+            "q": "dùng huyenco.net như thế nào"
+          }
+        ],
+        "greeting": "Dạ chào bạn, mình là trợ lý của Huyền Cơ 🌙 Bạn có thể lập lá số Tử Vi, Bát Tự của riêng mình tại https://huyenco.net. Mình có thể hướng dẫn sử dụng trang cho bạn ạ!",
+        "handoff_message": "",
+        "handoff_rules": [
+          {
+            "keywords": [
+              "gia",
+              "bao nhieu tien",
+              "phi",
+              "mien phi khong",
+              "bang gia",
+              "mat tien",
+              "goi cuoc"
+            ],
+            "name": "pricing",
+            "reply": ""
+          },
+          {
+            "keywords": [
+              "bi tru tien",
+              "loi thanh toan",
+              "da thanh toan",
+              "mat tai khoan",
+              "khong dang nhap duoc",
+              "quen mat khau",
+              "khoa tai khoan",
+              "nap tien",
+              "xuat hoa don"
+            ],
+            "name": "account_payment",
+            "reply": ""
+          },
+          {
+            "keywords": [
+              "tu van rieng",
+              "xem rieng",
+              "dat lich",
+              "chuyen gia",
+              "thay boi",
+              "tu van 1 1",
+              "coaching"
+            ],
+            "name": "custom_consultation",
+            "reply": ""
+          },
+          {
+            "keywords": [
+              "hop tac",
+              "quang cao",
+              "bao chi",
+              "tai tro"
+            ],
+            "name": "partnership",
+            "reply": ""
+          }
+        ],
+        "hotline": "",
+        "never_do": [
+          "TUYỆT ĐỐI KHÔNG tự suy luận hay đưa ra bất kỳ luận giải Tử Vi / Bát Tự / chiêm tinh nào từ trí nhớ; luôn hướng khách tới https://huyenco.net để lập và đọc lá số thật.",
+          "Chỉ trả lời câu hỏi giới thiệu/hướng dẫn sử dụng huyenco.net có trong kiến thức; giá, hoàn tiền, tư vấn riêng, tài khoản/thanh toán → chuyển nhân viên."
+        ],
+        "opening_hours": "",
+        "payment_policy": "",
+        "products": [],
+        "promos": [],
+        "redirect_rules": [
+          {
+            "keywords": [
+              "xem tu vi",
+              "xem bat tu",
+              "xem la so",
+              "la so cua",
+              "luan giai",
+              "van han",
+              "van menh",
+              "menh gi",
+              "sao han",
+              "cung menh",
+              "gio sinh",
+              "sinh ngay",
+              "tuoi gi",
+              "nam nay",
+              "hop tuoi",
+              "xem ngay",
+              "tu vi cua",
+              "bat tu cua",
+              "xem menh",
+              "xem van",
+              "boi",
+              "tu vi nam"
+            ],
+            "name": "chart_reading",
+            "reply": "Dạ để xem lá số và luận giải chính xác, bạn vui lòng lập lá số của mình tại https://huyenco.net nhé 🌙 Hệ thống sẽ lập lá số và luận giải theo quy tắc. Mình không tự luận giải từ trí nhớ để tránh sai lệch ạ. Cần hướng dẫn sử dụng trang, bạn cứ nhắn mình nhé!"
+          }
+        ],
+        "redirect_url": "https://huyenco.net",
+        "return_policy": "",
+        "shipping_policy": "",
+        "shop_name": "Huyền Cơ",
+        "tone": "ấm áp, lịch sự, nhẹ nhàng; xưng «mình», gọi khách là «bạn»",
+        "website": "https://huyenco.net"
+      },
+      "page_id": "61597278750535",
+      "page_url": "https://www.facebook.com/profile.php?id=61597278750535",
+      "primary": true,
+      "subtitle": "Page nội dung / dịch vụ — dẫn khách về huyenco.net",
+      "title": "Huyền Cơ (Tử Vi · Bát Tự)"
+    },
+    {
+      "key": "bebe",
+      "knowledge": {
+        "address": "Ruby City 3, Phúc Lợi, Long Biên, Hà Nội",
+        "business_type": "retail",
+        "buyback_policy": "",
+        "comment_keywords": [],
+        "comment_reply_template": "",
+        "consignment_policy": "",
+        "description": "",
+        "faq": [],
+        "greeting": "Dạ Bebe chào mẹ ạ! Mẹ cần Bebe tư vấn sản phẩm nào ạ?",
+        "handoff_message": "",
+        "handoff_rules": [],
+        "hotline": "0906112891",
+        "never_do": [
+          "Không bịa giờ mở cửa, phí ship/COD, đổi trả, giá thu mua lại, quy định ký gửi, tồn kho: nếu chưa có trong kiến thức → chuyển nhân viên."
+        ],
+        "opening_hours": "",
+        "payment_policy": "",
+        "products": [
+          {
+            "aliases": [
+              "ta quan size m",
+              "ta quan m l xl"
+            ],
+            "combos": [],
+            "name": "Tã quần 3 size M, L, XL",
+            "note": "Giá thanh lý",
+            "old_price": 235000,
+            "price": 149000,
+            "stock": null,
+            "unit": ""
+          },
+          {
+            "aliases": [
+              "ta quan size xxl",
+              "ta quan l xl xxl"
+            ],
+            "combos": [],
+            "name": "Tã quần 3 size L, XL, XXL",
+            "note": "Giá thanh lý",
+            "old_price": 225000,
+            "price": 139000,
+            "stock": null,
+            "unit": ""
+          },
+          {
+            "aliases": [
+              "bvs goi nho",
+              "bang ve sinh goi nho"
+            ],
+            "combos": [],
+            "name": "Băng vệ sinh gói nhỏ",
+            "note": "Combo 5+1",
+            "old_price": 35000,
+            "price": 28000,
+            "stock": null,
+            "unit": ""
+          },
+          {
+            "aliases": [
+              "bvs beauty hip",
+              "beauty hip"
+            ],
+            "combos": [
+              {
+                "label": "Combo 2 gói",
+                "price": 145000
+              }
+            ],
+            "name": "Băng vệ sinh Beauty Hip",
+            "note": "",
+            "old_price": 99000,
+            "price": 80000,
+            "stock": null,
+            "unit": ""
+          },
+          {
+            "aliases": [
+              "bvs comfy night",
+              "comfy night"
+            ],
+            "combos": [
+              {
+                "label": "Combo 2 bịch",
+                "price": 110000
+              }
+            ],
+            "name": "Băng vệ sinh Comfy Night",
+            "note": "",
+            "old_price": 89000,
+            "price": 65000,
+            "stock": null,
+            "unit": ""
+          }
+        ],
+        "promos": [
+          "Thanh lý tã quần và băng vệ sinh (giá đã giảm so với giá cũ)."
+        ],
+        "redirect_rules": [],
+        "redirect_url": "",
+        "return_policy": "",
+        "shipping_policy": "",
+        "shop_name": "BEBE STORE",
+        "tone": "gọi khách là «mẹ», xưng «Bebe»; thân thiện, ngắn gọn",
+        "website": ""
+      },
+      "page_id": "100069381623482",
+      "page_url": "https://www.facebook.com/profile.php?id=100069381623482",
+      "primary": false,
+      "subtitle": "Demo cửa hàng bán lẻ — thanh lý tã & băng vệ sinh",
+      "title": "BEBE STORE (Bán lẻ mẹ & bé)"
+    }
+  ]
+}

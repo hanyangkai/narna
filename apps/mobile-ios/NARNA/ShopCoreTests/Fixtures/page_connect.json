@@ -1,0 +1,16 @@
+{
+  "page": {
+    "category": "Business",
+    "connected_at": "2026-01-01T00:00:00+00:00",
+    "id": 1,
+    "name": "Page 100069381623482",
+    "page_id": "100069381623482",
+    "status": "connected",
+    "token_last4": "1234",
+    "webhook_fields": [
+      "messages",
+      "messaging_postbacks",
+      "feed"
+    ]
+  }
+}

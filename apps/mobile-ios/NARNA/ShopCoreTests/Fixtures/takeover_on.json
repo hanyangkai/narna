@@ -1,0 +1,14 @@
+{
+  "conversation": {
+    "bot_paused": true,
+    "channel": "messenger",
+    "customer_name": "",
+    "handoff_reason": "human_requested",
+    "id": 1,
+    "last_message_at": "2026-01-01T00:00:00+00:00",
+    "last_text": "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ.",
+    "paused_until": null,
+    "psid": "cus-human",
+    "status": "needs_human"
+  }
+}

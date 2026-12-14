@@ -600,7 +600,7 @@ def test_addon(shop_id: int, key: str, org: Organization = Depends(get_org_from_
         raise HTTPException(status_code=409, detail="Tiện ích chưa được bật")
     try:
         res = addon.dispatch(addon_registry.registry.load_config(row), "handoff", {
-            "shop_name": shop.name, "customer_name": "Khách thử", "psid": "test", "reason": "Tin nhắn thử từ NaNa",
+            "shop_name": shop.name, "customer_name": "Khách thử", "psid": "test", "reason": "Tin nhắn thử từ Nana",
             "text": "Đây là tin nhắn thử."})
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Gửi thử thất bại: {e}") from e

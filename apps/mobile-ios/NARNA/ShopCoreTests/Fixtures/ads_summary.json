@@ -1,0 +1,25 @@
+{
+  "currency": "VND",
+  "date_preset": "last_7d",
+  "level": "campaign",
+  "rows": [
+    {
+      "clicks": 340,
+      "cost_per_message": 10000,
+      "impressions": 12000,
+      "messages": 30,
+      "name": "Thanh lý tã",
+      "spend": 300000.0
+    }
+  ],
+  "summary_vi": "Trong 7 ngày qua. bạn đã chi 300.000đ. được 12.000 lượt hiển thị và 340 lượt nhấp. Có 30 cuộc nhắn tin mới, chi phí trung bình 10.000đ/tin nhắn. Shop có 1 đơn trong kỳ, tương đương khoảng 300.000đ/đơn. Hiệu quả nhất: «Thanh lý tã» (10.000đ/tin nhắn).",
+  "totals": {
+    "clicks": 340,
+    "cost_per_message": 10000,
+    "cost_per_order": 300000,
+    "impressions": 12000,
+    "messages": 30,
+    "orders": 1,
+    "spend": 300000.0
+  }
+}

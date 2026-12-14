@@ -39,9 +39,9 @@ export default function DataDeletion() {
         </div>
       )}
 
-      <h2>Dữ liệu chúng tôi lưu khi bạn nhắn tin cho một Page dùng NaNa Shop</h2>
+      <h2>Dữ liệu chúng tôi lưu khi bạn nhắn tin cho một Page dùng Nana Shop</h2>
       <p>
-        Khi bạn nhắn tin hoặc bình luận trên một Facebook Page sử dụng trợ lý NaNa, chúng tôi lưu mã định danh Messenger của bạn (Page-scoped ID),
+        Khi bạn nhắn tin hoặc bình luận trên một Facebook Page sử dụng trợ lý Nana, chúng tôi lưu mã định danh Messenger của bạn (Page-scoped ID),
         nội dung tin nhắn/bình luận và — nếu bạn đặt hàng — họ tên, số điện thoại, địa chỉ giao hàng bạn cung cấp. Dữ liệu này thuộc về shop và chỉ
         dùng để trả lời bạn, xử lý đơn hàng và báo cáo cho chủ shop.
       </p>
@@ -49,7 +49,7 @@ export default function DataDeletion() {
       <h2>Cách yêu cầu xóa dữ liệu</h2>
       <ol>
         <li>
-          <strong>Qua Facebook:</strong> vào Cài đặt &amp; quyền riêng tư → Cài đặt → Ứng dụng và trang web, gỡ ứng dụng NaNa. Facebook sẽ gửi yêu cầu xóa dữ
+          <strong>Qua Facebook:</strong> vào Cài đặt &amp; quyền riêng tư → Cài đặt → Ứng dụng và trang web, gỡ ứng dụng Nana. Facebook sẽ gửi yêu cầu xóa dữ
           liệu tự động tới chúng tôi; bạn nhận mã xác nhận và có thể kiểm tra trạng thái tại trang này.
         </li>
         <li>
@@ -57,7 +57,7 @@ export default function DataDeletion() {
           nhắn tin và (nếu có) số điện thoại đã dùng khi đặt hàng. Chúng tôi xử lý trong vòng 30 ngày.
         </li>
         <li>
-          <strong>Chủ shop</strong> có thể xóa hội thoại của một khách hàng trực tiếp trong không gian làm việc NaNa Shop.
+          <strong>Chủ shop</strong> có thể xóa hội thoại của một khách hàng trực tiếp trong không gian làm việc Nana Shop.
         </li>
       </ol>
       <p>
@@ -66,8 +66,8 @@ export default function DataDeletion() {
 
       <h2>English summary</h2>
       <p>
-        NaNa Shop stores your Page-scoped Messenger ID, your messages/comments on Pages that use NaNa, and any order details you provide (name, phone,
-        address). To delete it, remove the NaNa app in Facebook (Settings → Apps and Websites) — Facebook notifies us automatically and you receive a
+        Nana Shop stores your Page-scoped Messenger ID, your messages/comments on Pages that use Nana, and any order details you provide (name, phone,
+        address). To delete it, remove the Nana app in Facebook (Settings → Apps and Websites) — Facebook notifies us automatically and you receive a
         confirmation code — or email <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a>. Deletion removes conversations and messages and
         anonymises order personal data.
       </p>

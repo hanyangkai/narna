@@ -13,7 +13,7 @@ import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, typ
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TABS: [string, string, string][] = [
-  ["assistant", "Trợ lý NaNa", "💬"],
+  ["assistant", "Trợ lý Nana", "💬"],
   ["overview", "Tổng quan", "📊"],
   ["content", "Page & Nội dung", "📣"],
   ["orders", "Đơn hàng", "🧾"],
@@ -27,7 +27,7 @@ function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | 
   const [v, setV] = useState("");
   return (
     <div className="shop-center">
-      <Card title="Đăng nhập NaNa Shop">
+      <Card title="Đăng nhập Nana Shop">
         <p>Dán API key (<code>uap_live_…</code>) của bạn để vào không gian làm việc. Chưa có tài khoản? <Link to="/signup">Đăng ký miễn phí</Link>.</p>
         {error && <Notice kind="error">{error}</Notice>}
         <form
@@ -45,7 +45,7 @@ function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | 
             <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="uap_live_…" />
           </label>
           <button className="btn btn-primary" type="submit" disabled={!v.trim()}>
-            Vào NaNa Shop
+            Vào Nana Shop
           </button>
         </form>
       </Card>
@@ -122,7 +122,7 @@ export default function ShopApp() {
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
-    document.title = "NaNa Shop — Trợ lý bán hàng trên Facebook";
+    document.title = "Nana Shop — Trợ lý bán hàng trên Facebook";
   }, []);
 
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
@@ -159,7 +159,7 @@ export default function ShopApp() {
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>NaNa Shop</strong>
+            <strong>Nana Shop</strong>
             <small>Trợ lý bán hàng Facebook</small>
           </div>
         </div>

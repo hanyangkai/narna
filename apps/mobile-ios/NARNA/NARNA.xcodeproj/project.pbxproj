@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000000001 /* NARNAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000002 /* NARNAApp.swift */; };
+		A100000000F1 /* NARNAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000002 /* NARNAApp.swift */; };
 		A10000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000004 /* ContentView.swift */; };
 		A10000000005 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000006 /* Assets.xcassets */; };
 		A10000000007 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000008 /* PairingView.swift */; };
@@ -30,6 +30,29 @@
 		A10000000048 /* RoutinesViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000049 /* RoutinesViewModel.swift */; };
 		A1000000004A /* VoiceCallViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000004B /* VoiceCallViewModel.swift */; };
 		A1000000004C /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000004D /* OnboardingView.swift */; };
+		B10000000102 /* ShopCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000101 /* ShopCompat.swift */; };
+		B10000000104 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000103 /* JSONValue.swift */; };
+		B10000000106 /* ShopModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000105 /* ShopModels.swift */; };
+		B10000000108 /* ShopKnowledge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000107 /* ShopKnowledge.swift */; };
+		B1000000010A /* ShopFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000109 /* ShopFormat.swift */; };
+		B1000000010C /* ShopErrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010B /* ShopErrors.swift */; };
+		B1000000010E /* ShopTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010D /* ShopTransport.swift */; };
+		B10000000110 /* ShopAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010F /* ShopAPIClient.swift */; };
+		B10000000112 /* ShopSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000111 /* ShopSession.swift */; };
+		B10000000114 /* ShopViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000113 /* ShopViewModels.swift */; };
+		B10000000116 /* ShopComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000115 /* ShopComponents.swift */; };
+		B10000000118 /* ShopRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000117 /* ShopRootView.swift */; };
+		B1000000011A /* ShopMainView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000119 /* ShopMainView.swift */; };
+		B1000000011C /* ShopAssistantView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000011B /* ShopAssistantView.swift */; };
+		B1000000011E /* ShopOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000011D /* ShopOverviewView.swift */; };
+		B10000000120 /* ShopInboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000011F /* ShopInboxView.swift */; };
+		B10000000122 /* ShopOrdersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000121 /* ShopOrdersView.swift */; };
+		B10000000124 /* ShopContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000123 /* ShopContentView.swift */; };
+		B10000000126 /* ShopAdsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000125 /* ShopAdsView.swift */; };
+		B10000000128 /* ShopKnowledgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000127 /* ShopKnowledgeView.swift */; };
+		B1000000012A /* ShopAddonsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000129 /* ShopAddonsView.swift */; };
+		B1000000012C /* ShopBillingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000012B /* ShopBillingView.swift */; };
+		B1000000012E /* ShopKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000012D /* ShopKeychainStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -58,6 +81,29 @@
 		A10000000049 /* RoutinesViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutinesViewModel.swift; sourceTree = "<group>"; };
 		A1000000004B /* VoiceCallViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCallViewModel.swift; sourceTree = "<group>"; };
 		A1000000004D /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		B10000000101 /* ShopCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCompat.swift; sourceTree = "<group>"; };
+		B10000000103 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
+		B10000000105 /* ShopModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopModels.swift; sourceTree = "<group>"; };
+		B10000000107 /* ShopKnowledge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopKnowledge.swift; sourceTree = "<group>"; };
+		B10000000109 /* ShopFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopFormat.swift; sourceTree = "<group>"; };
+		B1000000010B /* ShopErrors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopErrors.swift; sourceTree = "<group>"; };
+		B1000000010D /* ShopTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopTransport.swift; sourceTree = "<group>"; };
+		B1000000010F /* ShopAPIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAPIClient.swift; sourceTree = "<group>"; };
+		B10000000111 /* ShopSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopSession.swift; sourceTree = "<group>"; };
+		B10000000113 /* ShopViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopViewModels.swift; sourceTree = "<group>"; };
+		B10000000115 /* ShopComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopComponents.swift; sourceTree = "<group>"; };
+		B10000000117 /* ShopRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopRootView.swift; sourceTree = "<group>"; };
+		B10000000119 /* ShopMainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopMainView.swift; sourceTree = "<group>"; };
+		B1000000011B /* ShopAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAssistantView.swift; sourceTree = "<group>"; };
+		B1000000011D /* ShopOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopOverviewView.swift; sourceTree = "<group>"; };
+		B1000000011F /* ShopInboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopInboxView.swift; sourceTree = "<group>"; };
+		B10000000121 /* ShopOrdersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopOrdersView.swift; sourceTree = "<group>"; };
+		B10000000123 /* ShopContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopContentView.swift; sourceTree = "<group>"; };
+		B10000000125 /* ShopAdsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAdsView.swift; sourceTree = "<group>"; };
+		B10000000127 /* ShopKnowledgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopKnowledgeView.swift; sourceTree = "<group>"; };
+		B10000000129 /* ShopAddonsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAddonsView.swift; sourceTree = "<group>"; };
+		B1000000012B /* ShopBillingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopBillingView.swift; sourceTree = "<group>"; };
+		B1000000012D /* ShopKeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopKeychainStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +132,7 @@
 				A10000000002 /* NARNAApp.swift */,
 				A10000000004 /* ContentView.swift */,
 				A10000000026 /* Views */,
+				B1000000012F /* ShopCore */,
 				A10000000027 /* ViewModels */,
 				A10000000028 /* Services */,
 				A10000000029 /* Models */,
@@ -115,6 +162,7 @@
 				A1000000000E /* ApprovalCardView.swift */,
 				A10000000010 /* SettingsView.swift */,
 				A10000000020 /* QRScannerView.swift */,
+				B10000000130 /* Shop */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -138,6 +186,7 @@
 				A10000000012 /* NARNAAPIService.swift */,
 				A10000000014 /* WebSocketService.swift */,
 				A10000000016 /* KeychainService.swift */,
+				B1000000012D /* ShopKeychainStore.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -148,6 +197,42 @@
 				A10000000018 /* Models.swift */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		B1000000012F /* ShopCore */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000101 /* ShopCompat.swift */,
+				B10000000103 /* JSONValue.swift */,
+				B10000000105 /* ShopModels.swift */,
+				B10000000107 /* ShopKnowledge.swift */,
+				B10000000109 /* ShopFormat.swift */,
+				B1000000010B /* ShopErrors.swift */,
+				B1000000010D /* ShopTransport.swift */,
+				B1000000010F /* ShopAPIClient.swift */,
+				B10000000111 /* ShopSession.swift */,
+				B10000000113 /* ShopViewModels.swift */,
+			);
+			path = ShopCore;
+			sourceTree = "<group>";
+		};
+		B10000000130 /* Shop */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000115 /* ShopComponents.swift */,
+				B10000000117 /* ShopRootView.swift */,
+				B10000000119 /* ShopMainView.swift */,
+				B1000000011B /* ShopAssistantView.swift */,
+				B1000000011D /* ShopOverviewView.swift */,
+				B1000000011F /* ShopInboxView.swift */,
+				B10000000121 /* ShopOrdersView.swift */,
+				B10000000123 /* ShopContentView.swift */,
+				B10000000125 /* ShopAdsView.swift */,
+				B10000000127 /* ShopKnowledgeView.swift */,
+				B10000000129 /* ShopAddonsView.swift */,
+				B1000000012B /* ShopBillingView.swift */,
+			);
+			path = Shop;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -220,7 +305,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000003 /* ContentView.swift in Sources */,
-				A10000000001 /* NARNAApp.swift in Sources */,
+				A100000000F1 /* NARNAApp.swift in Sources */,
 				A1000000004C /* OnboardingView.swift in Sources */,
 				A10000000007 /* PairingView.swift in Sources */,
 				A10000000009 /* BotListView.swift in Sources */,
@@ -241,6 +326,29 @@
 				A10000000048 /* RoutinesViewModel.swift in Sources */,
 				A1000000004A /* VoiceCallViewModel.swift in Sources */,
 				A1000000001F /* QRScannerView.swift in Sources */,
+							B10000000102 /* ShopCompat.swift in Sources */,
+				B10000000104 /* JSONValue.swift in Sources */,
+				B10000000106 /* ShopModels.swift in Sources */,
+				B10000000108 /* ShopKnowledge.swift in Sources */,
+				B1000000010A /* ShopFormat.swift in Sources */,
+				B1000000010C /* ShopErrors.swift in Sources */,
+				B1000000010E /* ShopTransport.swift in Sources */,
+				B10000000110 /* ShopAPIClient.swift in Sources */,
+				B10000000112 /* ShopSession.swift in Sources */,
+				B10000000114 /* ShopViewModels.swift in Sources */,
+				B10000000116 /* ShopComponents.swift in Sources */,
+				B10000000118 /* ShopRootView.swift in Sources */,
+				B1000000011A /* ShopMainView.swift in Sources */,
+				B1000000011C /* ShopAssistantView.swift in Sources */,
+				B1000000011E /* ShopOverviewView.swift in Sources */,
+				B10000000120 /* ShopInboxView.swift in Sources */,
+				B10000000122 /* ShopOrdersView.swift in Sources */,
+				B10000000124 /* ShopContentView.swift in Sources */,
+				B10000000126 /* ShopAdsView.swift in Sources */,
+				B10000000128 /* ShopKnowledgeView.swift in Sources */,
+				B1000000012A /* ShopAddonsView.swift in Sources */,
+				B1000000012C /* ShopBillingView.swift in Sources */,
+				B1000000012E /* ShopKeychainStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

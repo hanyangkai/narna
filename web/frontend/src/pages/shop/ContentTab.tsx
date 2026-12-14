@@ -142,7 +142,7 @@ function Posts({ shop }: { shop: ShopSummary }) {
           </li>
         ))}
       </ul>
-      {posts.data?.posts.length === 0 && <p className="shop-muted">Chưa có bài viết. Bạn cũng có thể nhờ NaNa soạn: «Soạn bài đăng về …».</p>}
+      {posts.data?.posts.length === 0 && <p className="shop-muted">Chưa có bài viết. Bạn cũng có thể nhờ Nana soạn: «Soạn bài đăng về …».</p>}
     </Card>
   );
 }
@@ -250,7 +250,7 @@ function Comments({ shop }: { shop: ShopSummary }) {
   const comments = useAsync(() => api<{ comments: Comment[] }>(`/shops/${shop.id}/comments`), [shop.id]);
   return (
     <Card title="Bình luận → Tin nhắn riêng" actions={<button type="button" className="btn btn-secondary" onClick={comments.reload}>Làm mới</button>}>
-      <p className="shop-muted">Khi khách bình luận hỏi giá («giá sao shop», «ib giá»), NaNa trả lời công khai và gửi tin nhắn riêng kèm thông tin. Spam bị lọc, tuân thủ hạn mức.</p>
+      <p className="shop-muted">Khi khách bình luận hỏi giá («giá sao shop», «ib giá»), Nana trả lời công khai và gửi tin nhắn riêng kèm thông tin. Spam bị lọc, tuân thủ hạn mức.</p>
       <div className="shop-table-wrap">
         <table className="shop-table">
           <thead>

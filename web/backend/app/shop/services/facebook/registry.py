@@ -1,6 +1,6 @@
 """Facebook Services Registry.
 
-Every Facebook product NaNa covers (or will cover) is a `FacebookService` registered here with a
+Every Facebook product Nana covers (or will cover) is a `FacebookService` registered here with a
 `ServiceSpec`. The registry provides:
 
 * a per-shop *capability manifest* (what exists, what the shop can use, what is still planned),
