@@ -11,7 +11,7 @@ on:
       - "web/frontend/**"
       - "web/deploy/selfhost/**"
       - "scripts/deploy_vps_agent.sh"
-      - "scripts/patch_vps_agent_env.py"
+      - "ops/deploy/**"
       - ".github/workflows/deploy-vps.yml"
 
 concurrency:
@@ -37,26 +37,11 @@ jobs:
           printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-      - name: Pack, sync, patch env, rebuild, smoke
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
-          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
-          SIGNAL_WEBHOOK_URL: ${{ secrets.SIGNAL_WEBHOOK_URL }}
-          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
-          X_API_SECRET: ${{ secrets.X_API_SECRET }}
-          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
-          FB_VERIFY_TOKEN: ${{ secrets.FB_VERIFY_TOKEN }}
-          IG_PAGE_ACCESS_TOKEN: ${{ secrets.IG_PAGE_ACCESS_TOKEN }}
-          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-          YOUTUBE_OAUTH_TOKEN: ${{ secrets.YOUTUBE_OAUTH_TOKEN }}
-          YOUTUBE_CHANNEL_ID: ${{ secrets.YOUTUBE_CHANNEL_ID }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-          UAP_RESEND_FROM: ${{ secrets.UAP_RESEND_FROM }}
+      # VPS_SSH_KEY is a deploy-only key: on the server it is pinned to the forced command
+      # /usr/local/sbin/narna-ci-deploy (source: ops/deploy/narna-ci-deploy), which unpacks the
+      # tarball from stdin into /opt/narna, rebuilds api + web and runs the health check.
+      # It cannot open a shell. Secrets live in /opt/narna/web/deploy/selfhost/.env on the VPS.
+      - name: Pack and deploy
         run: |
           set -euo pipefail
           H="${{ secrets.VPS_HOST }}"
@@ -67,49 +52,7 @@ jobs:
           tar -czf /tmp/narna-prod-sync.tar.gz \
             --exclude=.git --exclude=node_modules --exclude=.deploy-secrets \
             --exclude='**/__pycache__' --exclude=.pytest_cache --exclude=web/frontend/dist --exclude=.uap \
+            --exclude=web/deploy/selfhost/.env \
             .
-          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
-            /tmp/narna-prod-sync.tar.gz scripts/patch_vps_agent_env.py \
-            "$TARGET:/tmp/"
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$TARGET" \
-            'cd /opt/narna && tar -xzf /tmp/narna-prod-sync.tar.gz && rm -f /tmp/narna-prod-sync.tar.gz'
-
-          # Patch env from Actions secrets (empty vars are no-ops)
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            "OPENROUTER_API_KEY='$OPENROUTER_API_KEY' \
-             TELEGRAM_BOT_TOKEN='$TELEGRAM_BOT_TOKEN' \
-             DISCORD_BOT_TOKEN='$DISCORD_BOT_TOKEN' \
-             SLACK_BOT_TOKEN='$SLACK_BOT_TOKEN' \
-             TWILIO_ACCOUNT_SID='$TWILIO_ACCOUNT_SID' \
-             TWILIO_AUTH_TOKEN='$TWILIO_AUTH_TOKEN' \
-             TWILIO_WHATSAPP_FROM='$TWILIO_WHATSAPP_FROM' \
-             SIGNAL_WEBHOOK_URL='$SIGNAL_WEBHOOK_URL' \
-             X_BEARER_TOKEN='$X_BEARER_TOKEN' \
-             X_API_SECRET='$X_API_SECRET' \
-             FB_PAGE_ACCESS_TOKEN='$FB_PAGE_ACCESS_TOKEN' \
-             FB_VERIFY_TOKEN='$FB_VERIFY_TOKEN' \
-             IG_PAGE_ACCESS_TOKEN='$IG_PAGE_ACCESS_TOKEN' \
-             YOUTUBE_API_KEY='$YOUTUBE_API_KEY' \
-             YOUTUBE_OAUTH_TOKEN='$YOUTUBE_OAUTH_TOKEN' \
-             YOUTUBE_CHANNEL_ID='$YOUTUBE_CHANNEL_ID' \
-             RESEND_API_KEY='$RESEND_API_KEY' \
-             UAP_RESEND_FROM='$UAP_RESEND_FROM' \
-             python3 /tmp/patch_vps_agent_env.py"
-
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            'cd /opt/narna/web/deploy/selfhost && docker compose -f docker-compose.vps.yml up -d --build api web'
-          ssh -i ~/.ssh/deploy_key "$TARGET" \
-            'for i in $(seq 1 40); do st=$(docker inspect -f "{{.State.Health.Status}}" selfhost-api-1 2>/dev/null || echo starting); echo health=$st; [ "$st" = healthy ] && exit 0; sleep 3; done; exit 1'
-          ssh -i ~/.ssh/deploy_key "$TARGET" 'python3 - <<"PY"
-          import json, urllib.request
-          body=json.dumps({"message":"gha smoke"}).encode()
-          req=urllib.request.Request(
-            "http://127.0.0.1:8100/v1/agent/ask",
-            data=body,
-            headers={"Content-Type":"application/json","X-Narna-Device":"gha"},
-            method="POST",
-          )
-          d=json.loads(urllib.request.urlopen(req, timeout=90).read().decode())
-          assert d.get("answer"), d
-          print("OK", d.get("dqs"), d.get("standard"))
-          PY'
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$TARGET" deploy \
+            < /tmp/narna-prod-sync.tar.gz

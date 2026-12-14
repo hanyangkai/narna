@@ -14,7 +14,7 @@ NARNA does **not** require a company OpenRouter key. Users bring their own LLM k
 | Secret | Purpose |
 |--------|---------|
 | `VPS_HOST` | `46.62.163.209` |
-| `VPS_SSH_KEY` | Private key (`hetzner_963x_nopass`) |
+| `VPS_SSH_KEY` | Deploy-only key (`narna_gha_deploy`). On the VPS it is pinned in root's `authorized_keys` to `restrict,command="/usr/local/sbin/narna-ci-deploy"` (source `ops/deploy/narna-ci-deploy`), so it can only deploy. Do **not** use the root key `hetzner_963x_nopass` here: it also opens the 99X server. |
 | `VPS_SSH_USER` | `root` (optional) |
 
 **P0 checklist:** [`docs/P0-NEEDS.md`](./P0-NEEDS.md) — Telegram token + crypto wallet confirm.
