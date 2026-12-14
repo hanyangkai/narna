@@ -33,7 +33,14 @@ def parse_signed_request(signed_request: str, app_secret: str) -> dict[str, Any]
 
 
 def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
-    """Delete conversations (and messages, comments, orders' personal data) tied to a customer id."""
+    """Delete conversations (and messages, comments, orders' personal data) tied to a customer id.
+
+    Also purges the CRM profile owning this id, including other channel handles and phones merged
+    into it, so no customer data survives in the CRM.
+    """
+    from .crm.privacy import erase_linked, purge_profiles
+
+    purged = purge_profiles(db, psid, shop_id)
     q = db.query(ShopConversation).filter(ShopConversation.psid == psid)
     if shop_id is not None:
         q = q.filter(ShopConversation.shop_id == shop_id)
@@ -48,7 +55,7 @@ def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
         cq = cq.filter(ShopComment.shop_id == shop_id)
     cq.delete()
     db.commit()
-    return len(convs)
+    return len(convs) + erase_linked(db, psid, purged, erase_customer)
 
 
 def request_deletion(db: Session, fb_user_id: str) -> ShopDeletionRequest:

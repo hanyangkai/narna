@@ -69,6 +69,7 @@ def install_shop(app: FastAPI) -> None:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
+    from .crm.router import router as crm_router
 
     install_marketplaces(app)
     install_channel_errors(app)
@@ -76,6 +77,7 @@ def install_shop(app: FastAPI) -> None:
     app.include_router(router)
     app.include_router(channels_router)
     app.include_router(shipping_router)
+    app.include_router(crm_router)
 
 
 # --------------------------------------------------------------------------- helpers
