@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import "./shop.css";
 import AddonsTab from "./AddonsTab";
@@ -34,30 +34,96 @@ const TABS: [string, string, string][] = [
 ];
 
 function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | null }) {
+  const [mode, setMode] = useState<"password" | "key">("password");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [v, setV] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const API_BASE = import.meta.env.VITE_API_URL || "";
+
+  const saveKey = (k: string) => {
+    localStorage.setItem(KEY_STORAGE, k);
+    onKey(k);
+  };
+
+  const onPasswordLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setLocalError(null);
+    try {
+      const res = await fetch(`${API_BASE}/v1/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const text = await res.text();
+      if (!res.ok) {
+        let detail = text;
+        try {
+          detail = (JSON.parse(text) as { detail?: string }).detail || text;
+        } catch {
+          /* keep text */
+        }
+        throw new Error(detail || "Đăng nhập thất bại");
+      }
+      const out = JSON.parse(text) as { apiKey?: string };
+      if (!out.apiKey) throw new Error("Server không trả API key");
+      saveKey(out.apiKey);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="shop-center">
-      <Card title="Đăng nhập Nana">
-        <p>Dán API key (<code>uap_live_…</code>) của bạn để vào không gian làm việc. Chưa có tài khoản? <Link to="/signup">Đăng ký miễn phí</Link>.</p>
-        {error && <Notice kind="error">{error}</Notice>}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const k = v.trim();
-            if (k) {
-              localStorage.setItem(KEY_STORAGE, k);
-              onKey(k);
-            }
-          }}
-        >
-          <label className="shop-field">
-            <span className="shop-field-label">API key</span>
-            <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="uap_live_…" />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={!v.trim()}>
-            Vào Nana
+      <Card title="Đăng nhập Nana Shop">
+        <p>
+          Dashboard chủ shop (Kênh bán hàng, Đơn hàng, Vận chuyển, Kỹ năng). Chưa có tài khoản?{" "}
+          <Link to="/signup">Đăng ký miễn phí</Link>.
+        </p>
+        {(error || localError) && <Notice kind="error">{error || localError}</Notice>}
+        <div className="shop-post-actions" style={{ marginBottom: "1rem" }}>
+          <button type="button" className={`btn ${mode === "password" ? "btn-primary" : "btn-secondary"}`} onClick={() => setMode("password")}>
+            Email + mật khẩu
           </button>
-        </form>
+          <button type="button" className={`btn ${mode === "key" ? "btn-primary" : "btn-secondary"}`} onClick={() => setMode("key")}>
+            API key
+          </button>
+        </div>
+        {mode === "password" ? (
+          <form onSubmit={onPasswordLogin}>
+            <label className="shop-field">
+              <span className="shop-field-label">Email</span>
+              <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@shop.com" />
+            </label>
+            <label className="shop-field">
+              <span className="shop-field-label">Mật khẩu</span>
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <button className="btn btn-primary" type="submit" disabled={busy || !email.trim() || password.length < 10}>
+              {busy ? "Đang vào…" : "Vào Nana Shop"}
+            </button>
+          </form>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const k = v.trim();
+              if (k) saveKey(k);
+            }}
+          >
+            <label className="shop-field">
+              <span className="shop-field-label">API key</span>
+              <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="uap_live_…" />
+            </label>
+            <button className="btn btn-primary" type="submit" disabled={!v.trim()}>
+              Vào Nana
+            </button>
+          </form>
+        )}
       </Card>
     </div>
   );

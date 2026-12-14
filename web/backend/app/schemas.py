@@ -95,6 +95,33 @@ class AccountMeResponse(BaseModel):
     createdAt: str | None = None
     planExpiresAt: str | None = None
     smtpConfigured: bool = False
+    hasPassword: bool = False
+
+
+class PasswordSetRequest(BaseModel):
+    password: str
+
+
+class PasswordSetResponse(BaseModel):
+    ok: bool = True
+    email: str | None = None
+    hasPassword: bool = True
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    ok: bool = True
+    orgId: int
+    email: str | None = None
+    name: str
+    plan: str
+    apiKey: str
+    keyPrefix: str
+    message: str
 
 
 class RecoveryRequest(BaseModel):

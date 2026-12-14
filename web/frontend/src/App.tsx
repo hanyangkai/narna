@@ -54,7 +54,10 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
-const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
+const SHOP_HOSTS = new Set(["app.narna.org", "shop.narna.org", "localhost"]);
+const IS_SHOP_HOST =
+  typeof window !== "undefined" &&
+  (SHOP_HOSTS.has(window.location.hostname) || window.location.hostname.startsWith("shop."));
 
 export default function App() {
   const { pathname } = useLocation();

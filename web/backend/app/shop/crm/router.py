@@ -332,17 +332,30 @@ def export_orders(shop_id: int, start: date | None = FromQ, end: date | None = T
 
 
 # --------------------------------------------------------------------------- mock fixtures
-def _require_mock() -> None:
-    if config.is_live():
-        raise HTTPException(status_code=409, detail="Dữ liệu mẫu chỉ có ở chế độ thử nghiệm")
+_LIVE_DEMO_DEFAULT = "demo-review@narna.org"
+
+
+def _live_demo_emails() -> set[str]:
+    raw = config.env("NANA_SHOP_LIVE_DEMO_EMAILS", _LIVE_DEMO_DEFAULT)
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
+
+
+def _require_demo_allowed(org: Organization) -> None:
+    """Mock mode always; live mode only for allowlisted marketplace-reviewer emails."""
+    if not config.is_live():
+        return
+    email = (getattr(org, "email", None) or "").strip().lower()
+    if email in _live_demo_emails():
+        return
+    raise HTTPException(status_code=409, detail="Dữ liệu mẫu chỉ có ở chế độ thử nghiệm")
 
 
 @router.post("/shops/{shop_id}/crm/demo-data")
 def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get_org_from_api_key),
               db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Mock mode only: load clearly-fake customers, orders and chats so the dashboard has something to show."""
+    """Load clearly-fake customers, orders and chats. Live mode: allowlisted reviewer emails only."""
     shop = _shop(db, org, shop_id)
-    _require_mock()
+    _require_demo_allowed(org)
     return mock_data.seed_demo(db, shop, reset=reset)
 
 
@@ -350,5 +363,5 @@ def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get
 def clear_demo(shop_id: int, org: Organization = Depends(get_org_from_api_key),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    _require_mock()
+    _require_demo_allowed(org)
     return mock_data.clear_demo(db, shop.id)

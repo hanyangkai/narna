@@ -49,7 +49,7 @@ def ads_max_daily_budget() -> int:
 
 
 def public_base_url() -> str:
-    return env("NANA_SHOP_PUBLIC_URL", "https://shop.narna.org").rstrip("/")
+    return env("NANA_SHOP_PUBLIC_URL", "https://app.narna.org").rstrip("/")
 
 
 # --------------------------------------------------------------------------- multi-channel
