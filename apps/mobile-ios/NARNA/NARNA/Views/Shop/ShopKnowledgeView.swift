@@ -92,7 +92,7 @@ struct ShopKnowledgeView: View {
         }
         .navigationTitle("Kiến thức Shop")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarItems {
+        .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(vm.isSaving ? "Đang lưu…" : "Lưu") { Task { await vm.save() } }
                     .disabled(!vm.isDirty || vm.isSaving)

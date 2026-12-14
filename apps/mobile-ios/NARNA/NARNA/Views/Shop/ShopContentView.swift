@@ -141,7 +141,7 @@ private struct ScheduleSheet: View {
             }
             .navigationTitle("Lên lịch đăng")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarItems { sheetToolbar }
+            .toolbar { sheetToolbar }
         }
     }
 }

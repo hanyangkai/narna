@@ -34,7 +34,7 @@ struct ShopOrdersView: View {
             .navigationTitle("Đơn hàng")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
-            .toolbarItems {
+            .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Menu {
                         Button("Tất cả") { vm.statusFilter = nil }

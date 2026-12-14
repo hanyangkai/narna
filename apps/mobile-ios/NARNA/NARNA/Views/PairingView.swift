@@ -64,7 +64,7 @@ struct PairingView: View {
                             .padding()
                             .background(Color(.systemGray6))
                             .cornerRadius(12)
-                            .onChange(of: viewModel.pairingCode) { oldValue, newValue in
+                            .onChange(of: viewModel.pairingCode) { newValue in
                                 if newValue.count > 6 {
                                     viewModel.pairingCode = String(newValue.prefix(6))
                                 }
@@ -94,9 +94,9 @@ struct PairingView: View {
             }
             .navigationTitle("Pairing")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarItems {
+            .toolbar {
                 if let onBack {
-                    ToolbarItem(placement: .navigation) {
+                    ToolbarItem(placement: .navigationBarLeading) {
                         Button("Back") {
                             onBack()
                         }
@@ -113,7 +113,7 @@ struct PairingView: View {
                     }
                 )
             }
-            .onChange(of: scannedCode) { oldValue, newValue in
+            .onChange(of: scannedCode) { newValue in
                 if let code = newValue {
                     handleScannedQR(code)
                 }

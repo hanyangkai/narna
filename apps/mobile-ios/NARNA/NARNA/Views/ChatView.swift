@@ -44,7 +44,7 @@ struct ChatView: View {
                             }
                             .padding()
                         }
-                        .onChange(of: viewModel.messages.count) { oldValue, newValue in
+                        .onChange(of: viewModel.messages.count) { _ in
                             if let lastMessage = viewModel.messages.last {
                                 withAnimation {
                                     proxy.scrollTo(lastMessage.id, anchor: .bottom)
@@ -66,8 +66,8 @@ struct ChatView: View {
             }
             .navigationTitle(viewModel.bot.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarItems {
-                ToolbarItem(placement: .navigation) {
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
                     Button("Close") {
                         viewModel.disconnect()
                         dismiss()

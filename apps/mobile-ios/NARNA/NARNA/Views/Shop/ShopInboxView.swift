@@ -36,7 +36,7 @@ struct ShopInboxView: View {
             .navigationTitle("Inbox")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
-            .toolbarItems {
+            .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if segment == 0 {
                         Menu {
@@ -175,7 +175,7 @@ struct ShopThreadView: View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .navigationTitle(conversation.displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarItems {
+        .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Toggle("Tự trả lời", isOn: Binding(
                     get: { loaded?.conversation.botPaused ?? conversation.botPaused },
