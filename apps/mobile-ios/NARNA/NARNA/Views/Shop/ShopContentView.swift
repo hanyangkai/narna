@@ -121,6 +121,14 @@ private struct ScheduleSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date().addingTimeInterval(3600)
 
+    @ToolbarContentBuilder
+    private var sheetToolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Lên lịch") { onConfirm(date); dismiss() }
+        }
+    }
+
     var body: some View {
         NavigationView {
             Form {
@@ -133,12 +141,7 @@ private struct ScheduleSheet: View {
             }
             .navigationTitle("Lên lịch đăng")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Hủy") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Lên lịch") { onConfirm(date); dismiss() }
-                }
-            }
+            .toolbar { sheetToolbar }
         }
     }
 }
