@@ -1,0 +1,14 @@
+Nana Shop is a native SwiftUI app for small sellers who run a shop on a Facebook Page. It is the mobile console of the Nana service (https://narna.org/business): an AI assistant answers the shop's Messenger messages and comments, records orders, and hands chats to the owner when needed. The app UI is in Vietnamese.
+
+DEMO ACCOUNT (pre-filled sample shop, all data is fake and marked "(mẫu)" / "[DEMO]"):
+1. Open the app. On "Đăng nhập" choose the segment "Đã có API key".
+2. Paste this key and tap "Đăng nhập": <REVIEW_API_KEY>
+3. Tabs: Trợ lý Nana (assistant chat), Tổng quan (overview), Inbox (conversations), Đơn hàng (orders), Thêm (more: Page & posts, shop knowledge, plan & quota, account deletion).
+
+You can also create a fresh account in the app: segment "Tạo tài khoản", enter any email, then pick "Shop trống" or the sample shop.
+
+Account deletion: Thêm → Xoá tài khoản → confirm. This deletes the account, its shops and all data on our server immediately.
+
+Payments: the app contains no purchases, prices or links to buy anything. Everyone starts on the free plan; the app only shows the current plan and its monthly quota.
+
+Connecting a real Facebook Page requires a Page access token and Meta app permissions, so the demo account uses sample data instead.

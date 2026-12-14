@@ -37,6 +37,19 @@ enum ShopFeatureFlags {
     static var vietQRUpgradeEnabled = true
 }
 
+/// What this binary ships as. The App Store edition is the "Nana Shop" seller app only: it opens
+/// straight into the shop workspace, hides the developer agent remote-control screens (desktop
+/// pairing, shell approvals, voice) and never shows prices, payment details or links to buy a plan
+/// (App Store guideline 3.1.1). Plans are managed outside the app; the app only shows the current one.
+enum AppEdition {
+    static let appStoreShopOnly = true
+
+    /// Call once at launch.
+    static func apply() {
+        if appStoreShopOnly { ShopFeatureFlags.vietQRUpgradeEnabled = false }
+    }
+}
+
 protocol ShopCredentialStore: AnyObject {
     var apiKey: String? { get set }
     var selectedShopId: Int? { get set }

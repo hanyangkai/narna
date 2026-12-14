@@ -1,1 +1,1 @@
-Control AI agents remotely. Approve commands, chat with Claude/ChatGPT/Gemini. Free & open source.
+An AI assistant that answers Messenger messages and comments on your shop's Facebook Page, records orders, and hands the chat to you when a human is needed.

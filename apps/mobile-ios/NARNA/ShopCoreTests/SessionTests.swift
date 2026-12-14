@@ -55,6 +55,40 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(s.presets.first?.primary, true)
     }
 
+    func testPublicPresetsHideThePilotBusiness() async {
+        let h = Harness(signedIn: true)
+        h.transport.route("GET", "/v1/shop/shops", json: #"{"shops":[]}"#)
+        h.transport.route("GET", "/v1/shop/presets", fixture: "presets")
+        let s = h.session()
+        await s.bootstrap()
+        XCTAssertFalse(s.publicPresets.contains { $0.key == "huyenco" })
+        XCTAssertTrue(s.publicPresets.contains { $0.key == "bebe" })
+    }
+
+    func testDeleteAccountCallsServerThenSignsOut() async {
+        let h = Harness(signedIn: true)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        h.transport.route("DELETE", "/v1/auth/account", json: #"{"ok":true,"deleted":true,"rows":{}}"#)
+        let s = h.session()
+        await s.bootstrap()
+        let ok = await s.deleteAccount()
+        XCTAssertTrue(ok)
+        XCTAssertEqual(h.transport.requests("DELETE", "/v1/auth/account").count, 1)
+        XCTAssertNil(h.credentials.apiKey)
+        XCTAssertEqual(s.phase, .signedOut)
+    }
+
+    func testDeleteAccountFailureKeepsTheSession() async {
+        let h = Harness(signedIn: true)
+        h.transport.route("DELETE", "/v1/auth/account", status: 500, json: #"{"detail":"boom"}"#)
+        let s = h.session()
+        let ok = await s.deleteAccount()
+        XCTAssertFalse(ok)
+        XCTAssertNotNil(h.credentials.apiKey)
+        XCTAssertNotNil(s.errorMessage)
+    }
+
     func testCreatePresetShopThenReady() async {
         let h = Harness(signedIn: true)
         h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
