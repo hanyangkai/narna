@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,9 @@ from .telegram import TelegramAddon
 logger = logging.getLogger("nana-shop")
 
 ADDONS: dict[str, Addon] = {}
+# Extra event sinks that are not per-shop add-on rows (e.g. the Zalo ZNS channel feature). Each is
+# `fn(db, shop, event, payload) -> dict | None`; errors are isolated exactly like add-ons.
+EXTRA_DISPATCHERS: list[Callable[[Session, Shop, str, dict[str, Any]], dict[str, Any] | None]] = []
 
 
 def register(addon: Addon) -> None:
@@ -111,4 +114,11 @@ def emit(db: Session, shop: Shop, event: str, payload: dict[str, Any]) -> list[d
         except Exception as e:  # noqa: BLE001 - add-ons must never break core flows
             logger.warning("addon %s failed for event %s: %s", row.addon_key, event, e)
             results.append({"addon": row.addon_key, "ok": False, "error": str(e)[:200]})
+    for fn in EXTRA_DISPATCHERS:
+        try:
+            res = fn(db, shop, event, {"shop_name": shop.name, **payload})
+            if res:
+                results.append(res)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("event dispatcher %s failed for %s: %s", getattr(fn, "__name__", fn), event, e)
     return results

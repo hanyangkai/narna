@@ -52,7 +52,7 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
       <div className="shop-chat-log" aria-live="polite" ref={logRef}>
         {msgs.length === 0 && (
           <div className="shop-chat-empty">
-            <h3>Xin chào! Mình là NaNa 👋</h3>
+            <h3>Xin chào! Mình là Nana 👋</h3>
             <p>Mình giúp bạn quản lý shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ.</p>
           </div>
         )}
@@ -61,7 +61,7 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
             {m.text}
           </div>
         ))}
-        {busy && <div className="shop-bubble shop-bubble-nana shop-typing">NaNa đang trả lời…</div>}
+        {busy && <div className="shop-bubble shop-bubble-nana shop-typing">Nana đang trả lời…</div>}
       </div>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       <div className="shop-chips">
@@ -78,7 +78,7 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
           send(text);
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Hỏi NaNa về shop của bạn…" aria-label="Tin nhắn cho NaNa" maxLength={2000} />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Hỏi Nana về shop của bạn…" aria-label="Tin nhắn cho Nana" maxLength={2000} />
         <button className="btn btn-primary" type="submit" disabled={busy || !text.trim()}>
           Gửi
         </button>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, downloadOrdersCsv, fmtTime, vnd, type ShopSummary } from "./shopApi";
-import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
+import OrderShipping, { useShipments } from "./shipping/OrderShipping";
+import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Notice, useAsync } from "./ui";
 
 type Order = {
   id: number;
@@ -11,6 +12,7 @@ type Order = {
   total_amount: number;
   notes: string;
   source: string;
+  channel: string;
   status: string;
   created_at: string;
 };
@@ -25,11 +27,15 @@ export const ORDER_STATUS: Record<string, { label: string; tone: "info" | "warn"
 
 export default function OrdersTab({ shop }: { shop: ShopSummary }) {
   const [filter, setFilter] = useState("");
+  const [channel, setChannel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const orderQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const orders = useAsync(
-    () => api<{ orders: Order[] }>(`/shops/${shop.id}/orders${filter ? `?status=${filter}` : ""}`),
-    [shop.id, filter],
+    () => api<{ orders: Order[] }>(`/shops/${shop.id}/orders${orderQuery ? `?${orderQuery}` : ""}`),
+    [shop.id, orderQuery],
   );
+
+  const shipments = useShipments(shop.id);
 
   const setStatus = async (id: number, status: string) => {
     try {
@@ -45,6 +51,7 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
       title="Đơn hàng"
       actions={
         <>
+          <ChannelFilter value={channel} onChange={setChannel} label="Lọc đơn theo kênh" only={["facebook", "instagram", "zalo"]} />
           <select aria-label="Lọc trạng thái" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">Tất cả</option>
             {Object.entries(ORDER_STATUS).map(([k, v]) => (
@@ -61,24 +68,27 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
     >
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {orders.error && <Notice kind="error">{orders.error}</Notice>}
-      {orders.data && orders.data.orders.length === 0 && <p className="shop-muted">Chưa có đơn hàng nào. Khi khách chốt đơn qua Messenger, đơn sẽ hiện ở đây.</p>}
+      {orders.data && orders.data.orders.length === 0 && <p className="shop-muted">Chưa có đơn hàng nào. Khi khách chốt đơn qua Messenger, Instagram hoặc Zalo, đơn sẽ hiện ở đây.</p>}
       <div className="shop-table-wrap">
         {orders.data && orders.data.orders.length > 0 && (
           <table className="shop-table">
             <thead>
               <tr>
                 <th>#</th>
+                <th>Kênh</th>
                 <th>Khách hàng</th>
                 <th>Sản phẩm</th>
                 <th>Tổng</th>
                 <th>Thời gian</th>
                 <th>Trạng thái</th>
+                <th>Vận chuyển</th>
               </tr>
             </thead>
             <tbody>
               {orders.data.orders.map((o) => (
                 <tr key={o.id}>
                   <td>{o.id}</td>
+                  <td><ChannelBadge platform={o.channel} /></td>
                   <td>
                     <strong>{o.customer_name || "(chưa có tên)"}</strong> {o.source === "playground" && <Badge tone="muted">Thử bot</Badge>}
                     <div className="shop-muted">{o.phone}</div>
@@ -103,6 +113,17 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td>
+                    <OrderShipping
+                      shop={shop}
+                      order={o}
+                      shipment={shipments.byOrder.get(o.id)}
+                      onChanged={() => {
+                        shipments.reload();
+                        orders.reload();
+                      }}
+                    />
                   </td>
                 </tr>
               ))}

@@ -19,6 +19,8 @@ export default function Footer() {
         </div>
         <div className="footer-col">
           <p className="footer-col-title">Product</p>
+          <Link to="/facebook-shop">Facebook Shop (VI)</Link>
+          <Link to="/en/facebook-shop">Facebook Shop (EN)</Link>
           <Link to="/how-it-works">Agent bot model</Link>
           <Link to="/download">Desktop bot</Link>
           <Link to="/pricing">Pricing</Link>

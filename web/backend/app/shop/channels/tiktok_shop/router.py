@@ -1,0 +1,287 @@
+"""HTTP API for the TikTok Shop channel, mounted at /v1/shop/tiktok-shop.
+
+Public (called by TikTok):   GET /oauth/callback, POST /webhook
+Operator (X-Admin-Token):    POST /admin/sync
+Owner (API key, per shop):   /shops/{shop_id}/...
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from ....auth import get_org_from_api_key
+from ....database import get_db
+from ....models import Organization
+from ... import security
+from ... import config as shop_config
+from ...engine import set_takeover
+from ...models import Shop, ShopConversation, ShopMessage
+from . import config
+from .client import TikTokClient, get_client
+from .connection import (
+    active_connection, begin_authorization, complete_authorization, connection_dict, connections_for_shop,
+    consume_state, disconnect, refresh_expiring, subscribe_webhooks,
+)
+from .errors import TikTokApiError, TikTokAuthError, TikTokError
+from .messaging import owner_send
+from .models import CHANNEL, CONNECTED, TikTokConnection
+from .order_sync import sync_orders
+from .product_sync import sync_products
+from .signing import verify_webhook_signature
+from .webhooks import parse_event, record_event, run_event
+
+logger = logging.getLogger("nana-shop.tiktok")
+
+router = APIRouter(prefix="/v1/shop/tiktok-shop", tags=["shop-tiktok"])
+
+CONVERSATION_CLOSED_API_CODE = "45109001"  # "Unable to send messages due to conversation rules" (window expired)
+
+CAPABILITIES: list[dict[str, Any]] = [
+    {"key": "authorization", "title": "Seller authorization + token refresh", "status": "implemented",
+     "scopes": [], "verification": "docs-verified, not run live"},
+    {"key": "webhook_verification", "title": "Webhook signature verification", "status": "implemented",
+     "scopes": [], "verification": "docs-verified against the published test vector"},
+    {"key": "order_sync", "title": "Order sync (poll + ORDER_STATUS_CHANGE webhook)", "status": "implemented",
+     "scopes": ["seller.order.info"], "verification": "docs-verified, not run live"},
+    {"key": "product_sync", "title": "Product sync into shop knowledge", "status": "implemented",
+     "scopes": ["seller.product.basic"], "verification": "docs-verified, not run live"},
+    {"key": "customer_service", "title": "Buyer chat: AI reply + human takeover", "status": "implemented",
+     "scopes": [config.CS_SCOPE], "requires_approval": True,
+     "verification": "docs-verified, not run live; scope needs separate TikTok approval"},
+    {"key": "content_posting", "title": "Shoppable video / content posting", "status": "optional_not_implemented",
+     "scopes": ["creator.video.write"],
+     "note": "The API exists but needs a *creator* token (user_type=1), not the seller token this channel uses."},
+]
+
+
+def install_tiktok_shop(app: FastAPI) -> None:
+    @app.exception_handler(TikTokError)
+    async def _tiktok_error(_: Request, exc: TikTokError) -> JSONResponse:
+        return JSONResponse(status_code=exc.http_status, content={"detail": str(exc), "code": exc.code})
+
+    app.include_router(router)
+
+
+# --------------------------------------------------------------------------- helpers
+def _shop(db: Session, org: Organization, shop_id: int) -> Shop:
+    shop = db.get(Shop, shop_id)
+    if shop is None or shop.org_id != org.id:
+        raise HTTPException(status_code=404, detail="shop not found")
+    return shop
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt else None
+
+
+def _require_active(db: Session, shop: Shop) -> TikTokConnection:
+    conn = active_connection(db, shop)
+    if conn is None:
+        raise TikTokAuthError("no active TikTok Shop connection", code="not_connected")
+    return conn
+
+
+def _conv_dict(db: Session, c: ShopConversation) -> dict[str, Any]:
+    last = db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id).order_by(ShopMessage.id.desc()).first()
+    return {"id": c.id, "tiktok_conversation_id": c.psid, "customer_name": c.customer_name, "channel": c.channel,
+            "status": c.status, "bot_paused": c.bot_paused, "handoff_reason": c.handoff_reason,
+            "last_message_at": _iso(c.last_message_at), "paused_until": _iso(c.paused_until),
+            "last_text": last.text[:140] if last else ""}
+
+
+def _conversation(db: Session, shop: Shop, cid: int) -> ShopConversation:
+    conv = db.get(ShopConversation, cid)
+    if conv is None or conv.shop_id != shop.id or conv.channel != CHANNEL:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return conv
+
+
+# --------------------------------------------------------------------------- public
+@router.get("/capabilities")
+def capabilities() -> dict[str, Any]:
+    return {
+        "channel": CHANNEL, "mode": config.shop_mode(), "market": "VN", "capabilities": CAPABILITIES,
+        "configured": bool(config.app_key() and config.app_secret()),
+    }
+
+
+@router.get("/oauth/callback")
+def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)) -> RedirectResponse:
+    """Seller authorization redirect target (set as the app's Redirect URL in Partner Center)."""
+    back = config.redirect_after_connect()
+    try:
+        if error or not code:
+            raise TikTokAuthError(error or "missing authorization code", code="authorization_denied")
+        shop = consume_state(db, state)
+        client = get_client()
+        conn = complete_authorization(db, shop, client, code)
+        try:
+            subscribe_webhooks(db, conn, client)
+        except TikTokError as e:  # connected is connected; the owner can retry the subscription
+            logger.warning("webhook subscription failed for shop %s: %s", shop.id, e)
+            conn.last_error = f"webhook subscription failed: {e}"[:255]
+            db.commit()
+        return RedirectResponse(f"{back}?tiktok=connected&shop_id={shop.id}", status_code=302)
+    except TikTokError as e:
+        return RedirectResponse(f"{back}?tiktok=error&reason={e.code}", status_code=302)
+
+
+@router.post("/webhook")
+async def webhook(request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """TikTok Shop push endpoint. Verify -> record (idempotent) -> ack fast -> process in the background."""
+    key, secret = config.app_key(), config.app_secret()
+    if not key or not secret:
+        raise HTTPException(status_code=503, detail="NANA_TIKTOK_APP_KEY / NANA_TIKTOK_APP_SECRET not configured")
+    body = await request.body()
+    auth = request.headers.get("Authorization")
+    if not auth:
+        raise HTTPException(status_code=401, detail="missing signature")
+    if not verify_webhook_signature(key, secret, body, auth):
+        raise HTTPException(status_code=401, detail="invalid signature")
+    try:
+        ev = parse_event(body)
+    except ValueError:
+        return {"status": "ignored", "reason": "malformed"}
+    row = record_event(db, ev)
+    if row is None:
+        return {"status": "duplicate", "notification_id": ev.notification_id}
+    background.add_task(run_event, ev, row.id)
+    return {"status": "accepted", "event_type": ev.event_type, "notification_id": ev.notification_id}
+
+
+# --------------------------------------------------------------------------- operator
+def sync_all(db: Session, client: TikTokClient, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Cron body: refresh tokens that expire soon, then reconcile orders + products for every connection."""
+    now = now or datetime.now(timezone.utc)
+    refresh_expiring(db, client, now)
+    out: list[dict[str, Any]] = []
+    for conn in db.query(TikTokConnection).filter(TikTokConnection.status == CONNECTED).all():
+        shop = db.get(Shop, conn.shop_id)
+        entry: dict[str, Any] = {"connection_id": conn.id}
+        try:
+            entry["orders"] = sync_orders(db, shop, conn, client, now)
+            entry["products"] = sync_products(db, shop, conn, client, now)
+        except TikTokError as e:
+            db.rollback()
+            entry["error"] = e.code
+            logger.warning("sync failed for tiktok connection %s: %s", conn.id, e)
+        out.append(entry)
+    return out
+
+
+@router.post("/admin/sync")
+def admin_sync(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    expected = shop_config.admin_token()
+    if not expected:
+        raise HTTPException(status_code=503, detail="NANA_SHOP_ADMIN_TOKEN not configured")
+    if not security.safe_equals(request.headers.get("X-Admin-Token", ""), expected):
+        raise HTTPException(status_code=403, detail="invalid admin token")
+    return {"results": sync_all(db, get_client())}
+
+
+# --------------------------------------------------------------------------- owner
+@router.get("/shops/{shop_id}/status")
+def status(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+           db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return {"mode": config.shop_mode(), "connections": [connection_dict(c) for c in connections_for_shop(db, shop)]}
+
+
+@router.post("/shops/{shop_id}/authorize")
+def authorize(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return begin_authorization(db, shop)
+
+
+@router.delete("/shops/{shop_id}/connection")
+def delete_connection(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                      db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conn = _require_active(db, shop)
+    disconnect(db, conn)
+    return {"connection": connection_dict(conn)}
+
+
+@router.post("/shops/{shop_id}/webhooks/subscribe")
+def subscribe(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conn = _require_active(db, shop)
+    return {"subscribed": subscribe_webhooks(db, conn, get_client()), "address": config.webhook_address()}
+
+
+@router.post("/shops/{shop_id}/sync/orders")
+def sync_orders_now(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return sync_orders(db, shop, _require_active(db, shop), get_client())
+
+
+@router.post("/shops/{shop_id}/sync/products")
+def sync_products_now(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                      db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return sync_products(db, shop, _require_active(db, shop), get_client())
+
+
+@router.get("/shops/{shop_id}/conversations")
+def list_conversations(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel == CHANNEL)
+    if status:
+        q = q.filter(ShopConversation.status == status)
+    rows = q.order_by(ShopConversation.last_message_at.desc()).limit(100).all()
+    return {"conversations": [_conv_dict(db, c) for c in rows]}
+
+
+@router.get("/shops/{shop_id}/conversations/{cid}")
+def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conversation(db, shop, cid)
+    msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
+    return {"conversation": _conv_dict(db, conv),
+            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at)}
+                         for m in msgs]}
+
+
+class TakeoverBody(BaseModel):
+    human_takeover: bool
+
+
+@router.patch("/shops/{shop_id}/conversations/{cid}")
+def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conversation(db, shop, cid)
+    set_takeover(db, conv, body.human_takeover)
+    return {"conversation": _conv_dict(db, conv)}
+
+
+class ReplyBody(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/shops/{shop_id}/conversations/{cid}/reply")
+def reply(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_org_from_api_key),
+          db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    conv = _conversation(db, shop, cid)
+    conn = _require_active(db, shop)
+    try:
+        owner_send(db, shop, conn, get_client(), conv, body.text)
+    except TikTokApiError as e:
+        if str(e.api_code) == CONVERSATION_CLOSED_API_CODE:
+            raise HTTPException(status_code=409, detail="TikTok không cho phép gửi tin trong hội thoại này nữa "
+                                                        "(đã hết thời gian nhắn tin)") from e
+        raise
+    return {"conversation": _conv_dict(db, conv)}

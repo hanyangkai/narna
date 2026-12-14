@@ -44,7 +44,7 @@ Account and billing records are kept while your account is active and as long as
 
 You can ask us to access, correct or delete your data, or to stop processing it, by emailing ed@narna.org. Depending on where you live (for example the EU/UK or Vietnam), you may have additional legal rights, and we will respect them. You can clear your browser storage at any time, which removes the API key we keep there.
 
-**NaNa Shop (Facebook Pages).** When you message or comment on a Facebook Page whose owner uses NaNa Shop, we process your Page-scoped ID, your messages/comments and any order details you give (name, phone, address) on behalf of that Page owner, only to reply to you, handle your order and report to the owner. You can ask for deletion at any time — see [Data deletion instructions](/data-deletion) — or by removing the NaNa app in Facebook (Settings → Apps and Websites), which triggers our automatic data-deletion callback.
+**Nana Shop (Facebook Pages).** When you message or comment on a Facebook Page whose owner uses Nana Shop, we process your Page-scoped ID, your messages/comments and any order details you give (name, phone, address) on behalf of that Page owner, only to reply to you, handle your order and report to the owner. You can ask for deletion at any time — see [Data deletion instructions](/data-deletion) — or by removing the Nana app in Facebook (Settings → Apps and Websites), which triggers our automatic data-deletion callback.
 
 ## 8. Security
 

@@ -1,0 +1,23 @@
+.ship-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .5); z-index: 50; display: grid; place-items: start center; overflow-y: auto; padding: 32px 12px; }
+.ship-modal { background: #fff; border-radius: 16px; width: min(760px, 100%); padding: 20px 22px; box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
+.ship-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+.ship-modal-head h3 { margin: 0; font-size: 18px; }
+.ship-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.ship-section { border-top: 1px solid var(--shop-line, #e2e8f0); padding-top: 12px; margin-top: 12px; }
+.ship-section h4 { margin: 0 0 8px; font-size: 14px; }
+.ship-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-size: 13px; }
+.ship-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; user-select: all; }
+.ship-timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ship-timeline li { display: flex; gap: 8px; align-items: baseline; }
+.ship-timeline time { color: var(--shop-muted, #64748b); min-width: 92px; }
+.ship-quotes { width: 100%; border-collapse: collapse; font-size: 14px; }
+.ship-quotes th, .ship-quotes td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--shop-line, #e2e8f0); }
+.ship-draft { width: 100%; min-height: 96px; resize: vertical; }
+.ship-url { display: flex; gap: 8px; align-items: center; }
+.ship-url input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.ship-check { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+.ship-check input { width: auto; }
+@media (max-width: 640px) { .ship-grid { grid-template-columns: 1fr; } }
+.ship-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ship-cards .shop-card { min-width: 0; }
+@media (max-width: 960px) { .ship-cards { grid-template-columns: minmax(0, 1fr); } }

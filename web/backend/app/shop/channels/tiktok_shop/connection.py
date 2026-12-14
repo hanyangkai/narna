@@ -1,0 +1,259 @@
+"""Seller authorization, token storage / refresh and connection lifecycle."""
+
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Callable, TypeVar
+from urllib.parse import urlencode
+
+from sqlalchemy.orm import Session
+
+from ... import security
+from ...models import Shop
+from . import config
+from .client import TikTokClient, TokenSet
+from .errors import TikTokApiError, TikTokAuthError, TikTokError, TikTokNotConfigured
+from .models import (
+    CONNECTED, DEAUTHORIZED, DISCONNECTED, REAUTH_REQUIRED, TikTokAuthState, TikTokConnection,
+)
+
+logger = logging.getLogger("nana-shop.tiktok")
+
+T = TypeVar("T")
+
+STATE_TTL_MINUTES = 30
+# Access tokens live 7 days; refresh well before expiry so an in-flight job never hits a dead token.
+REFRESH_SKEW_SECONDS = 600
+SUPPORTED_REGION = "VN"
+
+# Subscribed on connect (Update Shop Webhook). Lifecycle events are required to keep access long-lived.
+WEBHOOK_TOPICS = (
+    "ORDER_STATUS_CHANGE", "NEW_MESSAGE", "SELLER_DEAUTHORIZATION", "UPCOMING_AUTHORIZATION_EXPIRATION",
+)
+
+
+def _now_ts(now: datetime | None) -> int:
+    return int((now or datetime.now(timezone.utc)).timestamp())
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# --------------------------------------------------------------------------- authorize
+def begin_authorization(db: Session, shop: Shop, now: datetime | None = None) -> dict[str, str]:
+    """Create a single-use `state` and return the seller authorization URL.
+
+    Live: `https://services.tiktokshop.com/open/authorize?service_id=..&state=..` (non-US sellers).
+    Mock: points straight at our own callback with the fixture auth code, so the whole flow runs offline.
+    """
+    now = now or datetime.now(timezone.utc)
+    state = secrets.token_urlsafe(24)
+    db.add(TikTokAuthState(shop_id=shop.id, state=state, created_at=now,
+                           expires_at=now + timedelta(minutes=STATE_TTL_MINUTES)))
+    db.commit()
+    if config.is_live():
+        if not config.service_id():
+            raise TikTokNotConfigured("NANA_TIKTOK_SERVICE_ID is not configured")
+        url = f"{config.authorize_url()}?{urlencode({'service_id': config.service_id(), 'state': state})}"
+    else:
+        from .fixtures import MOCK_AUTH_CODE
+
+        url = f"/v1/shop/tiktok-shop/oauth/callback?{urlencode({'code': MOCK_AUTH_CODE, 'state': state})}"
+    return {"authorize_url": url, "state": state, "mode": config.shop_mode()}
+
+
+def consume_state(db: Session, state: str, now: datetime | None = None) -> Shop:
+    """Validate and burn a `state`; returns the Nana shop that started the flow."""
+    now = now or datetime.now(timezone.utc)
+    row = db.query(TikTokAuthState).filter(TikTokAuthState.state == state).first() if state else None
+    if row is None or row.used or _aware(row.expires_at) < now:
+        raise TikTokAuthError("invalid or expired authorization state", code="invalid_state")
+    row.used = True
+    shop = db.get(Shop, row.shop_id)
+    if shop is None:
+        raise TikTokAuthError("shop no longer exists", code="invalid_state")
+    db.commit()
+    return shop
+
+
+def _store_tokens(conn: TikTokConnection, ts: TokenSet) -> None:
+    conn.access_token_enc = security.encrypt(ts.access_token)
+    conn.refresh_token_enc = security.encrypt(ts.refresh_token)
+    conn.access_expires_at = ts.access_expires_at
+    conn.refresh_expires_at = ts.refresh_expires_at
+    if ts.granted_scopes is not None:
+        conn.granted_scopes = json.dumps(ts.granted_scopes)
+    if ts.open_id:
+        conn.open_id = ts.open_id
+
+
+def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_code: str) -> TikTokConnection:
+    """Exchange the redirect `code`, pick the Vietnam shop, persist (encrypted) tokens."""
+    ts = client.exchange_code(auth_code)
+    shops = client.authorized_shops(ts.access_token)
+    chosen = next((s for s in shops if str(s.get("region", "")).upper() == SUPPORTED_REGION), None)
+    if chosen is None:
+        raise TikTokAuthError("no Vietnam (VN) TikTok Shop was authorized", code="no_vn_shop")
+    tiktok_id = str(chosen["id"])
+
+    conn = db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == tiktok_id).first()
+    if conn is not None and conn.shop_id != shop.id and conn.status != DISCONNECTED:
+        raise TikTokError("this TikTok Shop is already connected to another Nana shop", code="shop_taken")
+    other = active_connection(db, shop)
+    if other is not None and other.tiktok_shop_id != tiktok_id:
+        raise TikTokError("this Nana shop already has a different TikTok Shop connected", code="one_shop_per_shop")
+    if conn is None:
+        conn = TikTokConnection(tiktok_shop_id=tiktok_id, shop_id=shop.id)
+        db.add(conn)
+    conn.shop_id = shop.id
+    conn.shop_cipher = str(chosen.get("cipher") or "")
+    conn.shop_name = str(chosen.get("name") or "")
+    conn.region = str(chosen.get("region") or "")
+    conn.seller_name = ts.seller_name
+    conn.status = CONNECTED
+    conn.authorization_expires_at = None
+    conn.last_error = ""
+    _store_tokens(conn, ts)
+    db.commit()
+    return conn
+
+
+# --------------------------------------------------------------------------- tokens
+def scopes_of(conn: TikTokConnection) -> list[str] | None:
+    """Granted scopes, or None when TikTok did not report them."""
+    if not conn.granted_scopes:
+        return None
+    try:
+        data = json.loads(conn.granted_scopes)
+    except json.JSONDecodeError:
+        return None
+    return [str(s) for s in data] if isinstance(data, list) else None
+
+
+def cs_available(conn: TikTokConnection) -> bool:
+    """Buyer chat needs the (separately approved) `seller.customer_service` scope."""
+    scopes = scopes_of(conn)
+    if scopes is not None:
+        return config.CS_SCOPE in scopes
+    return config.cs_flag_enabled()
+
+
+def _mark(conn: TikTokConnection, status: str, error: str = "") -> None:
+    conn.status = status
+    conn.last_error = error[:255]
+
+
+def ensure_fresh_token(
+    db: Session, conn: TikTokConnection, client: TikTokClient, now: datetime | None = None, *, force: bool = False,
+) -> str:
+    """Return a valid access token, refreshing it when it is about to expire.
+
+    A refresh *rejected by TikTok* flips the connection to `reauth_required` (the seller must
+    authorize again); a transient network failure leaves it untouched.
+    """
+    ts_now = _now_ts(now)
+    if conn.status != CONNECTED:
+        raise TikTokAuthError(f"connection is {conn.status}", code=conn.status)
+    if not force and conn.access_expires_at - REFRESH_SKEW_SECONDS > ts_now and conn.access_token_enc:
+        return security.decrypt(conn.access_token_enc)
+    refresh_token = security.decrypt(conn.refresh_token_enc)
+    if not refresh_token or conn.refresh_expires_at <= ts_now:
+        _mark(conn, REAUTH_REQUIRED, "refresh token expired")
+        db.commit()
+        raise TikTokAuthError("refresh token expired; seller must re-authorize")
+    try:
+        ts = client.refresh(refresh_token)
+    except (TikTokAuthError, TikTokApiError) as e:
+        _mark(conn, REAUTH_REQUIRED, str(e))
+        db.commit()
+        raise TikTokAuthError("TikTok rejected the refresh token; seller must re-authorize") from e
+    _store_tokens(conn, ts)
+    conn.last_error = ""
+    db.commit()
+    return ts.access_token
+
+
+# Codes TikTok uses for an invalid / expired access token. Treated as "refresh once and retry".
+# Unverified against live traffic: the refresh itself is authoritative either way.
+AUTH_EXPIRED_API_CODES = {"105001", "105002"}
+
+
+def call_with_token(db: Session, conn: TikTokConnection, client: TikTokClient, fn: Callable[[str], T],
+                    now: datetime | None = None) -> T:
+    """Run `fn(access_token)`; on an auth-expired API error refresh once and retry."""
+    token = ensure_fresh_token(db, conn, client, now)
+    try:
+        return fn(token)
+    except TikTokApiError as e:
+        if str(e.api_code) not in AUTH_EXPIRED_API_CODES:
+            raise
+        return fn(ensure_fresh_token(db, conn, client, now, force=True))
+
+
+def refresh_expiring(db: Session, client: TikTokClient, now: datetime | None = None,
+                     within_seconds: int = 2 * 86_400) -> list[int]:
+    """Cron helper: refresh every connection whose access token expires within `within_seconds`."""
+    ts_now = _now_ts(now)
+    refreshed: list[int] = []
+    for conn in db.query(TikTokConnection).filter(TikTokConnection.status == CONNECTED).all():
+        if conn.access_expires_at - within_seconds <= ts_now:
+            try:
+                ensure_fresh_token(db, conn, client, now, force=True)
+                refreshed.append(conn.id)
+            except TikTokError as e:
+                logger.warning("token refresh failed for connection %s: %s", conn.id, e)
+    return refreshed
+
+
+# --------------------------------------------------------------------------- lifecycle
+def subscribe_webhooks(db: Session, conn: TikTokConnection, client: TikTokClient,
+                       now: datetime | None = None) -> list[str]:
+    token = ensure_fresh_token(db, conn, client, now)
+    topics = [t for t in WEBHOOK_TOPICS if t != "NEW_MESSAGE" or cs_available(conn)]
+    for topic in topics:
+        client.subscribe_webhook(token, conn.shop_cipher, topic, config.webhook_address())
+    return topics
+
+
+def disconnect(db: Session, conn: TikTokConnection) -> None:
+    """Owner-initiated: forget the tokens locally. (The seller revokes app access in Seller Center.)"""
+    _mark(conn, DISCONNECTED)
+    conn.access_token_enc = conn.refresh_token_enc = ""
+    db.commit()
+
+
+def mark_deauthorized(db: Session, conn: TikTokConnection) -> None:
+    """SELLER_DEAUTHORIZATION webhook: stop calling TikTok for this shop and drop its credentials."""
+    _mark(conn, DEAUTHORIZED, "seller deauthorized the app")
+    conn.access_token_enc = conn.refresh_token_enc = ""
+    db.commit()
+
+
+def connections_for_shop(db: Session, shop: Shop) -> list[TikTokConnection]:
+    return db.query(TikTokConnection).filter(TikTokConnection.shop_id == shop.id).order_by(TikTokConnection.id).all()
+
+
+def active_connection(db: Session, shop: Shop) -> TikTokConnection | None:
+    return (db.query(TikTokConnection)
+            .filter(TikTokConnection.shop_id == shop.id, TikTokConnection.status == CONNECTED)
+            .order_by(TikTokConnection.id).first())
+
+
+def connection_for_tiktok_shop(db: Session, tiktok_shop_id: str) -> TikTokConnection | None:
+    return db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == str(tiktok_shop_id)).first()
+
+
+def connection_dict(conn: TikTokConnection) -> dict:
+    return {
+        "id": conn.id, "tiktok_shop_id": conn.tiktok_shop_id, "shop_name": conn.shop_name, "region": conn.region,
+        "status": conn.status, "customer_service_enabled": cs_available(conn),
+        "granted_scopes": scopes_of(conn), "access_expires_at": conn.access_expires_at,
+        "authorization_expires_at": conn.authorization_expires_at,
+        "last_order_sync_at": conn.last_order_sync_at, "last_product_sync_at": conn.last_product_sync_at,
+        "last_error": conn.last_error,
+    }
+

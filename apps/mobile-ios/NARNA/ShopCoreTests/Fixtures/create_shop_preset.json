@@ -1,0 +1,12 @@
+{
+  "created": true,
+  "shop": {
+    "effective_plan": "pro",
+    "id": 2,
+    "name": "Huyền Cơ",
+    "plan": "pro",
+    "plan_expires_at": null,
+    "plan_name": "Pro",
+    "preset": "huyenco"
+  }
+}

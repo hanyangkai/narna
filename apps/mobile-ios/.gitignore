@@ -36,3 +36,8 @@ vendor/bundle/
 *.p12
 *.cer
 *.mobileprovision
+
+# SwiftPM (ShopCore unit tests)
+.build/
+.swiftpm/
+NARNA/.build/

@@ -1,0 +1,49 @@
+name: iOS CI
+
+on:
+  push:
+    paths:
+      - "apps/mobile-ios/**"
+      - "web/backend/app/shop/**"
+      - "web/backend/tests/test_shop_mobile_contract.py"
+      - ".github/workflows/ios-ci.yml"
+  pull_request:
+    paths:
+      - "apps/mobile-ios/**"
+      - "web/backend/app/shop/**"
+      - "web/backend/tests/test_shop_mobile_contract.py"
+      - ".github/workflows/ios-ci.yml"
+
+jobs:
+  shopcore-tests:
+    name: ShopCore unit tests (Linux, swift test)
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        working-directory: apps/mobile-ios/NARNA
+        run: swift test
+
+  app-build:
+    name: NARNA app build (iOS Simulator, no signing)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShopCore unit tests (macOS, real Combine)
+        working-directory: apps/mobile-ios/NARNA
+        run: swift test
+      - name: Build app for iOS Simulator
+        working-directory: apps/mobile-ios/NARNA
+        run: |
+          set +e
+          xcodebuild -project NARNA.xcodeproj -scheme NARNA \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > /tmp/build.log 2>&1
+          status=$?
+          echo "---- compiler errors ----"
+          grep -E -A8 "error:" /tmp/build.log | head -150
+          echo "---- warnings in Shop files ----"
+          grep -E "warning:" /tmp/build.log | grep -E "Shop|ShopCore" | sort -u | head -40
+          tail -5 /tmp/build.log
+          exit $status

@@ -1,0 +1,43 @@
+{
+  "conversations": [
+    {
+      "bot_paused": false,
+      "channel": "messenger",
+      "customer_name": "Mẹ Bắp",
+      "handoff_reason": "",
+      "id": 3,
+      "last_message_at": "2026-01-01T00:00:00+00:00",
+      "last_text": "Dạ BEBE STORE gửi bạn bảng giá ạ:\n• Tã quần 3 size M, L, XL giá 149.000đ (giá cũ 235.000đ) — Giá thanh lý\n• Tã quần 3 size L, XL, XXL giá 13",
+      "paused_until": null,
+      "platform": "facebook",
+      "psid": "psid-comment",
+      "status": "open"
+    },
+    {
+      "bot_paused": false,
+      "channel": "messenger",
+      "customer_name": "Lan",
+      "handoff_reason": "",
+      "id": 2,
+      "last_message_at": "2026-01-01T00:00:00+00:00",
+      "last_text": "Dạ shop đã ghi nhận đơn: 2 x Tã quần 3 size L, XL, XXL. Tạm tính 278.000đ. Giao tới 12 Ruby City 3 Long Biên (SĐT 0912345678). Shop sẽ liên ",
+      "paused_until": null,
+      "platform": "facebook",
+      "psid": "cus-order",
+      "status": "open"
+    },
+    {
+      "bot_paused": true,
+      "channel": "messenger",
+      "customer_name": "",
+      "handoff_reason": "human_requested",
+      "id": 1,
+      "last_message_at": "2026-01-01T00:00:00+00:00",
+      "last_text": "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ.",
+      "paused_until": "2026-01-01T00:00:00+00:00",
+      "platform": "facebook",
+      "psid": "cus-human",
+      "status": "needs_human"
+    }
+  ]
+}

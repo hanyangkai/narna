@@ -93,10 +93,10 @@ export default function AddonsTab({ shop }: { shop: ShopSummary }) {
   const addons = useAsync(() => api<{ addons: Addon[] }>(`/shops/${shop.id}/addons`), [shop.id]);
   return (
     <div className="shop-stack">
-      <Notice kind="info">Các tiện ích là tùy chọn — Facebook (Messenger, bình luận, bài đăng, quảng cáo) hoạt động độc lập, không cần Telegram hay ứng dụng bên thứ ba.</Notice>
+      <Notice kind="info">Các tiện ích là tùy chọn — các kênh (Facebook, Instagram, Zalo OA, Threads) hoạt động độc lập, không cần Telegram hay ứng dụng bên thứ ba. Kết nối kênh ở mục «Kênh bán hàng».</Notice>
       {addons.error && <Notice kind="error">{addons.error}</Notice>}
       <div className="shop-grid shop-grid-2">
-        {addons.data?.addons.map((a) => (
+        {addons.data?.addons.filter((a) => a.key !== "zalo_oa").map((a) => (
           <AddonCard key={`${a.key}-${a.enabled}-${a.configured}`} shop={shop} addon={a} reload={addons.reload} />
         ))}
       </div>
