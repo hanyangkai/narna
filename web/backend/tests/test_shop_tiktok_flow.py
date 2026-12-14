@@ -587,11 +587,16 @@ def test_conversations_are_tenant_scoped(client, owner, other_owner, connected):
     hook(client, new_message("xin chào"))
     cid = api(client, owner, "GET", connected, "/conversations").json()["conversations"][0]["id"]
     assert client.get(f"{BASE}/shops/{connected}/conversations", headers=other_owner["headers"]).status_code == 404
-    # a Messenger inbox must not list TikTok chats and vice versa
-    msgr = client.get(f"/v1/shop/shops/{connected}/conversations", headers=owner["headers"]).json()
-    assert msgr["conversations"] == []
+    # Inbox is unified across channels: a TikTok chat shows up beside Messenger, and can be filtered.
+    unified = client.get(f"/v1/shop/shops/{connected}/conversations", headers=owner["headers"]).json()
+    assert [c["id"] for c in unified["conversations"]] == [cid]
+    assert unified["conversations"][0]["channel"] == "tiktok_shop"
+    only = client.get(f"/v1/shop/shops/{connected}/conversations", params={"channel": "tiktok_shop"},
+                      headers=owner["headers"]).json()
+    assert [c["id"] for c in only["conversations"]] == [cid]
     other_shop = client.post("/v1/shop/shops", json={"name": "B"}, headers=owner["headers"]).json()["shop"]["id"]
     assert api(client, owner, "GET", other_shop, f"/conversations/{cid}").status_code == 404
+    assert client.get(f"/v1/shop/shops/{other_shop}/conversations", headers=owner["headers"]).json()["conversations"] == []
 
 
 # =========================================================================== lifecycle events
