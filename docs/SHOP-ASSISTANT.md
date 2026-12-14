@@ -29,6 +29,15 @@ web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
 ```
 
+## Marketing page (`/facebook-shop`, `/en/facebook-shop`)
+
+Public bilingual landing page for shop owners: `web/frontend/src/pages/facebookShop/` (`content.ts` = copy, `seo.ts` = head tags).
+Vietnamese is the default (`/facebook-shop`, `?lang=en` redirects), English lives at `/en/facebook-shop`. `vite build` also emits
+static `facebook-shop/index.html` and `en/facebook-shop/index.html` with per-language title/OG/hreflang tags (nginx serves them).
+
+**Content rule:** only list features whose registry status is `available` (plus the Telegram add-on). When a planned service ships
+(or plan limits in `plans.py` change), update `content.ts`; never announce a service before it is live.
+
 ## Facebook Services Registry
 
 `services/facebook/registry.py` holds one `FacebookService` per Facebook product, each with a `ServiceSpec`
