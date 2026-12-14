@@ -121,7 +121,11 @@ def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dic
     if shop is None:
         raise MarketplaceError("shop not found", "shop_not_found", 404)
     out: list[ShopMpAccount] = []
-    for t in adapter.exchange_callback(params):
+    try:
+        token_sets = adapter.exchange_callback(params)
+    except (KeyError, TypeError, ValueError) as e:  # provider answered with an unexpected shape
+        raise MarketplaceError(f"unexpected {adapter.display_name} token response: {e}", "bad_response", 502) from e
+    for t in token_sets:
         acc = db.query(ShopMpAccount).filter(
             ShopMpAccount.channel == adapter.channel, ShopMpAccount.external_shop_id == t.external_shop_id).first()
         if acc is not None and acc.shop_id != shop.id:
@@ -157,7 +161,8 @@ def fresh_tokens(db: Session, acc: ShopMpAccount, adapter: MarketplaceAdapter, f
     now = now or utcnow()
     if acc.status == "revoked":
         raise ReauthRequired("authorization was cancelled by the seller")
-    locked = db.query(ShopMpAccount).filter(ShopMpAccount.id == acc.id).with_for_update().one()
+    locked = (db.query(ShopMpAccount).filter(ShopMpAccount.id == acc.id).with_for_update()
+              .populate_existing().one())
     t = tokens_of(locked)
     needs = force or t.access_expires_at is None or t.access_expires_at - now < REFRESH_SKEW
     if not needs:
@@ -191,6 +196,31 @@ def call_with_tokens(db: Session, acc: ShopMpAccount, adapter: MarketplaceAdapte
 
 
 # --------------------------------------------------------------------------- orders
+# Extension point for other modules (shipping GHN/GHTK, CRM, ...): called after a marketplace order is created or
+# updated, inside the sync transaction, as listener(db, account, order, "created" | "updated"). Listener errors
+# are logged and never break the sync.
+OrderListener = Callable[[Session, ShopMpAccount, ShopOrder, str], None]
+_ORDER_LISTENERS: list[OrderListener] = []
+
+
+def add_order_listener(fn: OrderListener) -> None:
+    if fn not in _ORDER_LISTENERS:
+        _ORDER_LISTENERS.append(fn)
+
+
+def remove_order_listener(fn: OrderListener) -> None:
+    if fn in _ORDER_LISTENERS:
+        _ORDER_LISTENERS.remove(fn)
+
+
+def _notify(db: Session, acc: ShopMpAccount, order: ShopOrder, change: str) -> None:
+    for fn in list(_ORDER_LISTENERS):
+        try:
+            fn(db, acc, order, change)
+        except Exception:  # noqa: BLE001 - a CRM/shipping hook must not break order sync
+            logger.exception("marketplace order listener failed")
+
+
 def _fingerprint(no: NormalizedOrder) -> str:
     blob = json.dumps(
         [no.raw_status, no.items, no.total_amount, no.address, no.phone, no.customer_name, no.notes],
@@ -228,6 +258,7 @@ def upsert_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> str:
         for k, v in fields.items():
             setattr(order, k, v)
         link.raw_status, link.fingerprint = no.raw_status, fp
+        _notify(db, acc, order, "updated")
         return "updated"
     order = ShopOrder(shop_id=acc.shop_id, conversation_id=None, source=acc.channel, **fields)
     if no.created_at:
@@ -240,6 +271,7 @@ def upsert_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> str:
             raw_status=no.raw_status, fingerprint=fp))
     else:
         link.order_id, link.raw_status, link.fingerprint = order.id, no.raw_status, fp
+    _notify(db, acc, order, "created")
     return "created"
 
 

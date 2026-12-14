@@ -89,9 +89,9 @@ def oauth_callback(channel: str, request: Request, db: Session = Depends(get_db)
     try:
         accounts = service.complete_authorization(db, adapter, params)
     except MarketplaceError as e:
-        return RedirectResponse(f"{base}?{urlencode({'marketplace': channel, 'status': 'error', 'code': e.code})}", status_code=303)
+        return RedirectResponse(f"{base}?{urlencode({'tab': 'channels', 'marketplace': channel, 'status': 'error', 'code': e.code})}", status_code=303)
     return RedirectResponse(
-        f"{base}?{urlencode({'marketplace': channel, 'status': 'connected', 'accounts': len(accounts)})}", status_code=303)
+        f"{base}?{urlencode({'tab': 'channels', 'marketplace': channel, 'status': 'connected', 'accounts': len(accounts)})}", status_code=303)
 
 
 @router.delete("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}")

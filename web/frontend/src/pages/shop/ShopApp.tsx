@@ -5,6 +5,7 @@ import AddonsTab from "./AddonsTab";
 import AdsTab from "./AdsTab";
 import AssistantTab from "./AssistantTab";
 import BillingTab from "./BillingTab";
+import ChannelsTab from "./ChannelsTab";
 import ContentTab from "./ContentTab";
 import KnowledgeTab from "./KnowledgeTab";
 import OrdersTab from "./OrdersTab";
@@ -17,6 +18,7 @@ const TABS: [string, string, string][] = [
   ["overview", "Tổng quan", "📊"],
   ["content", "Page & Nội dung", "📣"],
   ["orders", "Đơn hàng", "🧾"],
+  ["channels", "Kênh bán hàng", "🛒"],
   ["ads", "Quảng cáo FB", "🎯"],
   ["knowledge", "Kiến thức Shop", "📚"],
   ["addons", "Tiện ích mở rộng", "🧩"],
@@ -211,6 +213,7 @@ export default function ShopApp() {
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
               {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
               {tab === "orders" && <OrdersTab shop={current} />}
+              {tab === "channels" && <ChannelsTab shop={current} />}
               {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} />}
               {tab === "knowledge" && <KnowledgeTab shop={current} />}
               {tab === "addons" && <AddonsTab shop={current} />}
