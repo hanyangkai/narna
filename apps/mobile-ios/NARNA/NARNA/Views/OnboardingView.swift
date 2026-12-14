@@ -20,6 +20,7 @@ struct OnboardingView: View {
     @State private var manageURL = "https://apps.apple.com/account/subscriptions"
     @State private var isLoading = true
     @State private var showPairing = false
+    @State private var showShop = false
     @State private var expandedPathId: String? = "external_ai"
     @State private var errorMessage: String?
     @State private var showError = false
@@ -29,6 +30,10 @@ struct OnboardingView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
+                    
+                    if !embedded {
+                        ShopEntryCard { showShop = true }
+                    }
                     
                     if isLoading {
                         ProgressView("Loading…")
@@ -74,6 +79,9 @@ struct OnboardingView: View {
             }
             .sheet(isPresented: $showPairing) {
                 PairingView(isPaired: $isPaired)
+            }
+            .fullScreenCover(isPresented: $showShop) {
+                ShopRootView()
             }
             .alert("Error", isPresented: $showError) {
                 Button("OK", role: .cancel) {}

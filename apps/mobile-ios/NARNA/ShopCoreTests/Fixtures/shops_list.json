@@ -1,0 +1,13 @@
+{
+  "shops": [
+    {
+      "effective_plan": "pro",
+      "id": 1,
+      "name": "BEBE STORE",
+      "plan": "pro",
+      "plan_expires_at": null,
+      "plan_name": "Pro",
+      "preset": "bebe"
+    }
+  ]
+}

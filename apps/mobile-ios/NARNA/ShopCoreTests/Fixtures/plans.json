@@ -1,0 +1,54 @@
+{
+  "plans": [
+    {
+      "features": {
+        "addons": false,
+        "ads": false
+      },
+      "key": "free",
+      "max_pages": 1,
+      "monthly_replies": 300,
+      "name": "Free",
+      "perks": [
+        "1 Page",
+        "300 tin nhắn AI/tháng",
+        "Chốt đơn & chuyển nhân viên"
+      ],
+      "price_vnd": 0
+    },
+    {
+      "features": {
+        "addons": true,
+        "ads": true
+      },
+      "key": "pro",
+      "max_pages": 2,
+      "monthly_replies": 3000,
+      "name": "Pro",
+      "perks": [
+        "2 Page",
+        "3.000 tin nhắn AI/tháng",
+        "Trợ lý Quảng cáo FB",
+        "Tiện ích mở rộng (Telegram...)"
+      ],
+      "price_vnd": 299000
+    },
+    {
+      "features": {
+        "addons": true,
+        "ads": true
+      },
+      "key": "pro_plus",
+      "max_pages": 5,
+      "monthly_replies": 8000,
+      "name": "Pro+",
+      "perks": [
+        "Nhiều Page (tối đa 5)",
+        "8.000 tin nhắn AI/tháng",
+        "Trợ lý Quảng cáo FB",
+        "Tiện ích mở rộng"
+      ],
+      "price_vnd": 599000
+    }
+  ]
+}

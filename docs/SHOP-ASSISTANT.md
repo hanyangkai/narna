@@ -19,7 +19,7 @@ web/backend/app/shop/
   knowledge.py         knowledge schema, product matching, system prompt
   orders.py            Vietnamese order extraction + draft merge
   billing.py           plans, VietQR invoices, SePay + Casso webhooks (idempotent)
-  owner_assistant.py   "Trợ lý NaNa" owner chat commands
+  owner_assistant.py   "Trợ lý Nana" owner chat commands
   deletion.py          Meta data-deletion callback + customer erasure
   services/facebook/   Facebook Services Registry (see below)
   channels/            channel abstraction (see "Channels"): base.py adapter interface, registry.py,
@@ -35,6 +35,15 @@ web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop), incl. Chan
 web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
 ```
+
+## Marketing page (`/facebook-shop`, `/en/facebook-shop`)
+
+Public bilingual landing page for shop owners: `web/frontend/src/pages/facebookShop/` (`content.ts` = copy, `seo.ts` = head tags).
+Vietnamese is the default (`/facebook-shop`, `?lang=en` redirects), English lives at `/en/facebook-shop`. `vite build` also emits
+static `facebook-shop/index.html` and `en/facebook-shop/index.html` with per-language title/OG/hreflang tags (nginx serves them).
+
+**Content rule:** only list features whose registry status is `available` (plus the Telegram add-on). When a planned service ships
+(or plan limits in `plans.py` change), update `content.ts`; never announce a service before it is live.
 
 ## Facebook Services Registry
 
@@ -192,7 +201,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
    `pages_manage_engagement`, `pages_manage_posts`.
 6. **Seed + connect.** Log in at `shop.narna.org/shop` with your API key; the onboarding screen preselects **Huyền Cơ**
    (or operator: `python -m app.shop.seed --preset huyenco --org-email <email>`). Open *Page & Nội dung*, the Page ID is prefilled —
-   paste the token and press *Kết nối Page* (NaNa verifies it with Graph and subscribes the webhook fields).
+   paste the token and press *Kết nối Page* (Nana verifies it with Graph and subscribes the webhook fields).
 7. **Smoke test.** Message the Page from a role account (admin/tester) and check *Page & Nội dung → Hộp thư*; try the *Thử bot*
    playground in *Kiến thức Shop*. Then test with a **non-role** account — if it never reaches the webhook, the app still needs
    Advanced Access (App Review) for `pages_messaging`.
@@ -202,6 +211,45 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 BEBE STORE (secondary demo, Page `100069381623482`) follows the same steps with `--preset bebe`; the owner still has to fill in
 opening hours, shipping/COD, payment, returns, buy-back and consignment rules in *Kiến thức Shop* — until then the bot hands those
 questions to a human.
+
+## iPhone app (Nana AI, `org.narna.mobile`)
+
+The existing Nana AI screens (Bots, Inbox, Routines, Voice, Settings, chat) are unchanged. The Shop area is **added**:
+a prominent *Nana Shop* card on the Bots home list and on the welcome screen opens it full screen (it also works for owners
+who never pair a Desktop).
+
+| Shop screen | File (`apps/mobile-ios/NARNA/NARNA/Views/Shop/`) |
+|---|---|
+| Sign-in (create account / paste API key) and shop onboarding (Huyền Cơ preselected) | `ShopRootView.swift` |
+| Tabs: Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm | `ShopMainView.swift` |
+| Trợ lý Nana (owner chat) | `ShopAssistantView.swift` |
+| Tổng quan (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
+| Inbox & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |
+| Đơn hàng (list + status) | `ShopOrdersView.swift` |
+| Page & bài đăng (connect, drafts, publish, schedule) | `ShopContentView.swift` |
+| Quảng cáo FB (read-only summary, PAUSED drafts only) | `ShopAdsView.swift` |
+| Kiến thức Shop | `ShopKnowledgeView.swift` |
+| Tiện ích (Telegram) | `ShopAddonsView.swift` |
+| Gói dịch vụ (VietQR + payment polling) | `ShopBillingView.swift` |
+
+Auth reuses the existing cloud API key (`POST /v1/auth/signup`, or paste a `uap_live_…` key); it is stored in the iOS Keychain
+and sent as `Authorization: Bearer`. The Shop talks to `https://api.narna.org` (override with the `shop_api_base_url` default);
+the older Desktop pairing URL used by the bot features is untouched. No backend change was needed.
+
+`apps/mobile-ios/NARNA/NARNA/ShopCore/` is Foundation-only (models, API client, session, view models) and is compiled both into the
+app and into a SwiftPM package (`apps/mobile-ios/NARNA/Package.swift`) so it can be unit-tested without a simulator:
+
+```bash
+cd apps/mobile-ios/NARNA && swift test      # 66 tests (Linux or macOS)
+```
+
+The JSON fixtures those tests decode are generated from the **real backend** by
+`web/backend/tests/test_shop_mobile_contract.py` (regenerate with `UPDATE_SHOP_FIXTURES=1`), so a backend response change fails
+CI until the Swift models follow. The `iOS CI` workflow also builds the full app for the iOS Simulator on macOS.
+
+App Store note: the *Gói dịch vụ* screen sells a subscription with VietQR bank transfer. Apple may require In-App Purchase for
+digital subscriptions (guideline 3.1.1); `ShopFeatureFlags.vietQRUpgradeEnabled = false` hides the in-app upgrade buttons for a
+store build while keeping the web upgrade available.
 
 ## Tests
 

@@ -71,7 +71,7 @@ services:
       UAP_JOBS_TICK_SECRET: ${UAP_JOBS_TICK_SECRET:-}
       UAP_GATEWAY_PAIRING: ${UAP_GATEWAY_PAIRING:-0}
       UAP_GATEWAY_VOICE_REPLY: ${UAP_GATEWAY_VOICE_REPLY:-0}
-      # NaNa Shop assistant (/v1/shop). Defaults to mock mode: no Meta / Telegram / LLM network calls.
+      # Nana Shop assistant (/v1/shop). Defaults to mock mode: no Meta / Telegram / LLM network calls.
       NANA_SHOP_MODE: ${NANA_SHOP_MODE:-mock}
       NANA_SHOP_SECRET_KEY: ${NANA_SHOP_SECRET_KEY:-}
       NANA_SHOP_ADMIN_TOKEN: ${NANA_SHOP_ADMIN_TOKEN:-}

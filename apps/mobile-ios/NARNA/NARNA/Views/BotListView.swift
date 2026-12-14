@@ -11,6 +11,11 @@ struct BotListView: View {
     @StateObject private var viewModel = BotListViewModel()
     @EnvironmentObject var apiService: NARNAAPIService
     @State private var selectedBot: BotInfo?
+    @State private var showShop = false
+    
+    private var shopCard: some View {
+        ShopEntryCard { showShop = true }
+    }
     
     var body: some View {
         NavigationView {
@@ -18,12 +23,26 @@ struct BotListView: View {
                 Color(.systemGroupedBackground).ignoresSafeArea()
                 
                 if viewModel.isLoading && viewModel.bots.isEmpty {
-                    ProgressView("Loading bots...")
+                    VStack(spacing: 24) {
+                        shopCard.padding(.horizontal)
+                        ProgressView("Loading bots...")
+                        Spacer()
+                    }
+                    .padding(.top)
                 } else if viewModel.bots.isEmpty {
-                    EmptyBotsView()
+                    ScrollView {
+                        VStack(spacing: 24) {
+                            shopCard.padding(.horizontal)
+                            EmptyBotsView()
+                        }
+                        .padding(.vertical)
+                    }
                 } else {
                     ScrollView {
                         VStack(spacing: 16) {
+                            shopCard
+                                .padding(.horizontal)
+                            
                             if !viewModel.pendingApprovals.isEmpty {
                                 ApprovalsSection(approvals: viewModel.pendingApprovals)
                                     .padding(.horizontal)
@@ -49,6 +68,9 @@ struct BotListView: View {
             .navigationTitle("Bots")
             .sheet(item: $selectedBot) { bot in
                 ChatView(bot: bot)
+            }
+            .fullScreenCover(isPresented: $showShop) {
+                ShopRootView()
             }
             .alert("Error", isPresented: $viewModel.showError) {
                 Button("OK", role: .cancel) {}

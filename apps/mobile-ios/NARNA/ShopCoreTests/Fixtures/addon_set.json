@@ -1,0 +1,34 @@
+{
+  "addon": {
+    "config": {
+      "bot_token": "**********cret",
+      "chat_id": "-100"
+    },
+    "config_fields": [
+      {
+        "label": "Bot token",
+        "name": "bot_token",
+        "secret": true
+      },
+      {
+        "label": "Chat ID",
+        "name": "chat_id",
+        "secret": false
+      }
+    ],
+    "configured": true,
+    "description": "Đẩy thông báo đơn mới và hội thoại cần người xử lý về Telegram của chủ shop.",
+    "enabled": true,
+    "events": [
+      "new_order",
+      "handoff",
+      "quota_warning",
+      "quota_exhausted"
+    ],
+    "implemented": true,
+    "key": "telegram",
+    "plan_allowed": true,
+    "plan_feature": null,
+    "title": "Cảnh báo Telegram tức thì"
+  }
+}
