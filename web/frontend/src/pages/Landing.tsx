@@ -102,6 +102,11 @@ export default function Landing() {
 
   return (
     <>
+      <Link to="/facebook-shop" className="land-fbs-strip">
+        <span className="land-fbs-strip-badge">Mới</span>
+        <span>NaNa Shop: trợ lý trả lời Messenger và gom đơn cho shop Facebook</span>
+        <span className="land-fbs-strip-go">Xem ngay →</span>
+      </Link>
       <section className="hero hero-navy land-hero fx-hero">
         <ParticleNetwork className="fx-hero-particles" />
         <div className="layout-wide land-hero-grid fx-hero-content">
@@ -165,6 +170,38 @@ export default function Landing() {
             </div>
             <div className="land-hero-hud">
               <LiveBotPanel />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="land-fbs-banner" id="facebook-shop" aria-labelledby="land-fbs-title">
+        <div className="layout-wide">
+          <div className="land-fbs-card">
+            <div>
+              <p className="section-label" style={{ marginBottom: "0.25rem" }}>
+                NaNa Shop · Facebook
+              </p>
+              <h2 id="land-fbs-title">Trợ lý online chạy Facebook shop giúp bạn</h2>
+              <p>
+                Tự trả lời Messenger và bình luận, gom đơn chờ bạn duyệt, đăng bài hẹn giờ. Dành cho
+                chủ shop Việt Nam bán hàng trên Facebook.
+              </p>
+              <p className="land-fbs-en">
+                English: an assistant for Vietnamese Facebook shops. Auto-replies, order capture,
+                scheduled posts.
+              </p>
+            </div>
+            <div className="land-fbs-actions">
+              <Link className="btn btn-primary" to="/facebook-shop">
+                Xem chi tiết
+              </Link>
+              <Link className="btn btn-secondary" to="/shop">
+                Dùng thử miễn phí
+              </Link>
+              <Link className="btn btn-ghost" to="/en/facebook-shop" hrefLang="en">
+                English
+              </Link>
             </div>
           </div>
         </div>
