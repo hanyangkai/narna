@@ -172,8 +172,9 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 | `NANA_SHOP_ADMIN_TOKEN` | – | Enables manual invoice confirmation (`X-Admin-Token`) |
 | `NANA_SHOP_PUBLIC_URL` | – | default `https://shop.narna.org` (data-deletion status URL) |
 | `NANA_SHOP_HANDOFF_PAUSE_HOURS` | – | auto-resume delay after handoff, default `6` (`0` = until owner resumes) |
-| `NANA_SHOP_LLM_PROVIDER` / `NANA_SHOP_LLM_MODEL` | – | `gemini` (default, `gemini-2.5-flash-lite`) or `openai`/`deepseek` |
+| `NANA_SHOP_LLM_PROVIDER` / `NANA_SHOP_LLM_MODEL` | – | `gemini` (default, `gemini-3.5-flash-lite`), `openai`/`deepseek` or `openrouter` |
 | `NANA_GEMINI_API_KEY` / `NANA_OPENAI_API_KEY` / `NANA_OPENAI_BASE_URL` | live | LLM credentials (no key → rule-based fallback) |
+| `NANA_OPENROUTER_API_KEY` / `NANA_OPENROUTER_MODEL` | live | Optional fallback: used when the primary provider raises (quota, outage) or returns unusable output. Default model `openrouter/free` |
 | `NANA_ADS_MAX_DAILY_BUDGET` | – | cap per draft ad set, default `1000000` |
 | `NANA_SHOP_API_URL` | live | public API base used for webhook/OAuth URLs shown in the UI, default `https://api.narna.org` |
 | `NANA_IG_GRAPH_VERSION` | – | Graph version for Instagram calls, default `v27.0` |
