@@ -39,21 +39,22 @@ export default function DataDeletion() {
         </div>
       )}
 
-      <h2>Dữ liệu chúng tôi lưu khi bạn nhắn tin cho một Page dùng Nana Shop</h2>
+      <h2>Dữ liệu chúng tôi lưu khi bạn nhắn tin hoặc mua hàng ở một shop dùng Nana Shop</h2>
       <p>
-        Khi bạn nhắn tin hoặc bình luận trên một Facebook Page sử dụng trợ lý Nana, chúng tôi lưu mã định danh Messenger của bạn (Page-scoped ID),
-        nội dung tin nhắn/bình luận và — nếu bạn đặt hàng — họ tên, số điện thoại, địa chỉ giao hàng bạn cung cấp. Dữ liệu này thuộc về shop và chỉ
-        dùng để trả lời bạn, xử lý đơn hàng và báo cáo cho chủ shop.
+        Khi bạn nhắn tin hoặc bình luận với một shop dùng trợ lý Nana trên Facebook, Instagram, Threads, Zalo OA, TikTok Shop, Shopee hoặc Lazada,
+        chúng tôi lưu mã định danh của bạn trên nền tảng đó, nội dung tin nhắn/bình luận và — nếu bạn đặt hàng — họ tên, số điện thoại, địa chỉ giao
+        hàng bạn cung cấp hoặc nền tảng gửi kèm đơn. Dữ liệu này thuộc về shop và chỉ dùng để trả lời bạn, xử lý và giao đơn hàng, và báo cáo cho chủ shop.
+        Chi tiết: <Link to="/privacy">Chính sách bảo mật</Link>, mục 7A.
       </p>
 
       <h2>Cách yêu cầu xóa dữ liệu</h2>
       <ol>
         <li>
-          <strong>Qua Facebook:</strong> vào Cài đặt &amp; quyền riêng tư → Cài đặt → Ứng dụng và trang web, gỡ ứng dụng Nana. Facebook sẽ gửi yêu cầu xóa dữ
+          <strong>Qua Facebook hoặc Instagram:</strong> vào Cài đặt &amp; quyền riêng tư → Cài đặt → Ứng dụng và trang web, gỡ ứng dụng Nana. Facebook sẽ gửi yêu cầu xóa dữ
           liệu tự động tới chúng tôi; bạn nhận mã xác nhận và có thể kiểm tra trạng thái tại trang này.
         </li>
         <li>
-          <strong>Qua email:</strong> gửi email tới <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a> với tiêu đề «Xóa dữ liệu» kèm tên Page bạn đã
+          <strong>Qua email:</strong> gửi email tới <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a> với tiêu đề «Xóa dữ liệu» kèm tên shop (Page, OA hoặc gian hàng) bạn đã
           nhắn tin và (nếu có) số điện thoại đã dùng khi đặt hàng. Chúng tôi xử lý trong vòng 30 ngày.
         </li>
         <li>
@@ -66,9 +67,10 @@ export default function DataDeletion() {
 
       <h2>English summary</h2>
       <p>
-        Nana Shop stores your Page-scoped Messenger ID, your messages/comments on Pages that use Nana, and any order details you provide (name, phone,
-        address). To delete it, remove the Nana app in Facebook (Settings → Apps and Websites) — Facebook notifies us automatically and you receive a
-        confirmation code — or email <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a>. Deletion removes conversations and messages and
+        When you message or buy from a shop that uses Nana on Facebook, Instagram, Threads, Zalo OA, TikTok Shop, Shopee or Lazada, Nana Shop stores
+        your ID on that platform, your messages/comments and any order details you provide or the platform sends (name, phone, address). To delete it,
+        remove the Nana app in Facebook or Instagram (Settings → Apps and Websites) — Meta notifies us automatically and you receive a confirmation
+        code — or, for any channel, email <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a>. Deletion removes conversations and messages and
         anonymises order personal data.
       </p>
 

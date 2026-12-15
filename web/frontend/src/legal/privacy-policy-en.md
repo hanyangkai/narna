@@ -4,7 +4,7 @@
 
 **Contact for privacy requests:** ed@narna.org
 
-**Effective date:** 7 December 2026
+**Effective date:** 15 December 2026
 
 ## 1. What this covers
 
@@ -44,7 +44,36 @@ Account and billing records are kept while your account is active and as long as
 
 You can ask us to access, correct or delete your data, or to stop processing it, by emailing ed@narna.org. Depending on where you live (for example the EU/UK or Vietnam), you may have additional legal rights, and we will respect them. You can clear your browser storage at any time, which removes the API key we keep there.
 
-**Nana Shop (Facebook Pages).** When you message or comment on a Facebook Page whose owner uses Nana Shop, we process your Page-scoped ID, your messages/comments and any order details you give (name, phone, address) on behalf of that Page owner, only to reply to you, handle your order and report to the owner. You can ask for deletion at any time — see [Data deletion instructions](/data-deletion) — or by removing the Nana app in Facebook (Settings → Apps and Websites), which triggers our automatic data-deletion callback.
+Nana Shop customers (people who message or buy from a shop that uses Nana): see section 7A.
+
+## 7A. Nana Shop: sales channels, marketplaces and carriers
+
+Nana Shop is an assistant that shop owners connect to the channels where they sell. For the data below, **the shop owner is the controller and we process it on the shop owner's behalf**, only to reply to customers, handle orders and report to that owner. We never use it for advertising, never sell it, and never use it to contact customers for our own purposes.
+
+**What a shop owner connects, and what we receive from each platform (only through the platform's official API and only after the owner authorises it):**
+
+| Channel | Data we receive | Why |
+|---|---|---|
+| Facebook Page (Meta) | Page-scoped ID, messages, comments, Page posts you publish through Nana, ad performance summaries for the owner's ad account | Reply in Messenger and comments, capture orders, publish posts, prepare paused ad drafts |
+| Instagram (Meta) | Instagram-scoped ID, username, direct messages, comments on the shop's posts | Reply to DMs and comments, publish the shop's images and Reels |
+| Threads (Meta) | Replies to the shop's threads (username, text), post insights | Answer public replies, publish posts, show the owner post statistics |
+| Zalo Official Account | Zalo user ID of people who message the shop's OA, their messages, follow/unfollow events | Reply to OA messages; optional order notifications via ZNS that the shop sends |
+| TikTok Shop | Orders (items, amounts, status, and recipient details as TikTok provides them, often masked), products, buyer chat messages if the shop enables chat | Show orders in one list, keep product info current, reply to buyers with owner takeover |
+| Shopee | Orders (recipient details as Shopee provides them, usually masked), products, product reviews | Show orders, keep product info current, draft review replies for the owner to approve. Nana does not read or answer Shopee buyer chat |
+| Lazada | Orders, products, and IM chat messages if the shop enables chat | Show orders, keep product info current, draft chat replies the owner sends |
+| GHN / GHTK (carriers) | Waybill number, fees and delivery status | Create and track shipments for the shop's orders |
+
+**Order details you give in a chat** (name, phone number, delivery address, items) are stored as a draft order for the shop owner.
+
+**Who else receives it:**
+
+- **The platform you used.** Our replies go back through that platform (Meta, Zalo, TikTok, Shopee, Lazada) under its own privacy policy.
+- **The carrier the shop chooses (GHN or GHTK).** When the owner creates a waybill, we send the recipient name, phone number, address, COD amount and parcel details to that carrier.
+- **AI model providers.** To draft a reply, the customer's message, recent conversation turns (up to 10) and the shop's product information are sent to the AI model provider configured for Nana Shop (currently Google Gemini, with OpenRouter as a fallback). We send only what is needed to answer the message.
+
+**Retention.** Conversations, orders and customer profiles are kept while the shop owner keeps their Nana Shop workspace. When an owner disconnects a channel, we stop receiving data from it and delete the stored access tokens; when an owner deletes their workspace, its customer data is deleted within 30 days. Access tokens are encrypted at rest and never shown back in the browser.
+
+**Your choices as a customer.** Ask the shop, or us at ed@narna.org, to access or delete your data. See [Data deletion instructions](/data-deletion). On Facebook and Instagram you can also remove the Nana app in your Meta settings (Settings → Apps and Websites), which triggers our automatic data-deletion callback. On deletion, conversations and messages are erased and personal fields in orders (name, phone, address, notes) are anonymised.
 
 ## 8. Security
 
