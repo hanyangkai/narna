@@ -176,7 +176,7 @@ def test_gemini_adapter_request_and_response_shape():
             "order": {"customer_name": "Lan", "phone": "0912", "address": "HN", "notes": "", "items": [{"name": "x", "qty": "2"}]}})}]}}]}
 
     out = GeminiProvider("KEY", transport=transport).generate_reply(_req())
-    assert "gemini-2.5-flash-lite:generateContent" in seen["url"] and "KEY" not in seen["url"]
+    assert "gemini-3.5-flash-lite:generateContent" in seen["url"] and "KEY" not in seen["url"]
     assert seen["headers"]["x-goog-api-key"] == "KEY"
     roles = [c["role"] for c in seen["payload"]["contents"]]
     assert roles == ["user", "model", "user"] and seen["payload"]["systemInstruction"]["parts"][0]["text"] == "SYS"
@@ -229,3 +229,40 @@ def test_playground_traffic_is_never_sticky_alerting_or_counted(client, make_sho
     assert o["needs_human"] == 0 and o["today_orders"] == 0 and o["new_orders"] == 0
     listed = shop.get("/orders").json()["orders"]
     assert listed[0]["source"] == "playground"
+
+
+def test_fallback_provider_moves_on_after_error_or_unusable_output():
+    from app.shop.llm.http_providers import FallbackProvider, OpenAICompatProvider
+    from app.shop.http import HttpError
+
+    def quota(method, url, payload, headers):
+        raise HttpError(429, "RESOURCE_EXHAUSTED")
+
+    def garbage(method, url, payload, headers):
+        return {"candidates": [{"content": {"parts": [{"text": "not json"}]}}]}
+
+    def good(method, url, payload, headers):
+        return {"choices": [{"message": {"content": json.dumps({"reply_text": "Dạ còn ạ", "intent": "stock"})}}]}
+
+    backup = OpenAICompatProvider("K2", "openrouter/free", "https://openrouter.ai/api/v1", transport=good)
+    assert FallbackProvider([GeminiProvider("K", transport=quota), backup]).generate_reply(_req()).reply_text == "Dạ còn ạ"
+    assert FallbackProvider([GeminiProvider("K", transport=garbage), backup]).generate_reply(_req()).reply_text == "Dạ còn ạ"
+    try:
+        FallbackProvider([GeminiProvider("K", transport=quota)]).generate_reply(_req())
+        raise AssertionError("expected error")
+    except HttpError:
+        pass
+
+
+def test_build_provider_chains_openrouter_fallback(monkeypatch):
+    from app.shop.llm import http_providers as hp
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_GEMINI_API_KEY", "g")
+    monkeypatch.setenv("NANA_OPENROUTER_API_KEY", "o")
+    monkeypatch.delenv("NANA_SHOP_LLM_MODEL", raising=False)
+    p = hp.build_provider()
+    assert isinstance(p, hp.FallbackProvider) and p.name == "gemini+openrouter"
+    assert p.providers[0].model == "gemini-3.5-flash-lite" and p.providers[1].base_url == "https://openrouter.ai/api/v1"
+    monkeypatch.delenv("NANA_OPENROUTER_API_KEY")
+    assert isinstance(hp.build_provider(), hp.GeminiProvider)
