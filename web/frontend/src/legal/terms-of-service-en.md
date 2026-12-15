@@ -37,6 +37,16 @@ Nana AI produces scores, risk flags and suggestions. They are information, not l
 
 You keep your rights in what you submit. You give us the limited right to process it to run the service for you (see our Privacy Policy). We keep our rights in the service, name and logo, except for code we publish under an open-source licence.
 
+## 6A. Nana Shop
+
+If you connect a Facebook Page, Instagram, Threads, Zalo Official Account, TikTok Shop, Shopee or Lazada shop, or a GHN or GHTK account to Nana Shop:
+
+- You confirm you are allowed to manage that account and to let Nana act for it, and you keep following that platform's own terms and policies (including its messaging windows and its rules on automated replies).
+- You are responsible for the shop information you give Nana (prices, stock, policies). Nana answers from it and does not invent prices; orders Nana drafts from chats wait for your approval.
+- Nana creates ads only in a paused state and never turns them on or raises a budget. Marketplace review replies and Lazada chat replies are sent only after you approve them.
+- You are the controller of your customers' data; we process it for you as described in the Privacy Policy (section 7A). Tell your customers you use an assistant where the platform or the law requires it.
+- Some channels need the platform to approve our app first. Until then they may be unavailable or limited, and a platform can change or withdraw API access at any time.
+
 ## 7. Availability and changes
 
 The service is provided "as is" and "as available". We try to keep it running, but we do not promise it will be uninterrupted or error-free. We may change or discontinue features. The mobile apps and any other product not yet released are not covered until they are published.
