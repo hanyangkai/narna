@@ -1,17 +1,21 @@
-Control powerful AI agents from your phone.
+Nana Shop is an AI assistant for small shops that sell through a Facebook Page. The app is in Vietnamese.
 
-FEATURES:
-• Connect to desktop or cloud agents
-• Chat with Claude, ChatGPT, Gemini
-• Approve shell commands & file edits
-• Real-time WebSocket updates
-• QR code pairing
-• Secure encryption
+Nana reads Messenger messages and comments on your Page, answers customers using the products, prices and policies you enter, and records the order when a customer buys. When it is not sure, it hands the conversation to you instead of guessing.
 
-BRING YOUR OWN AI:
-• Claude Pro / API key
-• ChatGPT Plus / API key  
-• Gemini / API key
+ON YOUR IPHONE
+• Inbox: see conversations and which customers need a human; reply yourself or pause the AI per customer
+• Orders: review orders Nana recorded, confirm them, update status
+• Overview: today's orders, new orders, AI messages used this month
+• Nana assistant: ask questions like "summarize today's orders"
+• Shop knowledge: products, prices, promotions, shipping fees, FAQ
+• Page posts: draft, publish or schedule posts
 
-FREE & OPEN SOURCE (MIT)
-Visit narna.org
+WHAT YOU NEED
+• A Facebook Page you manage. Nana Shop currently works with Facebook Pages only.
+• An account, created in the app with your email. The Free plan covers 1 Page and 300 AI messages a month.
+
+PRIVACY
+Nana only processes messages of the Page you connect. No data selling, no ad tracking. You can delete your account and all its data in the app (More → Delete account).
+
+Privacy: https://narna.org/privacy
+Support: https://narna.org/support

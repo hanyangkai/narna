@@ -1,1 +1,1 @@
-First release: pair Desktop NARNA bot by QR, chat, inbox Allow/Deny, dual-path AI (CLI/BYOK or NARNA Pro).
+First release of Nana Shop: AI replies to Messenger and comments, order capture, inbox, overview, shop knowledge, Page posts.

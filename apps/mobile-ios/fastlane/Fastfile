@@ -7,10 +7,11 @@ platform :ios do
   desc "Build and upload to App Store"
   lane :release do
     # Increment build number
-    increment_build_number(xcodeproj: "NARNA.xcodeproj")
+    increment_build_number(xcodeproj: "NARNA/NARNA.xcodeproj")
     
     # Build IPA
     gym(
+      project: "NARNA/NARNA.xcodeproj",
       scheme: "NARNA",
       export_method: "app-store",
       output_directory: "./build",
@@ -28,7 +29,10 @@ platform :ios do
       metadata_path: "./fastlane/metadata",
       screenshots_path: "./fastlane/screenshots",
       skip_binary_upload: false,
-      submit_for_review: true,
+      # Nana Shop screenshots are uploaded by hand in App Store Connect (old bot-app shots removed).
+      skip_screenshots: true,
+      # Review notes carry the demo API key; fill review_information/notes.txt before running.
+      submit_for_review: false,
       automatic_release: false,
       force: true,
       submission_information: {
@@ -46,9 +50,10 @@ platform :ios do
   
   desc "Build and upload to TestFlight"
   lane :beta do
-    increment_build_number(xcodeproj: "NARNA.xcodeproj")
+    increment_build_number(xcodeproj: "NARNA/NARNA.xcodeproj")
     
     gym(
+      project: "NARNA/NARNA.xcodeproj",
       scheme: "NARNA",
       export_method: "app-store",
       output_directory: "./build",

@@ -156,6 +156,31 @@ final class ShopSession: ObservableObject {
         errorMessage = ShopAPIError.unauthorized.userMessage
     }
 
+    /// Deletes the account on the server, then clears everything stored on this iPhone.
+    @discardableResult
+    func deleteAccount() async -> Bool {
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            try await client.deleteAccount()
+            signOut()
+            return true
+        } catch let e as ShopAPIError {
+            errorMessage = e.userMessage
+        } catch {
+            errorMessage = shopMessage(for: error)
+        }
+        return false
+    }
+
+    /// Presets offered to new owners: sample shops only, never a real pilot business's profile.
+    var publicPresets: [ShopPreset] {
+        presets.filter { !Self.privatePresetKeys.contains($0.key) }
+    }
+
+    static let privatePresetKeys: Set<String> = ["huyenco"]
+
     func signOut() {
         credentials.apiKey = nil
         credentials.selectedShopId = nil

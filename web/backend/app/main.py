@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from .account import account_me, claim_recovery, request_recovery, signup_account
+from .account_deletion import delete_account
 from .cloud_sync import sync_pull, sync_push, sync_status
 from .auth import get_org_from_api_key, get_org_optional
 from .billing import (
@@ -541,6 +542,14 @@ def auth_signup(body: SignupRequest, db: Session = Depends(get_db)) -> SignupRes
 @app.get("/v1/auth/me", response_model=AccountMeResponse)
 def auth_me(org: Organization = Depends(get_org_from_api_key)) -> AccountMeResponse:
     return AccountMeResponse(**account_me(org))
+
+
+@app.delete("/v1/auth/account")
+def auth_delete_account(
+    org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Permanently delete the caller's account, its shops and all their data (App Store 5.1.1(v))."""
+    return delete_account(db, org)
 
 
 @app.get("/v1/auth/config", response_model=AuthConfigResponse)

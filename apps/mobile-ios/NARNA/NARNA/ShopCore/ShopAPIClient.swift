@@ -95,6 +95,12 @@ final class ShopAPIClient {
         return try await send("POST", "/v1/auth/signup", body: Body(email: email, name: name), authenticated: false)
     }
 
+    /// `DELETE /v1/auth/account`: permanently deletes the account, its shops and all their data.
+    func deleteAccount() async throws {
+        struct Ack: Decodable { let ok: Bool? }
+        let _: Ack = try await perform(makeRequest(method: "DELETE", path: "/v1/auth/account"), as: Ack.self)
+    }
+
     func listShops() async throws -> [ShopSummary] {
         (try await get("/v1/shop/shops") as ShopListResponse).shops
     }

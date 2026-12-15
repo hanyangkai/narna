@@ -9,8 +9,14 @@
 import SwiftUI
 
 struct ShopRootView: View {
+    /// True when the shop is the whole app (App Store edition) rather than a sheet over Nana AI.
+    let asRoot: Bool
     @StateObject private var session = ShopSession.live()
     @Environment(\.dismiss) private var dismiss
+
+    init(asRoot: Bool = false) {
+        self.asRoot = asRoot
+    }
 
     var body: some View {
         Group {
@@ -29,6 +35,7 @@ struct ShopRootView: View {
         }
         .environmentObject(session)
         .environment(\.shopClose, { dismiss() })
+        .environment(\.shopCanClose, !asRoot)
         .task { await session.bootstrap() }
     }
 }
@@ -123,7 +130,7 @@ struct ShopSignInView: View {
 
 struct ShopOnboardingView: View {
     @EnvironmentObject var session: ShopSession
-    @State private var selected = "huyenco"
+    @State private var selected = "custom"
     @State private var blankName = ""
 
     var body: some View {
@@ -133,7 +140,7 @@ struct ShopOnboardingView: View {
                     Text("Chọn mẫu để bắt đầu nhanh. Bạn có thể sửa mọi thông tin trong «Kiến thức Shop».")
                         .font(.subheadline).foregroundColor(.secondary)
 
-                    ForEach(session.presets) { p in
+                    ForEach(session.publicPresets) { p in
                         presetRow(key: p.key, title: p.title, subtitle: p.subtitle, detail: "Page ID \(p.pageId)", primary: p.primary)
                     }
                     presetRow(key: "custom", title: "Shop trống", subtitle: "Tự nhập thông tin từ đầu", detail: nil, primary: false)
@@ -183,7 +190,7 @@ struct ShopOnboardingView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(title).font(.headline).foregroundColor(.primary)
-                        if primary { ShopBadge(text: "Pilot chính", tone: .ok) }
+                        if primary && !AppEdition.appStoreShopOnly { ShopBadge(text: "Pilot chính", tone: .ok) }
                     }
                     Text(subtitle).font(.footnote).foregroundColor(.secondary)
                     if let detail { Text(detail).font(.caption).foregroundColor(.secondary) }
