@@ -262,7 +262,7 @@ def test_cancel_after_pickup_is_refused(client, make_shop):
 
 
 # --------------------------------------------------------------------------- webhooks
-def ghn_event(code, status, t="2026-12-15T05:00:00.000Z", typ="switch_status", client_code="", **kw):
+def ghn_event(code, status, t="2099-12-15T05:00:00.000Z", typ="switch_status", client_code="", **kw):
     return {"ShopID": 196560, "Time": t, "OrderCode": code, "ClientOrderCode": client_code, "Type": typ,
             "Status": status, "Reason": "", "ReasonCode": "", "CODAmount": 278000, "TotalFee": 0, **kw}
 
@@ -274,7 +274,7 @@ def test_ghn_webhook_drives_status_and_order(client, make_shop, db):
     code = s["tracking_code"]
     for status, minute, order_expected in (("picked", 1, "shipping"), ("transporting", 2, "shipping"),
                                            ("delivering", 3, "shipping"), ("delivered", 4, "completed")):
-        r = webhook(client, conn, ghn_event(code, status, t=f"2026-12-15T05:0{minute}:00.000Z"))
+        r = webhook(client, conn, ghn_event(code, status, t=f"2099-12-15T05:0{minute}:00.000Z"))
         assert r.status_code == 200 and r.json()["status"] == "applied", r.text
         assert order_status(db, oid) == order_expected
     got = shop.get(f"/shipments/{s['id']}").json()["shipment"]
@@ -312,17 +312,17 @@ def test_webhook_is_idempotent_ordered_and_ignores_unknowns(client, make_shop, d
     conn = connect_ghn(shop)
     s = ship(shop, oid).json()["shipment"]
     code = s["tracking_code"]
-    ev = ghn_event(code, "delivering", t="2026-12-15T06:00:00.000Z")
+    ev = ghn_event(code, "delivering", t="2099-12-15T06:00:00.000Z")
     assert webhook(client, conn, ev).json()["status"] == "applied"
     assert webhook(client, conn, ev).json()["status"] == "duplicate"  # carrier retry
-    stale = webhook(client, conn, ghn_event(code, "picked", t="2026-12-15T05:00:00.000Z")).json()
+    stale = webhook(client, conn, ghn_event(code, "picked", t="2099-12-15T05:00:00.000Z")).json()
     assert stale["status"] == "recorded" and stale["shipment_status"] == "delivering"  # out-of-order: kept
     assert webhook(client, conn, ghn_event("NOPE123", "picked")).json() == {"status": "ignored", "reason": "unknown_shipment"}
     assert webhook(client, conn, {"hello": "world"}).json()["status"] == "ignored"
     assert db.query(ShopShipmentEvent).filter_by(shipment_id=s["id"], event_type="status").count() == 3  # api + 2 webhook
     # terminal state is not reopened by a late event
-    webhook(client, conn, ghn_event(code, "delivered", t="2026-12-15T07:00:00.000Z"))
-    late = webhook(client, conn, ghn_event(code, "delivering", t="2026-12-15T08:00:00.000Z")).json()
+    webhook(client, conn, ghn_event(code, "delivered", t="2099-12-15T07:00:00.000Z"))
+    late = webhook(client, conn, ghn_event(code, "delivering", t="2099-12-15T08:00:00.000Z")).json()
     assert late["shipment_status"] == "delivered"
 
 
@@ -337,7 +337,7 @@ def test_webhook_matches_by_client_code_and_updates_fee_and_cod(client, make_sho
     assert r.status_code == 200
     got = shop.get(f"/shipments/{s['id']}").json()["shipment"]
     assert got["fee"] == 33000 and got["cod_amount"] == 150000 and got["status"] == "created"
-    by_client = webhook(client, conn, {**ghn_event("OTHERCODE", "picked", t="2026-12-15T09:00:00.000Z"),
+    by_client = webhook(client, conn, {**ghn_event("OTHERCODE", "picked", t="2099-12-15T09:00:00.000Z"),
                                        "ClientOrderCode": s["client_code"]})
     assert by_client.json()["status"] == "applied"
 
@@ -346,7 +346,7 @@ def test_ghtk_webhook_form_encoded_with_hash_secret(client, make_shop, db):
     shop, oid = make_order(client, make_shop, address=ADDRESS_PREFIXED)
     conn = connect_ghtk(shop)
     s = ship(shop, oid).json()["shipment"]
-    form = (f"label_id={s['tracking_code']}&partner_id={s['client_code']}&action_time=2026-12-15T12:18:39%2B07:00"
+    form = (f"label_id={s['tracking_code']}&partner_id={s['client_code']}&action_time=2099-12-15T12:18:39%2B07:00"
             f"&status_id=5&reason_code=&reason=&weight=2.4&fee=15000&pick_money=278000&return_part_package=0")
     r = webhook(client, conn, data=form, headers={"Content-Type": "application/x-www-form-urlencoded"})
     assert r.status_code == 200 and r.json()["status"] == "applied", r.text
@@ -361,7 +361,7 @@ def test_ghtk_shipper_note_is_informational(client, make_shop):
     conn = connect_ghtk(shop)
     s = ship(shop, oid).json()["shipment"]
     r = webhook(client, conn, {"label_id": s["tracking_code"], "partner_id": s["client_code"], "status_id": 123,
-                               "action_time": "2026-12-15T12:00:00+07:00"})
+                               "action_time": "2099-12-15T12:00:00+07:00"})
     assert r.json()["status"] == "recorded"
     assert shop.get(f"/shipments/{s['id']}").json()["shipment"]["status"] == "created"
 
@@ -371,7 +371,7 @@ def test_return_flow_cancels_order(client, make_shop, db):
     conn = connect_ghn(shop)
     code = ship(shop, oid).json()["shipment"]["tracking_code"]
     for i, st in enumerate(("picked", "delivery_fail", "return", "returned")):
-        webhook(client, conn, ghn_event(code, st, t=f"2026-12-15T0{5 + i}:00:00.000Z"))
+        webhook(client, conn, ghn_event(code, st, t=f"2099-12-15T0{5 + i}:00:00.000Z"))
     assert order_status(db, oid) == "canceled"
     assert shop.get(f"/shipments?order_id={oid}").json()["shipments"][0]["status"] == "returned"
 
@@ -452,7 +452,7 @@ def test_status_change_refreshes_draft_and_auto_notify_respects_window(client, m
     s = ship(shop, oid).json()["shipment"]
     assert s["notify"]["state"] == "draft"  # creation only drafts; auto-send is for carrier updates
     before = len(graph.of("send_message"))
-    webhook(client, conn, ghn_event(s["tracking_code"], "delivering", t="2026-12-15T06:00:00.000Z"))
+    webhook(client, conn, ghn_event(s["tracking_code"], "delivering", t="2099-12-15T06:00:00.000Z"))
     assert len(graph.of("send_message")) == before + 1
     assert "đang được giao" in graph.of("send_message")[-1]["text"]
     assert shop.get(f"/shipments/{s['id']}").json()["shipment"]["notify"]["state"] == "sent"
@@ -460,7 +460,7 @@ def test_status_change_refreshes_draft_and_auto_notify_respects_window(client, m
     conv = db.query(ShopConversation).filter_by(psid="buyer1").one()
     conv.last_customer_at = datetime.now(timezone.utc) - timedelta(hours=48)
     db.commit()
-    webhook(client, conn, ghn_event(s["tracking_code"], "delivered", t="2026-12-15T07:00:00.000Z"))
+    webhook(client, conn, ghn_event(s["tracking_code"], "delivered", t="2099-12-15T07:00:00.000Z"))
     assert len(graph.of("send_message")) == before + 1
     n = shop.get(f"/shipments/{s['id']}").json()["shipment"]["notify"]
     assert n["state"] == "draft" and "giao thành công" in n["draft"] and not n["can_send"]
@@ -471,7 +471,7 @@ def test_no_auto_notify_by_default(client, make_shop, graph):
     conn = connect_ghn(shop)
     s = ship(shop, oid).json()["shipment"]
     before = len(graph.of("send_message"))
-    webhook(client, conn, ghn_event(s["tracking_code"], "picked", t="2026-12-15T06:00:00.000Z"))
+    webhook(client, conn, ghn_event(s["tracking_code"], "picked", t="2099-12-15T06:00:00.000Z"))
     assert len(graph.of("send_message")) == before
 
 
