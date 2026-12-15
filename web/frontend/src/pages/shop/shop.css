@@ -115,3 +115,15 @@
   .shop-form-row, .shop-form-grid, .shop-product, .shop-faq { grid-template-columns: 1fr; }
   .shop-chat { height: calc(100vh - 200px); } .shop-main { padding: 12px; }
 }
+
+/* Seller sign-up / sign-in */
+.shop-auth { max-width: 460px; --shop-brand: #0e4a5c; --shop-accent: #00a9bd; --shop-muted: #64748b; }
+.shop-auth-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.shop-auth-brand small { display: block; color: #64748b; font-size: 13px; }
+.shop-auth-tabs { display: flex; gap: 4px; background: #f1f5f9; border-radius: 10px; padding: 4px; margin-bottom: 16px; }
+.shop-auth-tabs button { flex: 1; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font: inherit; font-weight: 600; color: #64748b; cursor: pointer; }
+.shop-auth-tabs button.on { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08); }
+.shop-auth-submit { width: 100%; margin-top: 4px; }
+.shop-auth-foot { margin-top: 12px; }
+.shop-auth-help { text-align: center; margin-top: 12px; }
+.shop-linkbtn { border: 0; background: none; padding: 0; color: #0e7490; font: inherit; cursor: pointer; text-decoration: underline; }

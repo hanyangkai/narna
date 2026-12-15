@@ -97,16 +97,83 @@ function LiveBotPanel() {
   );
 }
 
+const SHOP_BOARD = [
+  { channel: "Messenger", text: "Áo khoác dù còn size L không shop?", state: "Nana đã trả lời" },
+  { channel: "Bình luận", text: "“Giá nhiêu shop?” dưới bài mới", state: "Đã nhắn riêng giá" },
+  { channel: "Đơn mới", text: "1 × Áo thun basic (M) · 0901…", state: "Chờ bạn duyệt" },
+  { channel: "Messenger", text: "Mình muốn đổi size đơn hôm qua", state: "Chuyển cho bạn" },
+] as const;
+
 export default function Landing() {
   const reduce = useReducedMotion();
 
   return (
     <>
-      <Link to="/business" className="land-fbs-strip">
-        <span className="land-fbs-strip-badge">Mới</span>
-        <span>Nana cho shop online đa kênh: Facebook, Zalo, TikTok Shop, Shopee, Lazada trong một hộp thư</span>
-        <span className="land-fbs-strip-go">Xem ngay →</span>
-      </Link>
+      {/* Nana Shop first: most visitors are shop owners, not developers. */}
+      <section className="hero hero-navy land-hero land-shop-hero fx-hero" aria-labelledby="land-shop-title">
+        <ParticleNetwork className="fx-hero-particles" />
+        <div className="layout-wide land-hero-grid fx-hero-content">
+          <motion.div
+            className="land-hero-copy"
+            initial={reduce ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <p className="fx-status-pill">
+              <span className="fx-status-dot" />
+              Nana Shop · Trợ lý AI cho shop online
+            </p>
+            <h1 className="land-headline-main" id="land-shop-title">
+              Nana trực Page, trả lời khách
+              <br />
+              <span className="land-headline-accent">và lên đơn giúp shop của bạn.</span>
+            </h1>
+            <p className="land-lede">
+              Nana trả lời Messenger và bình luận theo đúng giá, khuyến mãi, chính sách bạn đã dạy, gom
+              thông tin khách thành đơn chờ bạn duyệt, và chuyển cho bạn khi cần người thật. Facebook
+              dùng được ngay. Instagram, Zalo OA, TikTok Shop, Shopee, Lazada đang mở dần.
+            </p>
+            <div className="land-cta">
+              <Link className="btn btn-primary" to="/shop">
+                Dùng thử miễn phí
+              </Link>
+              <Link className="btn btn-secondary" to="/business">
+                Xem Nana làm được gì
+              </Link>
+            </div>
+            <p className="land-hero-meta">
+              Free 300 tin nhắn AI/tháng, không cần thẻ · Pro 299.000đ/30 ngày, trả bằng VietQR ·{" "}
+              <Link to="/en/business" hrefLang="en">
+                English
+              </Link>
+            </p>
+          </motion.div>
+
+          <figure className="fbs-demo land-shop-demo" aria-label="Ví dụ minh họa: một buổi sáng trong hộp thư Nana">
+            <figcaption className="fbs-demo-label">Ví dụ minh họa: hộp thư Nana</figcaption>
+            <ul className="biz-board">
+              {SHOP_BOARD.map((row) => (
+                <li key={row.channel} className="biz-board-row">
+                  <span className="biz-board-channel">{row.channel}</span>
+                  <span className="biz-board-text">{row.text}</span>
+                  <span className="fbs-order-badge biz-board-state">{row.state}</span>
+                </li>
+              ))}
+            </ul>
+          </figure>
+        </div>
+      </section>
+
+      <section className="land-section land-dev-intro" id="developers">
+        <div className="layout-wide">
+          <p className="section-label">Cho nhà phát triển · For developers</p>
+          <p className="land-desc">
+            Phần dưới đây là Nana AI agent bot mã nguồn mở, dành cho lập trình viên. Chủ shop không cần
+            cài đặt gì: chỉ cần <Link to="/shop">tạo tài khoản Nana Shop</Link>.
+          </p>
+        </div>
+      </section>
+
       <section className="hero hero-navy land-hero fx-hero">
         <ParticleNetwork className="fx-hero-particles" />
         <div className="layout-wide land-hero-grid fx-hero-content">
@@ -123,11 +190,11 @@ export default function Landing() {
             <p className="land-brand-mark" aria-hidden>
               {BRAND.heroTitle}
             </p>
-            <h1 className="land-headline-main">
+            <h2 className="land-headline-main">
               Agent bot on Desktop.
               <br />
               <span className="land-headline-accent">Remote from iOS &amp; Android.</span>
-            </h1>
+            </h2>
             <p className="land-lede">
               MausBot-style: Claude / Codex CLI on your PC (or BYOK). Phone app pairs by QR —
               chat, approve, routines. ADQA stops bad actions first.
@@ -170,42 +237,6 @@ export default function Landing() {
             </div>
             <div className="land-hero-hud">
               <LiveBotPanel />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="land-fbs-banner" id="facebook-shop" aria-labelledby="land-fbs-title">
-        <div className="layout-wide">
-          <div className="land-fbs-card">
-            <div>
-              <p className="section-label" style={{ marginBottom: "0.25rem" }}>
-                Nana Shop · Đa kênh
-              </p>
-              <h2 id="land-fbs-title">Một trợ lý AI cho mọi nơi bạn bán hàng</h2>
-              <p>
-                Tin nhắn, bình luận và đơn hàng từ Facebook, Instagram, Zalo OA, TikTok Shop, Shopee và
-                Lazada về một chỗ. Nana trả lời theo thông tin shop, lên đơn chờ bạn duyệt, tạo vận đơn
-                GHN/GHTK. Facebook dùng được ngay, các kênh khác mở dần theo duyệt của nền tảng.
-              </p>
-              <p className="land-fbs-en">
-                English: one AI agent for online shops that sell on several platforms. One inbox, one
-                order list, one customer record.
-              </p>
-            </div>
-            <div className="land-fbs-actions">
-              <Link className="btn btn-primary" to="/business">
-                Xem chi tiết
-              </Link>
-              <Link className="btn btn-secondary" to="/shop">
-                Dùng thử miễn phí
-              </Link>
-              <Link className="btn btn-ghost" to="/facebook-shop">
-                Chỉ bán trên Facebook
-              </Link>
-              <Link className="btn btn-ghost" to="/en/business" hrefLang="en">
-                English
-              </Link>
             </div>
           </div>
         </div>
@@ -361,9 +392,13 @@ apps/mobile-ios · android`}</pre>
       <section className="land-section" id="pricing">
         <div className="layout-wide">
           <Reveal>
-            <p className="section-label">Pricing</p>
+            <p className="section-label">Pricing · Nana AI for developers</p>
             <h2 className="land-h2">Bot free. Cloud optional.</h2>
             <p className="land-desc">{PRICING.philosophy}</p>
+            <p className="land-desc">
+              Chủ shop xem bảng giá Nana Shop (Free, Pro 299.000đ, Pro+ 599.000đ, VietQR){" "}
+              <Link to="/facebook-shop#bang-gia">tại đây</Link>.
+            </p>
           </Reveal>
           <RevealStagger className="land-price-row land-price-row-3" stagger={0.08}>
             {PRICING.plans.map((p) => (

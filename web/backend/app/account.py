@@ -10,7 +10,13 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from .mail import send_recovery_email, send_welcome_email, mail_configured
+from .mail import (
+    mail_configured,
+    send_recovery_email,
+    send_shop_recovery_email,
+    send_shop_welcome_email,
+    send_welcome_email,
+)
 from .models import ApiKey, AuthToken, Organization, generate_api_key
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -44,6 +50,7 @@ def signup_account(
     email: str,
     name: str | None = None,
     send_email: bool = True,
+    product: str = "",
 ) -> dict:
     """Create free org + first API key. Email must be unique."""
     norm = normalize_email(email)
@@ -54,7 +61,11 @@ def signup_account(
     if existing is not None:
         raise HTTPException(
             status_code=409,
-            detail="email already registered — use recovery at /account",
+            detail=(
+                "Email này đã có tài khoản. Hãy đăng nhập bằng link gửi qua email."
+                if product == "shop"
+                else "email already registered — use recovery at /account"
+            ),
         )
 
     display = (name or "").strip() or norm.split("@")[0]
@@ -68,7 +79,10 @@ def signup_account(
 
     emailed = False
     if send_email and mail_configured():
-        emailed = send_welcome_email(to=norm, api_key=full, name=org.name)
+        if product == "shop":
+            emailed = send_shop_welcome_email(to=norm, name=org.name)
+        else:
+            emailed = send_welcome_email(to=norm, api_key=full, name=org.name)
 
     return {
         "ok": True,
@@ -83,7 +97,7 @@ def signup_account(
     }
 
 
-def request_recovery(*, db: Session, email: str) -> dict:
+def request_recovery(*, db: Session, email: str, product: str = "") -> dict:
     """Send magic link if account exists. Always returns ok (no email enumeration)."""
     norm = normalize_email(email)
     if not norm or not _EMAIL_RE.match(norm):
@@ -104,7 +118,10 @@ def request_recovery(*, db: Session, email: str) -> dict:
         )
         db.commit()
         if mail_configured():
-            sent = send_recovery_email(to=norm, token=raw)
+            if product == "shop":
+                sent = send_shop_recovery_email(to=norm, token=raw)
+            else:
+                sent = send_recovery_email(to=norm, token=raw)
         else:
             # Dev without SMTP — log token server-side only in mock
             sent = False

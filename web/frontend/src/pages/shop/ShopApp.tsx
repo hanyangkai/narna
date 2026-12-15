@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import "./shop.css";
 import AddonsTab from "./AddonsTab";
@@ -14,6 +14,7 @@ import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
+import { requestRecovery, signupAccount } from "../../api";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
@@ -33,40 +34,159 @@ const TABS: [string, string, string][] = [
   ["billing", "Gói dịch vụ & Thanh toán", "💳"],
 ];
 
-function Login({ onKey, error }: { onKey: (k: string) => void; error?: string | null }) {
-  const [v, setV] = useState("");
+type LoginMode = "signup" | "login" | "key";
+
+function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void; error?: string | null }) {
+  const [mode, setMode] = useState<LoginMode>("signup");
+  const [email, setEmail] = useState("");
+  const [shopName, setShopName] = useState("");
+  const [key, setKeyInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  const switchTo = (m: LoginMode) => {
+    setMode(m);
+    setErr(null);
+    setSent(false);
+  };
+
+  const onSignup = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const out = await signupAccount(email.trim(), shopName.trim() || undefined, "shop");
+      localStorage.setItem(KEY_STORAGE, out.apiKey);
+      onKey(out.apiKey, shopName.trim() || undefined);
+    } catch (e) {
+      const msg = errMsg(e);
+      if (/đã có tài khoản|already registered/i.test(msg)) {
+        setMode("login");
+        setErr("Email này đã có tài khoản. Bấm «Gửi link đăng nhập» để vào.");
+      } else {
+        setErr(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onLogin = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await requestRecovery(email.trim(), "shop");
+      setSent(true);
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
   return (
-    <div className="shop-center">
-      <Card title="Đăng nhập Nana">
-        <p>Dán API key (<code>uap_live_…</code>) của bạn để vào không gian làm việc. Chưa có tài khoản? <Link to="/signup">Đăng ký miễn phí</Link>.</p>
-        {error && <Notice kind="error">{error}</Notice>}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const k = v.trim();
-            if (k) {
-              localStorage.setItem(KEY_STORAGE, k);
-              onKey(k);
-            }
-          }}
-        >
-          <label className="shop-field">
-            <span className="shop-field-label">API key</span>
-            <input type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} placeholder="uap_live_…" />
-          </label>
-          <button className="btn btn-primary" type="submit" disabled={!v.trim()}>
-            Vào Nana
+    <div className="shop-center shop-auth">
+      <div className="shop-auth-brand">
+        <span className="shop-logo" aria-hidden>N</span>
+        <div>
+          <strong>Nana Shop</strong>
+          <small>Trợ lý AI bán hàng cho shop online</small>
+        </div>
+      </div>
+      <Card>
+        <div className="shop-auth-tabs" role="tablist" aria-label="Đăng ký hoặc đăng nhập">
+          <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "on" : ""} onClick={() => switchTo("signup")}>
+            Tạo tài khoản
           </button>
-        </form>
+          <button type="button" role="tab" aria-selected={mode !== "signup"} className={mode !== "signup" ? "on" : ""} onClick={() => switchTo("login")}>
+            Đăng nhập
+          </button>
+        </div>
+
+        {error && mode !== "signup" && <Notice kind="error">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</Notice>}
+        {err && <Notice kind="error">{err}</Notice>}
+
+        {mode === "signup" && (
+          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onSignup(); }}>
+            <p className="shop-muted">Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần.</p>
+            <label className="shop-field">
+              <span className="shop-field-label">Email</span>
+              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
+            </label>
+            <label className="shop-field">
+              <span className="shop-field-label">Tên shop</span>
+              <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder="Ví dụ: Thời trang Mây" />
+            </label>
+            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
+              {busy ? "Đang tạo…" : "Tạo tài khoản và bắt đầu"}
+            </button>
+            <p className="shop-muted shop-auth-foot">
+              Bấm tạo tài khoản là bạn đồng ý với <Link to="/terms">Điều khoản</Link> và <Link to="/privacy">Chính sách quyền riêng tư</Link>.
+            </p>
+          </form>
+        )}
+
+        {mode === "login" && !sent && (
+          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onLogin(); }}>
+            <p className="shop-muted">Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu.</p>
+            <label className="shop-field">
+              <span className="shop-field-label">Email</span>
+              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
+            </label>
+            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
+              {busy ? "Đang gửi…" : "Gửi link đăng nhập"}
+            </button>
+            <p className="shop-muted shop-auth-foot">
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập (cho nhà phát triển)</button>
+            </p>
+          </form>
+        )}
+
+        {mode === "login" && sent && (
+          <Notice kind="ok">
+            Đã gửi link đăng nhập tới <strong>{email.trim()}</strong>. Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org.
+          </Notice>
+        )}
+
+        {mode === "key" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const k = key.trim();
+              if (k) {
+                localStorage.setItem(KEY_STORAGE, k);
+                onKey(k);
+              }
+            }}
+          >
+            <label className="shop-field">
+              <span className="shop-field-label">Mã truy cập (API key)</span>
+              <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} placeholder="uap_live_…" />
+            </label>
+            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={!key.trim()}>
+              Vào Nana
+            </button>
+            <p className="shop-muted shop-auth-foot">
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng email</button>
+            </p>
+          </form>
+        )}
       </Card>
+      <p className="shop-muted shop-auth-help">
+        Cần hỗ trợ? Viết cho <a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">Nana làm được gì?</Link>
+      </p>
     </div>
   );
 }
 
-function Onboarding({ onCreated, hasShops, onCancel }: { onCreated: (id: number) => void; hasShops: boolean; onCancel: () => void }) {
-  const presets = useAsync(() => api<{ presets: Preset[] }>("/presets"), []);
-  const [choice, setChoice] = useState("huyenco");
-  const [name, setName] = useState("");
+function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }: { onCreated: (id: number) => void; hasShops: boolean; onCancel: () => void; initialName?: string; showPresets: boolean }) {
+  // Internal demo presets (our own pilot pages) are only listed with ?mau=1, never to a new seller.
+  const presets = useAsync(() => (showPresets ? api<{ presets: Preset[] }>("/presets") : Promise.resolve({ presets: [] as Preset[] })), [showPresets]);
+  const [choice, setChoice] = useState("custom");
+  const [name, setName] = useState(initialName || "");
+  const autoStarted = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,11 +204,21 @@ function Onboarding({ onCreated, hasShops, onCancel }: { onCreated: (id: number)
     }
   };
 
+  // Seller typed the shop name at signup: create the shop right away, no extra screen.
+  useEffect(() => {
+    if (initialName && !hasShops && !autoStarted.current) {
+      autoStarted.current = true;
+      create();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="shop-center">
       <Card title="Thiết lập shop của bạn">
-        <p>Chọn mẫu để bắt đầu nhanh — bạn có thể sửa mọi thông tin trong «Kiến thức Shop».</p>
+        <p>{showPresets ? "Chọn mẫu để bắt đầu nhanh. Bạn có thể sửa mọi thông tin trong «Kiến thức Shop»." : "Đặt tên shop. Sau đó bạn kết nối Facebook Page và dạy Nana sản phẩm, giá, chính sách trong «Kiến thức Shop»."}</p>
         {error && <Notice kind="error">{error}</Notice>}
+        {showPresets && (
         <div className="shop-presets" role="radiogroup" aria-label="Chọn mẫu shop">
           {presets.data?.presets.map((p) => (
             <button key={p.key} type="button" role="radio" aria-checked={choice === p.key} className={`shop-preset ${choice === p.key ? "shop-preset-on" : ""}`} onClick={() => setChoice(p.key)}>
@@ -103,6 +233,7 @@ function Onboarding({ onCreated, hasShops, onCancel }: { onCreated: (id: number)
             <span className="shop-muted">Tự nhập thông tin từ đầu</span>
           </button>
         </div>
+        )}
         {choice === "custom" && (
           <label className="shop-field">
             <span className="shop-field-label">Tên shop</span>
@@ -111,7 +242,7 @@ function Onboarding({ onCreated, hasShops, onCancel }: { onCreated: (id: number)
         )}
         <div className="shop-post-actions">
           <button className="btn btn-primary" type="button" disabled={busy || (choice === "custom" && !name.trim())} onClick={create}>
-            Tạo shop
+            {busy ? "Đang tạo…" : "Tạo shop"}
           </button>
           {hasShops && (
             <button className="btn btn-secondary" type="button" onClick={onCancel}>
@@ -130,6 +261,7 @@ export default function ShopApp() {
   const tab = params.get("tab") || "assistant";
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
+  const [pendingName, setPendingName] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     document.title = "Nana — Trợ lý bán hàng đa kênh";
@@ -144,18 +276,29 @@ export default function ShopApp() {
   const goto = (t: string) => setParams({ tab: t });
 
   if (!key || (shops.error && !shops.data)) {
-    return <Login onKey={setKey} error={key ? shops.error : null} />;
+    return (
+      <Login
+        onKey={(k, name) => {
+          setPendingName(name);
+          setKey(k);
+        }}
+        error={key ? shops.error : null}
+      />
+    );
   }
   if (shops.loading && !shops.data) return <div className="shop-center shop-muted">Đang tải…</div>;
   if (adding || list.length === 0) {
     return (
       <Onboarding
         hasShops={list.length > 0}
+        initialName={list.length === 0 ? pendingName : undefined}
+        showPresets={params.get("mau") === "1"}
         onCancel={() => setAdding(false)}
         onCreated={(id) => {
           localStorage.setItem(SHOP_STORAGE, String(id));
           setShopId(id);
           setAdding(false);
+          setPendingName(undefined);
           shops.reload();
         }}
       />

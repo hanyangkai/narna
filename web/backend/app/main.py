@@ -534,7 +534,7 @@ def auth_signup(body: SignupRequest, db: Session = Depends(get_db)) -> SignupRes
     """Self-serve signup — returns API key once (no Stripe)."""
     if os.environ.get("UAP_SIGNUP_DISABLED", "").lower() in {"1", "true", "yes"}:
         raise HTTPException(status_code=503, detail="signup temporarily disabled")
-    out = signup_account(db=db, email=body.email, name=body.name or None)
+    out = signup_account(db=db, email=body.email, name=body.name or None, product=body.product)
     return SignupResponse(**out)
 
 
@@ -558,7 +558,7 @@ def auth_config() -> AuthConfigResponse:
 
 @app.post("/v1/auth/recovery", response_model=RecoveryResponse)
 def auth_recovery(body: RecoveryRequest, db: Session = Depends(get_db)) -> RecoveryResponse:
-    return RecoveryResponse(**request_recovery(db=db, email=body.email))
+    return RecoveryResponse(**request_recovery(db=db, email=body.email, product=body.product))
 
 
 @app.post("/v1/auth/recovery/claim", response_model=RecoveryClaimResponse)

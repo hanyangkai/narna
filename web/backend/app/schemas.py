@@ -72,6 +72,8 @@ class ApiKeyResponse(BaseModel):
 class SignupRequest(BaseModel):
     email: str
     name: str = ""
+    # "shop" = Nana Shop seller signup: Vietnamese emails, no API-key wording.
+    product: str = ""
 
 
 class SignupResponse(BaseModel):
@@ -99,6 +101,7 @@ class AccountMeResponse(BaseModel):
 
 class RecoveryRequest(BaseModel):
     email: str
+    product: str = ""
 
 
 class RecoveryResponse(BaseModel):
