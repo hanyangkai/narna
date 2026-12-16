@@ -75,7 +75,10 @@ def install_shop(app: FastAPI) -> None:
     install_marketplaces(app)
     install_channel_errors(app)
     channel_registry.ensure_loaded()
+    from .stats import router as stats_router
+
     app.include_router(router)
+    app.include_router(stats_router)
     app.include_router(channels_router)
     app.include_router(shipping_router)
     app.include_router(crm_router)
