@@ -6,6 +6,7 @@ export default function Recover() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get("token") || "";
+  const nextShop = params.get("next") === "shop";
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(token));
@@ -18,6 +19,8 @@ export default function Recover() {
       .then((out) => {
         setApiKey(out.apiKey);
         localStorage.setItem("uap_api_key", out.apiKey);
+        // Nana Shop sellers never see the key: go straight to their workspace.
+        if (nextShop) navigate("/shop", { replace: true });
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));

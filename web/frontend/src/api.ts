@@ -260,11 +260,11 @@ export async function fetchBillingStatus(apiKey: string): Promise<BillingStatus>
   return res.json();
 }
 
-export async function signupAccount(email: string, name?: string): Promise<SignupResponse> {
+export async function signupAccount(email: string, name?: string, product?: "shop"): Promise<SignupResponse> {
   const res = await fetch(`${API_BASE}/v1/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, name: name || "" }),
+    body: JSON.stringify({ email, name: name || "", product: product || "" }),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -290,11 +290,11 @@ export async function fetchAuthConfig(): Promise<AuthConfig> {
   return res.json();
 }
 
-export async function requestRecovery(email: string): Promise<RecoveryResponse> {
+export async function requestRecovery(email: string, product?: "shop"): Promise<RecoveryResponse> {
   const res = await fetch(`${API_BASE}/v1/auth/recovery`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, product: product || "" }),
   });
   if (!res.ok) {
     const text = await res.text();

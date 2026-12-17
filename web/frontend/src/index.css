@@ -4194,3 +4194,12 @@ table.data-table th {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+/* Landing: Nana Shop hero comes first, developer agent below */
+.land-shop-demo { align-self: center; max-width: 520px; width: 100%; justify-self: end; }
+.land-dev-intro { padding-top: 2.5rem; padding-bottom: 0; }
+.land-dev-intro .land-desc a,
+#pricing .land-desc a { text-decoration: underline; }
+@media (max-width: 900px) {
+  .land-shop-demo { justify-self: stretch; max-width: none; }
+}
