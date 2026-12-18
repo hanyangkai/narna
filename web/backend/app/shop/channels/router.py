@@ -89,6 +89,8 @@ async def webhook_receive(channel: str, request: Request, db: Session = Depends(
     try:
         adapter.check_webhook(request.headers, body)
     except WebhookAuthError as e:
+        if e.status == 200:  # acknowledge (platform URL check) without processing anything
+            return {"status": "ignored", "reason": e.detail}
         raise HTTPException(status_code=e.status, detail=e.detail) from e
     try:
         payload = json.loads(body)
