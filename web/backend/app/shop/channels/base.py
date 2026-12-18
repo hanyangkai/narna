@@ -32,7 +32,9 @@ class UnsupportedCapability(ChannelError):
 
 
 class WebhookAuthError(Exception):
-    """Webhook signature / verify-token rejected. `status` is the HTTP status to answer with."""
+    """Webhook signature / verify-token rejected. `status` is the HTTP status to answer with.
+
+    status 200 means: acknowledge the request (e.g. a platform's URL check) but process nothing."""
 
     def __init__(self, status: int, detail: str):
         super().__init__(detail)

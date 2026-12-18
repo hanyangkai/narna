@@ -331,11 +331,13 @@ class ZaloAdapter(ChannelAdapter):
 
     def check_webhook(self, headers: Mapping[str, str], body: bytes) -> None:
         secret, app_id = config.zalo_oa_secret(), config.zalo_app_id()
+        # Zalo saves a Webhook URL only after a test POST gets 200, and that test can arrive before the OA Secret Key
+        # is on the server or without a signature. Answer those with 200 but drop the event (status 200 = ack only).
         if not secret or not app_id:
-            raise WebhookAuthError(503, "NANA_ZALO_APP_ID / NANA_ZALO_OA_SECRET_KEY not configured")
+            raise WebhookAuthError(200, "NANA_ZALO_APP_ID / NANA_ZALO_OA_SECRET_KEY not configured; event dropped")
         sig = next((v for k, v in headers.items() if k.lower() == "x-zevent-signature"), "")
         if not sig:
-            raise WebhookAuthError(401, "missing X-ZEvent-Signature")
+            raise WebhookAuthError(200, "unsigned request acknowledged; event dropped")
         try:
             event = json.loads(body)
             timestamp = str(event.get("timestamp") or "")
