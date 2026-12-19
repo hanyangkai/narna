@@ -36,6 +36,7 @@ def run_desktop(
     gateway: bool = False,
     daemon: bool = False,
     setup_browser: bool = False,
+    window: bool = False,
 ) -> int:
     if setup_browser:
         from .browser_session import setup_browser as do_setup
@@ -84,6 +85,12 @@ def run_desktop(
     print(f"  stop:      Ctrl+C")
     print()
 
+    if window and not daemon:
+        try:
+            return _run_in_window(uvicorn, app, host, listen_port, url)
+        finally:
+            runtime.stop()
+
     if open_browser and not daemon:
 
         def _open() -> None:
@@ -101,6 +108,54 @@ def run_desktop(
     return 0
 
 
+def _wait_for_port(host: str, port: int, timeout: float = 20.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.3)
+            if s.connect_ex((host, port)) == 0:
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
+    """Serve the UI in a background thread and show it in a native app window.
+
+    Closing the window stops the server and quits the app. If no native
+    webview is available (missing WebView2 on old Windows, import error),
+    fall back to the default browser and keep serving.
+    """
+    config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    _wait_for_port(host, port)
+
+    try:
+        import webview  # pywebview
+
+        webview.create_window(
+            "NARNA",
+            url,
+            width=1280,
+            height=840,
+            min_size=(900, 600),
+        )
+        webview.start()
+    except Exception as exc:  # pragma: no cover - depends on the OS webview
+        print(f"Native window unavailable ({exc}); opening browser instead.", file=sys.stderr)
+        webbrowser.open(url)
+        try:
+            while thread.is_alive():
+                thread.join(0.5)
+        except KeyboardInterrupt:
+            pass
+    server.should_exit = True
+    thread.join(5)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="narna desktop", description="Run NARNA on your PC")
     p.add_argument("--host", default="127.0.0.1")
@@ -112,6 +167,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--gateway", action="store_true", help="Start social gateway thread (needs tokens in ~/.narna/gateway.json)")
     p.add_argument("--daemon", action="store_true", help="Run in background (no browser open, writes ~/.narna/desktop.pid)")
     p.add_argument("--setup-browser", action="store_true", help="Install Playwright + Chromium then exit")
+    p.add_argument(
+        "--window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Show the UI in its own app window (default for the packaged app; needs pywebview)",
+    )
     args = p.parse_args(argv)
     return run_desktop(
         host=args.host,
@@ -123,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         gateway=args.gateway,
         daemon=args.daemon,
         setup_browser=args.setup_browser,
+        window=bool(getattr(sys, "frozen", False)) if args.window is None else args.window,
     )
 
 

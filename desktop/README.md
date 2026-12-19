@@ -1,29 +1,23 @@
-﻿# NARNA Desktop — run on your PC
+# NARNA Desktop — run on your PC
 
 Decision-quality AI agent on Windows / macOS / Linux. **BYOK** — keys stay in `~/.narna`.
 
 ## Windows portable (no Python)
 
 1. Download `NARNA-Desktop-windows.zip` from [Releases](https://github.com/hanyangkai/narna/releases)
-2. Unzip → double-click `NARNA-Desktop.exe`
-3. Browser opens `http://127.0.0.1:8765/` — paste your LLM key
+2. Unzip → double-click `NARNA.exe`
+3. NARNA opens in its own window — paste your LLM key
 
 Build locally: `.\scripts\build_desktop_exe.ps1`
 
-## macOS portable (Gatekeeper)
+## macOS app (no Python)
 
 1. Download `NARNA-Desktop-macos.zip` from [Releases](https://github.com/hanyangkai/narna/releases)
-2. Unzip. **Do not double-click** if macOS blocks it — the build is not Apple-notarized yet.
-3. Clear quarantine, then run:
+2. Unzip → drag `NARNA.app` to Applications → open it
+3. First launch blocked? System Settings → Privacy & Security → **Open Anyway**
+   (the build is ad-hoc signed, not Apple-notarized yet)
 
-```bash
-xattr -cr ~/Downloads/NARNA-Desktop
-chmod +x ~/Downloads/NARNA-Desktop/NARNA-Desktop
-~/Downloads/NARNA-Desktop/NARNA-Desktop
-```
-
-Or: Right-click `NARNA-Desktop` → **Open** → **Open**.  
-Helper: `bash scripts/macos_fix_gatekeeper.sh ~/Downloads/NARNA-Desktop`
+Build locally: `bash scripts/build_desktop_mac.sh`
 
 ## Quick install (needs Python 3.11+)
 
@@ -54,7 +48,7 @@ narna desktop
 |---------|------|
 | `narna desktop` | Local Ask UI in browser |
 | `narna desktop --tui` | Fullscreen TUI |
-| `NARNA-Desktop.exe` | Same UI, no Python |
+| `NARNA.exe` / `NARNA.app` | Same UI in its own window, no Python |
 
 ## Data
 
