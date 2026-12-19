@@ -8,7 +8,7 @@ if (-not (Test-Path (Join-Path $Root "pyproject.toml"))) {
 Set-Location $Root
 
 Write-Host "==> install build deps" -ForegroundColor Cyan
-python -m pip install -q -e ".[desktop]" pyinstaller
+python -m pip install -q -e ".[desktop,app]" pyinstaller pillow
 
 Write-Host "==> pyinstaller" -ForegroundColor Cyan
 Push-Location desktop
@@ -16,24 +16,22 @@ python -m PyInstaller --noconfirm --clean narna-desktop.spec
 Pop-Location
 
 $out = Join-Path $Root "desktop\dist\NARNA-Desktop"
-if (-not (Test-Path (Join-Path $out "NARNA-Desktop.exe"))) {
+if (-not (Test-Path (Join-Path $out "NARNA.exe"))) {
   Write-Host "Build failed — exe missing at $out" -ForegroundColor Red
   exit 1
 }
 
 Copy-Item (Join-Path $Root "desktop\README.md") (Join-Path $out "README.md") -Force
 @"
-NARNA Desktop (portable) v0.2.9
+NARNA cho Windows (portable, không cần cài Python)
 
-1. Double-click NARNA-Desktop.exe
-2. Browser opens http://127.0.0.1:8765/
-3. Paste OpenRouter / OpenAI / Ollama key (saved under %USERPROFILE%\.narna)
+1. Giải nén cả thư mục NARNA-Desktop (đừng chạy thẳng trong file zip).
+2. Bấm đúp NARNA.exe. NARNA mở trong cửa sổ riêng, đóng cửa sổ là thoát.
+   Nếu Windows SmartScreen hiện "Windows protected your PC": More info → Run anyway.
+3. Dán key OpenRouter / OpenAI / Ollama (lưu trong %USERPROFILE%\.narna).
 
-Cloud Pro (optional):
-- Tab "Cloud Pro" -> paste API key from narna.org/account
-- Enable auto backup for daily encrypted sync to cloud (Pro plan)
-
-No Python install required.
+Muốn ghim: chuột phải NARNA.exe → Pin to Start, hoặc Send to → Desktop (create shortcut).
+Log: %USERPROFILE%\.narna\desktop.log
 "@ | Set-Content -Encoding utf8 (Join-Path $out "START-HERE.txt")
 
 $zipDir = Join-Path $Root "dist"
@@ -42,4 +40,4 @@ $zip = Join-Path $zipDir "NARNA-Desktop-windows.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path $out -DestinationPath $zip -Force
 Write-Host "OK: $zip" -ForegroundColor Green
-Write-Host "Run: $out\NARNA-Desktop.exe"
+Write-Host "Run: $out\NARNA.exe"

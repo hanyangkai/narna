@@ -100,18 +100,19 @@ export default function Download() {
         </div>
 
         <div className="land-store-card" style={{ marginBottom: "1.5rem" }} id="macos-gatekeeper">
-          <p className="land-strip-label">macOS · Apple Gatekeeper</p>
-          <h3>Zip bị chặn? Bình thường — app chưa notarize</h3>
+          <p className="land-strip-label">Cài đặt</p>
+          <h3>Giải nén là có app, bấm đúp để mở</h3>
           <p className="section-desc">
-            Bản GitHub chưa ký Apple Developer ID. Hệ thống báo “cannot be opened” / “damaged”.
-            Mở Terminal và chạy (đổi đường dẫn nếu unzip chỗ khác):
+            <strong>Mac:</strong> giải nén, kéo <code>NARNA.app</code> vào Applications rồi mở. Lần đầu
+            nếu macOS chặn (app chưa notarize): System Settings → Privacy &amp; Security →{" "}
+            <strong>Open Anyway</strong>.
           </p>
-          <pre className="code-block">{`xattr -cr ~/Downloads/NARNA-Desktop
-chmod +x ~/Downloads/NARNA-Desktop/NARNA-Desktop
-~/Downloads/NARNA-Desktop/NARNA-Desktop`}</pre>
           <p className="section-desc">
-            Hoặc Finder: <strong>Right-click → Open → Open</strong> (không double-click).  
-            Hoặc bỏ zip, dùng pip:
+            <strong>Windows:</strong> giải nén cả thư mục, bấm đúp <code>NARNA.exe</code>. Nếu SmartScreen
+            báo “Windows protected your PC”: <strong>More info → Run anyway</strong>.
+          </p>
+          <p className="section-desc">
+            NARNA mở trong cửa sổ riêng, không cần Terminal. Dân kỹ thuật vẫn có thể dùng pip:
           </p>
           <pre className="code-block">{`pip install "narna[desktop]"
 narna desktop`}</pre>

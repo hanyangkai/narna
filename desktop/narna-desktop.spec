@@ -1,8 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Build: pyinstaller desktop/narna-desktop.spec
-# Output: dist/NARNA-Desktop/NARNA-Desktop.exe
+# Output (Windows): dist/NARNA-Desktop/NARNA.exe   — windowed, no console
+# Output (macOS):   dist/NARNA.app                  — double-click app bundle
+
+import sys
 
 block_cipher = None
+IS_MAC = sys.platform == 'darwin'
+ICON = '../apps/store-assets/icon-1024.png'
+VERSION = '0.3.0'
 
 a = Analysis(
     ['run_desktop.py'],
@@ -35,6 +41,7 @@ a = Analysis(
         'uap.agent_tools',
         'yaml',
         'jsonschema',
+        'webview',
     ],
     hookspath=[],
     hooksconfig={},
@@ -52,12 +59,13 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='NARNA-Desktop',
+    name='NARNA',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
-    console=True,
+    upx=not IS_MAC,
+    console=False,
+    icon=ICON,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
@@ -70,7 +78,22 @@ coll = COLLECT(
     a.zipfiles,
     a.datas,
     strip=False,
-    upx=True,
+    upx=not IS_MAC,
     upx_exclude=[],
     name='NARNA-Desktop',
 )
+
+if IS_MAC:
+    app = BUNDLE(
+        coll,
+        name='NARNA.app',
+        icon=ICON,
+        bundle_identifier='org.narna.desktop',
+        version=VERSION,
+        info_plist={
+            'CFBundleDisplayName': 'NARNA',
+            'CFBundleShortVersionString': VERSION,
+            'NSHighResolutionCapable': True,
+            'LSMinimumSystemVersion': '11.0',
+        },
+    )
