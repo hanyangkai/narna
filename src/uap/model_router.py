@@ -35,12 +35,19 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
         "reason": "llama3.2",
         "challenge": "llama3.2",
     },
+    "gemini": {
+        "cheap": "gemini-3.5-flash-lite",
+        "reason": "gemini-3.5-flash-lite",
+        "challenge": "gemini-3.5-flash-lite",
+    },
     "mock": {
         "cheap": "mock-cheap",
         "reason": "mock-reason",
         "challenge": "mock-challenge",
     },
 }
+
+GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 @dataclass
@@ -94,6 +101,13 @@ class ModelRouter:
             return os.environ.get("UAP_OPENROUTER_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or ""
         if self.provider == "openai":
             return os.environ.get("UAP_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+        if self.provider == "gemini":
+            return (
+                os.environ.get("NANA_GEMINI_API_KEY")
+                or os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("UAP_GEMINI_API_KEY")
+                or ""
+            )
         return ""
 
     def _resolve_base(self) -> str:
@@ -107,6 +121,8 @@ class ModelRouter:
             return (
                 os.environ.get("UAP_OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1"
             ).rstrip("/")
+        if self.provider == "gemini":
+            return GEMINI_OPENAI_BASE
         return ""
 
     def pick_model(self, task: str) -> str:
@@ -294,7 +310,7 @@ class ModelRouter:
     ) -> RouterResult:
         base = self._resolve_base()
         key = self._resolve_key()
-        if self.provider in {"openrouter", "openai"} and not key:
+        if self.provider in {"openrouter", "openai", "gemini"} and not key:
             raise RuntimeError(f"{self.provider} API key not configured")
         if not base:
             raise RuntimeError(f"unsupported provider: {self.provider}")
@@ -368,6 +384,52 @@ class ModelRouter:
             usage=usage,
             tool_calls=native_calls or None,
         )
+
+
+class FallbackRouter:
+    """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free."""
+
+    def __init__(self, routers: list[Any]) -> None:
+        if not routers:
+            raise ValueError("FallbackRouter needs at least one router")
+        self.routers = routers
+        self.provider = routers[0].provider
+        self.hosted_free = True
+        self.models = getattr(routers[0], "models", {}) or {}
+
+    def complete(self, **kwargs: Any) -> RouterResult:
+        return self._call("complete", **kwargs)
+
+    def complete_mode(self, **kwargs: Any) -> RouterResult:
+        return self._call("complete_mode", **kwargs)
+
+    def challenge(self, draft: str, question: str, **kwargs: Any) -> RouterResult:
+        return self._call("challenge", draft=draft, question=question, **kwargs)
+
+    def reason(self, prompt: str, **kwargs: Any) -> RouterResult:
+        return self._call("reason", prompt=prompt, **kwargs)
+
+    def pick_model(self, task: str) -> str:
+        return self.routers[0].pick_model(task)
+
+    def _call(self, method: str, **kwargs: Any) -> RouterResult:
+        last_error: Exception | None = None
+        last_result: RouterResult | None = None
+        for router in self.routers:
+            try:
+                result = getattr(router, method)(**kwargs)
+            except Exception as exc:  # noqa: BLE001 — free tiers fail over on quota/outage
+                last_error = exc
+                continue
+            content = (result.content or "").strip()
+            if content and content != "(empty model response)":
+                self.provider = result.provider
+                return result
+            last_result = result
+        if last_result is not None:
+            self.provider = last_result.provider
+            return last_result
+        raise last_error or RuntimeError("hosted free LLM failed")
 
 
 def default_router_from_env() -> ModelRouter:

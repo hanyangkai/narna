@@ -1,6 +1,6 @@
 # Secrets & keys — Hermes-aligned (BYOK)
 
-NARNA does **not** require a company OpenRouter key. Users bring their own LLM keys (Hermes/OpenClaw model).
+NARNA does **not** require a company OpenRouter key. Users may bring their own LLM keys. Hosted Ask/agent uses the free Gemini key already used by Nana Shop when the user has no key.
 
 ## User keys (not GitHub secrets)
 
@@ -34,7 +34,7 @@ Optional channel bot tokens (only if you run NARNA’s shared Telegram/Discord b
 
 Webhook URLs: `./scripts/vps_social_webhooks.sh`
 
-**Do not set `OPENROUTER_API_KEY` on the server** unless you explicitly want a company-paid demo model (not Hermes-default).
+Hosted Ask/agent reads `NANA_GEMINI_API_KEY` and, as fallback, `NANA_OPENROUTER_API_KEY` from the VPS `.env`. **Do not set `OPENROUTER_API_KEY` on the server** unless you explicitly want a company-paid demo model.
 
 ## Optional agent runtime (self-host / local)
 

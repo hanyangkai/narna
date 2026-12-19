@@ -69,8 +69,8 @@ export default function ModelsSettings() {
         <p className="pill-label">Models</p>
         <h1>Bring Your Own LLM</h1>
         <p>
-          Hermes-style BYOK: paste OpenRouter, OpenAI, or Ollama credentials. NARNA does not host
-          an LLM for you — it routes, tools, scores (ADQA), and remembers.
+          Optional BYOK: paste OpenRouter, OpenAI, or Ollama credentials to override the free
+          hosted model. NARNA still routes, tools, scores (ADQA), and remembers.
         </p>
       </header>
 

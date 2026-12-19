@@ -39,7 +39,7 @@ Ask UI / PWA / Desktop / Telegram
 ```
 
 BYO LLM (all plans, Hermes-style): OpenRouter / OpenAI / Ollama.  
-**No hosted LLM** — without a key, Ask runs **mock** (still ADQA-scored).
+Without a user key, hosted Ask/agent uses the free model on the server (`NANA_GEMINI_API_KEY`, model `gemini-3.5-flash-lite`, OpenRouter free fallback). If no free key is configured, Ask runs **mock** (still ADQA-scored). Desktop and CLI stay local BYOK / mock.
 
 ### Surfaces
 
