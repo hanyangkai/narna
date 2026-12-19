@@ -517,10 +517,9 @@ export default function Ask() {
             placeholder="Ask NARNA anything…"
             rows={3}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                onSend();
-              }
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              e.preventDefault();
+              onSend();
             }}
           />
           <div className="ask-actions">
