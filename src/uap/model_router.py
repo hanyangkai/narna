@@ -35,11 +35,59 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
         "reason": "llama3.2",
         "challenge": "llama3.2",
     },
+    "gemini": {
+        "cheap": "gemini-3.5-flash-lite",
+        "reason": "gemini-3.5-flash-lite",
+        "challenge": "gemini-3.5-flash-lite",
+    },
     "mock": {
         "cheap": "mock-cheap",
         "reason": "mock-reason",
         "challenge": "mock-challenge",
     },
+}
+
+GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+
+def infer_provider(api_key: str | None, provider: str | None) -> str:
+    """Pick the provider that matches the key when the UI default is wrong.
+
+    OpenRouter keys start with ``sk-or-``. A Gemini key (``AIza…``) or OpenAI key
+    (``sk-…``) sent to OpenRouter returns HTTP 401.
+    """
+    key = (api_key or "").strip()
+    prov = (provider or "").strip().lower() or "mock"
+    if prov in {"ollama", "mock"}:
+        return prov
+    if key.startswith("sk-or-"):
+        return "openrouter"
+    if key.startswith("AIza"):
+        return "gemini"
+    if key.startswith("sk-") and not key.startswith("sk-or-"):
+        return "openai"
+    return prov
+
+
+def model_fits_provider(provider: str, model: str | None) -> bool:
+    """False when a saved model id belongs to a different provider."""
+    name = (model or "").strip()
+    if not name:
+        return True
+    prov = (provider or "").strip().lower()
+    if prov == "gemini":
+        return name.startswith("gemini") or name.startswith("models/gemini")
+    if prov == "openai":
+        return "/" not in name and not name.startswith("gemini")
+    if prov == "openrouter":
+        return not name.startswith("gemini")
+    return True
+
+
+_PROVIDER_HOSTS = {
+    "openrouter": "openrouter.ai",
+    "openai": "api.openai.com",
+    "gemini": "generativelanguage.googleapis.com",
 }
 
 
@@ -86,15 +134,45 @@ class ModelRouter:
         self.api_key = api_key
         self.base_url = base_url
         self.models = models or {}
+        self._align_provider_to_key()
+
+    def _align_provider_to_key(self) -> None:
+        key = (self.api_key or "").strip() or self._env_key_for(self.provider)
+        inferred = infer_provider(key, self.provider)
+        if inferred != self.provider:
+            self.provider = inferred
+            # A mismatched base URL would keep sending the key to the wrong host.
+            self.base_url = None
+        elif self._base_url_conflicts():
+            self.base_url = None
+
+    def _base_url_conflicts(self) -> bool:
+        base = (self.base_url or "").lower()
+        if not base:
+            return False
+        for prov, host in _PROVIDER_HOSTS.items():
+            if prov != self.provider and host in base:
+                return True
+        return False
+
+    def _env_key_for(self, provider: str) -> str:
+        if provider == "openrouter":
+            return os.environ.get("UAP_OPENROUTER_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or ""
+        if provider == "openai":
+            return os.environ.get("UAP_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+        if provider == "gemini":
+            return (
+                os.environ.get("NANA_GEMINI_API_KEY")
+                or os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("UAP_GEMINI_API_KEY")
+                or ""
+            )
+        return ""
 
     def _resolve_key(self) -> str:
         if self.api_key:
             return self.api_key
-        if self.provider == "openrouter":
-            return os.environ.get("UAP_OPENROUTER_API_KEY") or os.environ.get("OPENROUTER_API_KEY") or ""
-        if self.provider == "openai":
-            return os.environ.get("UAP_OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
-        return ""
+        return self._env_key_for(self.provider)
 
     def _resolve_base(self) -> str:
         if self.base_url:
@@ -107,6 +185,8 @@ class ModelRouter:
             return (
                 os.environ.get("UAP_OLLAMA_BASE_URL") or "http://127.0.0.1:11434/v1"
             ).rstrip("/")
+        if self.provider == "gemini":
+            return GEMINI_OPENAI_BASE
         return ""
 
     def pick_model(self, task: str) -> str:
@@ -119,7 +199,7 @@ class ModelRouter:
         env_key = env_map.get(tag)
         if env_key and os.environ.get(env_key):
             return os.environ[env_key].strip()
-        if tag in self.models:
+        if tag in self.models and model_fits_provider(self.provider, self.models[tag]):
             return self.models[tag]
         defaults = DEFAULT_MODELS.get(self.provider) or DEFAULT_MODELS["mock"]
         return defaults.get(tag) or defaults["reason"]
@@ -294,7 +374,7 @@ class ModelRouter:
     ) -> RouterResult:
         base = self._resolve_base()
         key = self._resolve_key()
-        if self.provider in {"openrouter", "openai"} and not key:
+        if self.provider in {"openrouter", "openai", "gemini"} and not key:
             raise RuntimeError(f"{self.provider} API key not configured")
         if not base:
             raise RuntimeError(f"unsupported provider: {self.provider}")
@@ -329,6 +409,12 @@ class ModelRouter:
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:500]
+            if e.code == 401 and self.provider == "openrouter" and key and not key.startswith("sk-or-"):
+                raise RuntimeError(
+                    "OpenRouter rejected this key because it is not an OpenRouter key. "
+                    "OpenRouter keys start with sk-or-. Use a Gemini key with provider Gemini, "
+                    "or an OpenAI key with provider OpenAI."
+                ) from e
             raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
 
         choices = data.get("choices") or []

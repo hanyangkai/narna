@@ -1996,8 +1996,16 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
     # No hosted OpenRouter fallback — mock unless user brought a key
     if not provider:
         provider = "openrouter" if api_key else "mock"
-    if provider in {"openrouter", "openai"} and not api_key:
+    if provider in {"openrouter", "openai", "gemini"} and not api_key:
         provider = "mock"
+    base_url = str(cfg.get("baseUrl") or "") or None
+    if api_key:
+        from uap.model_router import infer_provider
+
+        inferred = infer_provider(api_key, provider)
+        if inferred != provider:
+            provider = inferred
+            base_url = None
     models = {}
     if cfg.get("modelCheap"):
         models["cheap"] = str(cfg["modelCheap"])
@@ -2008,7 +2016,7 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
     return ModelRouter(
         provider=provider,
         api_key=api_key or None,
-        base_url=str(cfg.get("baseUrl") or "") or None,
+        base_url=base_url,
         models=models or None,
     )
 
@@ -3315,7 +3323,7 @@ def agent_models_put(
             detail="BYO LLM not allowed on this plan",
         )
     provider = str(body.provider or "openrouter").lower()
-    if provider not in {"openrouter", "openai", "ollama", "mock"}:
+    if provider not in {"openrouter", "openai", "ollama", "gemini", "mock"}:
         raise HTTPException(status_code=400, detail="unsupported provider")
     existing: dict[str, Any] = {}
     if org.llm_config_json:
@@ -3323,10 +3331,19 @@ def agent_models_put(
             existing = _json.loads(org.llm_config_json)
         except Exception:
             existing = {}
+    api_key = body.apiKey if body.apiKey is not None else existing.get("apiKey")
+    base_url = body.baseUrl if body.baseUrl is not None else existing.get("baseUrl")
+    if api_key:
+        from uap.model_router import infer_provider
+
+        inferred = infer_provider(str(api_key), provider)
+        if inferred != provider:
+            provider = inferred
+            base_url = None
     cfg = {
         "provider": provider,
-        "apiKey": body.apiKey if body.apiKey is not None else existing.get("apiKey"),
-        "baseUrl": body.baseUrl if body.baseUrl is not None else existing.get("baseUrl"),
+        "apiKey": api_key,
+        "baseUrl": base_url,
         "modelCheap": body.modelCheap or existing.get("modelCheap"),
         "modelReason": body.modelReason or existing.get("modelReason"),
         "modelChallenge": body.modelChallenge or existing.get("modelChallenge"),

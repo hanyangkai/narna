@@ -2198,7 +2198,7 @@ def build_parser() -> argparse.ArgumentParser:
     reason = sub.add_parser("reason", help="Model Router complete (NGS-0028)")
     reason.add_argument("--message", required=True)
     reason.add_argument("--task", default="reason", choices=["cheap", "reason", "challenge", "analyze", "plan", "decide"])
-    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|ollama")
+    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|gemini|ollama")
     reason.set_defaults(func=cmd_reason)
 
     ask = sub.add_parser("ask", help="Ask NARNA Agent (NGS-0029)")
