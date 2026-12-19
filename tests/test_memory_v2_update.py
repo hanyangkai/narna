@@ -75,6 +75,7 @@ class UpdateCheckTests(unittest.TestCase):
             out = check_update(current="0.2.6")
         self.assertTrue(out.get("ok"))
         self.assertTrue(out.get("updateAvailable"))
+        self.assertEqual(out.get("source"), "github")
 
 
 if __name__ == "__main__":

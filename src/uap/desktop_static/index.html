@@ -104,6 +104,7 @@
       </nav>
       <p style="margin-top:1.5rem;font-size:0.75rem;color:var(--muted);padding:0 0.5rem">
         <span class="badge" id="health">…</span><br><br>
+        <button type="button" class="secondary" id="updateBtn" style="width:100%;margin-bottom:0.75rem">Update</button>
         Data stays in <code>~/.narna</code>
       </p>
     </aside>
@@ -111,7 +112,10 @@
     <main class="main">
       <div class="topbar">
         <h2 id="tabTitle">Chat with your agent</h2>
-        <span class="badge" id="agentBadge">loading…</span>
+        <div class="row">
+          <span class="badge" id="agentBadge">loading…</span>
+          <button type="button" class="secondary" id="updateBtnTop">Update</button>
+        </div>
       </div>
 
       <section class="tab active" id="tab-chat">
@@ -218,6 +222,14 @@
       <section class="tab" id="tab-settings">
         <div class="panel">
           <div class="stat-grid" id="statGrid"></div>
+        </div>
+        <div class="panel">
+          <h3 style="margin:0 0 0.5rem;font-size:1rem">App update</h3>
+          <p class="hint" id="updateStatus">Checking narna.org for a newer desktop build…</p>
+          <div class="row" style="margin-top:0.75rem">
+            <button type="button" class="secondary" id="checkUpdate">Check for updates</button>
+            <button type="button" class="primary" id="applyUpdate">Update now</button>
+          </div>
         </div>
         <div class="panel">
           <div class="grid2">
@@ -345,9 +357,13 @@
       try {
         const r = await fetch("/v1/agent/status");
         const j = await r.json();
-        agentBadge.textContent = j.hasKey
-          ? j.toolCount + " tools · " + (j.provider || "mock")
-          : "no key — mock mode";
+        if (updateInfo && updateInfo.updateAvailable) {
+          agentBadge.textContent = "update " + updateInfo.latest + " available";
+        } else {
+          agentBadge.textContent = j.hasKey
+            ? j.toolCount + " tools · " + (j.provider || "mock")
+            : "no key — mock mode";
+        }
         document.getElementById("statGrid").innerHTML =
           "<div class='stat'><b>" + j.toolCount + "</b><span>tools</span></div>" +
           "<div class='stat'><b>" + j.skillCount + "</b><span>skills</span></div>" +
@@ -695,15 +711,75 @@
     refreshHealth();
     loadCfg().then(refreshStatus);
     refreshBrowser();
-    (async () => {
+
+    const updateButtons = ["updateBtn", "updateBtnTop", "applyUpdate"]
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+    let updateInfo = null;
+
+    function setUpdateUi(j) {
+      updateInfo = j;
+      const status = document.getElementById("updateStatus");
+      const available = !!(j && j.updateAvailable);
+      const label = available ? ("Update to " + j.latest) : "Update";
+      updateButtons.forEach((btn) => {
+        btn.textContent = btn.id === "applyUpdate" ? (available ? "Update now" : "Up to date") : label;
+        btn.disabled = btn.id === "applyUpdate" ? !available : false;
+        btn.classList.toggle("primary", available && btn.id !== "checkUpdate");
+      });
+      if (!status) return;
+      if (!j || !j.ok) {
+        status.textContent = "Could not check for updates" + (j && j.error ? ": " + j.error : "");
+        return;
+      }
+      if (available) {
+        status.textContent = "Version " + j.current + " is installed. Version " + j.latest + " is ready from narna.org.";
+      } else {
+        status.textContent = "NARNA " + (j.current || "") + " is up to date.";
+      }
+    }
+
+    async function refreshUpdate() {
       try {
         const j = await (await fetch("/v1/desktop/update")).json();
+        setUpdateUi(j);
         if (j.updateAvailable) {
           agentBadge.textContent = "update " + j.latest + " available";
           agentBadge.title = j.url || "";
         }
-      } catch {}
-    })();
+      } catch (e) {
+        setUpdateUi({ ok: false, error: e.message });
+      }
+    }
+
+    async function runUpdate() {
+      const status = document.getElementById("updateStatus");
+      if (!updateInfo || !updateInfo.updateAvailable) {
+        await refreshUpdate();
+        if (!updateInfo || !updateInfo.updateAvailable) return;
+      }
+      updateButtons.forEach((btn) => { btn.disabled = true; });
+      if (status) status.textContent = "Downloading " + updateInfo.latest + "…";
+      try {
+        const r = await fetch("/v1/desktop/update/apply", { method: "POST" });
+        const j = await r.json();
+        if (!r.ok || j.ok === false) throw new Error(j.error || j.detail || "Update failed");
+        if (status) status.textContent = j.message || "Update ready.";
+        if (j.restarting) {
+          addMsg("bot", "Update downloaded. NARNA will restart to finish installing.");
+        } else if (j.downloadUrl) {
+          addMsg("bot", j.message + " " + j.downloadUrl);
+        }
+      } catch (e) {
+        if (status) status.textContent = e.message;
+        updateButtons.forEach((btn) => { btn.disabled = false; });
+      }
+    }
+
+    updateButtons.forEach((btn) => { btn.onclick = runUpdate; });
+    const checkBtn = document.getElementById("checkUpdate");
+    if (checkBtn) checkBtn.onclick = refreshUpdate;
+    refreshUpdate();
     addMsg("bot", "NARNA Desktop agent running locally. Paste your BYOK key to connect an LLM, or use mock mode to explore.");
   </script>
 </body>

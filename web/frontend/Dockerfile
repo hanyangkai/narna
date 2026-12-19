@@ -17,7 +17,21 @@ RUN mkdir -p /dl && cd /dl && \
     for f in NARNA-Desktop-macos.zip NARNA-Desktop-windows.zip; do \
       curl -fsSL --retry 3 -o "$f" "https://github.com/hanyangkai/narna/releases/latest/download/$f" \
         || { echo "WARN: could not fetch $f"; rm -f "$f"; }; \
-    done; ls -la /dl
+    done && \
+    latest_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/hanyangkai/narna/releases/latest || true) && \
+    version=${latest_url##*/} && \
+    version=${version#v} && \
+    win_sha="" && mac_sha="" && \
+    if [ -f NARNA-Desktop-windows.zip ]; then win_sha=$(sha256sum NARNA-Desktop-windows.zip | awk '{print $1}'); fi && \
+    if [ -f NARNA-Desktop-macos.zip ]; then mac_sha=$(sha256sum NARNA-Desktop-macos.zip | awk '{print $1}'); fi && \
+    printf '%s\n' "{" \
+      "  \"version\": \"${version}\"," \
+      "  \"windows\": \"https://narna.org/dl/NARNA-Desktop-windows.zip\"," \
+      "  \"macos\": \"https://narna.org/dl/NARNA-Desktop-macos.zip\"," \
+      "  \"page\": \"https://narna.org/download\"," \
+      "  \"sha256\": {\"windows\": \"${win_sha}\", \"macos\": \"${mac_sha}\"}" \
+      "}" > latest.json && \
+    ls -la /dl && cat latest.json
 
 FROM nginx:alpine
 COPY web/frontend/nginx.conf /etc/nginx/conf.d/default.conf
