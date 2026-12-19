@@ -169,7 +169,7 @@ export default function Ask() {
     }
     if (lower === "/provider" || lower.startsWith("/provider ")) {
       const rest = message.slice(9).trim().toLowerCase();
-      if (rest && ["openrouter", "openai", "ollama", "mock"].includes(rest)) {
+      if (rest && ["openrouter", "openai", "gemini", "ollama", "mock"].includes(rest)) {
         setLlmProvider(rest);
         localStorage.setItem("narna_llm_provider", rest);
         setItems((prev) => [
@@ -180,7 +180,7 @@ export default function Ask() {
         setShowLlm(true);
         setItems((prev) => [
           ...prev,
-          { role: "assistant", text: `Provider: ${llmProvider}. Use /provider openrouter|openai|ollama|mock` },
+          { role: "assistant", text: `Provider: ${llmProvider}. Use /provider openrouter|openai|gemini|ollama|mock` },
         ]);
       }
       setInput("");
@@ -357,7 +357,7 @@ export default function Ask() {
           {!llmApiKey && (
             <div className="ask-byok-banner" role="status">
               <strong>Bring your own LLM key</strong> — without a key, answers run in{" "}
-              <em>mock mode</em> (ADQA still scores). Paste OpenRouter / OpenAI / Ollama below.
+              <em>mock mode</em> (ADQA still scores). Paste OpenRouter / OpenAI / Gemini / Ollama below.
               <button type="button" className="btn btn-secondary ask-byok-btn" onClick={() => setShowLlm(true)}>
                 Add key
               </button>
@@ -377,6 +377,7 @@ export default function Ask() {
                 <select value={llmProvider} onChange={(e) => setLlmProvider(e.target.value)}>
                   <option value="openrouter">OpenRouter</option>
                   <option value="openai">OpenAI</option>
+                  <option value="gemini">Gemini</option>
                   <option value="ollama">Ollama</option>
                 </select>
               </label>
@@ -385,8 +386,16 @@ export default function Ask() {
                 <input
                   type="password"
                   value={llmApiKey}
-                  onChange={(e) => setLlmApiKey(e.target.value)}
-                  placeholder="sk-or-… / sk-…"
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setLlmApiKey(next);
+                    const trimmed = next.trim();
+                    if (llmProvider === "ollama") return;
+                    if (trimmed.startsWith("sk-or-")) setLlmProvider("openrouter");
+                    else if (trimmed.startsWith("AIza")) setLlmProvider("gemini");
+                    else if (trimmed.startsWith("sk-") && !trimmed.startsWith("sk-or-")) setLlmProvider("openai");
+                  }}
+                  placeholder="sk-or-… / sk-… / AIza…"
                   className="mono"
                 />
               </label>
@@ -395,7 +404,7 @@ export default function Ask() {
                 <input
                   value={llmModel}
                   onChange={(e) => setLlmModel(e.target.value)}
-                  placeholder="openai/gpt-4o-mini"
+                  placeholder={llmProvider === "gemini" ? "gemini-3.5-flash-lite" : "openai/gpt-4o-mini"}
                   className="mono"
                 />
               </label>
