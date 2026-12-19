@@ -2,6 +2,11 @@ name: package-desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish a GitHub Release with this tag (e.g. v0.3.0). Leave empty to only build."
+        required: false
+        default: ""
   push:
     tags:
       - "v*"
@@ -78,7 +83,7 @@ jobs:
 
   release:
     needs: [zip-scripts, windows-exe, macos-app]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,6 +99,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             release-assets/narna-desktop.zip
