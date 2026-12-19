@@ -130,7 +130,7 @@
             <button type="button" class="primary" id="send">Send</button>
             <button type="button" class="secondary" id="newSession">New session</button>
           </div>
-          <p class="hint">Ctrl+Enter to send · Agent uses tools automatically (shell, browser, memory, ADQA)</p>
+          <p class="hint">Enter to send · Shift+Enter for a new line · Agent uses tools automatically (shell, browser, memory, ADQA)</p>
         </div>
       </section>
 
@@ -602,7 +602,9 @@
 
     document.getElementById("send").onclick = ask;
     document.getElementById("prompt").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ask();
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      ask();
     });
 
     async function loadCloud() {
