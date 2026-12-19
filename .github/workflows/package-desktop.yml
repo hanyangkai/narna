@@ -14,7 +14,12 @@ on:
     paths:
       - "desktop/**"
       - "src/uap/desktop_app.py"
+      - "src/uap/desktop_server.py"
+      - "src/uap/desktop_update.py"
+      - "src/uap/desktop_static/**"
       - "src/uap/windows_motw.py"
+      - "src/narna/__init__.py"
+      - "pyproject.toml"
       - "scripts/build_desktop_exe.ps1"
       - "scripts/build_desktop_mac.sh"
       - "scripts/package_desktop.sh"

@@ -13,6 +13,11 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 The packaged app opens NARNA in **its own window** (no terminal, no browser tab).
 Closing the window quits the app. Logs go to `~/.narna/desktop.log`.
 
+The desktop window has an **Update** button. It reads the published build from
+[`https://narna.org/dl/latest.json`](https://narna.org/dl/latest.json), the same
+zips as the download page. When a newer version is on narna.org, Update downloads
+that zip and restarts NARNA with the new build.
+
 ### macOS — first launch
 
 The app is ad-hoc signed but not Apple-notarized yet, so macOS may block the

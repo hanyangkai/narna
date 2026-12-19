@@ -368,6 +368,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
 
         return check_update()
 
+    @app.post("/v1/desktop/update/apply")
+    def desktop_update_apply() -> dict[str, Any]:
+        from uap.desktop_update import apply_update
+
+        return apply_update(workspace=ws)
+
     @app.get("/v1/agent/memory")
     def agent_memory_status() -> dict[str, Any]:
         from uap.agent_memory_fts import AgentMemoryFTS
