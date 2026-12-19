@@ -37,7 +37,7 @@ export default function Ask() {
   const [installHint, setInstallHint] = useState(false);
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [showSkills, setShowSkills] = useState(false);
-  const [showLlm, setShowLlm] = useState(() => !localStorage.getItem("narna_llm_key"));
+  const [showLlm, setShowLlm] = useState(false);
   const [llmProvider, setLlmProvider] = useState(
     () => localStorage.getItem("narna_llm_provider") || "openrouter"
   );
@@ -252,9 +252,6 @@ export default function Ask() {
       return;
     }
     setError(null);
-    if (!llmApiKey) {
-      setShowLlm(true);
-    }
     setInput("");
     setItems((prev) => [...prev, { role: "user", text: message }]);
     setLoading(true);
@@ -312,8 +309,8 @@ export default function Ask() {
           <p className="pill-label">Ask NARNA</p>
           <h1>{BRAND.name}</h1>
           <p>
-            An AI agent that scores its own decisions. Bring your own LLM key — NARNA adds ADQA,
-            Decision Traces, and outcome learning.
+            An AI agent that scores its own decisions. Ask runs on a free hosted model, or your
+            own LLM key. NARNA adds ADQA, Decision Traces, and outcome learning.
           </p>
           <div className="ask-header-actions">
             <label className="ask-mode-label">
@@ -334,7 +331,7 @@ export default function Ask() {
               className="btn btn-secondary"
               onClick={() => setShowLlm((v) => !v)}
             >
-              {llmApiKey ? "LLM key ✓" : "Add LLM key"}
+              {llmApiKey ? "LLM key ✓" : "Free model · add key"}
             </button>
             <button
               type="button"
@@ -356,8 +353,8 @@ export default function Ask() {
           </div>
           {!llmApiKey && (
             <div className="ask-byok-banner" role="status">
-              <strong>Bring your own LLM key</strong> — without a key, answers run in{" "}
-              <em>mock mode</em> (ADQA still scores). Paste OpenRouter / OpenAI / Ollama below.
+              <strong>Free hosted model</strong> — Ask uses Nana’s free Gemini model when the
+              server has a key. Add your own OpenRouter / OpenAI / Ollama key to use that instead.
               <button type="button" className="btn btn-secondary ask-byok-btn" onClick={() => setShowLlm(true)}>
                 Add key
               </button>
@@ -416,7 +413,7 @@ export default function Ask() {
             <div className="ask-empty">
               <p>Try: “Should I sign this contract?” — or `/help` `/new` `/model` `/cron`.</p>
               <p className="ask-mobile-tip">
-                Without an LLM key, Ask runs in mock mode (still ADQA-scored). Add your key above.
+                No personal key needed. Ask uses the free hosted model, still ADQA-scored.
               </p>
             </div>
           )}
@@ -425,9 +422,12 @@ export default function Ask() {
               <div className="ask-bubble-body">{item.text}</div>
               {item.meta && (
                 <div className="ask-meta">
+                  {item.meta.hostedFree && (
+                    <span className="ask-mock-badge">Free hosted model</span>
+                  )}
                   {item.meta.mockMode && (
                     <span className="ask-mock-badge">
-                      Mock answer — add your LLM key for live models
+                      Mock answer — free hosted model is not configured on this server
                     </span>
                   )}
                   <span className="ask-dqs">

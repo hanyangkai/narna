@@ -405,6 +405,7 @@ export type AgentAskResponse = {
   skillSaved?: { skillId?: string; name?: string } | null;
   challenge?: string | null;
   mockMode?: boolean;
+  hostedFree?: boolean;
 };
 
 function deviceId(): string {
