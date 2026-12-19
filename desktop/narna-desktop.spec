@@ -35,6 +35,7 @@ a = Analysis(
         'uap',
         'uap.desktop_app',
         'uap.desktop_server',
+        'uap.windows_motw',
         'uap.narna_agent',
         'uap.model_router',
         'uap.adqa',
@@ -45,7 +46,8 @@ a = Analysis(
     ],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[],
+    # Clear Mark of the Web on Windows before pythonnet loads Python.Runtime.dll.
+    runtime_hooks=['rthook_unblock_motw.py'] if sys.platform.startswith('win') else [],
     excludes=['tkinter', 'matplotlib', 'numpy', 'pandas', 'torch'],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

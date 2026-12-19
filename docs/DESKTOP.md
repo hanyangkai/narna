@@ -6,7 +6,7 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 
 | Platform | Download | Run |
 |----------|----------|-----|
-| **Windows** | [NARNA-Desktop-windows.zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Unzip → double-click `NARNA.exe` |
+| **Windows** | [NARNA-Desktop-Setup.exe](https://github.com/hanyangkai/narna/releases/latest) (recommended) or [portable zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Installer → Start menu, or unzip → `NARNA.exe` |
 | **macOS** | [NARNA-Desktop-macos.zip](https://narna.org/dl/NARNA-Desktop-macos.zip) | Unzip → drag `NARNA.app` to Applications → open |
 | **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
@@ -24,7 +24,9 @@ click **Open Anyway**, then open NARNA again. (On older macOS: right-click
 
 The exe is not code-signed yet. If you see *“Windows protected your PC”*,
 click **More info → Run anyway**. The window uses Microsoft Edge WebView2,
-which ships with Windows 10/11.
+which ships with Windows 10/11. Prefer the Setup installer when available;
+the portable zip also auto-clears Mark of the Web so pythonnet can load after
+a browser download.
 
 ## How it works (Hermes-style)
 
@@ -59,7 +61,7 @@ narna gateway run        # poll Telegram etc. (needs bot tokens)
 
 | Path | Needs Python? | Command |
 |------|---------------|---------|
-| **Portable Windows zip** | No | Unzip → `NARNA.exe` |
+| **Windows Setup / portable zip** | No | Setup.exe, or unzip → `NARNA.exe` |
 | **Portable macOS zip** | No | Unzip → `NARNA.app` |
 | **pip** | Yes 3.11+ | `pip install "narna[desktop]" && narna desktop` |
 | **install.ps1 / install.sh** | Yes | See [`desktop/README.md`](../desktop/README.md) |

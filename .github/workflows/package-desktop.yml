@@ -10,6 +10,15 @@ on:
   push:
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "src/uap/desktop_app.py"
+      - "src/uap/windows_motw.py"
+      - "scripts/build_desktop_exe.ps1"
+      - "scripts/build_desktop_mac.sh"
+      - "scripts/package_desktop.sh"
+      - ".github/workflows/package-desktop.yml"
 
 jobs:
   zip-scripts:
@@ -32,7 +41,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build portable exe
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build portable exe + Setup installer
         shell: pwsh
         run: .\scripts\build_desktop_exe.ps1
       - name: Smoke test (native window opens and loads the UI)
@@ -51,10 +63,58 @@ jobs:
           if (-not (Select-String -Path $log -Pattern "WINDOW_OK" -Quiet)) { Write-Error "NARNA.exe did not open its window"; exit 1 }
           if (-not $legacy.HasExited) { Stop-Process -Id $legacy.Id -Force; Write-Error "old NARNA-Desktop.exe was not stopped"; exit 1 }
           Write-Host "NARNA.exe window OK, old build stopped"
+      - name: Smoke test (Mark of the Web / Zone.Identifier on Python.Runtime.dll)
+        shell: pwsh
+        run: |
+          # Simulate browser download + Explorer extract: stamp MotW on the
+          # pythonnet DLL that previously crashed with Loader.Initialize.
+          $root = "desktop\dist\NARNA-Desktop"
+          $dll = Get-ChildItem -Path $root -Recurse -Filter "Python.Runtime.dll" | Select-Object -First 1
+          if (-not $dll) { Write-Error "Python.Runtime.dll not found under $root"; exit 1 }
+          $zone = @"
+          [ZoneTransfer]
+          ZoneId=3
+          ReferrerUrl=https://narna.org/dl/NARNA-Desktop-windows.zip
+          "@
+          Set-Content -Path ($dll.FullName + ":Zone.Identifier") -Value $zone -Encoding Ascii
+          # Also stamp a few sibling .dll files the way Explorer would.
+          Get-ChildItem -Path $dll.Directory.FullName -Filter "*.dll" | ForEach-Object {
+            Set-Content -Path ($_.FullName + ":Zone.Identifier") -Value $zone -Encoding Ascii
+          }
+          if (-not (Test-Path ($dll.FullName + ":Zone.Identifier"))) {
+            Write-Error "Failed to stamp Zone.Identifier ADS"
+            exit 1
+          }
+          Write-Host "Stamped MotW on $($dll.FullName)"
+
+          $env:NARNA_DESKTOP_PORT = "8791"
+          $env:NARNA_WINDOW_SMOKE = "1"
+          $log = "$env:USERPROFILE\.narna\desktop.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath "$root\NARNA.exe" -PassThru
+          if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Host "timeout" }
+          Get-Content $log -ErrorAction SilentlyContinue
+          if (-not (Select-String -Path $log -Pattern "WINDOW_OK" -Quiet)) {
+            Write-Error "NARNA.exe failed MotW / Zone.Identifier smoke test"
+            exit 1
+          }
+          Write-Host "NARNA.exe MotW smoke OK"
+      - name: Verify Setup installer artifact
+        shell: pwsh
+        run: |
+          $setup = "dist\NARNA-Desktop-Setup.exe"
+          if (-not (Test-Path $setup)) { Write-Error "NARNA-Desktop-Setup.exe missing"; exit 1 }
+          if (-not (Test-Path "desktop\dist\NARNA-Desktop\NARNA.exe.config")) {
+            Write-Error "NARNA.exe.config missing from portable build"
+            exit 1
+          }
+          Get-Item $setup, "dist\NARNA-Desktop-windows.zip" | Format-Table Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: NARNA-Desktop-windows
-          path: dist/NARNA-Desktop-windows.zip
+          path: |
+            dist/NARNA-Desktop-windows.zip
+            dist/NARNA-Desktop-Setup.exe
 
   macos-app:
     runs-on: macos-latest
@@ -104,6 +164,7 @@ jobs:
           files: |
             release-assets/narna-desktop.zip
             release-assets/NARNA-Desktop-windows.zip
+            release-assets/NARNA-Desktop-Setup.exe
             release-assets/NARNA-Desktop-macos.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
