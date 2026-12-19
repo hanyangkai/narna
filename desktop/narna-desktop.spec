@@ -8,7 +8,7 @@ import sys
 block_cipher = None
 IS_MAC = sys.platform == 'darwin'
 ICON = '../apps/store-assets/icon-1024.png'
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 
 a = Analysis(
     ['run_desktop.py'],

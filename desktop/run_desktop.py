@@ -12,7 +12,8 @@ def _redirect_missing_streams() -> None:
 
     Any print() or uvicorn log would crash, so send them to ~/.narna/desktop.log.
     """
-    if sys.stdout is not None and sys.stderr is not None:
+    # Finder / Explorer launches have no terminal: keep a log file instead.
+    if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
         return
     log_dir = Path(os.environ.get("NARNA_HOME") or Path.home() / ".narna")
     try:
@@ -20,10 +21,8 @@ def _redirect_missing_streams() -> None:
         log = open(log_dir / "desktop.log", "a", encoding="utf-8", buffering=1)
     except OSError:
         log = open(os.devnull, "w", encoding="utf-8")
-    if sys.stdout is None:
-        sys.stdout = log
-    if sys.stderr is None:
-        sys.stderr = log
+    sys.stdout = log
+    sys.stderr = log
 
 
 _redirect_missing_streams()
