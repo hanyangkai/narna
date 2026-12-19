@@ -6,8 +6,8 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 
 | Platform | Download | Run |
 |----------|----------|-----|
-| **Windows** | [NARNA-Desktop-windows.zip](https://github.com/hanyangkai/narna/releases/latest) | Unzip → double-click `NARNA.exe` |
-| **macOS** | [NARNA-Desktop-macos.zip](https://github.com/hanyangkai/narna/releases/latest) | Unzip → drag `NARNA.app` to Applications → open |
+| **Windows** | [NARNA-Desktop-windows.zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Unzip → double-click `NARNA.exe` |
+| **macOS** | [NARNA-Desktop-macos.zip](https://narna.org/dl/NARNA-Desktop-macos.zip) | Unzip → drag `NARNA.app` to Applications → open |
 | **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
 The packaged app opens NARNA in **its own window** (no terminal, no browser tab).

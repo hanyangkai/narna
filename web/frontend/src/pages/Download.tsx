@@ -80,17 +80,15 @@ export default function Download() {
         <div className="land-cta" style={{ marginBottom: "1.5rem" }}>
           <a
             className="btn btn-primary"
-            href="https://github.com/hanyangkai/narna/releases/latest/download/NARNA-Desktop-macos.zip"
-            target="_blank"
-            rel="noreferrer"
+            href="/dl/NARNA-Desktop-macos.zip"
+            download
           >
             Download for Mac
           </a>
           <a
             className="btn btn-primary"
-            href="https://github.com/hanyangkai/narna/releases/latest/download/NARNA-Desktop-windows.zip"
-            target="_blank"
-            rel="noreferrer"
+            href="/dl/NARNA-Desktop-windows.zip"
+            download
           >
             Download for Windows
           </a>

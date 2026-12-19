@@ -2,6 +2,10 @@ name: Deploy VPS Ask Agent
 
 on:
   workflow_dispatch:
+  # A new desktop release: rebuild the web image so narna.org/dl/ serves the new zips.
+  workflow_run:
+    workflows: [package-desktop]
+    types: [completed]
   push:
     branches: [main]
     paths:
@@ -20,6 +24,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Require deploy secrets
