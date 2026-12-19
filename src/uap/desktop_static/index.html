@@ -61,8 +61,13 @@
     .msg { padding: 0.75rem 0.9rem; border-radius: 10px; border: 1px solid var(--line); white-space: pre-wrap; line-height: 1.45; }
     .msg.user { background: #0a2430; }
     .msg.bot { background: #0a1f1c; border-color: #24584c; }
+    .msg.pending { color: var(--muted); font-style: italic; }
     .meta { margin-top: 0.5rem; font-size: 0.8rem; color: var(--muted); }
     .meta strong { color: var(--accent); font-weight: 600; }
+    .msg pre { overflow-x: auto; background: #071410; border-radius: 8px; padding: 0.6rem 0.7rem; }
+    .msg code { font-family: ui-monospace, monospace; font-size: 0.86em; }
+    .msg-actions { margin-top: 0.45rem; }
+    .msg-actions button { font-size: 0.75rem; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
     @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
     .hint { color: var(--muted); font-size: 0.85rem; margin-top: 0.5rem; }
@@ -290,24 +295,80 @@
   </div>
 
   <script>
-    const state = { sessionId: null, tab: "chat" };
+    const state = { sessionId: localStorage.getItem("narna_desktop_session") || null, tab: "chat" };
     const logEl = document.getElementById("log");
     const healthEl = document.getElementById("health");
     const agentBadge = document.getElementById("agentBadge");
     const wizard = document.getElementById("wizard");
 
+    function escapeHtml(value) {
+      return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderMarkdown(value) {
+      const fences = [];
+      let text = escapeHtml(value).replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = fences.length;
+        fences.push("<pre><code>" + code.replace(/\n$/, "") + "</code></pre>");
+        return "\u0000FENCE" + idx + "\u0000";
+      });
+      text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
+      text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/\n/g, "<br>");
+      return text.replace(/\u0000FENCE(\d+)\u0000/g, (_, idx) => fences[Number(idx)] || "");
+    }
+
+    function persistChat() {
+      const rows = [...logEl.querySelectorAll(".msg")].map((el) => ({
+        role: el.classList.contains("user") ? "user" : "bot",
+        text: el.dataset.text || "",
+        meta: el.dataset.meta || "",
+      }));
+      localStorage.setItem("narna_desktop_chat", JSON.stringify({ sessionId: state.sessionId, rows }));
+      if (state.sessionId) localStorage.setItem("narna_desktop_session", state.sessionId);
+      else localStorage.removeItem("narna_desktop_session");
+    }
+
     function addMsg(role, text, meta) {
       const d = document.createElement("div");
       d.className = "msg " + (role === "user" ? "user" : "bot");
-      d.textContent = text;
+      d.dataset.text = text;
+      if (role === "user") d.textContent = text;
+      else d.innerHTML = renderMarkdown(text);
       if (meta) {
         const m = document.createElement("div");
         m.className = "meta";
-        m.innerHTML = meta;
+        m.textContent = meta;
+        d.dataset.meta = meta;
         d.appendChild(m);
+      }
+      if (role !== "pending") {
+        const actions = document.createElement("div");
+        actions.className = "msg-actions";
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "secondary";
+        copy.textContent = "Copy";
+        copy.onclick = () => navigator.clipboard.writeText(text).then(() => { copy.textContent = "Copied"; });
+        actions.appendChild(copy);
+        d.appendChild(actions);
       }
       logEl.appendChild(d);
       d.scrollIntoView({ behavior: "smooth", block: "end" });
+      if (role !== "pending") persistChat();
+      return d;
+    }
+
+    function restoreChat() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("narna_desktop_chat") || "null");
+        if (!saved || !Array.isArray(saved.rows) || !saved.rows.length) return false;
+        state.sessionId = saved.sessionId || state.sessionId;
+        saved.rows.forEach((row) => addMsg(row.role, row.text, row.meta || ""));
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     function showTab(name) {
@@ -418,6 +479,8 @@
     document.getElementById("newSession").onclick = () => {
       state.sessionId = null;
       logEl.innerHTML = "";
+      localStorage.removeItem("narna_desktop_chat");
+      localStorage.removeItem("narna_desktop_session");
       addMsg("bot", "New session. Tools + ADQA active.");
     };
 
@@ -573,6 +636,8 @@
       send.disabled = true;
       addMsg("user", prompt);
       document.getElementById("prompt").value = "";
+      const pending = addMsg("bot", "Thinking…");
+      pending.classList.add("pending");
       try {
         const r = await fetch("/v1/agent/ask", {
           method: "POST",
@@ -584,16 +649,18 @@
           }),
         });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.detail || r.statusText);
+        pending.remove();
+        if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : (r.statusText || "Ask failed"));
         state.sessionId = j.sessionId || state.sessionId;
         const tools = (j.toolsUsed || []).map((t) => t.tool).filter(Boolean);
         const meta =
-          "<strong>DQS " + (j.dqs ?? "—") + "</strong> · " +
+          "DQS " + (j.dqs ?? "—") + " · " +
           (j.guardian || j.verdict || "—") +
           (j.traceId ? " · trace " + j.traceId.slice(0, 8) : "") +
           (tools.length ? " · " + tools.join(", ") : "");
         addMsg("bot", j.answer || "(empty)", meta);
       } catch (e) {
+        pending.remove();
         addMsg("bot", "Error: " + e.message);
       } finally {
         send.disabled = false;
@@ -706,7 +773,9 @@
         }
       } catch {}
     })();
-    addMsg("bot", "NARNA Desktop agent running locally. Paste your BYOK key to connect an LLM, or use mock mode to explore.");
+    if (!restoreChat()) {
+      addMsg("bot", "NARNA Desktop agent running locally. Paste your BYOK key to connect an LLM, or use mock mode to explore.");
+    }
   </script>
 </body>
 </html>

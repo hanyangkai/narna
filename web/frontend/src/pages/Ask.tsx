@@ -6,7 +6,10 @@ import {
   recordAgentOutcome,
   type AgentAskResponse,
 } from "../api";
+import { renderAskMarkdown } from "../askMarkdown";
 import { BRAND } from "../brand";
+
+const THREAD_KEY = "narna_ask_thread";
 
 type ChatItem = {
   role: "user" | "assistant";
@@ -46,12 +49,35 @@ export default function Ask() {
   const [askMode, setAskMode] = useState(
     () => localStorage.getItem("narna_ask_mode") || "cheap"
   );
+  const [hydrated, setHydrated] = useState(false);
+  const [phase, setPhase] = useState("Thinking…");
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const deferredPrompt = useRef<{ prompt: () => Promise<void> } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(THREAD_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as { sessionId?: string; items?: ChatItem[] };
+        if (Array.isArray(saved.items)) setItems(saved.items);
+        if (saved.sessionId) setSessionId(saved.sessionId);
+      }
+    } catch {
+      localStorage.removeItem(THREAD_KEY);
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    localStorage.setItem(THREAD_KEY, JSON.stringify({ sessionId, items }));
+  }, [hydrated, sessionId, items]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [items, loading]);
+  }, [items, loading, phase]);
 
   useEffect(() => {
     const onBip = (e: Event) => {
@@ -100,20 +126,23 @@ export default function Ask() {
     }
   };
 
-  const onSend = async () => {
-    const message = input.trim();
+  const resetThread = () => {
+    abortRef.current?.abort();
+    setSessionId(undefined);
+    setItems([]);
+    setFiles([]);
+    setError(null);
+    setInput("");
+    localStorage.removeItem(THREAD_KEY);
+  };
+
+  const onSend = async (override?: string) => {
+    const message = (override ?? input).trim();
     if (!message || loading) return;
     // Hermes-like slash commands
     const lower = message.toLowerCase();
-    if (lower === "/new" || lower === "/reset") {
-      setSessionId(undefined);
-      setItems([]);
-      setInput("");
-      return;
-    }
-    if (lower === "/clear") {
-      setItems([]);
-      setInput("");
+    if (lower === "/new" || lower === "/reset" || lower === "/clear") {
+      resetThread();
       return;
     }
     if (lower === "/skills") {
@@ -257,7 +286,10 @@ export default function Ask() {
     }
     setInput("");
     setItems((prev) => [...prev, { role: "user", text: message }]);
+    setPhase("Thinking…");
     setLoading(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       localStorage.setItem("narna_llm_provider", llmProvider);
       if (llmApiKey) localStorage.setItem("narna_llm_key", llmApiKey);
@@ -274,6 +306,8 @@ export default function Ask() {
         llmProvider: llmApiKey ? llmProvider : undefined,
         llmApiKey: llmApiKey || undefined,
         llmModel: llmApiKey && llmModel ? llmModel : undefined,
+        signal: controller.signal,
+        onStatus: (next) => setPhase(next === "reason" ? "Working with tools…" : "Thinking…"),
       });
       setSessionId(resp.sessionId);
       setFiles([]);
@@ -283,6 +317,10 @@ export default function Ask() {
       });
       setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
     } catch (e) {
+      if (controller.signal.aborted) {
+        setError("Stopped.");
+        return;
+      }
       const text = e instanceof Error ? e.message : String(e);
       setError(text);
       if (text.includes("402") || text.toLowerCase().includes("quota")) {
@@ -291,7 +329,26 @@ export default function Ask() {
         );
       }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setLoading(false);
+    }
+  };
+
+  const onStop = () => {
+    abortRef.current?.abort();
+  };
+
+  const onRetry = () => {
+    const last = [...items].reverse().find((item) => item.role === "user");
+    if (last) void onSend(last.text);
+  };
+
+  const onCopy = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+    } catch {
+      setError("Could not copy that message");
     }
   };
 
@@ -299,7 +356,7 @@ export default function Ask() {
     if (!list?.length) return;
     try {
       const parsed = await Promise.all(Array.from(list).slice(0, 3).map(readFileAsText));
-      setFiles(parsed);
+      setFiles((prev) => [...prev, ...parsed].slice(0, 3));
     } catch {
       setError("Could not read file as text");
     }
@@ -346,10 +403,7 @@ export default function Ask() {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => {
-                setSessionId(undefined);
-                setItems([]);
-              }}
+              onClick={() => resetThread()}
             >
               /new
             </button>
@@ -422,7 +476,26 @@ export default function Ask() {
           )}
           {items.map((item, idx) => (
             <div key={idx} className={`ask-bubble ask-${item.role}`}>
-              <div className="ask-bubble-body">{item.text}</div>
+              {item.role === "assistant" ? (
+                <div className="ask-bubble-body ask-md" dangerouslySetInnerHTML={{ __html: renderAskMarkdown(item.text) }} />
+              ) : (
+                <div className="ask-bubble-body">{item.text}</div>
+              )}
+              <div className="ask-msg-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => onCopy(idx, item.text)}>
+                  {copiedIdx === idx ? "Copied" : "Copy"}
+                </button>
+                {item.role === "user" && idx === items.length - 1 && !loading && (
+                  <button type="button" className="btn btn-secondary" onClick={() => onSend(item.text)}>
+                    Retry
+                  </button>
+                )}
+                {item.role === "assistant" && idx === items.length - 1 && !loading && (
+                  <button type="button" className="btn btn-secondary" onClick={onRetry}>
+                    Retry
+                  </button>
+                )}
+              </div>
               {item.meta && (
                 <div className="ask-meta">
                   {item.meta.mockMode && (
@@ -438,9 +511,23 @@ export default function Ask() {
                     <span className="ask-tools mono">Trace: {item.meta.traceId}</span>
                   )}
                   {!!item.meta.toolsUsed?.length && (
+                    <details className="ask-tools">
+                      <summary>
+                        Tools: {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
+                      </summary>
+                      <ul>
+                        {item.meta.toolsUsed.map((tool, toolIdx) => (
+                          <li key={`${tool.tool}-${toolIdx}`}>
+                            <code>{tool.tool}</code>
+                            {tool.args ? ` ${JSON.stringify(tool.args)}` : ""}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {!!item.meta.sources?.length && (
                     <span className="ask-tools">
-                      Tools:{" "}
-                      {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
+                      Sources: {item.meta.sources.map((source) => source.name || source.type).join(", ")}
                     </span>
                   )}
                   {item.meta.toolsUsed
@@ -494,13 +581,18 @@ export default function Ask() {
               )}
             </div>
           ))}
-          {loading && <div className="ask-bubble ask-assistant ask-pending">Thinking…</div>}
+          {loading && <div className="ask-bubble ask-assistant ask-pending">{phase}</div>}
           <div ref={bottomRef} />
         </div>
 
         {error && (
           <div className="error ask-error">
             {error}{" "}
+            {error !== "Stopped." && (
+              <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={loading}>
+                Retry
+              </button>
+            )}{" "}
             {(error.includes("quota") || error.includes("402") || error.includes("fair-use")) && (
               <Link to="/download">Download Desktop free →</Link>
             )}
@@ -530,7 +622,10 @@ export default function Ask() {
                 accept=".txt,.md,.csv,.json,.yaml,.yml"
                 hidden
                 multiple
-                onChange={(e) => onFile(e.target.files)}
+                onChange={(e) => {
+                  onFile(e.target.files);
+                  e.target.value = "";
+                }}
               />
             </label>
             <label className="ask-toggle">
@@ -544,9 +639,15 @@ export default function Ask() {
             <Link to="/settings/models" className="btn btn-secondary ask-byo">
               BYO LLM
             </Link>
-            <button type="button" className="btn btn-primary" onClick={onSend} disabled={loading}>
-              {loading ? "…" : "Ask"}
-            </button>
+            {loading ? (
+              <button type="button" className="btn btn-secondary" onClick={onStop}>
+                Stop
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => onSend()}>
+                Ask
+              </button>
+            )}
           </div>
         </div>
       </div>
