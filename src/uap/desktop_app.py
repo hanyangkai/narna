@@ -132,19 +132,35 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
     thread.start()
     _wait_for_port(host, port)
 
+    smoke = os.environ.get("NARNA_WINDOW_SMOKE") == "1"
     try:
         import webview  # pywebview
 
-        webview.create_window(
+        window = webview.create_window(
             "NARNA",
             url,
             width=1280,
             height=840,
             min_size=(900, 600),
         )
-        webview.start()
-    except Exception as exc:  # pragma: no cover - depends on the OS webview
-        print(f"Native window unavailable ({exc}); opening browser instead.", file=sys.stderr)
+
+        def _on_start() -> None:
+            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
+            if smoke:
+                # CI check: the native window really opened and loaded the UI.
+                window.events.loaded.wait(30)
+                print("WINDOW_OK", file=sys.stderr, flush=True)
+                time.sleep(1)
+                window.destroy()
+
+        webview.start(_on_start, private_mode=False)
+    except Exception:  # pragma: no cover - depends on the OS webview
+        import traceback
+
+        print("Native window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        if smoke:
+            server.should_exit = True
+            return 3
         webbrowser.open(url)
         try:
             while thread.is_alive():
