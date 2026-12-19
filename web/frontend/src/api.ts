@@ -431,6 +431,8 @@ export async function askNarna(
     llmBaseUrl?: string;
     llmModel?: string;
     mode?: string;
+    signal?: AbortSignal;
+    onStatus?: (phase: string) => void;
   }
 ): Promise<AgentAskResponse> {
   const headers: Record<string, string> = {
@@ -458,13 +460,16 @@ export async function askNarna(
   }
 
   if (opts?.stream !== false) {
+    let streamStarted = false;
     try {
       const res = await fetch(`${API_BASE}/v1/agent/ask/stream`, {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
+        signal: opts?.signal,
       });
       if (res.ok && res.body) {
+        streamStarted = true;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buf = "";
@@ -483,6 +488,14 @@ export async function askNarna(
               if (line.startsWith("event:")) event = line.slice(6).trim();
               if (line.startsWith("data:")) data += line.slice(5).trim();
             }
+            if (event === "status" && data) {
+              try {
+                const status = JSON.parse(data) as { phase?: string };
+                if (status.phase) opts?.onStatus?.(status.phase);
+              } catch {
+                // Ignore a malformed progress event and keep reading.
+              }
+            }
             if (event === "result" && data) {
               result = JSON.parse(data) as AgentAskResponse;
             }
@@ -493,9 +506,16 @@ export async function askNarna(
           }
         }
         if (result) return result;
+        throw new Error("Ask stream ended without a result");
       }
-    } catch {
-      // fall through to non-stream Ask
+      if (res.status !== 404 && res.status !== 405) {
+        const { readApiError } = await import("./askMarkdown");
+        throw new Error(readApiError(await res.text()));
+      }
+    } catch (err) {
+      if (opts?.signal?.aborted) throw err;
+      if (streamStarted) throw err;
+      // Stream endpoint missing or unreachable — use the plain Ask request.
     }
   }
 
@@ -503,8 +523,12 @@ export async function askNarna(
     method: "POST",
     headers,
     body: JSON.stringify(payload),
+    signal: opts?.signal,
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) {
+    const { readApiError } = await import("./askMarkdown");
+    throw new Error(readApiError(await res.text()));
+  }
   return res.json();
 }
 

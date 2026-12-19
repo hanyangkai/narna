@@ -2505,6 +2505,56 @@ table.data-table th {
   white-space: pre-wrap;
 }
 
+.ask-md {
+  white-space: normal;
+}
+
+.ask-md p,
+.ask-md ul,
+.ask-md ol,
+.ask-md pre {
+  margin: 0 0 0.65rem;
+}
+
+.ask-md p:last-child,
+.ask-md ul:last-child,
+.ask-md ol:last-child,
+.ask-md pre:last-child {
+  margin-bottom: 0;
+}
+
+.ask-md pre,
+.ask-code {
+  overflow-x: auto;
+  background: #0f1720;
+  color: #e8eef5;
+  border-radius: 8px;
+  padding: 0.7rem 0.8rem;
+}
+
+.ask-code-lang {
+  display: block;
+  font-size: 0.72rem;
+  color: #9fb0c3;
+  margin-bottom: 0.35rem;
+}
+
+.ask-md code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.86em;
+}
+
+.ask-msg-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.55rem;
+}
+
+.ask-msg-actions .btn {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+}
+
 .ask-user {
   align-self: flex-end;
   background: var(--navy);
