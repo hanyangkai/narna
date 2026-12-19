@@ -66,6 +66,9 @@ def run_desktop(
 
     ws = Path(workspace) if workspace else default_workspace()
     ws.mkdir(parents=True, exist_ok=True)
+    if window and not daemon and getattr(sys, "frozen", False):
+        _stop_legacy_builds()
+        time.sleep(0.5)
     listen_port = int(port or os.environ.get("NARNA_DESKTOP_PORT") or _free_port())
     runtime = DesktopRuntime(ws, gateway=gateway)
     app = create_app(workspace=ws, runtime=runtime)
@@ -119,12 +122,61 @@ def _wait_for_port(host: str, port: int, timeout: float = 20.0) -> bool:
     return False
 
 
+LEGACY_PROCESS_NAMES = ("NARNA-Desktop.exe", "NARNA-Desktop")
+WEBVIEW2_DOWNLOAD = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+
+
+def _stop_legacy_builds() -> None:
+    """Stop the old console build (v0.2.x, NARNA-Desktop[.exe]) if it is still running.
+
+    It served the UI in the browser on port 8765; leaving it up keeps opening
+    127.0.0.1 tabs and takes the port the new app wants.
+    """
+    import subprocess
+
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.run(
+                ["taskkill", "/F", "/IM", LEGACY_PROCESS_NAMES[0]],
+                capture_output=True,
+                timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        elif sys.platform == "darwin":
+            subprocess.run(["pkill", "-x", LEGACY_PROCESS_NAMES[1]], capture_output=True, timeout=10)
+    except Exception:
+        pass
+
+
+def _show_error(title: str, message: str, *, offer_url: str | None = None) -> None:
+    """Native message box (no console, no browser tab)."""
+    import subprocess
+
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+
+            flags = 0x10 | (0x4 if offer_url else 0x0)  # MB_ICONERROR | MB_YESNO
+            answer = ctypes.windll.user32.MessageBoxW(None, message, title, flags)
+            if offer_url and answer == 6:  # IDYES
+                os.startfile(offer_url)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            safe = message.replace("\\", "\\\\").replace('"', '\\"')
+            subprocess.run(
+                ["osascript", "-e", f'display alert "{title}" message "{safe}" as critical'],
+                timeout=300,
+            )
+    except Exception:
+        pass
+
+
 def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
     """Serve the UI in a background thread and show it in a native app window.
 
-    Closing the window stops the server and quits the app. If no native
-    webview is available (missing WebView2 on old Windows, import error),
-    fall back to the default browser and keep serving.
+    Closing the window stops the server and quits the app. The packaged app
+    never falls back to the browser: if the native window cannot open, it shows
+    a native error dialog (with the WebView2 installer on Windows) and exits.
+    Only a source checkout run with --window falls back to the browser.
     """
     config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
@@ -133,6 +185,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
     _wait_for_port(host, port)
 
     smoke = os.environ.get("NARNA_WINDOW_SMOKE") == "1"
+    frozen = bool(getattr(sys, "frozen", False))
     try:
         import webview  # pywebview
 
@@ -153,20 +206,39 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
                 time.sleep(1)
                 window.destroy()
 
-        webview.start(_on_start, private_mode=False)
-    except Exception:  # pragma: no cover - depends on the OS webview
+        gui = "edgechromium" if sys.platform.startswith("win") else None
+        webview.start(_on_start, gui=gui, private_mode=False)
+    except Exception as exc:  # pragma: no cover - depends on the OS webview
         import traceback
 
         print("Native window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
-        if smoke:
+        if not frozen and not smoke:
+            # Source checkout with --window: keep serving in the browser.
+            webbrowser.open(url)
+            try:
+                while thread.is_alive():
+                    thread.join(0.5)
+            except KeyboardInterrupt:
+                pass
             server.should_exit = True
+            return 0
+        server.should_exit = True
+        thread.join(5)
+        if smoke:
             return 3
-        webbrowser.open(url)
-        try:
-            while thread.is_alive():
-                thread.join(0.5)
-        except KeyboardInterrupt:
-            pass
+        if frozen:
+            log_hint = Path.home() / ".narna" / "desktop.log"
+            if sys.platform.startswith("win"):
+                _show_error(
+                    "NARNA",
+                    "NARNA could not open its window. It needs Microsoft Edge WebView2 Runtime.\n\n"
+                    "Install WebView2 now (free, from Microsoft)? Then open NARNA again.\n\n"
+                    f"Details: {log_hint}\n{exc}",
+                    offer_url=WEBVIEW2_DOWNLOAD,
+                )
+            else:
+                _show_error("NARNA", f"NARNA could not open its window.\n\nDetails: {log_hint}\n{exc}")
+        return 1
     server.should_exit = True
     thread.join(5)
     return 0

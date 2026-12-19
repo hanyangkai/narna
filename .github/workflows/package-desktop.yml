@@ -42,11 +42,15 @@ jobs:
           $env:NARNA_WINDOW_SMOKE = "1"
           $log = "$env:USERPROFILE\.narna\desktop.log"
           Remove-Item $log -ErrorAction SilentlyContinue
+          # Stand-in for the old v0.2.x console build: the new app must stop it.
+          Copy-Item "$env:WINDIR\System32\PING.EXE" "$env:RUNNER_TEMP\NARNA-Desktop.exe"
+          $legacy = Start-Process -FilePath "$env:RUNNER_TEMP\NARNA-Desktop.exe" -ArgumentList "-n","300","127.0.0.1" -WindowStyle Hidden -PassThru
           $p = Start-Process -FilePath "desktop\dist\NARNA-Desktop\NARNA.exe" -PassThru
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Host "timeout" }
           Get-Content $log -ErrorAction SilentlyContinue
           if (-not (Select-String -Path $log -Pattern "WINDOW_OK" -Quiet)) { Write-Error "NARNA.exe did not open its window"; exit 1 }
-          Write-Host "NARNA.exe window OK"
+          if (-not $legacy.HasExited) { Stop-Process -Id $legacy.Id -Force; Write-Error "old NARNA-Desktop.exe was not stopped"; exit 1 }
+          Write-Host "NARNA.exe window OK, old build stopped"
       - uses: actions/upload-artifact@v4
         with:
           name: NARNA-Desktop-windows
