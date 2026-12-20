@@ -44,3 +44,5 @@ The target folders `apps/`, `packages/`, `modules/`, and `core/` are a logical m
 - Commerce analytics and the channel order list read canonical order fields, with `shop_orders` as the fallback. Legacy shop orders are backfilled as `legacy_shop`. Owner knowledge price and stock stay authoritative. Profit stays null when cost is missing.
 - Closing the desktop window hides it when a tray backend is available. The local server keeps running until Quit. A missing tray backend is reported and closing the window still quits.
 - A downloaded desktop package can be installed into a packaged install root, with zip-slip rejected. This does not claim a signed install.
+- Content drafts and the shared inbox read canonical rows, with the shop tables as fallback. Commerce agent runs record canonical evidence ids.
+- Schema revision `2026-12-20-canonical-content-inbox` is recorded at startup. Existing `create_all` and additive alters stay.

@@ -263,7 +263,13 @@ def generate_campaign(db: Session, shop: Shop, brief: str, platforms: list[str],
     )
     db.add(asset)
     db.commit()
-    return content_dict(row, [asset])
+    from .canonical import safe_content
+    safe_content(db, shop, row)
+    out = content_dict(row, [asset])
+    from .canonical import index_records
+    record = index_records(db, shop, "content").get(("narna", f"content-{row.id}"))
+    out["canonical_id"] = None if record is None else record.id
+    return out
 
 
 def content_dict(row: CommerceContent, assets: list[CommerceAsset] | None = None) -> dict[str, Any]:
@@ -281,13 +287,34 @@ def content_dict(row: CommerceContent, assets: list[CommerceAsset] | None = None
 
 
 def list_content(db: Session, shop: Shop) -> list[dict[str, Any]]:
+    from .canonical import backfill_legacy_content, index_records
+    from .util import loads
+
+    backfill_legacy_content(db, shop)
+    canonical = index_records(db, shop, "content")
     rows = db.query(CommerceContent).filter(CommerceContent.shop_id == shop.id).order_by(CommerceContent.id.desc()).all()
     assets = db.query(CommerceAsset).filter(CommerceAsset.shop_id == shop.id).all()
     by_c: dict[int, list[CommerceAsset]] = {}
     for a in assets:
         if a.content_id:
             by_c.setdefault(a.content_id, []).append(a)
-    return [content_dict(r, by_c.get(r.id, [])) for r in rows]
+    out = []
+    for row in rows:
+        item = content_dict(row, by_c.get(row.id, []))
+        record = canonical.get(("narna", f"content-{row.id}"))
+        item["canonical_id"] = None if record is None else record.id
+        if record is not None:
+            fields = loads(record.fields_json, {})
+            if fields.get("title"):
+                item["title"] = fields["title"]
+            if fields.get("status"):
+                item["status"] = fields["status"]
+            if isinstance(fields.get("variants"), dict) and fields["variants"]:
+                item["variants"] = fields["variants"]
+            if fields.get("generation"):
+                item["generation"] = fields["generation"]
+        out.append(item)
+    return out
 
 
 def submit_for_approval(db: Session, shop: Shop, content_id: int) -> dict[str, Any]:
@@ -297,6 +324,8 @@ def submit_for_approval(db: Session, shop: Shop, content_id: int) -> dict[str, A
     row.status = "approval_required"
     approval = request_approval(db, shop, "publish", "content", row.id, {"content_id": row.id})
     db.commit()
+    from .canonical import safe_content
+    safe_content(db, shop, row)
     return {"content": content_dict(row), "approval_id": approval.id, "published": False}
 
 
@@ -328,4 +357,6 @@ def schedule_content(db: Session, shop: Shop, content_id: int, when: datetime) -
         row.status = "approval_required"
         request_approval(db, shop, "publish", "content", row.id, {"content_id": row.id, "scheduled_at": iso(when)})
     db.commit()
+    from .canonical import safe_content
+    safe_content(db, shop, row)
     return content_dict(row)

@@ -243,4 +243,11 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - The desktop tray hides the window and leaves the local server running. Quit from the tray stops it. Server jobs already survive a closed browser.
 - `POST /v1/desktop/update/install` and `narna update install` replace files from a downloaded zip. Paths that escape the extract folder are rejected. The result sets `signed` to false.
 
-The locked cross-platform spec is not fully accepted. A live north-star run and signed desktop builds still need credentials and a release environment. Pending platforms stay unavailable until official API access exists.
+### Content, inbox, agent evidence, and schema revisions
+
+- Content drafts and the shared inbox write canonical rows. Existing drafts, conversations, and comments are backfilled from the shop tables. Playground conversations stay out.
+- Business screens read the canonical fields when a row exists and fall back to the shop tables.
+- A commerce agent run records the canonical record ids it could see. The model still only adds a note when the router is live. Cost stays null until usage is priced.
+- Startup records schema revision `2026-12-20-canonical-content-inbox` in `schema_revisions`. `create_all` and the existing additive alters stay in place.
+
+The locked cross-platform spec is not fully accepted. A live north-star run and signed desktop builds still need credentials and a release environment. Pending platforms stay unavailable until official API access exists. Profit stays null until cost data exists.

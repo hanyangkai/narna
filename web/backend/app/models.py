@@ -294,6 +294,16 @@ class TelemetryContribution(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class SchemaRevision(Base):
+    """Applied schema steps. Existing databases keep create_all plus additive alters."""
+
+    __tablename__ = "schema_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision: Mapped[str] = mapped_column(String(64), unique=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 def generate_api_key() -> tuple[str, str, str]:
     """Returns (full_key, prefix, sha256_hex_hash)."""
     import hashlib

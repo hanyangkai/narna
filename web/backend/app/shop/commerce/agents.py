@@ -215,9 +215,14 @@ def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any =
             "model_calls": 1 if model.get("used") else 0,
             "reason": "priced_usage_unavailable" if model.get("used") else (model.get("reason") or "router_mock"),
         }
+        from .canonical import list_records
+        evidence = [
+            {"id": item["id"], "entity_type": item["entity_type"], "platform": item["platform"], "external_id": item["external_id"]}
+            for item in list_records(db, shop, limit=20)
+        ]
         row.result_json = dumps({
             "tasks": len(tasks), "blocked": blocked, "workforce_task_id": work.id,
-            "adqa": governance, "model": model, "cost": cost,
+            "adqa": governance, "model": model, "cost": cost, "evidence": evidence,
         })
         finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks), "adqa": governance, "cost": cost})
     except Exception as exc:  # noqa: BLE001

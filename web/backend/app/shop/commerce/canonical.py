@@ -119,6 +119,118 @@ def safe_product(db: Session, shop_id: int, **kwargs: Any) -> None:
         logger.exception("canonical product write failed")
 
 
+def record_content(db: Session, shop: Shop, row: Any) -> None:
+    from .util import loads
+
+    fields = {
+        "title": row.title,
+        "brief": row.brief,
+        "product_name": row.product_name,
+        "platforms": loads(row.platforms_json, []),
+        "variants": loads(row.variants_json, {}),
+        "status": row.status,
+        "generation": loads(row.constraints_json, {}).get("generation") or "template",
+    }
+    external_id = f"content-{row.id}"
+    payload = store_payload(
+        db, shop, connector="narna", entity_type="content", external_id=external_id,
+        body={"content_id": row.id, "fields": fields}, payload_kind="shop_snapshot",
+    )
+    upsert_record(
+        db, shop, entity_type="content", platform="narna", external_id=external_id,
+        channel_id="", fields=fields, payload_id=payload.id, source_timestamp=row.created_at,
+        permission_scope="content.read", provenance="narna:content",
+    )
+
+
+def safe_content(db: Session, shop: Shop, row: Any) -> None:
+    try:
+        record_content(db, shop, row)
+        db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("canonical content write failed")
+        db.rollback()
+
+
+def record_interaction(db: Session, shop: Shop, *, platform: str, external_id: str, fields: dict[str, Any],
+                       source_timestamp: datetime | None = None, provenance: str | None = None) -> None:
+    payload = store_payload(
+        db, shop, connector=platform or "shop", entity_type="interaction", external_id=external_id,
+        body={"fields": fields}, payload_kind="shop_snapshot" if provenance == "legacy_shop" else "normalized",
+    )
+    upsert_record(
+        db, shop, entity_type="interaction", platform=platform or "shop", external_id=external_id,
+        channel_id="", fields=fields, payload_id=payload.id, source_timestamp=source_timestamp,
+        permission_scope="inbox.read", provenance=provenance or f"{platform}:interaction",
+    )
+
+
+def backfill_legacy_content(db: Session, shop: Shop) -> int:
+    from .models import CommerceContent
+
+    rows = db.query(CommerceContent).filter(CommerceContent.shop_id == shop.id).all()
+    existing = index_records(db, shop, "content")
+    written = 0
+    for row in rows:
+        if ("narna", f"content-{row.id}") in existing:
+            continue
+        record_content(db, shop, row)
+        written += 1
+    if written:
+        db.commit()
+    return written
+
+
+def backfill_legacy_interactions(db: Session, shop: Shop) -> int:
+    from ..models import ShopComment, ShopConversation, ShopMessage
+
+    existing = index_records(db, shop, "interaction")
+    written = 0
+    conversations = (db.query(ShopConversation)
+                     .filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground").all())
+    for conv in conversations:
+        platform = conv.channel or "messenger"
+        external_id = f"conv-{conv.id}"
+        if (platform, external_id) in existing:
+            continue
+        last = (db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id)
+                .order_by(ShopMessage.id.desc()).first())
+        record_interaction(
+            db, shop, platform=platform, external_id=external_id,
+            fields={
+                "kind": "conversation",
+                "conversation_id": conv.id,
+                "customer": conv.customer_name or conv.psid,
+                "preview": last.text if last else "",
+                "status": conv.status,
+            },
+            source_timestamp=conv.last_message_at if hasattr(conv, "last_message_at") else None,
+            provenance="legacy_shop",
+        )
+        written += 1
+    comments = db.query(ShopComment).filter(ShopComment.shop_id == shop.id).all()
+    for comment in comments:
+        external_id = f"comment-{comment.id}"
+        if ("facebook", external_id) in existing:
+            continue
+        record_interaction(
+            db, shop, platform="facebook", external_id=external_id,
+            fields={
+                "kind": "comment",
+                "comment_id": comment.id,
+                "customer": comment.from_name,
+                "preview": comment.message,
+                "status": comment.status,
+            },
+            source_timestamp=comment.created_at,
+            provenance="legacy_shop",
+        )
+        written += 1
+    if written:
+        db.commit()
+    return written
+
+
 def backfill_legacy_orders(db: Session, shop: Shop) -> int:
     """Write canonical rows for shop orders that never received a platform payload.
 

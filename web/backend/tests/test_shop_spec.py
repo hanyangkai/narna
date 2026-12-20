@@ -384,3 +384,29 @@ def test_legacy_orders_are_backfilled_without_overwriting_owner_amounts(client, 
               .filter(CanonicalRecord.shop_id == shop.id, CanonicalRecord.external_id == f"shop-{order.id}")
               .one())
     assert legacy.provenance == "legacy_shop"
+
+
+def test_content_and_inbox_expose_canonical_records(client, make_shop, db):
+    from app.shop.models import ShopComment, ShopConversation
+
+    shop = make_shop()
+    created = shop.post("/commerce/content", {"brief": "Canonical draft", "platforms": ["facebook"], "lang": "en"})
+    assert created.status_code == 200, created.text
+    assert created.json()["canonical_id"]
+    listed = shop.get("/commerce/content")
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["items"][0]["canonical_id"] == created.json()["canonical_id"]
+
+    db.add(ShopConversation(shop_id=shop.id, psid="psid-1", channel="messenger", customer_name="Lan", status="open"))
+    db.add(ShopComment(shop_id=shop.id, comment_id="cmt-1", message="còn hàng không", from_name="Minh", status="needs_human"))
+    db.commit()
+    inbox = shop.get("/commerce/inbox")
+    assert inbox.status_code == 200, inbox.text
+    conversations = inbox.json()["conversations"]
+    comments = inbox.json()["comments"]
+    assert conversations and conversations[0]["canonical_id"]
+    assert comments and comments[0]["canonical_id"]
+
+    run = shop.post("/commerce/agents/business_intelligence/run", {"command": "revenue"})
+    assert run.status_code == 200, run.text
+    assert run.json()["result"]["evidence"]

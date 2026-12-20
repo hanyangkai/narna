@@ -347,6 +347,7 @@ function StudioPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       {(list.data?.items || []).map((item: any) => (
         <Card key={item.id} title={item.title} actions={<Badge tone="muted">{item.status}</Badge>}>
           <p className="shop-muted">{item.brief}</p>
+          <p className="shop-muted">{t(lang, "Hồ sơ chung", "Canonical record")}: {item.canonical_id ?? "—"}</p>
           <p className="shop-muted">{item.generation === "model" ? t(lang, "Nháp do model viết.", "Draft written by the model.") : t(lang, "Nháp theo mẫu. Chế độ thử nghiệm không gọi model.", "Template draft. Trial mode does not call a model.")}</p>
           {Object.values(item.variants || {}).map((v: any) => (
             <div key={v.platform} className="shop-post">
@@ -401,7 +402,7 @@ function InboxPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
         <ul className="shop-list">
           {(data.data.conversations || []).map((c: any) => (
             <li key={c.id}>
-              <span>{c.platform} · {c.customer}: {c.preview}</span>
+              <span>{c.platform} · {c.customer}: {c.preview}{c.canonical_id ? ` · #${c.canonical_id}` : ""}</span>
               <Badge tone={c.priority === "high" ? "warn" : "muted"}>{c.intent}</Badge>
             </li>
           ))}

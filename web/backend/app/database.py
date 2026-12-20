@@ -160,3 +160,17 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
+    _record_schema_revision("2026-12-20-canonical-content-inbox")
+
+
+def _record_schema_revision(revision: str) -> None:
+    from .models import SchemaRevision
+
+    db = SessionLocal()
+    try:
+        exists = db.query(SchemaRevision).filter(SchemaRevision.revision == revision).first()
+        if exists is None:
+            db.add(SchemaRevision(revision=revision))
+            db.commit()
+    finally:
+        db.close()
