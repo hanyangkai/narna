@@ -1,14 +1,193 @@
-# Hybrid AI Company Implementation Status
+# NARNA Implementation Status
+
+**Phase:** P0 — full repository audit  
+**Date:** 2026-12-20  
+**Branch basis:** `cursor/social-commerce-intelligence-c97e`  
+**Rule:** status below is taken from code paths, not from UI labels or older docs.
+
+Related documents:
+
+- [Global architecture](./NARNA-GLOBAL-ARCHITECTURE.md)
+- [Product roadmap 2027](./NARNA-PRODUCT-ROADMAP-2027.md)
+- [Connector SDK](./NARNA-CONNECTOR-SDK.md)
+- [Canonical data model](./NARNA-CANONICAL-DATA-MODEL.md)
+- [Agent workforce](./NARNA-AGENT-WORKFORCE.md)
+- [UX design system](./NARNA-UX-DESIGN-SYSTEM.md)
+- [Global readiness](./NARNA-GLOBAL-READINESS.md)
+
+Status vocabulary:
+
+| Status | Meaning |
+| --- | --- |
+| Fully implemented | The behavior exists in code and is covered by an existing adapter, API, or local runtime path. Mock mode still counts only when the live path is present behind `NANA_SHOP_MODE=live` or the equivalent cloud key. |
+| Partially implemented | A real path exists, with a material gap. |
+| Mock or placeholder | The surface exists, and the default or only path does not perform the claimed external action. Honest pending connectors are placeholders that refuse the action. |
+| Broken | Code claims a behavior that the call path does not perform. |
+| Missing | No implementation. |
+| Duplicated | Two or more stacks do the same job without a shared core. |
+| Needs refactoring | Works, and blocks the target architecture if left as-is. |
+
+## 1. What this repository actually is
+
+One monorepo currently runs three stacks that do not share intelligence or governance:
+
+1. **NARNA Decision OS** — `src/uap/`, desktop, cloud Ask at `/v1/agent/*`.
+2. **Nana Shop** — `web/backend/app/shop/`, UI `/shop`. Default `NANA_SHOP_MODE=mock` (`web/backend/app/shop/config.py`).
+3. **Social Commerce Intelligence** — `web/backend/app/shop/commerce/`, a wrapper over Shop adapters. Documented in `docs/SOCIAL-COMMERCE.md`.
+
+Shop code does not import `NarnaAgent`, `ModelRouter`, ADQA, Decision Memory, or VAP.
+
+## 2. Capability matrix
+
+### Intelligence and runtime
+
+| Capability | Status | Evidence | Notes |
+| --- | --- | --- | --- |
+| Cloud / desktop Ask | Fully implemented | `src/uap/narna_agent.py`, `POST /v1/agent/ask`, `web/frontend/src/pages/Ask.tsx` | Default cloud router provider is `mock` (`src/uap/model_router.py`). |
+| Model router | Partially implemented | `src/uap/model_router.py` | Providers: openrouter, openai, ollama, mock. Shop does not use it. |
+| Shop LLM | Duplicated | `web/backend/app/shop/llm/http_providers.py` | Gemini / OpenAI-compatible / OpenRouter. `build_provider()` returns `MockProvider` unless mode is live. |
+| Unified LLM gateway | Missing | `src/uap/ai_gateway.py` is a citizen/Guardian check, not a model gateway | Three call paths, no shared quota, trace, or mock policy. |
+| Ask memory | Fully implemented | `agent_session.py`, `agent_memory_fts.py`, `decision_memory.py`, `web/backend/app/tenants.py` | File-backed per tenant. Not used by Shop. |
+| Research, documents, coding | Partially implemented | `src/uap/agent_tools.py` | Web search/fetch, truncated file text, sandboxed code. |
+| Persistent Ask sessions | Fully implemented | `src/uap/agent_session.py` | JSON under `.uap/agent-sessions`. |
+| Scheduled agent jobs | Partially implemented | `src/uap/agent_jobs.py`, `web/backend/app/agent_jobs_ticker.py` | In-process thread. No job checkpoint of a running Ask. |
+| Agent task checkpoints and retry | Missing | No store under shop or `src/uap` for resumable agent tasks | Commerce sync retry is a separate, in-request loop. |
+| Multi-agent | Partially implemented | `NarnaAgent._delegate_subask`, `src/uap/orchestrator.py` | Nested Ask and CLI orchestrator. Not the Shop supervisor. |
+| Commerce agents | Partially implemented | `web/backend/app/shop/commerce/agents.py` | Named runners call local helpers and persist `CommerceAgentRun`. No LLM and no NARNA runtime. |
+| Command center | Partially implemented | `web/backend/app/shop/commerce/command.py` | Keyword intent map. Not the Ask runtime. |
+
+### Governance
+
+| Capability | Status | Evidence | Notes |
+| --- | --- | --- | --- |
+| ADQA API | Fully implemented | `src/uap/adqa.py`, `/v1/adqa/check` | Ask path scores a decision result, then stores memory. |
+| ADQA on Shop / commerce actions | Missing | No `adqa` import under `web/backend/app/shop` | Shop uses `guardrails.py`. Commerce uses `commerce/governance.py`. |
+| Decision Memory | Fully implemented in core | `src/uap/decision_memory.py` | Not written by Shop or commerce. |
+| VAP | Partially implemented | `src/uap/vap/pipeline.py` | Used from the SDK agent path. Cloud `main.py` stores proof bundles and does not run the pipeline on Shop actions. |
+| Commerce approvals | Partially implemented | `commerce/governance.py` | READ / PREPARE / APPROVAL REQUIRED / RESTRICTED. Refund creates an approval and does not execute. |
+| Audit | Duplicated | `src/uap/audit.py` and `CommerceAudit` | Two histories. |
+| Think → Verify → Decide → Learn across commerce | Missing | Commerce command result stores a local `verification` flag only | Not the core loop. |
+
+### Identity, tenancy, billing
+
+| Capability | Status | Evidence | Notes |
+| --- | --- | --- | --- |
+| Organization as API-key tenant | Fully implemented | `web/backend/app/models.py` `Organization` | No member or role table. |
+| Shop isolation | Fully implemented | `Shop.org_id`, `commerce/tenants.py` | Agency view lists shops for the org. |
+| Staff permissions | Missing | No shop membership model | |
+| Cloud billing | Partially implemented | `web/backend/app/billing.py` | USD plans. Default billing mode is mock. |
+| Shop billing | Partially implemented | `web/backend/app/shop/billing.py` | VietQR / SePay / Casso, prices in VND. |
+| One plan system | Duplicated | `Organization.plan` and `Shop.plan` | Same org row, two catalogs. |
+| Schema migrations | Needs refactoring | `web/backend/app/database.py` | `create_all` plus hand ALTER. No Alembic history. |
+| Durable queue / workers | Missing | Redis is used by `rate_limit.py` | Webhooks use FastAPI background tasks. |
+
+### Shop and social commerce
+
+| Capability | Status | Evidence | Notes |
+| --- | --- | --- | --- |
+| Shop conversation engine | Fully implemented | `shop/engine.py` | Mock by default for network and LLM. |
+| Product catalog source of truth | Partially implemented | `shop/knowledge.py` JSON | Not a product table. |
+| Orders | Fully implemented | `shop/orders.py`, integer amounts, `ShopOrder` | Currency default `VND`. |
+| CRM | Fully implemented | `shop/crm/` | Identity merge on phone or same-channel handle. Dashboard timezone `Asia/Ho_Chi_Minh`. |
+| Shipping GHN / GHTK | Partially implemented | `shop/shipping/` | Other carriers are stubs. |
+| Facebook, Instagram, Zalo OA, Threads | Fully implemented | `shop/channels/` | Threads has no DMs. Zalo is OA messages. |
+| Shopee / Lazada orders and products | Fully implemented | `shop/channels/shopee`, `lazada`, `marketplace/` | Shopee buyer chat is `not_possible`. Lazada IM stays flagged unless enabled. |
+| TikTok Shop | Fully implemented as a separate package | `shop/channels/tiktok_shop/` | Own tables and a different adapter protocol. |
+| TikTok organic | Mock or placeholder | pending connector `tiktok` | |
+| Meta Ads drafts | Partially implemented | `shop/services/facebook/ads.py` | Campaigns stay paused. No spend activation. |
+| Connector SDK and registry | Partially implemented | `commerce/sdk.py`, `registry.py`, `platforms.py` | Interface and honest 409 exist. Three upstream adapter families remain. |
+| Social `sync()` | Broken | `ChannelConnector.sync` in `commerce/platforms.py` | Returns `ok: true` when connected and states data arrives by webhook. It does not pull. |
+| Marketplace and TikTok `sync()` | Fully implemented | wrappers call existing sync functions | |
+| Pending platforms | Mock or placeholder, honest | `pending_connectors()` | Shopify, WooCommerce, Amazon, YouTube, Google Ads, and others raise unavailable. |
+| Catalog listings table | Broken relative to its helper | `catalog.snapshot_marketplace_listing` is defined and never called | Marketplace product sync writes knowledge via `merge_products_into_knowledge`. `reconcile_from_knowledge` copies catalog SKUs only. |
+| Content studio | Partially implemented | `commerce/content.py` | Template variants and approval. Not model-generated copy. |
+| Unified inbox | Partially implemented | `commerce/inbox.py` | Reads stored conversations. Intent uses Vietnamese keyword lists. |
+| Analytics | Partially implemented | `commerce/analytics.py` | Missing cost stays null. Timezone hardcoded to UTC+7. |
+| North-star workflow | Missing as one verified path | Ads, content, marketplace sync, orders, analytics, and report exist as separate screens | No end-to-end run on live partner data is recorded in this audit. |
+
+### Experience
+
+| Capability | Status | Evidence | Notes |
+| --- | --- | --- | --- |
+| Landing, Ask, Console | Fully implemented | `web/frontend/src/App.tsx` | Console and Ask copy are English. |
+| Nana Shop UI | Fully implemented | `web/frontend/src/pages/shop/ShopApp.tsx` | Vietnamese tabs. |
+| Social & Commerce UI | Fully implemented as a shell | `CommerceWorkspace.tsx` | Tabs `sc-*` inside Shop. |
+| Unified NARNA workspace | Missing | No shared Home / Business / Social / Commerce shell | |
+| i18n framework | Missing | Hardcoded Vietnamese and English by surface | |
+| Frontend tests | Missing | CI runs `npm run build` only | |
+
+## 3. Existing versus target
+
+| Target | Exists now | Gap |
+| --- | --- | --- |
+| One AI core | Ask runtime and Shop engine are separate | Shop never calls the core agent, router, or ADQA. |
+| Universal Integration Engine | Commerce registry wraps Shop adapters | Four connector stacks: agent gateways, social adapters, marketplace adapters, TikTok Shop. |
+| Canonical business data | `shop_orders` plus knowledge JSON | No org-scoped canonical record with raw payload, provenance, version, and sync status. |
+| Persistent agent workforce | File sessions, job ticker, commerce run rows | No checkpoint, retry, or shared supervisor. |
+| Governance on every consequential action | Core ADQA and local Shop approvals | Commerce approvals do not enter ADQA, Decision Memory, or VAP. |
+| Global core | UTC in the agent core; Shop logic assumes Vietnam | Currency, timezone, language, and carriers are hardcoded in business modules. |
+| Modular monolith with isolated workers | Modular packages inside one FastAPI app | No worker boundary for sync, agents, or media. |
+
+## 4. Known broken or incomplete paths found in P0
+
+- `ChannelConnector.sync` reports success without fetching social data.
+- `snapshot_marketplace_listing` is unused, so `shop_ci_listings` is not filled by marketplace or TikTok product sync.
+- `README.md` links `docs/PRICING-UNIFIED.md`, which is not in the repository.
+- Cloud CI job `test` fails on `main` and on this line of work: `tests/test_saas_dropin.py` expects free-plan ADQA soft cap `5000` and no hard cap, while `web/backend/app/billing.py` sets soft cap `50` and hard cap `100`. The same job also imports `pytest` from `tests/test_well_known_dev_key.py`, and the unittest job does not install pytest. This is outside the social-commerce change.
+
+## 5. Prioritized backlog
+
+Do not start with new agents or a repository rename. Each item must keep existing Shop and Ask behavior working.
+
+| Order | Item | Why this order | Risk |
+| --- | --- | --- | --- |
+| 1 | Canonical records and raw payload store | Agents and analytics cannot compare channels until orders, products, and listings share one record shape. | Medium. Additive tables first. Existing `shop_orders` stays readable. |
+| 2 | Wire marketplace and TikTok product sync into listings, and make social sync honest | The catalog UI must reflect the sync path that already runs. | Low if the helper is called from the existing sync, and catalog prices stay owner-owned. |
+| 3 | One connector contract over the three Shop adapter families | New platforms must not add a fourth interface. | Medium. Wrappers first; do not rewrite Shopee or TikTok clients in the same change. |
+| 4 | Shared governance adapter for commerce approvals | Publish, price, inventory, ads, and refunds should pass the core check before execution. | Medium. Start by recording the decision; keep the current approval refusal until the core path is tested. |
+| 5 | LLM gateway facade used by Ask and Shop | One mock policy, one trace, one quota. | Medium. Facade over existing providers. Do not change default mock behavior. |
+| 6 | Locale, currency, and timezone on the organization | Global readiness without breaking Vietnam shops. | Low if Vietnam remains the default for existing shops. |
+| 7 | Workspace shell: Home, Ask, Business, Social, Commerce, Agents, Integrations | Business users need one entry. | Medium. New routes can wrap existing pages. |
+| 8 | Persistent agent runtime with checkpoint and retry | Workforce execution. | High if it replaces Ask or Shop skills in one step. Add a task store beside them. |
+| 9 | North-star workflow on real connections | Product proof: ads insight, content draft, marketplace sync, orders, analytics, report. | High until partner credentials and live mode are available. Mock success does not count. |
+| 10 | Pending connectors, one at a time | Shopify and TikTok organic first among the pending list, after the contract in item 3. | Each connector needs official API access. A pending stub must stay unavailable until then. |
+
+## 6. Phase log
+
+### P0 — audit (this document set)
+
+Completed:
+
+- Repository audit of core, Shop, commerce, connectors, data, UI, tests, and CI.
+- Capability matrix.
+- Existing-versus-target map.
+- Prioritized backlog.
+
+Changed files: the eight `docs/NARNA-*.md` files listed at the top.
+
+Tests: none added. This phase changes documentation only.
+
+Known limitations: live partner APIs were not exercised in this audit. Shop tests default to `NANA_SHOP_MODE=mock`.
+
+Remaining blockers: partner credentials for pending platforms; Cloud CI `test` failure already present on `main`; no live proof of the north-star workflow.
+
+## 7. What P0 deliberately did not change
+
+No module was renamed or moved. No connector was marked live. No governance check was removed. No production data path was altered.
+
+## 8. Hybrid AI Company status from main
 
 Updated: 2026-12-20
 
-## Audit summary
+This section records the company slice that landed on `main` after the P0 audit. The audit sections above still describe the repository as it was inspected. Later code can move a row without rewriting that audit.
+
+### Audit summary
 
 Reusable: tenant workspaces, NarnaAgent, skills, departments, goals, tasks, workforce, approvals, cost ledger, Shop.
 
 Missing before this slice: company template, company instance, org chart UI, Hire/Build landing.
 
-## Shipped
+### Shipped
 
 - AI Company, social platform, and helper agents live in the same `/shop` app
 - `/companies` and `/company` redirect into that app
@@ -23,7 +202,7 @@ Missing before this slice: company template, company instance, org chart UI, Hir
 - objectives + delegate APIs
 - Existing Ask, Work, Studio, and Govern stay available. `/shop` is the unified NARNA app.
 
-## Not claimed
+### Not claimed
 
 - Open marketplace
 - Six fully working companies
