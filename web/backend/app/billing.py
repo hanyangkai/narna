@@ -157,6 +157,10 @@ def now_utc() -> datetime:
 
 
 def plan_usd_price(plan: str) -> float:
+    key = f"UAP_PLAN_{normalize_plan(plan).upper()}_USD"
+    override = (os.environ.get(key) or "").strip()
+    if override:
+        return float(override)
     return float(plan_def(plan).get("usd") or 0.0)
 
 
