@@ -40,6 +40,60 @@ def hosted_free_available() -> bool:
     return bool(gemini_api_key() or openrouter_free_key())
 
 
+def hosted_model_catalog() -> list[dict[str, str]]:
+    """Models the server can call without a user key. Empty when no hosted key is set."""
+    rows: list[dict[str, str]] = []
+    if gemini_api_key():
+        model = _env("NANA_SHOP_LLM_MODEL") or DEFAULT_GEMINI_MODEL
+        rows.append({
+            "id": f"hosted:gemini:{model}",
+            "provider": "gemini",
+            "model": model,
+            "label": f"Gemini · {model}",
+            "source": "hosted",
+        })
+    if openrouter_free_key():
+        model = _env("NANA_OPENROUTER_MODEL") or DEFAULT_OPENROUTER_FREE_MODEL
+        rows.append({
+            "id": f"hosted:openrouter:{model}",
+            "provider": "openrouter",
+            "model": model,
+            "label": f"OpenRouter · {model}",
+            "source": "hosted",
+        })
+    return rows
+
+
+def hosted_router_for(provider: str | None, model: str | None) -> Any | None:
+    """Return the hosted router for a configured provider and its configured model."""
+    wanted_provider = (provider or "").strip().lower()
+    wanted_model = (model or "").strip()
+    matches = []
+    for row in hosted_model_catalog():
+        if wanted_provider and row["provider"] != wanted_provider:
+            continue
+        if wanted_model and row["model"] != wanted_model:
+            continue
+        matches.append(row)
+    if len(matches) != 1:
+        return None
+    chosen = matches[0]
+    if chosen["provider"] == "gemini":
+        router = ModelRouter(
+            provider="gemini",
+            api_key=gemini_api_key(),
+            models={"cheap": chosen["model"], "reason": chosen["model"], "challenge": chosen["model"]},
+        )
+    else:
+        router = ModelRouter(
+            provider="openrouter",
+            api_key=openrouter_free_key(),
+            models={"cheap": chosen["model"], "reason": chosen["model"], "challenge": chosen["model"]},
+        )
+    router.hosted_free = True
+    return router
+
+
 def hosted_free_router() -> Any | None:
     """Return a Gemini and/or OpenRouter-free router, or None if no free key is configured."""
     routers: list[Any] = []

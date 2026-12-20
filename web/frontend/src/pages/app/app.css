@@ -1,0 +1,153 @@
+.narna-app {
+  --app-bg: #f6f4ef;
+  --app-surface: #ffffff;
+  --app-sidebar: #10262c;
+  --app-text: #142026;
+  --app-muted: #5c6b70;
+  --app-line: #e4ddd2;
+  --app-accent: #0f6f78;
+  --app-user: #e7f3f2;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: "Sora Variable", "Sora", system-ui, sans-serif;
+}
+.narna-app[data-theme="dark"] {
+  --app-bg: #0d1417;
+  --app-surface: #152024;
+  --app-sidebar: #0a1214;
+  --app-text: #edf3f4;
+  --app-muted: #9aadaf;
+  --app-line: #243338;
+  --app-accent: #3ec6c0;
+  --app-user: #1b3034;
+}
+.narna-app.is-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
+.narna-app.is-collapsed .app-wordmark,
+.narna-app.is-collapsed .app-search,
+.narna-app.is-collapsed .app-history,
+.narna-app.is-collapsed .app-links span,
+.narna-app.is-collapsed .app-new,
+.narna-app.is-collapsed .app-account span { display: none; }
+.app-sidebar {
+  background: var(--app-sidebar);
+  color: #f4f7f7;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 16px 12px;
+  gap: 12px;
+}
+.app-brand, .app-account, .app-top, .app-composer-actions, .app-composer-tools, .app-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.app-wordmark { color: inherit; text-decoration: none; font-weight: 700; letter-spacing: 0.04em; }
+.app-new, .app-composer button, .app-login button, .app-panel button, .app-top button, .app-account button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-accent);
+  color: white;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.app-composer button:disabled, .app-login button:disabled, .app-panel button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.app-search input, .app-composer textarea, .app-composer select, .app-login input, .app-setting select {
+  width: 100%;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--app-surface);
+  color: var(--app-text);
+}
+.app-history { overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.app-history-row { position: relative; display: grid; grid-template-columns: 1fr auto; }
+.app-history-row button:first-child {
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 8px;
+  border-radius: 10px;
+}
+.app-history-row.active button:first-child, .app-history-row button:first-child:hover { background: rgba(255,255,255,0.08); }
+.app-history-row span, .app-muted, .app-kicker { color: var(--app-muted); }
+.app-sidebar .app-muted { color: #b7c6c8; }
+.app-history-row strong, .app-history-row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.narna-app.is-collapsed .app-history-row { display: none; }
+.app-links { display: flex; flex-direction: column; gap: 6px; }
+.app-links a { color: #e7f1f2; text-decoration: none; padding: 4px 8px; }
+.app-account { justify-content: space-between; font-size: 12px; }
+.app-main { min-width: 0; display: flex; flex-direction: column; min-height: 100dvh; }
+.app-top { justify-content: space-between; padding: 16px 20px 8px; }
+.app-top h1, .app-welcome h2, .app-panel h2, .app-login h1 { margin: 0; font-size: 1.4rem; }
+.app-chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.app-log { flex: 1; overflow: auto; padding: 12px 20px 8px; }
+.app-welcome { max-width: 720px; margin: 8vh auto 0; text-align: center; }
+.app-starters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+.app-starters button, .app-msg-actions button, .app-icon {
+  background: var(--app-surface);
+  color: var(--app-text);
+  border: 1px solid var(--app-line);
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.app-msg { max-width: 760px; margin: 0 auto 14px; padding: 12px 14px; border-radius: 16px; background: var(--app-surface); }
+.app-msg.user { background: var(--app-user); }
+.app-composer { padding: 12px 20px 20px; display: grid; gap: 8px; }
+.app-composer-tools { flex-wrap: wrap; }
+.app-composer-tools select { width: auto; min-width: 160px; }
+.app-files { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; list-style: none; }
+.app-error { margin: 0 20px; padding: 10px 12px; border-radius: 12px; background: #fde8e8; color: #8a1c1c; display: flex; justify-content: space-between; gap: 8px; }
+.app-panel { padding: 8px 20px 24px; }
+.app-cards { list-style: none; padding: 0; display: grid; gap: 10px; }
+.app-cards li, .app-cards a, .app-cards button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: var(--app-surface);
+  color: inherit;
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  padding: 12px;
+  text-decoration: none;
+}
+.app-context {
+  width: 280px;
+  border-left: 1px solid var(--app-line);
+  background: var(--app-surface);
+  padding: 16px;
+}
+.narna-app:has(.app-context) { grid-template-columns: 272px minmax(0, 1fr) 280px; }
+.narna-app.is-collapsed:has(.app-context) { grid-template-columns: 76px minmax(0, 1fr) 280px; }
+.app-login { display: grid; place-items: center; grid-template-columns: 1fr; }
+.app-login-card { width: min(420px, calc(100% - 32px)); background: var(--app-surface); padding: 24px; border-radius: 20px; display: grid; gap: 10px; }
+.app-menu { position: absolute; right: 0; top: 36px; background: var(--app-surface); color: var(--app-text); border: 1px solid var(--app-line); border-radius: 10px; display: grid; z-index: 2; }
+.app-agent-card pre { white-space: pre-wrap; max-height: 160px; overflow: auto; font-size: 12px; }
+.narna-app.is-collapsed .app-links a { overflow: hidden; white-space: nowrap; }
+.app-attach input { display: none; }
+.app-drawer-btn { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 900px) {
+  .narna-app, .narna-app.is-collapsed, .narna-app:has(.app-context), .narna-app.is-collapsed:has(.app-context) {
+    grid-template-columns: 1fr;
+  }
+  .app-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(86vw, 300px);
+    transform: translateX(-105%);
+    z-index: 5;
+  }
+  .narna-app.drawer-open .app-sidebar { transform: none; }
+  .app-drawer-btn { display: inline-flex; }
+  .app-context { position: fixed; inset: auto 0 0 0; width: auto; max-height: 46dvh; overflow: auto; z-index: 4; }
+  .app-composer-tools select { min-width: 0; flex: 1; }
+}

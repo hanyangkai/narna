@@ -540,11 +540,12 @@ export async function askNarna(
   if (opts?.skillId) payload.skillId = opts.skillId;
   if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
   if (opts?.thinking) payload.thinking = true;
+  if (opts?.llmProvider) payload.llmProvider = opts.llmProvider;
+  if (opts?.llmModel) payload.llmModel = opts.llmModel;
+  if (opts?.llmBaseUrl) payload.llmBaseUrl = opts.llmBaseUrl;
   if (opts?.llmApiKey) {
     payload.llmApiKey = opts.llmApiKey;
-    payload.llmProvider = opts.llmProvider || "openrouter";
-    if (opts.llmBaseUrl) payload.llmBaseUrl = opts.llmBaseUrl;
-    if (opts.llmModel) payload.llmModel = opts.llmModel;
+    if (!payload.llmProvider) payload.llmProvider = "openrouter";
   }
 
   if (opts?.stream !== false && typeof EventSource === "undefined") {
@@ -717,6 +718,42 @@ export async function getAgentSession(
   if (!res.ok) throw new Error(await res.text());
   const data = await res.json();
   return data.session;
+}
+
+export async function createAgentSession(
+  apiKey: string,
+  body?: { title?: string; channel?: string }
+): Promise<AgentSessionDetail> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.session;
+}
+
+export async function appendAgentSessionMessage(
+  sessionId: string,
+  body: { role: "user" | "assistant"; content: string; meta?: Record<string, unknown> },
+  apiKey: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function fetchAgentSkillMarkdown(skillId: string, apiKey: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}/markdown`, {
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return String(data.markdown || "");
 }
 
 export async function renameAgentSession(
@@ -904,6 +941,28 @@ export type AgentModelsConfig = {
   modelChallenge?: string | null;
   plan: string;
 };
+
+export type AgentModelChoice = {
+  id: string;
+  provider: string;
+  model: string;
+  label: string;
+  source: "hosted" | "byok";
+  live: boolean;
+};
+
+export type AgentModelCatalog = {
+  ok: boolean;
+  models: AgentModelChoice[];
+  liveAvailable: boolean;
+  mockFallback: boolean;
+};
+
+export async function fetchAgentModelCatalog(apiKey: string): Promise<AgentModelCatalog> {
+  const res = await fetch(`${API_BASE}/v1/agent/models/catalog`, { headers: authHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
 
 export async function fetchAgentModels(apiKey: string): Promise<AgentModelsConfig> {
   const res = await fetch(`${API_BASE}/v1/agent/models`, { headers: authHeaders(apiKey) });
@@ -1446,8 +1505,20 @@ export async function runWorkforce(objective: string, apiKey?: string): Promise<
   return data.run;
 }
 
-export async function fetchWorkforce(runId: string, apiKey?: string): Promise<{ runId: string; status: string; reportArtifactId?: string; progress?: Array<{ text: string }> }> {
-  const data = await osJson<{ run: { runId: string; status: string; reportArtifactId?: string; progress?: Array<{ text: string }> } }>(
+export async function fetchWorkforce(runId: string, apiKey?: string): Promise<{
+  runId: string;
+  status: string;
+  reportArtifactId?: string;
+  progress?: Array<{ text: string }>;
+  outputs?: Array<{ role?: string; title?: string; answer?: string }>;
+}> {
+  const data = await osJson<{ run: {
+    runId: string;
+    status: string;
+    reportArtifactId?: string;
+    progress?: Array<{ text: string }>;
+    outputs?: Array<{ role?: string; title?: string; answer?: string }>;
+  } }>(
     `/v1/agent/workforce/${encodeURIComponent(runId)}`,
     apiKey
   );
