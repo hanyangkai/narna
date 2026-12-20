@@ -149,6 +149,7 @@ class ModelRouter:
             return (
                 os.environ.get("NANA_GEMINI_API_KEY")
                 or os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("GOOGLE_API_KEY")
                 or os.environ.get("UAP_GEMINI_API_KEY")
                 or ""
             )
@@ -490,6 +491,7 @@ class ModelRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
+            return
         yield from self._openai_compat_stream(
             messages=messages,
             task=task,

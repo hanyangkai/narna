@@ -1212,8 +1212,34 @@ export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId
   return data.artifacts || [];
 }
 
-export async function saveArtifact(body: { title: string; text: string; kind?: string }, apiKey?: string): Promise<void> {
-  await osJson("/v1/agent/artifacts", apiKey, { method: "POST", body: JSON.stringify(body) });
+export async function saveArtifact(
+  body: { title: string; text: string; kind?: string },
+  apiKey?: string
+): Promise<{ artifactId: string; title: string; text: string; kind?: string }> {
+  const data = await osJson<{ artifact: { artifactId: string; title: string; text: string; kind?: string } }>(
+    "/v1/agent/artifacts",
+    apiKey,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return data.artifact;
+}
+
+export async function exportArtifactFile(
+  artifactId: string,
+  format: string,
+  apiKey?: string
+): Promise<{ blob: Blob; filename: string }> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const res = await fetch(
+    `${API_BASE}/v1/agent/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}`,
+    { headers }
+  );
+  if (!res.ok) throw new Error(await res.text());
+  const disposition = res.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || `artifact.${format}`;
+  return { blob: await res.blob(), filename };
 }
 
 export async function fetchMarketplace(apiKey?: string): Promise<Array<{ id: string; name: string; ready: boolean; status: string }>> {

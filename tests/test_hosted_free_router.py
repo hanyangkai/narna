@@ -13,6 +13,7 @@ from uap.model_router import FallbackRouter, ModelRouter, RouterResult
 _CLEAR = {
     "NANA_GEMINI_API_KEY": "",
     "GEMINI_API_KEY": "",
+    "GOOGLE_API_KEY": "",
     "UAP_GEMINI_API_KEY": "",
     "NANA_OPENROUTER_API_KEY": "",
     "NANA_SHOP_LLM_MODEL": "",
@@ -44,6 +45,15 @@ class HostedFreeRouterTests(unittest.TestCase):
             self.assertTrue(router.hosted_free)
             self.assertEqual(router.api_key, "free-gemini")
             self.assertEqual(router.pick_model("cheap"), "gemini-3.5-flash-lite")
+
+    def test_google_api_key_alias_builds_hosted_router(self):
+        env = {**_CLEAR, "GOOGLE_API_KEY": "google-gemini"}
+        with patch.dict(os.environ, env, clear=False):
+            router = hosted_free_router()
+            self.assertIsNotNone(router)
+            assert router is not None
+            self.assertEqual(router.provider, "gemini")
+            self.assertEqual(router.api_key, "google-gemini")
 
     def test_openrouter_company_key_is_not_used(self):
         env = {**_CLEAR, "OPENROUTER_API_KEY": "paid-company", "UAP_OPENROUTER_API_KEY": "paid-uap"}
