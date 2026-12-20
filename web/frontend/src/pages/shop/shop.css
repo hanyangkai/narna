@@ -28,6 +28,11 @@
 .shop-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
 .shop-card-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .shop-muted { color: var(--shop-muted); font-size: 13px; }
+.shop-flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 8px 0; }
+.shop-flow-step { display: flex; flex-direction: column; gap: 6px; min-width: 160px; padding: 10px; border: 1px solid var(--shop-line); border-radius: 12px; background: var(--shop-bg); }
+.shop-flow-arrow { align-self: center; color: var(--shop-brand); font-weight: 700; }
+.shop-notify { position: relative; }
+.shop-notify-panel { position: absolute; right: 0; top: calc(100% + 6px); width: min(320px, 80vw); background: #fff; border: 1px solid var(--shop-line); border-radius: 12px; padding: 10px; z-index: 30; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
 .shop-pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0; }
 .shop-link { background: none; border: 0; color: var(--shop-accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
 .shop-err-text { color: #b91c1c; font-size: 13px; }

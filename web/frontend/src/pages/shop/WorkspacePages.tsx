@@ -8,8 +8,12 @@ type Goto = (tab: string) => void;
 export function TasksPage({ shop }: { shop: ShopSummary }) {
   const tasks = useAsync(() => api<{ tasks: TaskRow[] }>(`/shops/${shop.id}/tasks`), [shop.id]);
   const members = useAsync(() => api<{ members: MemberRow[] }>(`/shops/${shop.id}/members`), [shop.id]);
+  const agents = useAsync(() => api<{ agents: { id: number; name: string }[] }>(`/shops/${shop.id}/agents`), [shop.id]);
+  const projects = useAsync(() => api<{ projects: { id: number; name: string }[] }>(`/shops/${shop.id}/projects`), [shop.id]);
   const [title, setTitle] = useState("");
   const [assignee, setAssignee] = useState("");
+  const [agentId, setAgentId] = useState("");
+  const [projectId, setProjectId] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const create = async () => {
@@ -17,7 +21,12 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
     try {
       await api(`/shops/${shop.id}/tasks`, {
         method: "POST",
-        json: { title, assignee_id: assignee ? Number(assignee) : null },
+        json: {
+          title,
+          assignee_id: assignee ? Number(assignee) : null,
+          assignee_agent_id: agentId ? Number(agentId) : null,
+          project_id: projectId ? Number(projectId) : null,
+        },
       });
       setTitle("");
       tasks.reload();
@@ -48,6 +57,18 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
               <option key={m.id} value={m.id}>{m.name}</option>
             ))}
           </select>
+          <select aria-label="Agent phụ trách" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+            <option value="">Không giao agent</option>
+            {agents.data?.agents.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+          <select aria-label="Dự án" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+            <option value="">Không thuộc dự án</option>
+            {projects.data?.projects.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
           <button type="button" className="btn btn-primary" disabled={!title.trim()} onClick={create}>Thêm việc</button>
         </div>
       </Card>
@@ -59,7 +80,7 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
             <li key={task.id}>
               <span>
                 <strong>{task.title}</strong>
-                <div className="shop-muted">{task.assignee_name || "Chưa giao"}{task.due_at ? ` · ${fmtTime(task.due_at)}` : ""}</div>
+                <div className="shop-muted">{task.assignee_name || "Chưa giao"}{task.assignee_agent_id ? " · đã giao agent" : ""}{task.due_at ? ` · ${fmtTime(task.due_at)}` : ""}</div>
                 {task.detail && <div className="shop-muted">{task.detail}</div>}
               </span>
               <span className="shop-post-actions">
@@ -67,6 +88,17 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
                 <button type="button" className="btn btn-secondary" onClick={() => setStatus(task.id, task.status === "done" ? "open" : "done")}>
                   {task.status === "done" ? "Mở lại" : "Xong"}
                 </button>
+                {task.assignee_agent_id ? (
+                  <button type="button" className="btn btn-secondary" onClick={async () => {
+                    setError(null);
+                    try {
+                      await api(`/shops/${shop.id}/tasks/${task.id}/run-agent`, { method: "POST" });
+                      tasks.reload();
+                    } catch (e) {
+                      setError(errMsg(e));
+                    }
+                  }}>Chạy agent</button>
+                ) : null}
               </span>
             </li>
           ))}
@@ -462,12 +494,30 @@ export function AutomationRules({ shop }: { shop: ShopSummary }) {
   const data = useAsync(() => api<AutomationPayload>(`/shops/${shop.id}/automations`), [shop.id]);
   const [name, setName] = useState("");
   const [trigger, setTrigger] = useState("new_order");
+  const [action, setAction] = useState("create_task");
+  const [condition, setCondition] = useState("always");
+  const [conditionValue, setConditionValue] = useState("");
+  const [every, setEvery] = useState("day");
+  const [hour, setHour] = useState("8");
   const [error, setError] = useState<string | null>(null);
 
   const create = async () => {
     setError(null);
     try {
-      await api(`/shops/${shop.id}/automations`, { method: "POST", json: { name, trigger, action: "create_task" } });
+      await api(`/shops/${shop.id}/automations`, {
+        method: "POST",
+        json: {
+          name,
+          trigger,
+          action,
+          config: {
+            condition,
+            condition_value: conditionValue ? Number(conditionValue) : 0,
+            every,
+            hour: Number(hour) || 8,
+          },
+        },
+      });
       setName("");
       data.reload();
     } catch (e) {
@@ -482,20 +532,60 @@ export function AutomationRules({ shop }: { shop: ShopSummary }) {
 
   return (
     <div className="shop-stack">
-      <Card title="Luật tạo việc">
-        <p className="shop-muted">Khi sự kiện xảy ra, Nana tạo một việc nội bộ. Mỗi sự kiện chỉ tạo việc một lần.</p>
+      <Card title="Luồng tự động">
+        <p className="shop-muted">Mỗi luồng đi từ sự kiện, qua điều kiện, rồi tới hành động. Mỗi sự kiện chỉ chạy một lần.</p>
         {error && <Notice kind="error">{error}</Notice>}
+        <div className="shop-flow" aria-label="Các bước luồng">
+          <label className="shop-flow-step">
+            <span>1. Sự kiện</span>
+            <select aria-label="Sự kiện" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
+              {data.data?.triggers.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          </label>
+          <span className="shop-flow-arrow" aria-hidden>→</span>
+          <label className="shop-flow-step">
+            <span>2. Điều kiện</span>
+            <select aria-label="Điều kiện" value={condition} onChange={(e) => setCondition(e.target.value)}>
+              {(data.data?.conditions ?? [{ key: "always", label: "Luôn chạy" }]).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+            {condition !== "always" && (
+              <input aria-label="Ngưỡng điều kiện" inputMode="numeric" value={conditionValue} onChange={(e) => setConditionValue(e.target.value)} placeholder="Ngưỡng" />
+            )}
+          </label>
+          <span className="shop-flow-arrow" aria-hidden>→</span>
+          <label className="shop-flow-step">
+            <span>3. Hành động</span>
+            <select aria-label="Hành động" value={action} onChange={(e) => setAction(e.target.value)}>
+              {(data.data?.actions ?? [{ key: "create_task", label: "Tạo việc nội bộ" }]).map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+            </select>
+          </label>
+        </div>
+        {trigger === "schedule" && (
+          <div className="shop-form-row">
+            <select aria-label="Chu kỳ" value={every} onChange={(e) => setEvery(e.target.value)}>
+              <option value="day">Mỗi ngày</option>
+              <option value="hour">Mỗi giờ</option>
+            </select>
+            <input aria-label="Giờ chạy" inputMode="numeric" value={hour} onChange={(e) => setHour(e.target.value)} />
+          </div>
+        )}
         <div className="shop-form-row">
-          <input aria-label="Tên luật" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên luật" />
-          <select aria-label="Điều kiện" value={trigger} onChange={(e) => setTrigger(e.target.value)}>
-            {data.data?.triggers.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-          </select>
-          <button type="button" className="btn btn-primary" disabled={!name.trim()} onClick={create}>Thêm luật</button>
+          <input aria-label="Tên luật" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên luồng" />
+          <button type="button" className="btn btn-primary" disabled={!name.trim()} onClick={create}>Thêm luồng</button>
         </div>
         <ul className="shop-list">
           {data.data?.automations.map((rule) => (
             <li key={rule.id}>
-              <span><strong>{rule.name}</strong><div className="shop-muted">{rule.trigger_label} → {rule.action_label}</div></span>
+              <span>
+                <strong>{rule.name}</strong>
+                <div className="shop-flow shop-flow-saved">
+                  <span className="shop-flow-step">{rule.trigger_label}</span>
+                  <span className="shop-flow-arrow" aria-hidden>→</span>
+                  <span className="shop-flow-step">{rule.config?.condition && rule.config.condition !== "always" ? `${rule.config.condition} ${rule.config.condition_value ?? ""}` : "Luôn chạy"}</span>
+                  <span className="shop-flow-arrow" aria-hidden>→</span>
+                  <span className="shop-flow-step">{rule.action_label}</span>
+                </div>
+              </span>
               <button type="button" className="btn btn-secondary" onClick={() => toggle(rule.id, rule.enabled)}>{rule.enabled ? "Tắt" : "Bật"}</button>
             </li>
           ))}
@@ -618,7 +708,7 @@ function digits(value: string): number | null {
   return d ? Number(d) : null;
 }
 
-type TaskRow = { id: number; title: string; detail: string; status: string; due_at: string | null; assignee_name: string };
+type TaskRow = { id: number; title: string; detail: string; status: string; due_at: string | null; assignee_name: string; assignee_agent_id: number | null };
 type MemberRow = { id: number; name: string; email: string; role: string; status: string };
 type MembersPayload = { members: MemberRow[]; permissions: Record<string, string[]>; login_note: string };
 type PostRow = { id: number; message: string; status: string; scheduled_at: string | null };
@@ -638,7 +728,9 @@ type HealthRow = { key: string; title: string; status: string };
 type Health = { channels: HealthRow[]; marketplaces: HealthRow[]; tiktok: HealthRow[]; shipping: HealthRow[]; addons: HealthRow[] };
 type AutomationPayload = {
   triggers: { key: string; label: string }[];
-  automations: { id: number; name: string; trigger_label: string; action_label: string; enabled: boolean }[];
+  actions?: { key: string; label: string }[];
+  conditions?: { key: string; label: string }[];
+  automations: { id: number; name: string; trigger_label: string; action_label: string; enabled: boolean; config?: { condition?: string; condition_value?: number } }[];
   runs: { id: number; trigger: string; detail: string; created_at: string }[];
 };
 type ActivityItem = { id: string; title: string; detail: string; at: string | null; tab: string };

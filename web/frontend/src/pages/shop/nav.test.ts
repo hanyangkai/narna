@@ -77,6 +77,11 @@ describe("shop application navigation", () => {
     expect(moduleFor("runs")).toBe("workforce");
     expect(moduleFor("health")).toBe("integrations");
     expect(moduleFor("members")).toBe("settings");
+    expect(moduleFor("projects")).toBe("business");
+    expect(moduleFor("inventory")).toBe("commerce");
+    expect(moduleFor("finance")).toBe("analytics");
+    expect(moduleFor("memory")).toBe("knowledge");
+    expect(moduleFor("security")).toBe("settings");
   });
 
   it("splits the old content tab into dedicated social pages", () => {

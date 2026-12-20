@@ -31,12 +31,21 @@ TRIGGERS = {
     "reminder_due": "Nhắc việc đến hạn",
     "low_stock": "Tồn kho thấp",
     "post_failed": "Bài đăng lỗi",
+    "schedule": "Theo lịch",
 }
-ACTIONS = {"create_task": "Tạo việc nội bộ"}
+ACTIONS = {
+    "create_task": "Tạo việc nội bộ",
+    "create_notification": "Gửi thông báo",
+}
+CONDITIONS = {
+    "always": "Luôn chạy",
+    "min_total": "Đơn từ số tiền",
+    "max_stock": "Tồn kho tối đa",
+}
 PERMISSIONS = {
     "owner": ["Toàn quyền workspace, thành viên, gói và thanh toán"],
     "manager": ["Vận hành, nội dung, thương mại, đội ngũ AI, tự động hóa, phân tích"],
-    "staff": ["Hộp thư, đơn hàng, việc được giao, khách hàng"],
+    "staff": ["Hộp thư, đơn hàng, việc nội bộ, khách hàng, tồn kho và giao hàng"],
 }
 
 
@@ -78,6 +87,8 @@ def member_dict(row: ShopMember) -> dict[str, Any]:
         "role": row.role,
         "status": row.status,
         "note": row.note,
+        "has_password": bool(row.password_hash),
+        "access_key_prefix": row.access_key_prefix or "",
         "created_at": _iso(row.created_at),
     }
 
@@ -94,6 +105,8 @@ def task_dict(row: ShopTask, members: dict[int, ShopMember] | None = None) -> di
         "due_at": _iso(row.due_at),
         "assignee_id": row.assignee_id,
         "assignee_name": assignee or "",
+        "project_id": row.project_id,
+        "assignee_agent_id": row.assignee_agent_id,
         "source": row.source,
         "created_at": _iso(row.created_at),
         "done_at": _iso(row.done_at),
@@ -317,9 +330,20 @@ def _already(db: Session, automation_id: int, key: str) -> bool:
 def _run_action(db: Session, shop: Shop, rule: ShopAutomation, trigger: str, key: str, title: str, detail: str) -> None:
     if _already(db, rule.id, key):
         return
-    task = ShopTask(shop_id=shop.id, title=title[:255], detail=detail, status="open", source=f"automation:{rule.id}")
-    db.add(task)
-    db.flush()
+    if rule.action == "create_notification":
+        from .models import ShopNotification
+
+        note = ShopNotification(
+            shop_id=shop.id, kind=trigger, title=title[:255], body=detail[:2000], tab="automations",
+        )
+        db.add(note)
+        db.flush()
+        detail_ref = f"notification:{note.id}"
+    else:
+        task = ShopTask(shop_id=shop.id, title=title[:255], detail=detail, status="open", source=f"automation:{rule.id}")
+        db.add(task)
+        db.flush()
+        detail_ref = f"task:{task.id}"
     db.add(ShopAutomationRun(
         shop_id=shop.id,
         automation_id=rule.id,
@@ -327,9 +351,30 @@ def _run_action(db: Session, shop: Shop, rule: ShopAutomation, trigger: str, key
         action=rule.action,
         dedupe_key=key,
         status="ok",
-        detail=f"task:{task.id}",
+        detail=detail_ref,
     ))
     db.commit()
+
+
+def _condition_ok(rule: ShopAutomation, payload: dict[str, Any]) -> bool:
+    config = _config(rule)
+    condition = str(config.get("condition") or "always")
+    if condition in ("", "always"):
+        return True
+    try:
+        value = int(config.get("condition_value") or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if condition == "min_total":
+        try:
+            total = int(payload.get("total_amount") or 0)
+        except (TypeError, ValueError):
+            total = 0
+        return total >= value
+    if condition == "max_stock":
+        stock = payload.get("stock")
+        return isinstance(stock, int) and stock <= value
+    return True
 
 
 def apply_event(db: Session, shop: Shop, event: str, payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -343,6 +388,8 @@ def apply_event(db: Session, shop: Shop, event: str, payload: dict[str, Any]) ->
     )
     fired = 0
     for rule in rules:
+        if not _condition_ok(rule, payload):
+            continue
         if trigger == "new_order":
             order_id = payload.get("order_id")
             key = f"order:{order_id}"
@@ -387,12 +434,37 @@ def evaluate_due(db: Session, shop: Shop) -> int:
             if not isinstance(stock, int) or stock > threshold_n:
                 continue
             name = product.get("name") or "Sản phẩm"
+            if not _condition_ok(rule, {"stock": stock}):
+                continue
             _run_action(
                 db, shop, rule, "low_stock", f"stock:{name}:{stock}",
                 _config(rule).get("task_title") or f"Bổ sung {name}",
                 f"Tồn {stock}",
             )
             fired += 1
+
+    from zoneinfo import ZoneInfo
+
+    local = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+    for rule in by_trigger.get("schedule", []):
+        config = _config(rule)
+        every = str(config.get("every") or "day")
+        try:
+            hour = int(config.get("hour") if config.get("hour") is not None else 8)
+        except (TypeError, ValueError):
+            hour = 8
+        if every == "hour":
+            key = local.strftime("schedule:%Y-%m-%dT%H")
+        else:
+            if local.hour < hour:
+                continue
+            key = local.strftime("schedule:%Y-%m-%d")
+        _run_action(
+            db, shop, rule, "schedule", key,
+            config.get("task_title") or rule.name or "Việc theo lịch",
+            f"Lịch {every}",
+        )
+        fired += 1
 
     for post in db.query(ShopPost).filter(ShopPost.shop_id == shop.id, ShopPost.status == "failed").all():
         for rule in by_trigger.get("post_failed", []):

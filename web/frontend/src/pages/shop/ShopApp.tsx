@@ -33,13 +33,26 @@ import {
   TeamPage,
   WorkspaceSettingsPage,
 } from "./WorkspacePages";
+import {
+  ApprovalsPage,
+  CustomAgentsPanel,
+  DocumentsPage,
+  FinancePage,
+  FulfillmentPage,
+  InventoryPage,
+  MemoryPage,
+  NotificationBell,
+  ProjectsPage,
+  SecurityPage,
+  StoresPage,
+} from "./RemainingPages";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
-import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
+import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { contentSection, MODULES, moduleFor, pageMeta, resolvePage, type PageId } from "./nav";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
-type LoginMode = "signup" | "login" | "magic" | "key";
+type LoginMode = "signup" | "login" | "magic" | "key" | "member";
 
 function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void; error?: string | null }) {
   const [mode, setMode] = useState<LoginMode>("signup");
@@ -96,6 +109,27 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       } else {
         setErr(msg);
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onMemberLogin = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`${API_BASE}/v1/shop/member-login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không đăng nhập được");
+      localStorage.setItem(KEY_STORAGE, body.apiKey);
+      if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
+      onKey(body.apiKey);
+    } catch (e) {
+      setErr(errMsg(e));
     } finally {
       setBusy(false);
     }
@@ -193,6 +227,28 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>Gửi link đăng nhập qua email</button>
               {" · "}
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập</button>
+              {" · "}
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("member")}>Thành viên</button>
+            </p>
+          </form>
+        )}
+
+        {mode === "member" && (
+          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && passwordOk && !busy) onMemberLogin(); }}>
+            <p className="shop-muted">Thành viên đăng nhập bằng email và mật khẩu chủ shop đã cấp.</p>
+            <label className="shop-field">
+              <span className="shop-field-label">Email</span>
+              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <label className="shop-field">
+              <span className="shop-field-label">Mật khẩu</span>
+              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail || !passwordOk}>
+              {busy ? "Đang đăng nhập…" : "Đăng nhập thành viên"}
+            </button>
+            <p className="shop-muted shop-auth-foot">
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập chủ shop</button>
             </p>
           </form>
         )}
@@ -343,6 +399,7 @@ export default function ShopApp() {
   const list = shops.data?.shops ?? [];
   const current = list.find((s) => s.id === shopId) ?? list[0] ?? null;
   const overview = useAsync(() => (current ? api<Overview>(`/shops/${current.id}`) : Promise.resolve(null)), [current?.id]);
+  const session = useAsync(() => (current ? api<{ role: string }>(`/shops/${current.id}/session`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
   const goto = (t: string) => {
@@ -390,6 +447,15 @@ export default function ShopApp() {
   const meta = pageMeta(page);
   const section = contentSection(page);
   const activeModule = moduleFor(page);
+  const role = session.data?.role;
+  const visibleModules = MODULES.map((mod) => ({
+    ...mod,
+    pages: mod.pages.filter((item) => {
+      if (role === "staff") return ["overview", "tasks", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
+      if (role === "manager") return item.id !== "billing" && item.id !== "security";
+      return true;
+    }),
+  })).filter((mod) => mod.pages.length > 0);
   return (
     <div className="shop-app shop-shell">
       <header className="shop-topbar">
@@ -419,9 +485,12 @@ export default function ShopApp() {
               </option>
             ))}
           </select>
-          <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
-            + Shop
-          </button>
+          {session.data?.role === "owner" ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
+              + Shop
+            </button>
+          ) : null}
+          {current && <NotificationBell shop={current} goto={goto} />}
           <button type="button" className="btn btn-secondary" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((v) => !v)}>
             Trợ lý
           </button>
@@ -439,7 +508,7 @@ export default function ShopApp() {
       </header>
 
       <div className="shop-modbar" role="tablist" aria-label="Phân hệ">
-        {MODULES.map((mod) => (
+        {visibleModules.map((mod) => (
           <button
             key={mod.id}
             type="button"
@@ -454,8 +523,8 @@ export default function ShopApp() {
       </div>
 
       <div className="shop-body">
-        <nav className={`shop-nav ${MODULES.find((m) => m.id === activeModule)?.pages.length === 1 ? "shop-nav-single" : ""}`} aria-label="Điều hướng">
-          {MODULES.map((mod) => (
+        <nav className={`shop-nav ${visibleModules.find((m) => m.id === activeModule)?.pages.length === 1 ? "shop-nav-single" : ""}`} aria-label="Điều hướng">
+          {visibleModules.map((mod) => (
             <div key={mod.id} className={`shop-nav-group ${activeModule === mod.id ? "shop-nav-group-active" : ""}`}>
               <div className="shop-nav-label">{mod.label}</div>
               {mod.pages.map((item) => (
@@ -547,6 +616,8 @@ function ShopPage({
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
   if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
   if (page === "tasks") return <TasksPage shop={shop} />;
+  if (page === "projects") return <ProjectsPage shop={shop} />;
+  if (page === "documents") return <DocumentsPage shop={shop} />;
   if (page === "team" || page === "members") return <TeamPage shop={shop} />;
   if (page === "accounts") return <AccountsPage shop={shop} goto={goto} />;
   if (page === "calendar") return <CalendarPage shop={shop} goto={goto} />;
@@ -554,22 +625,29 @@ function ShopPage({
   if (page === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} />;
   if (page === "sales") return <SalesPage shop={shop} />;
   if (page === "marketing") return <MarketingPage shop={shop} />;
+  if (page === "finance") return <FinancePage shop={shop} />;
   if (page === "customers") return <CustomersTab shop={shop} />;
   if (page === "channels") return <ChannelsTab shop={shop} goto={goto} />;
   if (page === "health") return <HealthPage shop={shop} goto={goto} />;
   if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} />;
+  if (page === "stores") return <StoresPage currentId={shop.id} onSelect={(id) => { localStorage.setItem(SHOP_STORAGE, String(id)); window.location.assign(`/shop?tab=overview`); }} goto={goto} />;
   if (page === "orders") return <OrdersTab shop={shop} />;
   if (page === "products") return <ProductsEditor shop={shop} />;
+  if (page === "inventory") return <InventoryPage shop={shop} />;
   if (page === "shipping") return <ShippingTab shop={shop} />;
+  if (page === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
   if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} />;
-  if (page === "agents") return <AgentsPage shop={shop} goto={goto} />;
+  if (page === "agents") return <><AgentsPage shop={shop} goto={goto} /><CustomAgentsPanel shop={shop} /></>;
   if (page === "runs") return <RunsPage shop={shop} />;
   if (page === "automations") return <><AutomationsPage shop={shop} goto={goto} /><AutomationRules shop={shop} /></>;
   if (page === "knowledge") return <KnowledgeTab shop={shop} />;
   if (page === "faq") return <FaqPage shop={shop} />;
   if (page === "policies") return <PoliciesPage shop={shop} />;
+  if (page === "memory") return <MemoryPage shop={shop} />;
   if (page === "addons") return <AddonsTab shop={shop} />;
   if (page === "workspace") return <WorkspaceSettingsPage shop={shop} overview={overview} reloadOverview={reloadOverview} />;
   if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "approvals") return <ApprovalsPage shop={shop} />;
+  if (page === "security") return <SecurityPage shop={shop} />;
   return <OverviewTab overview={overview} goto={goto} />;
 }
