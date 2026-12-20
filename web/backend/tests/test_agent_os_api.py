@@ -27,6 +27,13 @@ def test_tasks_knowledge_and_tenant_isolation(client):
     assert visible.json()["count"] >= 1
     other = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=b)
     assert other.json()["count"] == 0
+    doc_id = doc.json()["document"]["docId"]
+    blocked = client.delete(f"/v1/agent/knowledge/documents/{doc_id}", headers=b)
+    assert blocked.status_code == 404
+    removed = client.delete(f"/v1/agent/knowledge/documents/{doc_id}", headers=a)
+    assert removed.status_code == 200, removed.text
+    gone = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=a)
+    assert gone.json()["count"] == 0
 
     graph = client.post(
         "/v1/knowledge/entities",

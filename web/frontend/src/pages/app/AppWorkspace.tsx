@@ -8,7 +8,6 @@ import {
   createCompanyObjective,
   delegateCompanyObjective,
   deleteAgentSession,
-  deployCompany,
   fetchAccountMe,
   fetchAgentModelCatalog,
   fetchAgentSkillMarkdown,
@@ -20,13 +19,10 @@ import {
   listArtifacts,
   listCompanies,
   listCompanyTemplates,
-  listKnowledgeDocs,
   listScopedMemory,
-  listWorkflows,
   loginWithPassword,
   regenerateAgentSession,
   renameAgentSession,
-  runWorkflow,
   signupAccount,
   uploadKnowledgeFile,
   type AgentAskResponse,
@@ -37,6 +33,7 @@ import {
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { ConnectionsPane } from "./ConnectionsPane";
+import { AgentProfile, AgentsPane, CompaniesPane, CompanyOverview, KnowledgePane, SettingsPane, WorkflowsPane } from "./ModulePanes";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import "./app.css";
@@ -671,6 +668,27 @@ export default function AppWorkspace() {
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
 
+        {page === "agent" && agentId && (
+          <AgentProfile
+            apiKey={apiKey}
+            skillId={agentId}
+            name={selectedSkill?.name || "Agent"}
+            onDeleted={() => {
+              listAgentSkills(apiKey).then(setSkills).catch((err) => setError(errorText(err)));
+              navigate("/app/agents");
+            }}
+          />
+        )}
+        {page === "company" && selectedCompany && (
+          <CompanyOverview
+            company={selectedCompany}
+            onObjective={async (title) => {
+              await createCompanyObjective(selectedCompany.companyId, { title }, apiKey);
+              const latest = await fetchCompany(selectedCompany.companyId, apiKey);
+              setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
+            }}
+          />
+        )}
         {page === "chat" || page === "agent" || page === "company" ? (
           <ChatPane
             page={page}
@@ -710,28 +728,22 @@ export default function AppWorkspace() {
         ) : null}
 
         {page === "agents" && (
-          <div className="app-panel"><div className="app-panel-inner">
-            {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
-            <ul className="app-cards">
-              {skills.map((skill) => (
-                <li key={skill.skillId}>
-                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
-                    <strong>{skill.name}</strong>
-                    <span className="app-badge">{visibleTags(skill.tags).join(" · ") || "Workspace agent"}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div></div>
+          <AgentsPane
+            apiKey={apiKey}
+            skills={skills}
+            onChanged={() => {
+              listAgentSkills(apiKey).then(setSkills).catch((err) => setError(errorText(err)));
+            }}
+          />
         )}
 
         {page === "companies" && (
           <CompaniesPane
+            apiKey={apiKey}
             companies={companies}
             templates={templates}
             onOpen={(id) => navigate(`/app/companies/${id}`)}
-            onDeploy={async (templateId, name) => {
-              const company = await deployCompany({ templateId, name }, apiKey);
+            onCreated={(company) => {
               setCompanies((prev) => [company, ...prev]);
               navigate(`/app/companies/${company.companyId}`);
             }}
@@ -742,21 +754,7 @@ export default function AppWorkspace() {
         {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
         {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
         {page === "social" && <div className="app-social"><ShopApp embedded /></div>}
-        {page === "settings" && (
-          <div className="app-panel"><div className="app-panel-inner">
-            <div className="app-settings-card">
-              <label className="app-setting">
-                Theme
-                <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              <p><Link to="/settings/models">Model provider settings</Link></p>
-              <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>
-            </div>
-          </div></div>
-        )}
+        {page === "settings" && <SettingsPane apiKey={apiKey} theme={theme} onTheme={setTheme} />}
       </section>
 
       {contextOpen && (
@@ -1039,103 +1037,5 @@ function ChatPane(props: {
         </div>
       </form>
     </div>
-  );
-}
-
-function CompaniesPane({ companies, templates, onOpen, onDeploy }: {
-  companies: CompanySnapshot[];
-  templates: CompanyTemplate[];
-  onOpen: (id: string) => void;
-  onDeploy: (templateId: string, name: string) => Promise<void>;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      <h2>My AI Companies</h2>
-      {companies.length === 0 && <p className="app-muted">No company has been created in this workspace.</p>}
-      <ul className="app-cards">
-        {companies.map((company) => (
-          <li key={company.companyId}>
-            <button type="button" className="app-card-open" onClick={() => onOpen(company.companyId)}>
-              <strong>{company.name}</strong>
-              <span>{company.industry ? company.industry.replace(/\b\w/g, (letter) => letter.toUpperCase()) : company.status || "Open workspace"}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <h2>Explore AI Companies</h2>
-      {error && <p className="app-error">{error}</p>}
-      <ul className="app-cards">
-        {templates.map((template) => (
-          <li key={template.templateId}>
-            <strong>{template.name}</strong>
-            <span>{template.summary}</span>
-            <button type="button" className="app-card-action" disabled={!template.deployable} onClick={() => {
-              void onDeploy(template.templateId, template.name).catch((err) => setError(errorText(err)));
-            }}>{template.deployable ? "Create AI Company" : template.blockedReason || "Unavailable"}</button>
-          </li>
-        ))}
-      </ul>
-    </div></div>
-  );
-}
-
-function WorkflowsPane({ apiKey }: { apiKey: string }) {
-  const [rows, setRows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    listWorkflows(apiKey).then(setRows).catch((err) => {
-      setError(errorText(err));
-    });
-  }, [apiKey]);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>No workflows yet</h2>
-          <p className="app-muted">Saved workflows appear here and can be run from this page.</p>
-        </div>
-      )}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.workflowId}>
-            <strong>{row.name}</strong>
-            <span>{row.status || "saved"}</span>
-            <button type="button" className="app-card-action" onClick={() => void runWorkflow(row.workflowId, apiKey).catch((err) => setError(errorText(err)))}>Run</button>
-          </li>
-        ))}
-      </ul>
-    </div></div>
-  );
-}
-
-function KnowledgePane({ apiKey }: { apiKey: string }) {
-  const [rows, setRows] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    listKnowledgeDocs(apiKey).then(setRows).catch((err) => {
-      setError(errorText(err));
-    });
-  }, [apiKey]);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>No files yet</h2>
-          <p className="app-muted">Text attachments from chat are stored here when the upload succeeds.</p>
-        </div>
-      )}
-      {rows.length > 0 && <h2>Files</h2>}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.docId}>
-            <strong>{row.title}</strong>
-            <span>{row.snippet || ""}</span>
-          </li>
-        ))}
-      </ul>
-    </div></div>
   );
 }

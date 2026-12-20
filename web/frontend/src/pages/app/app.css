@@ -297,6 +297,38 @@
 }
 .app-empty-panel h2 { margin: 0 0 6px; }
 .app-empty-panel p { margin: 0; }
+.app-form { display: grid; gap: 10px; margin: 0 0 24px; }
+.app-form label, .app-file-pick { display: grid; gap: 6px; font-size: 13px; color: var(--app-muted); }
+.app-form input, .app-form textarea, .app-file-pick input {
+  width: 100%;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-bg);
+  color: var(--app-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+.app-form .app-card-action, .app-module-strip .app-card-action { justify-self: start; }
+.app-error-inline { margin: 0 0 12px; color: var(--app-error); }
+.app-module-strip {
+  flex: 0 1 auto;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 8px 24px 12px;
+  border-bottom: 1px solid var(--app-line);
+}
+.app-chat { min-height: 240px; }
+.app-module-strip h2, .app-module-strip h3 { margin: 0 0 6px; }
+.app-module-strip h3 { margin-top: 12px; font-size: 0.95rem; }
+.app-plain-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.app-plain-list li { display: grid; gap: 2px; }
+.app-skill-body {
+  white-space: pre-wrap;
+  margin: 0 0 10px;
+  font: inherit;
+  color: var(--app-text);
+}
+.app-file-pick { margin: 0 0 16px; }
 .app-msg .ask-md pre, .app-msg .ask-md code { font-family: "IBM Plex Mono", ui-monospace, monospace; }
 .app-msg .ask-md pre {
   overflow: auto;
