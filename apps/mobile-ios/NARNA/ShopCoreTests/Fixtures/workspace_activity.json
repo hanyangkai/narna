@@ -1,12 +1,12 @@
 {
   "items": [
     {
+      "at": "2026-01-01T00:00:00+00:00",
+      "detail": "Việc nội bộ",
       "id": "task-1",
       "kind": "task",
-      "title": "Soạn câu trả lời giá",
-      "detail": "Việc nội bộ",
-      "at": "2020-01-01T08:00:00+00:00",
-      "tab": "tasks"
+      "tab": "tasks",
+      "title": "Soạn câu trả lời giá"
     }
   ]
 }
