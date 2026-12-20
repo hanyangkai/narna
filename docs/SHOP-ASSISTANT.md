@@ -235,7 +235,7 @@ who never pair a Desktop).
 | Shop screen | File (`apps/mobile-ios/NARNA/NARNA/Views/Shop/`) |
 |---|---|
 | Sign-in (create account / paste API key) and shop onboarding (Huyền Cơ preselected) | `ShopRootView.swift` |
-| Tabs: Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm | `ShopMainView.swift` |
+| Tabs: Tổng quan, Inbox, Đơn hàng, Thêm (Trợ lý Nana nằm trong Thêm) | `ShopMainView.swift` |
 | Trợ lý Nana (owner chat) | `ShopAssistantView.swift` |
 | Tổng quan (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
 | Inbox & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |

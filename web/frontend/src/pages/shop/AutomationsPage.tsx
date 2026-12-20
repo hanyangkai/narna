@@ -45,7 +45,7 @@ export default function AutomationsPage({ shop, goto }: { shop: ShopSummary; got
         }
       >
         <p className="shop-muted">
-          Hệ thống hiện có chạy kỹ năng khi tin nhắn khách khớp điều kiện. Chưa có trình dựng workflow trực quan, lịch tùy ý hay điều kiện nhiều bước.
+          Kỹ năng chạy khi tin nhắn khách khớp điều kiện. Luật bên dưới tạo việc nội bộ từ sự kiện shop.
         </p>
         {error && <Notice kind="error">{error}</Notice>}
         {data.error && <Notice kind="error">{data.error}</Notice>}

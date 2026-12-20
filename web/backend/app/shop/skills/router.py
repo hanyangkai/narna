@@ -68,4 +68,7 @@ def run_skill(shop_id: int, body: RunBody, org: Organization = Depends(get_org_f
         raise HTTPException(status_code=422, detail="unknown agent")
     if body.skill is not None and body.skill not in SKILLS:
         raise HTTPException(status_code=404, detail="skill not found")
-    return run(db, shop, text=body.text, agent=body.agent, skill=body.skill)
+    result = run(db, shop, text=body.text, agent=body.agent, skill=body.skill)
+    from ..workspace.service import record_skill_run
+    record_skill_run(db, shop, body.text, result)
+    return result

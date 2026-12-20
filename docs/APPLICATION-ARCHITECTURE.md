@@ -1,6 +1,6 @@
 # NARNA application architecture
 
-**Status:** Audit + first application shell (non-destructive)  
+**Status:** Application shell plus the remaining workspace modules  
 **Audience:** product, engineering  
 **Scope:** the seller workspace at `/shop` (`shop.narna.org`). The Desktop agent bot, governance consoles, and public marketing site stay on their existing surfaces.
 
@@ -63,7 +63,7 @@ No new API was added for the shell. Pages that needed data call these existing r
 
 ### 1.4 Database models
 
-Shop tables are prefixed and additive. There is no workspace-member, project, task, SKU, or visual-workflow table.
+Shop tables are prefixed and additive. Workspace tables added for the application modules: `shop_members`, `shop_tasks`, `shop_automations`, `shop_automation_runs`, `shop_skill_runs`, `shop_product_skus`. There is still no project table, inventory ledger, or visual workflow graph.
 
 | Area | Models |
 |---|---|
@@ -81,7 +81,7 @@ Products are a JSON list inside `shop_knowledge.data_json` (`name`, `price`, `st
 These surfaces treat chat as the product, not a supporting tool:
 
 - Web `/shop` opened on **Trợ lý Nana**.
-- iOS Shop tabs start with **Trợ lý Nana** (`ShopMainView`).
+- iOS Shop tabs now start with **Tổng quan**. Trợ lý Nana remains available under **Thêm**.
 - Product copy and store screenshots (`apps/store-assets/screenshots/04-chat.png`) lead with chat.
 - The public README still describes NARNA as a Desktop agent bot with phone chat remote.
 
@@ -99,16 +99,16 @@ The shop already has dashboards, inbox, orders, and CRM. The gap was navigation 
 
 | Required module | Status | Existing implementation | Gap |
 |---|---|---|---|
-| Overview | Present | `OverviewTab`, `GET /shops/{id}` | Activity feed is counts, not a full event log |
-| Business | Partial | CRM reminders, customers, orders | No projects, internal tasks, team, or ops documents |
-| Social & Content | Present | Content, channels, ads, posts schedule | No dedicated calendar view |
-| Commerce | Partial | Orders, shipping, CRM customers, knowledge products | No SKU table, inventory ledger, or fulfillment board beyond shipping |
-| AI Workforce | Partial | Two built-in agents (sales, care) and skills | No user-created agents or execution monitor in the shop |
-| Automations | Partial | Skill triggers on inbound messages | No visual workflow builder, arbitrary schedules, or condition graph |
-| Analytics | Partial | CRM dashboard, ads summary, quota | No separate financial ledger |
-| Knowledge & Memory | Partial | Shop knowledge + playground | Decision history lives in the governance console, not the shop |
-| Integrations | Present | Channels, marketplaces, shipping, addons | Health is per-connection status, not a single health board |
-| Settings | Partial | Billing, shop switcher, sign-out | No members, roles, or shop security policy UI |
+| Overview | Present | Dashboard plus `GET /shops/{id}/activity` | Activity is assembled from live orders, handoffs, posts, reminders, and tasks |
+| Business | Present | CRM reminders, `shop_tasks`, `shop_members` | No project or ops-document model |
+| Social & Content | Present | Accounts, posts, calendar from `scheduled_at`, inbox, comments, ads, social analytics | Publishing still uses the existing Page/channel APIs |
+| Commerce | Present | Orders, editable products and stock, internal SKU labels, customers, shipping | SKU labels sit beside knowledge products so the iOS knowledge JSON stays unchanged. No inventory ledger |
+| AI Workforce | Present | Built-in sales and care agents, skills, run log | Owners cannot define a new agent type; the two built-in agents remain the runtime |
+| Automations | Present | Skill triggers plus rules that create a task once per event | No visual condition graph or arbitrary cron builder |
+| Analytics | Present | Business dashboard, sales slice, marketing slice | No separate financial ledger |
+| Knowledge & Memory | Present | Full knowledge editor plus dedicated FAQ and policy pages | Decision history stays in the governance console |
+| Integrations | Present | Health board over channels, marketplaces, TikTok, shipping, addons | Health reads stored connection status; it does not probe external networks |
+| Settings | Present | Workspace rename, member roles, billing | Member login is still the owner API key. Roles are stored and shown; they are not a second sign-in system |
 
 ## 3. Application navigation
 
@@ -122,18 +122,18 @@ Primary modules and pages:
 | Module | Pages (`tab`) |
 |---|---|
 | Tổng quan | `overview` |
-| Kinh doanh | `ops` |
-| Mạng xã hội | `social`, `inbox`, `comments`, `ads` |
+| Kinh doanh | `ops`, `tasks`, `team` |
+| Mạng xã hội | `accounts`, `social`, `calendar`, `inbox`, `comments`, `ads`, `social_stats` |
 | Thương mại | `orders`, `products`, `customers`, `shipping` |
-| Đội ngũ AI | `skills` |
+| Đội ngũ AI | `agents`, `skills`, `runs` |
 | Tự động hóa | `automations` |
-| Phân tích | `business` (legacy id kept) |
-| Kiến thức | `knowledge` |
-| Tích hợp | `channels`, `addons` |
-| Cài đặt | `billing` |
+| Phân tích | `business` (legacy id kept), `sales`, `marketing` |
+| Kiến thức | `knowledge`, `faq`, `policies` |
+| Tích hợp | `health`, `channels`, `addons` |
+| Cài đặt | `workspace`, `members`, `billing` |
 
-Aliases: `analytics`→`business`, `workforce`→`skills`, `integrations`→`channels`, `settings`→`billing`, `commerce`→`orders`.  
-`content` still opens the combined Page & Nội dung screen.
+Aliases: `analytics`→`business`, `workforce`→`agents`, `integrations`→`health`, `settings`→`workspace`, `commerce`→`orders`.  
+`content` still opens the combined Page & Nội dung screen. `billing` stays a settings page.
 
 ## 4. Page and component map
 
@@ -153,16 +153,14 @@ Shared chrome: `ShopApp` + `nav.ts` + existing `shop.css` tokens.
 
 ## 5. Implementation plan
 
-1. **Done in this change:** audit, shell, default dashboard, grouped nav, assistant dock, dedicated pages that reuse live APIs, legacy tab compatibility, tests, docs.
-2. **Next, still without new platforms claims:** split remaining combined screens only where the existing components already support it; add a post calendar from stored `scheduled_at`; show marketplace connection health on Integrations.
-3. **Requires new models, after product confirmation:** projects/tasks/team, SKU + inventory ledger, user-created agents, visual automations, member permissions.
-4. **Mobile:** iOS Shop still opens on the assistant tab. Align that after the web shell is accepted. Do not change the mobile JSON contract until then.
-5. **Do not:** rewrite the backend, duplicate shop tables, or mark planned Facebook services as available.
+1. **Done:** audit, shell, default dashboard, grouped nav, assistant dock, dedicated module pages, additive workspace APIs, iOS landing on overview, tests, docs.
+2. **Still outside the current data model:** projects, an inventory ledger, owner-defined agent types, a visual workflow graph, and member sign-in separate from the owner API key.
+3. **Do not:** rewrite the backend, change the iOS knowledge JSON, or mark planned Facebook services as available.
 
 ## 6. How to verify
 
 ```bash
-cd web/backend && python -m pytest tests/test_shop_application_shell.py tests/test_shop_crm_api.py tests/test_shop_skills.py -q
+cd web/backend && python -m pytest tests/test_shop_application_shell.py tests/test_shop_workspace.py tests/test_shop_mobile_contract.py -q
 cd web/frontend && npm test && npm run build
 ```
 
