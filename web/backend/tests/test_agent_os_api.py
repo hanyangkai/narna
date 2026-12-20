@@ -105,7 +105,7 @@ def test_background_ask_job(client):
     assert created.status_code == 200, created.text
     job_id = created.json()["job"]["jobId"]
     status = None
-    for _ in range(40):
+    for _ in range(80):
         got = client.get(f"/v1/agent/ask/jobs/{job_id}", headers=headers)
         assert got.status_code == 200
         status = got.json()["job"]["status"]

@@ -207,10 +207,22 @@ def test_live_mode_without_keys_falls_back_to_mock_provider(monkeypatch):
     from app.shop.llm.mock import MockProvider
 
     monkeypatch.setenv("NANA_SHOP_MODE", "live")
-    monkeypatch.delenv("NANA_GEMINI_API_KEY", raising=False)
+    for name in ("NANA_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "UAP_GEMINI_API_KEY", "NANA_OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     assert isinstance(build_provider(), MockProvider)
     monkeypatch.setenv("NANA_GEMINI_API_KEY", "k")
     assert isinstance(build_provider(), GeminiProvider)
+
+
+def test_shop_accepts_google_api_key_alias(monkeypatch):
+    from app.shop.llm.http_providers import build_provider
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    for name in ("NANA_GEMINI_API_KEY", "GEMINI_API_KEY", "UAP_GEMINI_API_KEY", "NANA_OPENROUTER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "google-k")
+    assert isinstance(build_provider(), GeminiProvider)
+    assert build_provider().api_key == "google-k"
 
 
 def test_playground_traffic_is_never_sticky_alerting_or_counted(client, make_shop, db):

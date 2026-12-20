@@ -21,6 +21,8 @@ class RouterModeTests(unittest.TestCase):
         self.assertTrue(out.content)
         self.assertIn("→", out.model)
         self.assertEqual(out.task, "quality")
+        self.assertNotIn("decision synthesizer", out.content)
+        self.assertIn("Should we ship?", out.content)
 
     def test_critical_mode_three_plus_merge(self):
         r = ModelRouter(provider="mock")

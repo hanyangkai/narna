@@ -118,3 +118,39 @@ class DesktopTray:
             icon.notify(message, title)
         except Exception:
             pass
+
+def tray_status() -> dict[str, Any]:
+    if tray_available():
+        return {"available": True, "reason": None}
+    try:
+        import pystray  # noqa: F401
+        from PIL import Image  # noqa: F401
+    except Exception as exc:
+        return {
+            "available": False,
+            "reason": "tray_backend_missing",
+            "detail": str(exc)[:160],
+        }
+    return {"available": False, "reason": "tray_backend_missing"}
+
+
+class TrayHandle:
+    def __init__(self, tray: DesktopTray) -> None:
+        self.tray = tray
+
+    @property
+    def active(self) -> bool:
+        return self.tray.active
+
+    def stop(self) -> None:
+        self.tray.stop()
+
+
+def start_tray(*, on_show: Callable[[], None], on_quit: Callable[[], None]) -> TrayHandle | None:
+    """Start a tray icon. Returns None when pystray or Pillow is not installed."""
+    if not tray_available():
+        return None
+    tray = DesktopTray(on_open=on_show, on_quit=on_quit)
+    if not tray.start():
+        return None
+    return TrayHandle(tray)

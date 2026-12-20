@@ -12,7 +12,11 @@ const SUGGESTIONS = [
   "Còn bao nhiêu tin nhắn AI tháng này?",
 ];
 
-export default function AssistantTab({ shop }: { shop: ShopSummary }) {
+export default function AssistantTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
+  const en = lang === "en";
+  const suggestions = en
+    ? ["Summarize today's orders", "Which conversations need a person?", "Draft a post introducing the shop", "Ad results for the last 7 days", "How many AI messages are left this month?"]
+    : SUGGESTIONS;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,8 +56,8 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
       <div className="shop-chat-log" aria-live="polite" ref={logRef}>
         {msgs.length === 0 && (
           <div className="shop-chat-empty">
-            <h3>Xin chào! Mình là Nana 👋</h3>
-            <p>Mình giúp bạn quản lý shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ.</p>
+            <h3>{en ? "Hello, I am Nana" : "Xin chào! Mình là Nana 👋"}</h3>
+            <p>{en ? "I help you run the shop: orders, post drafts, ad numbers, prices, and FAQs." : "Mình giúp bạn quản lý shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ."}</p>
           </div>
         )}
         {msgs.map((m, i) => (
@@ -61,11 +65,11 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
             {m.text}
           </div>
         ))}
-        {busy && <div className="shop-bubble shop-bubble-nana shop-typing">Nana đang trả lời…</div>}
+        {busy && <div className="shop-bubble shop-bubble-nana shop-typing">{en ? "Nana is answering…" : "Nana đang trả lời…"}</div>}
       </div>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       <div className="shop-chips">
-        {SUGGESTIONS.map((s) => (
+        {suggestions.map((s) => (
           <button key={s} type="button" className="shop-chip" onClick={() => send(s)} disabled={busy}>
             {s}
           </button>
@@ -78,9 +82,9 @@ export default function AssistantTab({ shop }: { shop: ShopSummary }) {
           send(text);
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Hỏi Nana về shop của bạn…" aria-label="Tin nhắn cho Nana" maxLength={2000} />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Ask Nana about your shop…" : "Hỏi Nana về shop của bạn…"} aria-label={en ? "Message for Nana" : "Tin nhắn cho Nana"} maxLength={2000} />
         <button className="btn btn-primary" type="submit" disabled={busy || !text.trim()}>
-          Gửi
+          {en ? "Send" : "Gửi"}
         </button>
       </form>
     </div>

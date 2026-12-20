@@ -85,6 +85,13 @@ def sync_products(db: Session, shop: Shop, conn: TikTokConnection, client: TikTo
                 counts["updated"] += 1
         used_names.add(normalize(entry["name"]))
         seen_ids.add(ext_id)
+        from ...commerce.canonical import safe_product
+        safe_product(
+            db, shop.id, platform="tiktok_shop", external_id=ext_id, channel_id=str(conn.id),
+            fields={"name": entry.get("name"), "sku": (entry.get("aliases") or [""])[0] if entry.get("aliases") else "",
+                    "price": entry.get("price"), "stock": entry.get("stock"), "currency": "VND"},
+            raw=raw, payload_kind="platform_raw",
+        )
 
     # Listings that are gone / deactivated must disappear: a stale price is worse than "ask the owner".
     for ext_id, link in list(links.items()):

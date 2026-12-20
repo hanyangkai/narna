@@ -62,9 +62,27 @@ class ApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(16))
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     label: Mapped[str] = mapped_column(String(128), default="default")
+    # Null member_id means the organization owner. Existing keys stay owner keys.
+    member_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(16), default="owner")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     organization: Mapped["Organization"] = relationship(back_populates="api_keys")
+
+
+class OrgMember(Base):
+    """A person who signs in to one organization without sharing the owner key."""
+
+    __tablename__ = "org_members"
+    __table_args__ = (UniqueConstraint("email", name="uq_org_members_email"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(16), default="viewer")
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 class AuthToken(Base):
@@ -274,6 +292,16 @@ class TelemetryContribution(Base):
     node_count: Mapped[int] = mapped_column(Integer, default=0)
     gu_total: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SchemaRevision(Base):
+    """Applied schema steps. Existing databases keep create_all plus additive alters."""
+
+    __tablename__ = "schema_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision: Mapped[str] = mapped_column(String(64), unique=True)
+    applied_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
 def generate_api_key() -> tuple[str, str, str]:

@@ -24,6 +24,15 @@ if (-not (Test-Path (Join-Path $out "NARNA.exe"))) {
 # Allow .NET to load MotW-stamped assemblies from a browser-downloaded zip.
 Copy-Item (Join-Path $Root "desktop\NARNA.exe.config") (Join-Path $out "NARNA.exe.config") -Force
 
+if ($env:NARNA_WINDOWS_CERT) {
+  Write-Host "==> sign NARNA.exe" -ForegroundColor Cyan
+  $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+  if (-not $signtool) { throw "signtool.exe is required when NARNA_WINDOWS_CERT is set" }
+  & signtool.exe sign /fd SHA256 /a /f $env:NARNA_WINDOWS_CERT /p $env:NARNA_WINDOWS_CERT_PASSWORD (Join-Path $out "NARNA.exe")
+} else {
+  Write-Host "NARNA.exe is unsigned because NARNA_WINDOWS_CERT is unset." -ForegroundColor Yellow
+}
+
 Copy-Item (Join-Path $Root "desktop\README.md") (Join-Path $out "README.md") -Force
 @"
 NARNA cho Windows (portable, không cần cài Python)

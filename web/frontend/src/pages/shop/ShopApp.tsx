@@ -7,6 +7,8 @@ import AssistantTab from "./AssistantTab";
 import AutomationsPage from "./AutomationsPage";
 import BusinessOpsPage from "./BusinessOpsPage";
 import ChannelsTab from "./ChannelsTab";
+import CommerceWorkspace from "./CommerceWorkspace";
+import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
@@ -48,15 +50,95 @@ import {
 } from "./RemainingPages";
 import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
 import { CommandPage } from "./CommandPage";
+import {
+  CompanyBuildPage,
+  CompanyCeoPage,
+  CompanyCommandPage,
+  CompanyHirePage,
+  CompanyInspectPage,
+  CompanyMinePage,
+  CompanyOrgPage,
+} from "./CompanyPages";
+import { HelperAgentsPage } from "./HelperAgentsPage";
+import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
-import { contentSection, MODULES, moduleFor, pageMeta, resolvePage, type PageId } from "./nav";
+import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopBridge";
+import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
+import { contentSection, resolvePage, type PageId } from "./nav";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
+
+const TAB_EN: Record<string, string> = {
+  chat: "New chat", home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
+  company: "Hire a company", company_mine: "My companies", company_build: "Build a company", company_inspect: "Company details",
+  company_command: "Command center", company_org: "Org chart", company_ceo: "AI CEO", helpers: "Helper agents",
+  customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
+  ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
+  "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
+  "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
+  "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
+  "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
+  "sc-integrations": "Integrations", members: "Team", audit: "Audit log", jobs: "Server jobs",
+  approvals: "Approvals", data: "Data controls",
+  agents: "Agents", templates: "Templates", tasks: "Tasks", command: "Dispatch", automations: "Automations", runs: "Runs",
+  agent: "Agent", ops: "To do", projects: "Projects", documents: "Documents", team: "Team",
+  accounts: "Accounts", social: "Posts", calendar: "Calendar", inbox: "Inbox", comments: "Comments", social_stats: "Social results",
+  stores: "Stores", products: "Products", inventory: "Inventory", fulfillment: "Fulfillment",
+  sales: "Sales", marketing: "Marketing", finance: "Finance", memory: "Decisions",
+  faq: "FAQ", policies: "Policies", health: "Connection health",
+  workspace: "Workspace", security: "Security",
+};
+
+const PAGE_VI: Record<string, string> = {
+  chat: "Chat mới", home: "Trang chủ", assistant: "Trợ lý", skills: "Kỹ năng", overview: "Vận hành shop", business: "Tổng quan kinh doanh",
+  company: "Thuê công ty", company_mine: "Công ty của tôi", company_build: "Dựng công ty", company_inspect: "Chi tiết công ty",
+  company_command: "Trung tâm điều hành", company_org: "Sơ đồ tổ chức", company_ceo: "AI CEO", helpers: "Agent phụ",
+  customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
+  ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
+  "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
+  "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
+  "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
+  "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
+  "sc-integrations": "Tích hợp", members: "Thành viên", audit: "Nhật ký", jobs: "Việc máy chủ",
+  approvals: "Duyệt", data: "Dữ liệu",
+  agents: "Agent của tôi", templates: "Mẫu agent", tasks: "Công việc", command: "Điều phối", automations: "Luồng việc", runs: "Nhật ký",
+  agent: "Chi tiết agent", ops: "Việc cần làm", projects: "Dự án", documents: "Tài liệu", team: "Đội ngũ",
+  accounts: "Tài khoản", social: "Nội dung", calendar: "Lịch đăng", inbox: "Hộp thư", comments: "Bình luận", social_stats: "Hiệu quả",
+  stores: "Cửa hàng", products: "Sản phẩm", inventory: "Tồn kho", fulfillment: "Giao hàng",
+  sales: "Bán hàng", marketing: "Marketing", finance: "Tài chính", memory: "Quyết định",
+  faq: "FAQ", policies: "Chính sách", health: "Sức khỏe kết nối",
+  workspace: "Workspace", security: "Bảo mật",
+};
+
+type Section = { id: string; vi: string; en: string; icon: string; home: string; pages: string[] };
+
+const SECTIONS: Section[] = [
+  { id: "overview", vi: "Tổng quan", en: "Overview", icon: "🏠", home: "chat", pages: ["chat", "home"] },
+  { id: "company", vi: "Công ty AI", en: "AI Company", icon: "🏢", home: "company", pages: ["company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo"] },
+  { id: "helpers", vi: "Agent phụ", en: "Helper agents", icon: "🧩", home: "helpers", pages: ["helpers"] },
+  { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "ops", "customers", "shipping", "projects", "documents", "team"] },
+  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
+  { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "stores", "sc-products", "products", "orders", "sc-orders", "inventory", "sc-inventory", "sc-customers", "fulfillment"] },
+  { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "agents", "templates", "sc-command", "tasks", "command", "automations", "runs"] },
+  { id: "automations", vi: "Tự động hóa", en: "Automations", icon: "✨", home: "skills", pages: ["skills", "addons"] },
+  { id: "analytics", vi: "Phân tích", en: "Analytics", icon: "💹", home: "sc-analytics", pages: ["sc-analytics", "sales", "marketing", "finance", "memory"] },
+  { id: "knowledge", vi: "Tri thức & bộ nhớ", en: "Knowledge & Memory", icon: "📚", home: "knowledge", pages: ["knowledge", "faq", "policies"] },
+  { id: "integrations", vi: "Tích hợp", en: "Integrations", icon: "🔌", home: "sc-integrations", pages: ["sc-integrations", "health"] },
+  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing", "workspace", "members", "approvals", "audit", "jobs", "data", "security"] },
+];
+
+const MOBILE_PRIMARY = ["overview", "social", "commerce", "workforce"];
+const STAFF_PAGES = new Set(["chat", "home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment", "sc-inbox", "sc-orders", "sc-inventory", "sc-customers"]);
+
+function sectionFor(tab: string): Section {
+  return SECTIONS.find((section) => section.pages.includes(tab)) ?? SECTIONS[0];
+}
 
 type LoginMode = "signup" | "login" | "magic" | "key" | "member";
 
-function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void; error?: string | null }) {
+function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: string) => void; error?: string | null; lang: "vi" | "en"; onLang: (lang: "vi" | "en") => void }) {
+  const en = lang === "en";
   const [mode, setMode] = useState<LoginMode>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -78,7 +160,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     try {
       const pw = password.trim() ? password : undefined;
       if (pw && (pw.length < 8 || pw.length > 64)) {
-        setErr("Mật khẩu phải từ 8 đến 64 ký tự.");
+        setErr(en ? "Password must be 8 to 64 characters." : "Mật khẩu phải từ 8 đến 64 ký tự.");
         return;
       }
       const out = await signupAccount(email.trim(), shopName.trim() || undefined, "shop", pw);
@@ -88,7 +170,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       const msg = errMsg(e);
       if (/đã có tài khoản|already registered/i.test(msg)) {
         setMode("login");
-        setErr("Email này đã có tài khoản. Đăng nhập bằng mật khẩu hoặc gửi link đăng nhập.");
+        setErr(en ? "This email already has an account. Sign in with a password or an email link." : "Email này đã có tài khoản. Đăng nhập bằng mật khẩu hoặc gửi link đăng nhập.");
       } else {
         setErr(msg);
       }
@@ -107,7 +189,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     } catch (e) {
       const msg = errMsg(e);
       if (/invalid email or password/i.test(msg)) {
-        setErr("Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
+        setErr(en ? "Email or password is incorrect. Try again, or use an email link or access key." : "Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
       } else {
         setErr(msg);
       }
@@ -178,124 +260,105 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       <div className="shop-auth-brand">
         <span className="shop-logo" aria-hidden>N</span>
         <div>
-          <strong>Nana Shop</strong>
-          <small>Đội ngũ AI trước, vận hành khi cần</small>
+          <strong>NARNA</strong>
+          <small>{lang === "en" ? "Business operations" : "Quản trị và vận hành doanh nghiệp"}</small>
         </div>
       </div>
       <Card>
-        <div className="shop-auth-tabs" role="tablist" aria-label="Đăng ký hoặc đăng nhập">
+        <button type="button" className="btn btn-ghost" onClick={() => onLang(en ? "vi" : "en")}>{en ? "VI" : "EN"}</button>
+        <div className="shop-auth-tabs" role="tablist" aria-label={en ? "Create account or sign in" : "Đăng ký hoặc đăng nhập"}>
           <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "on" : ""} onClick={() => switchTo("signup")}>
-            Tạo tài khoản
+            {lang === "en" ? "Create account" : "Tạo tài khoản"}
           </button>
           <button type="button" role="tab" aria-selected={mode !== "signup"} className={mode !== "signup" ? "on" : ""} onClick={() => switchTo("login")}>
-            Đăng nhập
+            {lang === "en" ? "Sign in" : "Đăng nhập"}
           </button>
         </div>
 
-        {error && mode !== "signup" && <Notice kind="error">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</Notice>}
+        {error && mode !== "signup" && <Notice kind="error">{en ? "Your session expired. Sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."}</Notice>}
         {err && <Notice kind="error">{err}</Notice>}
 
         {mode === "signup" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onSignup(); }}>
-            <p className="shop-muted">Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần.</p>
+            <p className="shop-muted">{en ? "Free plan: 300 AI messages a month, no card required." : "Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Tên shop</span>
-              <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder="Ví dụ: Thời trang Mây" />
+              <span className="shop-field-label">{en ? "Shop name" : "Tên shop"}</span>
+              <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder={en ? "Example: May Fashion" : "Ví dụ: Thời trang Mây"} />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Mật khẩu <span className="shop-field-hint">(tuỳ chọn, 8–64 ký tự)</span></span>
+              <span className="shop-field-label">{en ? "Password" : "Mật khẩu"} <span className="shop-field-hint">{en ? "(optional, 8–64 characters)" : "(tuỳ chọn, 8–64 ký tự)"}</span></span>
               <input
                 type="password"
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Để trống nếu chỉ dùng link email"
+                placeholder={en ? "Leave blank to use an email link" : "Để trống nếu chỉ dùng link email"}
               />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
-              {busy ? "Đang tạo…" : "Tạo tài khoản và bắt đầu"}
+              {busy ? (en ? "Creating…" : "Đang tạo…") : (en ? "Create account and start" : "Tạo tài khoản và bắt đầu")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              Bấm tạo tài khoản là bạn đồng ý với <Link to="/terms">Điều khoản</Link> và <Link to="/privacy">Chính sách quyền riêng tư</Link>.
+              {en ? "Creating an account means you agree to the " : "Bấm tạo tài khoản là bạn đồng ý với "}<Link to="/terms">{en ? "Terms" : "Điều khoản"}</Link>{en ? " and " : " và "}<Link to="/privacy">{en ? "Privacy Policy" : "Chính sách quyền riêng tư"}</Link>.
             </p>
           </form>
         )}
 
         {mode === "login" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && passwordOk && !busy) onPasswordLogin(); }}>
-            <p className="shop-muted">Đăng nhập bằng email và mật khẩu.</p>
+            <p className="shop-muted">{en ? "Sign in with email and password." : "Đăng nhập bằng email và mật khẩu."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Mật khẩu</span>
+              <span className="shop-field-label">{en ? "Password" : "Mật khẩu"}</span>
               <input
                 type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mật khẩu của bạn"
+                placeholder={en ? "Your password" : "Mật khẩu của bạn"}
               />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail || !passwordOk}>
-              {busy ? "Đang đăng nhập…" : "Đăng nhập"}
+              {busy ? (en ? "Signing in…" : "Đang đăng nhập…") : (en ? "Sign in" : "Đăng nhập")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>Gửi link đăng nhập qua email</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>{en ? "Email me a sign-in link" : "Gửi link đăng nhập qua email"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Sign in with an access key" : "Đăng nhập bằng mã truy cập"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("member")}>Thành viên</button>
-            </p>
-          </form>
-        )}
-
-        {mode === "member" && (
-          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && passwordOk && !busy) onMemberLogin(); }}>
-            <p className="shop-muted">Thành viên đăng nhập bằng email và mật khẩu chủ shop đã cấp.</p>
-            <label className="shop-field">
-              <span className="shop-field-label">Email</span>
-              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <label className="shop-field">
-              <span className="shop-field-label">Mật khẩu</span>
-              <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </label>
-            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail || !passwordOk}>
-              {busy ? "Đang đăng nhập…" : "Đăng nhập thành viên"}
-            </button>
-            <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập chủ shop</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("member")}>{en ? "Team member" : "Thành viên"}</button>
             </p>
           </form>
         )}
 
         {mode === "magic" && !sent && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onMagicLink(); }}>
-            <p className="shop-muted">Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu.</p>
+            <p className="shop-muted">{en ? "Enter the email you registered. NARNA sends a sign-in link. No password needed." : "Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
-              {busy ? "Đang gửi…" : "Gửi link đăng nhập"}
+              {busy ? (en ? "Sending…" : "Đang gửi…") : (en ? "Send sign-in link" : "Gửi link đăng nhập")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Mã truy cập</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Access key" : "Mã truy cập"}</button>
             </p>
           </form>
         )}
 
         {mode === "magic" && sent && (
           <Notice kind="ok">
-            Đã gửi link đăng nhập tới <strong>{email.trim()}</strong>. Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org.
+            {en ? "A sign-in link was sent to " : "Đã gửi link đăng nhập tới "}<strong>{email.trim()}</strong>{en ? ". Open the email and use the link within 1 hour. If it is missing, check Spam or write to ed@narna.org." : ". Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org."}
           </Notice>
         )}
 
@@ -311,20 +374,20 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
             }}
           >
             <label className="shop-field">
-              <span className="shop-field-label">Mã truy cập (API key)</span>
+              <span className="shop-field-label">{en ? "Access key" : "Mã truy cập (API key)"}</span>
               <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} placeholder="uap_live_…" />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={!key.trim()}>
-              Vào Nana
+              {en ? "Open NARNA" : "Vào Nana"}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
             </p>
           </form>
         )}
       </Card>
       <p className="shop-muted shop-auth-help">
-        Cần hỗ trợ? Viết cho <a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">Nana làm được gì?</Link>
+        {en ? "Need help? Write to " : "Cần hỗ trợ? Viết cho "}<a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">{en ? "What can NARNA do?" : "Nana làm được gì?"}</Link>
       </p>
       </div>
     </div>
@@ -344,7 +407,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
     setBusy(true);
     setError(null);
     try {
-      const body = choice === "custom" ? { name } : { preset: choice };
+      const body = choice === "custom" ? { name, reuse_if_any: Boolean(initialName && !hasShops) } : { preset: choice, reuse_if_any: Boolean(initialName && !hasShops) };
       const out = await api<{ shop: ShopSummary }>("/shops", { method: "POST", json: body });
       onCreated(out.shop.id);
     } catch (e) {
@@ -356,8 +419,10 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 
   // Seller typed the shop name at signup: create the shop right away, no extra screen.
   useEffect(() => {
-    if (initialName && !hasShops && !autoStarted.current) {
+    const guard = `narna_autocreate_${initialName || ""}`;
+    if (initialName && !hasShops && !autoStarted.current && !sessionStorage.getItem(guard)) {
       autoStarted.current = true;
+      sessionStorage.setItem(guard, "1");
       create();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -410,48 +475,88 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 export default function ShopApp() {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
-  const page = resolvePage(params.get("tab"));
+  const rawTab = params.get("tab") || "";
+  const resolvedTab = rawTab === "assistant" ? "chat" : PAGE_VI[rawTab] ? rawTab : resolvePage(rawTab || null);
+  const tab = PAGE_VI[resolvedTab] ? resolvedTab : "chat";
+  const assistantOpen = rawTab === "assistant" || params.get("assistant") === "1";
+  const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
+  const [query, setQuery] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const section = sectionFor(tab);
+  const labelOf = (key: string) => (lang === "en" ? TAB_EN[key] || PAGE_VI[key] || key : PAGE_VI[key] || key);
+  const sectionLabel = (item: Section) => (lang === "en" ? item.en : item.vi);
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
   const [pendingName, setPendingName] = useState<string | undefined>(undefined);
-  const [assistantOpen, setAssistantOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Nana — Không gian agent";
+    document.title = "NARNA — Business workspace";
   }, []);
 
+  useEffect(() => {
+    if (key) return;
+    restoreDesktopKey(KEY_STORAGE).then((saved) => {
+      if (saved) {
+        localStorage.setItem(KEY_STORAGE, saved);
+        setKey(saved);
+      }
+    });
+  }, [key]);
+
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
+  const session = useAsync(() => (key ? api<{ role: string; can_write: boolean; can_admin: boolean }>("/session") : Promise.resolve(null)), [key]);
+  const canWrite = session.data?.can_write !== false;
+  const canAdmin = session.data?.can_admin !== false;
   const list = shops.data?.shops ?? [];
   const current = list.find((s) => s.id === shopId) ?? list[0] ?? null;
   const overview = useAsync(() => (current ? api<Overview>(`/shops/${current.id}`) : Promise.resolve(null)), [current?.id]);
-  const session = useAsync(() => (current ? api<{ role: string }>(`/shops/${current.id}/session`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
-  const goto = (t: string) => {
-    const next = resolvePage(t);
-    if (next === "assistant") {
-      setAssistantOpen(true);
-      return;
+  useEffect(() => {
+    const waiting = (overview.data?.needs_human ?? 0) + (overview.data?.new_orders ?? 0);
+    if (waiting > 0) notifyDesktop("NARNA", lang === "en" ? `${waiting} items need attention` : `${waiting} việc cần xử lý`);
+  }, [overview.data?.needs_human, overview.data?.new_orders, lang]);
+
+  const goto = (t: string, extra?: Record<string, string>) => {
+    const next = new URLSearchParams();
+    if (t === "assistant") {
+      next.set("tab", tab);
+      next.set("assistant", "1");
+    } else {
+      const pageId = PAGE_VI[t] ? t : resolvePage(t);
+      next.set("tab", pageId);
+      if (extra) {
+        for (const [key, value] of Object.entries(extra)) next.set(key, value);
+      }
+      if (assistantOpen) next.set("assistant", "1");
+      if (params.get("mau") === "1") next.set("mau", "1");
     }
-    const nextParams: Record<string, string> = { tab: next };
-    if (params.get("mau") === "1") nextParams.mau = "1";
-    setParams(nextParams);
+    setParams(next);
+    setMoreOpen(false);
+    setNotesOpen(false);
   };
 
-  const openAgent = (ref: string) => {
-    const nextParams: Record<string, string> = { tab: "agent", agent: ref };
-    if (params.get("mau") === "1") nextParams.mau = "1";
-    setParams(nextParams);
+  const closeAssistant = () => {
+    const next = new URLSearchParams();
+    next.set("tab", tab);
+    setParams(next);
   };
 
   if (!key || (shops.error && !shops.data)) {
     return (
       <Login
+        lang={lang}
         onKey={(k, name) => {
           setPendingName(name);
+          rememberDesktopKey(KEY_STORAGE, k);
           setKey(k);
         }}
         error={key ? shops.error : null}
+        onLang={(next) => {
+          localStorage.setItem("narna_lang", next);
+          setLang(next);
+        }}
       />
     );
   }
@@ -475,18 +580,22 @@ export default function ShopApp() {
   }
 
   const ov = overview.data;
-  const meta = pageMeta(page);
-  const section = contentSection(page);
-  const activeModule = moduleFor(page);
+  const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
   const role = session.data?.role;
-  const visibleModules = MODULES.map((mod) => ({
-    ...mod,
-    pages: mod.pages.filter((item) => {
-      if (role === "staff") return ["home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
-      if (role === "manager") return item.id !== "billing" && item.id !== "security";
+  const visibleSections = SECTIONS.map((item) => ({
+    ...item,
+    pages: item.pages.filter((pageId) => {
+      if (role === "staff") return STAFF_PAGES.has(pageId);
+      if (role === "manager") return pageId !== "billing" && pageId !== "security";
       return true;
     }),
-  })).filter((mod) => mod.pages.length > 0);
+  })).filter((item) => item.pages.length > 0);
+  const visibleSection = visibleSections.find((item) => item.id === section.id) ?? section;
+  const searchHits = query.trim().length < 1 ? [] : visibleSections.flatMap((item) =>
+    item.pages
+      .filter((page) => `${sectionLabel(item)} ${labelOf(page)}`.toLowerCase().includes(query.trim().toLowerCase()))
+      .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
+  ).slice(0, 8);
   return (
     <div className="shop-app shop-shell">
       <header className="shop-topbar">
@@ -494,22 +603,41 @@ export default function ShopApp() {
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana</strong>
-            <small>Không gian agent</small>
+            <small>AI Workspace</small>
           </div>
         </div>
+        <div className="shop-search">
+          <label className="shop-sr" htmlFor="shop-nav-search">{lang === "en" ? "Search workspace" : "Tìm trong không gian làm việc"}</label>
+          <input
+            id="shop-nav-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={lang === "en" ? "Go to a module" : "Đi tới một module"}
+          />
+          {searchHits.length > 0 && (
+            <div className="shop-search-hits" role="listbox">
+              {searchHits.map((hit) => (
+                <button key={hit.page} type="button" onClick={() => { goto(hit.page); setQuery(""); }}>
+                  {hit.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="shop-topbar-right">
-          {ov?.mode === "mock" && <Badge tone="info">Chế độ thử nghiệm</Badge>}
-          {ov && ov.needs_human > 0 && (
-            <button type="button" className="shop-alert" onClick={() => goto("inbox")}>
-              {ov.needs_human} cần người
-            </button>
-          )}
-          {ov && ov.new_orders > 0 && (
-            <button type="button" className="shop-alert" onClick={() => goto("orders")}>
-              {ov.new_orders} đơn mới
-            </button>
-          )}
-          <select aria-label="Chọn shop" value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
+          {ov?.mode === "mock" && <Badge tone="info">{lang === "en" ? "Trial mode" : "Chế độ thử nghiệm"}</Badge>}
+          <button type="button" className="btn btn-secondary" onClick={() => goto("assistant")}>
+            {lang === "en" ? "Assistant" : "Trợ lý"}
+          </button>
+          <button type="button" className="btn btn-ghost" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
+            {lang === "en" ? "Alerts" : "Cần xử lý"}{alertCount > 0 ? ` (${alertCount})` : ""}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => {
+            const next = lang === "vi" ? "en" : "vi";
+            localStorage.setItem("narna_lang", next);
+            setLang(next);
+          }}>{lang === "vi" ? "EN" : "VI"}</button>
+          <select aria-label={lang === "en" ? "Workspace" : "Không gian làm việc"} value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
             {list.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -522,116 +650,167 @@ export default function ShopApp() {
             </button>
           ) : null}
           {current && <NotificationBell shop={current} goto={goto} />}
-          <button type="button" className="btn btn-secondary" aria-expanded={assistantOpen} onClick={() => setAssistantOpen((v) => !v)}>
-            Trợ lý
-          </button>
           <button
             type="button"
             className="btn btn-ghost"
             onClick={() => {
               localStorage.removeItem(KEY_STORAGE);
+              rememberDesktopKey(KEY_STORAGE, "");
               setKey("");
             }}
           >
-            Đăng xuất
+            {lang === "en" ? "Sign out" : "Đăng xuất"}
           </button>
         </div>
+        {notesOpen && (
+          <div className="shop-notes" role="dialog" aria-label={lang === "en" ? "Alerts" : "Cần xử lý"}>
+            {(ov?.needs_human ?? 0) > 0 && (
+              <button type="button" className="shop-link" onClick={() => goto("content")}>
+                {lang === "en" ? "Conversations waiting for a person" : "Hội thoại cần người xử lý"}: {ov?.needs_human}
+              </button>
+            )}
+            {(ov?.new_orders ?? 0) > 0 && (
+              <button type="button" className="shop-link" onClick={() => goto("orders")}>
+                {lang === "en" ? "New orders" : "Đơn mới"}: {ov?.new_orders}
+              </button>
+            )}
+            {alertCount === 0 && <p className="shop-muted">{lang === "en" ? "Nothing is waiting on you." : "Không có việc đang chờ."}</p>}
+          </div>
+        )}
       </header>
 
-      <div className="shop-modbar" role="tablist" aria-label="Phân hệ">
-        {visibleModules.map((mod) => (
-          <button
-            key={mod.id}
-            type="button"
-            role="tab"
-            aria-selected={activeModule === mod.id}
-            className={`shop-modbar-item ${activeModule === mod.id ? "active" : ""}`}
-            onClick={() => goto(mod.pages[0].id)}
-          >
-            {mod.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="shop-body">
-        <nav className={`shop-nav ${visibleModules.find((m) => m.id === activeModule)?.pages.length === 1 ? "shop-nav-single" : ""}`} aria-label="Điều hướng">
-          {visibleModules.map((mod, index) => {
-            const sectionLabel = mod.section === "operations" ? "Vận hành kinh doanh" : mod.section === "intelligence" ? "Phân tích" : mod.section === "platform" ? "Nền tảng" : "";
-            const showSection = Boolean(sectionLabel) && visibleModules[index - 1]?.section !== mod.section;
-            return (
-            <div key={mod.id} className={`shop-nav-block ${mod.section === "primary" ? "shop-nav-block-primary" : ""}`}>
-              {showSection && <div className="shop-nav-section">{sectionLabel}</div>}
-            <div className={`shop-nav-group ${activeModule === mod.id ? "shop-nav-group-active" : ""} ${mod.section === "primary" ? "shop-nav-group-primary" : ""}`}>
-              <div className="shop-nav-label">{mod.label}</div>
-              {mod.pages.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={page === item.id ? "page" : undefined}
-                  className={`shop-nav-item ${page === item.id ? "active" : ""}`}
-                  onClick={() => goto(item.id)}
-                >
-                  <span>{item.label}</span>
-                  {item.id === "inbox" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
-                  {item.id === "orders" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
-                </button>
-              ))}
-            </div>
-            </div>
-            );
-          })}
+      <div className={`shop-body ${assistantOpen ? "with-assistant" : ""}`}>
+        <nav className="shop-nav" aria-label={lang === "en" ? "Workspace" : "Điều hướng"}>
+          <div className="shop-nav-section">{lang === "en" ? "Workspace" : "Không gian"}</div>
+          {visibleSections.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={section.id === item.id ? "page" : undefined}
+              className={`shop-nav-item ${section.id === item.id ? "active" : ""}`}
+              onClick={() => {
+                if (item.home === "chat") {
+                  sessionStorage.setItem("narna_new_chat", "1");
+                  window.dispatchEvent(new Event("narna-new-chat"));
+                }
+                goto(item.pages.includes(item.home) ? item.home : item.pages[0]);
+              }}
+            >
+              <span aria-hidden>{item.icon}</span>
+              <span>{sectionLabel(item)}</span>
+              {item.id === "social" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
+              {item.id === "commerce" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
+            </button>
+          ))}
           <div className="shop-nav-foot">
-            <Link to="/privacy">Quyền riêng tư</Link> · <Link to="/terms">Điều khoản</Link> · <Link to="/data-deletion">Xóa dữ liệu</Link>
+            <Link to="/privacy">{lang === "en" ? "Privacy" : "Quyền riêng tư"}</Link> · <Link to="/terms">{lang === "en" ? "Terms" : "Điều khoản"}</Link> · <Link to="/data-deletion">{lang === "en" ? "Delete data" : "Xóa dữ liệu"}</Link>
           </div>
         </nav>
 
-        <main className="shop-main">
-          {page !== "assistant" && (
-            <header className="shop-pagehead">
-              <div>
-                <p className="shop-kicker">{meta.module.label}</p>
-                <h1>{meta.page.label}</h1>
-                <p className="shop-muted">{meta.page.summary}</p>
-              </div>
-              <div className="shop-pagehead-actions">
-                {page === "overview" && (
-                  <button type="button" className="btn btn-secondary" onClick={() => goto("business")}>Xem phân tích</button>
-                )}
-                {page === "orders" && (
-                  <button type="button" className="btn btn-secondary" onClick={() => goto("shipping")}>Vận chuyển</button>
-                )}
-                {(page === "inbox" || page === "social" || page === "content") && (
-                  <button type="button" className="btn btn-secondary" onClick={() => goto("channels")}>Kết nối kênh</button>
-                )}
-              </div>
-            </header>
+        <main className={tab === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
+          {tab !== "chat" && visibleSection.pages.length > 1 && (
+            <div className="shop-subnav" role="tablist" aria-label={sectionLabel(visibleSection)}>
+              {visibleSection.pages.map((page) => (
+                <button
+                  key={page}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === page}
+                  className={tab === page ? "on" : ""}
+                  onClick={() => {
+                    if (page === "chat") {
+                      sessionStorage.setItem("narna_new_chat", "1");
+                      window.dispatchEvent(new Event("narna-new-chat"));
+                    }
+                    goto(page);
+                  }}
+                >
+                  {labelOf(page)}
+                </button>
+              ))}
+            </div>
           )}
-          {overview.error && <Notice kind="error">{overview.error}</Notice>}
-          {current && ov && (
-            <ShopPage
-              page={page}
-              section={section}
-              shop={current}
-              overview={ov}
-              goto={goto}
-              reloadOverview={reloadOverview}
-              role={role}
-              agentRef={params.get("agent") || ""}
-              openAgent={openAgent}
-            />
+          {overview.error && tab !== "chat" && <Notice kind="error">{overview.error}</Notice>}
+          {session.data && !session.data.can_write && tab !== "chat" && (
+            <Notice kind="info">{lang === "en" ? "This account can read the workspace and cannot change shop data." : "Tài khoản này chỉ xem, không sửa dữ liệu shop."}</Notice>
           )}
-          {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
+          {current && tab === "chat" && <WorkspaceChat goto={goto} />}
+          {current && tab !== "chat" && ov && (
+            <>
+              {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
+              {tab === "skills" && <SkillsTab shop={current} lang={lang} />}
+              {tab === "overview" && <OverviewTab overview={ov} goto={goto} lang={lang} />}
+              {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} lang={lang} />}
+              {tab === "customers" && <CustomersTab shop={current} lang={lang} />}
+              {tab === "channels" && <ChannelsTab shop={current} goto={goto} lang={lang} />}
+              {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} lang={lang} />}
+              {tab === "orders" && <OrdersTab shop={current} lang={lang} />}
+              {tab === "shipping" && <ShippingTab shop={current} lang={lang} />}
+              {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} lang={lang} />}
+              {tab === "knowledge" && <KnowledgeTab shop={current} lang={lang} />}
+              {tab === "addons" && <AddonsTab shop={current} lang={lang} />}
+              {tab === "billing" && <BillingTab shop={current} overview={ov} reloadOverview={reloadOverview} lang={lang} />}
+              {tab === "members" && <MembersPane lang={lang} canAdmin={canAdmin} />}
+              {tab === "approvals" && <ApprovalsPane shop={current} lang={lang} canAdmin={canAdmin} />}
+              {tab === "audit" && <AuditPane shop={current} lang={lang} />}
+              {tab === "jobs" && <JobsPane shop={current} lang={lang} canWrite={canWrite} />}
+              {tab === "data" && <DataPane shop={current} lang={lang} />}
+              {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} lang={lang} />}
+              {!["home", "skills", "overview", "business", "customers", "channels", "content", "orders", "shipping", "ads", "knowledge", "addons", "billing", "members", "approvals", "audit", "jobs", "data"].includes(tab) && !tab.startsWith("sc-") && (
+                <ShopPage
+                  page={resolvePage(tab)}
+                  section={contentSection(resolvePage(tab))}
+                  shop={current}
+                  overview={ov}
+                  goto={goto}
+                  reloadOverview={reloadOverview}
+                  role={session.data?.role}
+                  agentRef={params.get("agent") || ""}
+                  openAgent={(ref) => {
+                    const next = new URLSearchParams();
+                    next.set("tab", "agent");
+                    next.set("agent", ref);
+                    if (assistantOpen) next.set("assistant", "1");
+                    setParams(next);
+                  }}
+                  lang={lang}
+                />
+              )}
+            </>
+          )}
+          {tab !== "chat" && !ov && !overview.error && <p className="shop-muted">{lang === "en" ? "Loading…" : "Đang tải…"}</p>}
         </main>
+
+        {assistantOpen && current && (
+          <aside className="shop-assistant" aria-label={lang === "en" ? "Assistant" : "Trợ lý"}>
+            <div className="shop-assistant-head">
+              <strong>{lang === "en" ? "Assistant" : "Trợ lý"}</strong>
+              <span className="shop-muted">{sectionLabel(section)}</span>
+              <button type="button" className="btn btn-ghost" onClick={closeAssistant}>{lang === "en" ? "Close" : "Đóng"}</button>
+            </div>
+            <AssistantTab shop={current} lang={lang} />
+          </aside>
+        )}
       </div>
 
-      {assistantOpen && current && page !== "assistant" && (
-        <aside className="shop-assistant-dock" aria-label="Trợ lý Nana">
-          <div className="shop-assistant-dock-head">
-            <strong>Trợ lý Nana</strong>
-            <button type="button" className="shop-x" aria-label="Đóng trợ lý" onClick={() => setAssistantOpen(false)}>✕</button>
-          </div>
-          <AssistantTab shop={current} />
-        </aside>
+      <nav className="shop-bottom" aria-label={lang === "en" ? "Primary" : "Điều hướng chính"}>
+        {visibleSections.filter((item) => MOBILE_PRIMARY.includes(item.id)).map((item) => (
+          <button key={item.id} type="button" className={section.id === item.id ? "active" : ""} onClick={() => goto(item.pages.includes(item.home) ? item.home : item.pages[0])}>
+            <span aria-hidden>{item.icon}</span>
+            <span>{sectionLabel(item)}</span>
+          </button>
+        ))}
+        <button type="button" className={moreOpen || !MOBILE_PRIMARY.includes(section.id) ? "active" : ""} onClick={() => setMoreOpen((open) => !open)}>
+          <span aria-hidden>⋯</span>
+          <span>{lang === "en" ? "More" : "Thêm"}</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <div className="shop-more" role="dialog" aria-label={lang === "en" ? "More modules" : "Thêm module"}>
+          {visibleSections.filter((item) => !MOBILE_PRIMARY.includes(item.id)).map((item) => (
+            <button key={item.id} type="button" onClick={() => goto(item.pages.includes(item.home) ? item.home : item.pages[0])}>{sectionLabel(item)}</button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -647,20 +826,31 @@ function ShopPage({
   role,
   agentRef,
   openAgent,
+  lang,
 }: {
   page: PageId;
   section: ReturnType<typeof contentSection>;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   role?: string;
   agentRef: string;
   openAgent: (ref: string) => void;
+  lang: "vi" | "en";
 }) {
   if (page === "assistant") return <AssistantTab shop={shop} />;
+  if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
-  if (page === "home") return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
+  if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
+  if (page === "company") return <CompanyHirePage goto={goto} />;
+  if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
+  if (page === "company_build") return <CompanyBuildPage goto={goto} />;
+  if (page === "company_mine") return <CompanyMinePage goto={goto} />;
+  if (page === "company_command") return <CompanyCommandPage goto={goto} />;
+  if (page === "company_org") return <CompanyOrgPage goto={goto} />;
+  if (page === "company_ceo") return <CompanyCeoPage goto={goto} />;
+  if (page === "helpers") return <HelperAgentsPage shop={shop} goto={goto} />;
   if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
   if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;

@@ -71,6 +71,7 @@ def install_shop(app: FastAPI) -> None:
 
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router
+    from .commerce.router import install_commerce
 
     install_marketplaces(app)
     install_channel_errors(app)
@@ -92,6 +93,7 @@ def install_shop(app: FastAPI) -> None:
     from .workspace.spec_router import router as spec_router
 
     app.include_router(spec_router)
+    install_commerce(app)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -109,7 +111,10 @@ def _iso(dt: datetime | None) -> str | None:
 def shop_dict(shop: Shop) -> dict[str, Any]:
     eff = effective_plan(shop)
     return {"id": shop.id, "name": shop.name, "preset": shop.preset, "plan": shop.plan, "effective_plan": eff,
-            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"]}
+            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"],
+            "language": getattr(shop, "language", None) or "vi",
+            "currency": getattr(shop, "currency", None) or "VND",
+            "timezone": getattr(shop, "timezone", None) or "Asia/Ho_Chi_Minh"}
 
 
 def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[str, Any]:
@@ -243,6 +248,7 @@ def data_deletion_status(code: str, db: Session = Depends(get_db)) -> dict[str, 
 class ShopCreate(BaseModel):
     name: str = Field("", max_length=255)
     preset: str | None = None
+    reuse_if_any: bool = False
 
 
 @router.get("/shops")
@@ -261,6 +267,10 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     from .presets import PRESETS
 
+    if body.reuse_if_any:
+        existing = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).first()
+        if existing is not None:
+            return {"shop": shop_dict(existing), "created": False}
     if body.preset:
         if body.preset not in PRESETS:
             raise HTTPException(status_code=404, detail="unknown preset")

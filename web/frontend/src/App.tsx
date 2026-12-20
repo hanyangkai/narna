@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
@@ -33,6 +33,7 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
+const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 const FacebookShopVi = lazy(() =>
   import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
 );
@@ -57,19 +58,59 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
+function NotFound() {
+  return (
+    <div className="layout-wide" style={{ padding: "3rem 1rem" }}>
+      <h1>Page not found</h1>
+      <p>This address is not a NARNA page.</p>
+      <p><a href="/">Home</a> · <a href="/app">AI Workspace</a></p>
+    </div>
+  );
+}
+
+function ShopTabRedirect({ tab }: { tab: string }) {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams();
+  next.set("tab", tab);
+  const id = params.get("id");
+  if (id) next.set("id", id);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
+function CompanyInspectRedirect() {
+  const { templateId } = useParams();
+  const next = new URLSearchParams();
+  next.set("tab", "company_inspect");
+  if (templateId) next.set("template", templateId);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
   const { pathname } = useLocation();
   const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
+  const appShell = pathname === "/app" || pathname.startsWith("/app/");
+  const marketingChrome = !shopShell && !appShell;
   return (
     <>
-      {!shopShell && <Nav />}
+      {marketingChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
             <Route path="/shop" element={<ShopApp />} />
+            <Route path="/app" element={<AppWorkspace />} />
+            <Route path="/app/chat/:conversationId" element={<AppWorkspace />} />
+            <Route path="/app/agents" element={<AppWorkspace />} />
+            <Route path="/app/agents/:agentId" element={<AppWorkspace />} />
+            <Route path="/app/companies" element={<AppWorkspace />} />
+            <Route path="/app/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/app/workflows" element={<AppWorkspace />} />
+            <Route path="/app/knowledge" element={<AppWorkspace />} />
+            <Route path="/app/integrations" element={<AppWorkspace />} />
+            <Route path="/app/connections" element={<AppWorkspace />} />
+            <Route path="/app/settings" element={<AppWorkspace />} />
             <Route path="/facebook-shop" element={<FacebookShopVi />} />
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/business" element={<BusinessVi />} />
@@ -80,6 +121,13 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
+            <Route path="/companies" element={<ShopTabRedirect tab="company" />} />
+            <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
+            <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
+            <Route path="/companies/:templateId" element={<CompanyInspectRedirect />} />
+            <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
+            <Route path="/company/org" element={<ShopTabRedirect tab="company_org" />} />
+            <Route path="/company/ceo" element={<ShopTabRedirect tab="company_ceo" />} />
             <Route path="/work" element={<Work />} />
             <Route path="/studio" element={<Studio />} />
             <Route path="/govern" element={<Govern />} />
@@ -110,10 +158,11 @@ export default function App() {
             <Route path="/console/guardian" element={<GuardianConsole />} />
             <Route path="/console/runs/:runId" element={<RunDetail />} />
             <Route path="/console/sessions/:sessionId" element={<SessionDetail />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
-      {!shopShell && <Footer />}
+      {marketingChrome && <Footer />}
     </>
   );
 }
