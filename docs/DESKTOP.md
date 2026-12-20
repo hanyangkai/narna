@@ -11,7 +11,9 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 | **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
 The packaged app opens NARNA in **its own window** (no terminal, no browser tab).
-Closing the window quits the app. Logs go to `~/.narna/desktop.log`.
+Closing the window hides to the **system tray** (Open / Quit from the tray icon);
+Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
+`app` extra and PyInstaller builds). Logs go to `~/.narna/desktop.log`.
 
 ### macOS — first launch
 

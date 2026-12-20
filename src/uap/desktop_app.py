@@ -206,11 +206,15 @@ def _show_error(title: str, message: str, *, offer_url: str | None = None) -> No
 def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
     """Serve the UI in a background thread and show it in a native app window.
 
-    Closing the window stops the server and quits the app. The packaged app
-    never falls back to the browser: if the native window cannot open, it shows
-    a native error dialog that matches the failure (WebView2 install prompt only
-    when WebView2 is actually missing; MotW / pythonnet errors get MotW guidance).
-    Only a source checkout run with --window falls back to the browser.
+    With pystray+Pillow available (packaged builds and ``narna[app]``), closing the
+    window hides to the system tray; Open from the tray restores the window, Quit
+    exits. Without tray deps (or during ``NARNA_WINDOW_SMOKE``), close still quits.
+
+    The packaged app never falls back to the browser: if the native window cannot
+    open, it shows a native error dialog that matches the failure (WebView2 install
+    prompt only when WebView2 is actually missing; MotW / pythonnet errors get MotW
+    guidance) and exits. Only a source checkout run with --window falls back to
+    the browser.
     """
     config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
@@ -220,6 +224,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
 
     smoke = os.environ.get("NARNA_WINDOW_SMOKE") == "1"
     frozen = bool(getattr(sys, "frozen", False))
+    tray = None
+    quitting = {"value": False}
     try:
         # Belt-and-suspenders: MotW clear also runs from the PyInstaller
         # runtime hook and run_desktop.py, but keep it here so a source
@@ -239,8 +245,48 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
             min_size=(900, 600),
         )
 
+        def _show() -> None:
+            try:
+                window.show()
+            except Exception:
+                pass
+
+        def _quit_app() -> None:
+            quitting["value"] = True
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+        def _on_closing() -> bool:
+            # Return False to cancel the close (hide to tray instead).
+            if smoke or quitting["value"] or tray is None or not tray.active:
+                return True
+            try:
+                window.hide()
+                tray.notify("NARNA", "Still running in the system tray. Open or Quit from the tray icon.")
+            except Exception:
+                return True
+            return False
+
+        try:
+            window.events.closing += _on_closing
+        except Exception:
+            pass
+
+        if not smoke:
+            try:
+                from .desktop_tray import DesktopTray
+
+                tray = DesktopTray(on_open=_show, on_quit=_quit_app)
+                if not tray.start():
+                    tray = None
+            except Exception as e:  # pragma: no cover - optional dep / platform
+                print(f"System tray unavailable: {e}", file=sys.stderr)
+                tray = None
+
         def _on_start() -> None:
-            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
+            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url} tray={bool(tray)}", file=sys.stderr)
             if smoke:
                 # CI check: the native window really opened and loaded the UI.
                 window.events.loaded.wait(30)
@@ -254,6 +300,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
         import traceback
 
         print("Native window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        if tray is not None:
+            tray.stop()
         if not frozen and not smoke:
             # Source checkout with --window: keep serving in the browser.
             webbrowser.open(url)
@@ -271,6 +319,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
         if frozen:
             _window_error_dialog(exc)
         return 1
+    if tray is not None:
+        tray.stop()
     server.should_exit = True
     thread.join(5)
     return 0
