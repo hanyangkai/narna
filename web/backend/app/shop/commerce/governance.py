@@ -55,8 +55,10 @@ def request_approval(db: Session, shop: Shop, kind: str, target_type: str, targe
     )
     db.add(row)
     db.flush()
+    from .governance_bridge import score_action
+    scored = score_action(kind, shop_id=shop.id, evidence=[f"{target_type}:{target_id}"])
     audit(db, shop, kind if kind in CONSEQUENTIAL else "publish", f"{target_type}:{target_id}",
-          {"approval_id": row.id, "kind": kind}, actor)
+          {"approval_id": row.id, "kind": kind, "adqa": scored}, actor)
     return row
 
 

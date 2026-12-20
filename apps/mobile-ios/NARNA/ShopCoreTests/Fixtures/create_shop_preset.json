@@ -1,12 +1,15 @@
 {
   "created": true,
   "shop": {
+    "currency": "VND",
     "effective_plan": "pro",
     "id": 2,
+    "language": "vi",
     "name": "Huyền Cơ",
     "plan": "pro",
     "plan_expires_at": null,
     "plan_name": "Pro",
-    "preset": "huyenco"
+    "preset": "huyenco",
+    "timezone": "Asia/Ho_Chi_Minh"
   }
 }

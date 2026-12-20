@@ -18,6 +18,7 @@ from .models import CommerceCommand
 from .util import dumps, iso
 
 INTENTS = (
+    ("north_star", ("30 ngay", "30-day", "tang truong", "growth plan", "ke hoach tang truong")),
     ("unanswered", ("chua tra loi", "unanswered", "tin nhan", "tin nhắn", "inbox")),
     ("content_strategy", ("chien luoc", "content strategy", "30 ngay", "30-day", "lich noi dung")),
     ("declining", ("giam", "declining", "sales decrease")),
@@ -75,6 +76,10 @@ def execute(db: Session, shop: Shop, text: str) -> dict[str, Any]:
         approval_required = True
     elif intent == "ads":
         deliverable = campaigns.ads_intelligence(db, shop)
+    elif intent == "north_star":
+        from . import northstar
+        deliverable = northstar.run(db, shop, text)
+        approval_required = True
     elif intent == "approve_content":
         draft = content.generate_campaign(db, shop, text, ["facebook", "instagram"])
         submitted = content.submit_for_approval(db, shop, draft["id"])

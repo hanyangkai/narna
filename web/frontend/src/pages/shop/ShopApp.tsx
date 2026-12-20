@@ -7,6 +7,7 @@ import AssistantTab from "./AssistantTab";
 import BillingTab from "./BillingTab";
 import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace, { COMMERCE_TABS } from "./CommerceWorkspace";
+import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
@@ -19,7 +20,19 @@ import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
+const TAB_EN: Record<string, string> = {
+  home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
+  customers: "Customers", channels: "Channels", content: "Content", orders: "Orders", shipping: "Shipping",
+  ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
+  "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
+  "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
+  "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Orders",
+  "sc-inventory": "Inventory", "sc-customers": "Customers", "sc-analytics": "Profit", "sc-agents": "Agents",
+  "sc-integrations": "Integrations",
+};
+
 const TABS: [string, string, string][] = [
+  ["home", "Trang chủ", "🏠"],
   ["assistant", "Trợ lý Nana", "💬"],
   ["skills", "Kỹ năng", "✨"],
   ["overview", "Tổng quan", "📊"],
@@ -325,7 +338,9 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 export default function ShopApp() {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || "assistant";
+  const tab = params.get("tab") || "home";
+  const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
+  const labelOf = (key: string, fallback: string) => (lang === "en" ? TAB_EN[key] || fallback : fallback);
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
   const [pendingName, setPendingName] = useState<string | undefined>(undefined);
@@ -379,12 +394,17 @@ export default function ShopApp() {
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>Nana</strong>
-            <small>Trợ lý bán hàng đa kênh</small>
+            <strong>NARNA</strong>
+            <small>{lang === "en" ? "Business workspace" : "Không gian kinh doanh"}</small>
           </div>
         </div>
         <div className="shop-topbar-right">
-          {ov?.mode === "mock" && <Badge tone="info">Chế độ thử nghiệm</Badge>}
+          {ov?.mode === "mock" && <Badge tone="info">{lang === "en" ? "Trial mode" : "Chế độ thử nghiệm"}</Badge>}
+          <button type="button" className="btn btn-ghost" onClick={() => {
+            const next = lang === "vi" ? "en" : "vi";
+            localStorage.setItem("narna_lang", next);
+            setLang(next);
+          }}>{lang === "vi" ? "EN" : "VI"}</button>
           <select aria-label="Chọn shop" value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
             {list.map((s) => (
               <option key={s.id} value={s.id}>
@@ -413,7 +433,7 @@ export default function ShopApp() {
           {TABS.map(([k, label, icon]) => (
             <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={`shop-nav-item ${tab === k ? "active" : ""}`} onClick={() => goto(k)}>
               <span aria-hidden>{icon}</span>
-              <span>{label}</span>
+              <span>{labelOf(k, label)}</span>
               {k === "content" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
               {k === "orders" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
             </button>
@@ -422,7 +442,7 @@ export default function ShopApp() {
           {COMMERCE_TABS.map(([k, label, icon]) => (
             <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={`shop-nav-item ${tab === k ? "active" : ""}`} onClick={() => goto(k)}>
               <span aria-hidden>{icon}</span>
-              <span>{label}</span>
+              <span>{labelOf(k, label)}</span>
             </button>
           ))}
           <div className="shop-nav-foot">
@@ -434,6 +454,7 @@ export default function ShopApp() {
           {overview.error && <Notice kind="error">{overview.error}</Notice>}
           {current && ov && (
             <>
+              {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
               {tab === "assistant" && <AssistantTab shop={current} />}
               {tab === "skills" && <SkillsTab shop={current} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}

@@ -141,25 +141,33 @@ def list_agents() -> list[dict[str, str]]:
     return [{"key": k, **v} for k, v in AGENTS.items()]
 
 
-def run_agent(db: Session, shop: Shop, agent_key: str, command: str) -> dict[str, Any]:
+def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any = None) -> dict[str, Any]:
     if agent_key not in RUNNERS:
         raise LookupError("agent")
+    from .workforce import checkpoint, finish, open_task
+    work = task or open_task(db, shop, agent_key=agent_key, request=command)
     row = CommerceAgentRun(shop_id=shop.id, agent_key=agent_key, command=command, status="running")
     db.add(row)
     db.flush()
     try:
         tasks = RUNNERS[agent_key](db, shop, command)
+        for item in tasks:
+            checkpoint(db, work, str(item.get("name") or "step"), {"status": item.get("status")})
         blocked = any(t["status"] == "blocked" for t in tasks)
         row.status = "blocked" if blocked and all(t["status"] == "blocked" for t in tasks) else "completed"
         row.tasks_json = dumps(tasks)
-        row.result_json = dumps({"tasks": len(tasks), "blocked": blocked})
+        row.result_json = dumps({"tasks": len(tasks), "blocked": blocked, "workforce_task_id": work.id})
+        finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks)})
     except Exception as exc:  # noqa: BLE001
         row.status = "failed"
         row.result_json = dumps({"error": str(exc)})
         tasks = []
+        finish(db, work, "failed", {}, str(exc))
     row.finished_at = datetime.now(timezone.utc)
     db.commit()
-    return run_dict(row)
+    out = run_dict(row)
+    out["workforce_task_id"] = work.id
+    return out
 
 
 def run_dict(row: CommerceAgentRun) -> dict[str, Any]:

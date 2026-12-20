@@ -62,6 +62,9 @@ export type ShopSummary = {
   effective_plan: string;
   plan_name: string;
   plan_expires_at: string | null;
+  language?: string;
+  currency?: string;
+  timezone?: string;
 };
 
 export type Quota = { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean };

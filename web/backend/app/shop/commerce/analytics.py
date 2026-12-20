@@ -11,17 +11,20 @@ from sqlalchemy.orm import Session
 
 from ..models import Shop, ShopOrder
 from .catalog import catalog_products
+from .locale import shop_locale, zone_for
 from .util import iso
 
-VN = timezone(timedelta(hours=7))
+
+def local_today(shop: Shop) -> date:
+    return datetime.now(zone_for(shop)).date()
 
 
-def _local_date(dt: datetime | None) -> date | None:
+def _local_date(shop: Shop, dt: datetime | None) -> date | None:
     if dt is None:
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(VN).date()
+    return dt.astimezone(zone_for(shop)).date()
 
 
 def _orders(db: Session, shop: Shop) -> list[ShopOrder]:
@@ -31,12 +34,12 @@ def _orders(db: Session, shop: Shop) -> list[ShopOrder]:
 
 def executive(db: Session, shop: Shop, start: date | None = None, end: date | None = None,
               platform: str | None = None, product: str | None = None) -> dict[str, Any]:
-    end = end or datetime.now(VN).date()
+    end = end or local_today(shop)
     start = start or (end - timedelta(days=6))
     products = {p["name"]: p for p in catalog_products(db, shop)}
     rows = []
     for o in _orders(db, shop):
-        d = _local_date(o.created_at)
+        d = _local_date(shop, o.created_at)
         if d is None or d < start or d > end:
             continue
         if platform and o.source != platform and (o.source if o.source != "messenger" else "facebook") != platform:
@@ -58,7 +61,7 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
         src = "facebook" if o.source == "messenger" else o.source
         by_platform[src]["orders"] += 1
         by_platform[src]["revenue"] += o.total_amount
-        d = _local_date(o.created_at)
+        d = _local_date(shop, o.created_at)
         if d:
             trend[d.isoformat()] += o.total_amount
         try:
@@ -90,7 +93,8 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
     low = [p for p in inventory if p.get("stock") is not None and p["stock"] <= 5]
 
     return {
-        "range": {"from": start.isoformat(), "to": end.isoformat(), "timezone": "Asia/Ho_Chi_Minh"},
+        "range": {"from": start.isoformat(), "to": end.isoformat(), "timezone": shop_locale(shop)["timezone"]},
+        "currency": shop_locale(shop)["currency"],
         "filters": {"platform": platform, "product": product},
         "kpis": {
             "revenue": revenue,
@@ -106,7 +110,7 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
         },
         "missing_fields": missing,
         "methodology": {
-            "revenue": "Tổng total_amount của đơn không hủy trong khoảng ngày (giờ Việt Nam). Đơn playground bị loại.",
+            "revenue": "Tổng total_amount của đơn không hủy trong khoảng ngày theo múi giờ của shop. Đơn playground bị loại.",
             "gross_profit": "Doanh thu − giá vốn × số lượng, chỉ khi mọi dòng hàng đều có cost trong catalog.",
             "contribution_margin": "Cần giá vốn, phí sàn, ads và phí ship — chưa đủ dữ liệu thì để trống.",
             "roas": "Chỉ tính khi có chi phí ads và doanh thu được xác minh. Không dùng số nền tảng tự báo nếu chưa đối soát.",
@@ -123,7 +127,8 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
 
 def answer_question(db: Session, shop: Shop, question: str) -> dict[str, Any]:
     q = (question or "").lower()
-    data = executive(db, shop, start=datetime.now(VN).date().replace(day=1), end=datetime.now(VN).date())
+    today = local_today(shop)
+    data = executive(db, shop, start=today.replace(day=1), end=today)
     if "contribution" in q or "biên" in q or "lợi nhuận" in q or "losing" in q or "lỗ" in q:
         return {
             "answer": "Chưa tính được biên đóng góp vì thiếu giá vốn, phí ads hoặc phí vận chuyển trên một phần dữ liệu.",

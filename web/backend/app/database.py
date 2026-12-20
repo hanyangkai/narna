@@ -126,6 +126,20 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE marketplace_purchases {clause}"))
 
+    if "shops" in tables:
+        cols = {c["name"] for c in insp.get_columns("shops")}
+        alterations = []
+        if "language" not in cols:
+            alterations.append("ADD COLUMN language VARCHAR(8) DEFAULT 'vi'")
+        if "currency" not in cols:
+            alterations.append("ADD COLUMN currency VARCHAR(8) DEFAULT 'VND'")
+        if "timezone" not in cols:
+            alterations.append("ADD COLUMN timezone VARCHAR(64) DEFAULT 'Asia/Ho_Chi_Minh'")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shops {clause}"))
+
 
 def init_db() -> None:
     from . import models  # noqa: F401

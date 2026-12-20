@@ -1,6 +1,6 @@
 # Social Commerce Intelligence
 
-P0 architecture status for the wider platform is in [`NARNA-IMPLEMENTATION-STATUS.md`](./NARNA-IMPLEMENTATION-STATUS.md). This file remains the description of the Shop commerce layer.
+P0 architecture status and the later foundation work are in [`NARNA-IMPLEMENTATION-STATUS.md`](./NARNA-IMPLEMENTATION-STATUS.md). This file remains the description of the Shop commerce layer. Canonical records live in `shop_ci_canonical` and `shop_ci_payloads`.
 
 NARNA / Nana Shop is extended into one workspace for social accounts, content, inbox, stores, orders, inventory and profit. The new layer **wraps** the existing channel adapters, marketplace connectors, CRM, ads drafts and shipping modules. It does not create a second shop system.
 

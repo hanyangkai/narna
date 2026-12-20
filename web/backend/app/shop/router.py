@@ -102,7 +102,10 @@ def _iso(dt: datetime | None) -> str | None:
 def shop_dict(shop: Shop) -> dict[str, Any]:
     eff = effective_plan(shop)
     return {"id": shop.id, "name": shop.name, "preset": shop.preset, "plan": shop.plan, "effective_plan": eff,
-            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"]}
+            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"],
+            "language": getattr(shop, "language", None) or "vi",
+            "currency": getattr(shop, "currency", None) or "VND",
+            "timezone": getattr(shop, "timezone", None) or "Asia/Ho_Chi_Minh"}
 
 
 def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[str, Any]:

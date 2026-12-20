@@ -101,7 +101,8 @@ class ChannelConnector(Connector):
         if health.status != "connected":
             raise ConnectorUnavailable(self.key, "sync", f"{self.title} chưa kết nối.", PENDING)
         return {"ok": True, "connector": self.key, "resource": resource, "accounts": len(health.accounts),
-                "note": "Dữ liệu kênh xã hội đi qua webhook sẵn có; không tạo kết nối giả."}
+                "pulled": False, "mode": "webhook",
+                "note": "Kênh xã hội nhận dữ liệu qua webhook. Lần gọi này không kéo dữ liệu mới từ nền tảng."}
 
 
 class MarketplaceConnector(Connector):

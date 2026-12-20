@@ -1,0 +1,139 @@
+"""Canonical business records and retained payloads.
+
+Shop tables stay the operational source during migration. Each sync also writes a canonical
+row so analytics and agents can read one shape across platforms. The payload store keeps the
+best available source body: the platform JSON when the adapter still has it, otherwise the
+normalized snapshot, marked as such.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from ..models import Shop
+from .models import CanonicalPayload, CanonicalRecord
+from .util import dumps, iso, utcnow
+
+logger = logging.getLogger("nana-shop.commerce")
+
+
+def _hash(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def store_payload(db: Session, shop: Shop, *, connector: str, entity_type: str, external_id: str,
+                  body: Any, payload_kind: str) -> CanonicalPayload:
+    raw = body if isinstance(body, str) else dumps(body)
+    digest = _hash(raw)
+    row = (db.query(CanonicalPayload)
+           .filter(CanonicalPayload.shop_id == shop.id, CanonicalPayload.connector == connector,
+                   CanonicalPayload.entity_type == entity_type, CanonicalPayload.external_id == external_id,
+                   CanonicalPayload.payload_hash == digest).first())
+    if row is None:
+        row = CanonicalPayload(
+            shop_id=shop.id, org_id=shop.org_id, connector=connector, entity_type=entity_type,
+            external_id=external_id, payload_hash=digest, payload_kind=payload_kind, body_json=raw,
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def upsert_record(db: Session, shop: Shop, *, entity_type: str, platform: str, external_id: str,
+                  channel_id: str, fields: dict[str, Any], payload_id: int | None,
+                  source_timestamp: datetime | None, permission_scope: str, sync_status: str = "synced") -> CanonicalRecord:
+    row = (db.query(CanonicalRecord)
+           .filter(CanonicalRecord.shop_id == shop.id, CanonicalRecord.entity_type == entity_type,
+                   CanonicalRecord.platform == platform, CanonicalRecord.external_id == external_id).first())
+    now = utcnow()
+    if row is None:
+        row = CanonicalRecord(
+            shop_id=shop.id, org_id=shop.org_id, entity_type=entity_type, platform=platform,
+            external_id=external_id, channel_id=channel_id, revision=1,
+        )
+        db.add(row)
+    else:
+        row.revision = (row.revision or 1) + 1
+    row.channel_id = channel_id
+    row.fields_json = dumps(fields)
+    row.payload_id = payload_id
+    row.source_timestamp = source_timestamp
+    row.last_sync_at = now
+    row.provenance = f"{platform}:{payload_id or 'none'}"
+    row.permission_scope = permission_scope
+    row.sync_status = sync_status
+    db.flush()
+    return row
+
+
+def record_order(db: Session, shop: Shop, *, platform: str, external_id: str, channel_id: str,
+                 fields: dict[str, Any], raw: Any, payload_kind: str,
+                 source_timestamp: datetime | None = None) -> None:
+    payload = store_payload(db, shop, connector=platform, entity_type="order", external_id=external_id,
+                            body=raw, payload_kind=payload_kind)
+    upsert_record(
+        db, shop, entity_type="order", platform=platform, external_id=external_id, channel_id=channel_id,
+        fields=fields, payload_id=payload.id, source_timestamp=source_timestamp,
+        permission_scope="orders.read",
+    )
+
+
+def record_product(db: Session, shop: Shop, *, platform: str, external_id: str, channel_id: str,
+                   fields: dict[str, Any], raw: Any, payload_kind: str) -> None:
+    payload = store_payload(db, shop, connector=platform, entity_type="product", external_id=str(external_id),
+                            body=raw, payload_kind=payload_kind)
+    upsert_record(
+        db, shop, entity_type="product", platform=platform, external_id=str(external_id), channel_id=channel_id,
+        fields=fields, payload_id=payload.id, source_timestamp=None, permission_scope="products.read",
+    )
+    from .catalog import snapshot_marketplace_listing
+    snapshot_marketplace_listing(
+        db, shop, platform, str(external_id), str(fields.get("name") or ""),
+        str(fields.get("sku") or ""), fields.get("price"), fields.get("stock"),
+    )
+
+
+def safe_order(db: Session, shop_id: int, **kwargs: Any) -> None:
+    shop = db.get(Shop, shop_id)
+    if shop is None:
+        return
+    try:
+        record_order(db, shop, **kwargs)
+    except Exception:  # noqa: BLE001 — canonical write must not roll back the shop order
+        logger.exception("canonical order write failed")
+
+
+def safe_product(db: Session, shop_id: int, **kwargs: Any) -> None:
+    shop = db.get(Shop, shop_id)
+    if shop is None:
+        return
+    try:
+        record_product(db, shop, **kwargs)
+    except Exception:  # noqa: BLE001
+        logger.exception("canonical product write failed")
+
+
+def list_records(db: Session, shop: Shop, entity_type: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    q = db.query(CanonicalRecord).filter(CanonicalRecord.shop_id == shop.id)
+    if entity_type:
+        q = q.filter(CanonicalRecord.entity_type == entity_type)
+    rows = q.order_by(CanonicalRecord.id.desc()).limit(limit).all()
+    out = []
+    for r in rows:
+        payload = db.get(CanonicalPayload, r.payload_id) if r.payload_id else None
+        out.append({
+            "id": r.id, "entity_type": r.entity_type, "platform": r.platform, "external_id": r.external_id,
+            "org_id": r.org_id, "channel_id": r.channel_id, "fields": __import__("json").loads(r.fields_json or "{}"),
+            "source_timestamp": iso(r.source_timestamp), "last_sync_at": iso(r.last_sync_at),
+            "provenance": r.provenance, "permission_scope": r.permission_scope, "revision": r.revision,
+            "sync_status": r.sync_status,
+            "payload": None if payload is None else {
+                "id": payload.id, "kind": payload.payload_kind, "hash": payload.payload_hash,
+            },
+        })
+    return out
