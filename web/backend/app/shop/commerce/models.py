@@ -213,6 +213,70 @@ class CommerceAgentRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class CanonicalPayload(Base):
+    """Retained source body for replay. Access stays behind the shop API key."""
+
+    __tablename__ = "shop_ci_payloads"
+    __table_args__ = (UniqueConstraint("shop_id", "connector", "entity_type", "external_id", "payload_hash",
+                                       name="uq_shop_ci_payload"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    connector: Mapped[str] = mapped_column(String(32), index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), index=True)
+    external_id: Mapped[str] = mapped_column(String(128), default="")
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    # platform_raw | normalized
+    payload_kind: Mapped[str] = mapped_column(String(24), default="normalized")
+    body_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = _dt()
+
+
+class CanonicalRecord(Base):
+    """One business record in the shared NARNA shape."""
+
+    __tablename__ = "shop_ci_canonical"
+    __table_args__ = (UniqueConstraint("shop_id", "entity_type", "platform", "external_id",
+                                       name="uq_shop_ci_canonical"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), index=True)
+    platform: Mapped[str] = mapped_column(String(32), index=True)
+    external_id: Mapped[str] = mapped_column(String(128), default="")
+    channel_id: Mapped[str] = mapped_column(String(128), default="")
+    fields_json: Mapped[str] = mapped_column(Text, default="{}")
+    payload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provenance: Mapped[str] = mapped_column(String(128), default="")
+    permission_scope: Mapped[str] = mapped_column(String(64), default="")
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    sync_status: Mapped[str] = mapped_column(String(24), default="synced")
+    created_at: Mapped[datetime] = _dt()
+
+
+class CommerceWorkforceTask(Base):
+    """Resumable workforce task. Checkpoints record completed steps."""
+
+    __tablename__ = "shop_ci_workforce_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    agent_key: Mapped[str] = mapped_column(String(48), index=True)
+    request: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="queued", index=True)
+    checkpoint_json: Mapped[str] = mapped_column(Text, default="{}")
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    result_json: Mapped[str] = mapped_column(Text, default="{}")
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _dt()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class CommerceCommand(Base):
     """Natural-language command execution log. State is preserved so the owner can inspect it."""
 

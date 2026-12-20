@@ -8,6 +8,7 @@ import AutomationsPage from "./AutomationsPage";
 import BusinessOpsPage from "./BusinessOpsPage";
 import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace from "./CommerceWorkspace";
+import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
@@ -423,6 +424,7 @@ export default function ShopApp() {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
   const page = resolvePage(params.get("tab"));
+  const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
   const [pendingName, setPendingName] = useState<string | undefined>(undefined);
@@ -510,7 +512,12 @@ export default function ShopApp() {
           </div>
         </div>
         <div className="shop-topbar-right">
-          {ov?.mode === "mock" && <Badge tone="info">Chế độ thử nghiệm</Badge>}
+          {ov?.mode === "mock" && <Badge tone="info">{lang === "en" ? "Trial mode" : "Chế độ thử nghiệm"}</Badge>}
+          <button type="button" className="btn btn-ghost" onClick={() => {
+            const next = lang === "vi" ? "en" : "vi";
+            localStorage.setItem("narna_lang", next);
+            setLang(next);
+          }}>{lang === "vi" ? "EN" : "VI"}</button>
           {ov && ov.needs_human > 0 && (
             <button type="button" className="shop-alert" onClick={() => goto("inbox")}>
               {ov.needs_human} cần người
@@ -637,6 +644,7 @@ export default function ShopApp() {
               role={role}
               agentRef={params.get("agent") || ""}
               openAgent={openAgent}
+              lang={lang}
             />
           )}
           {page !== "chat" && !ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
@@ -666,6 +674,7 @@ function ShopPage({
   role,
   agentRef,
   openAgent,
+  lang,
 }: {
   page: PageId;
   section: ReturnType<typeof contentSection>;
@@ -676,11 +685,12 @@ function ShopPage({
   role?: string;
   agentRef: string;
   openAgent: (ref: string) => void;
+  lang: "vi" | "en";
 }) {
   if (page === "assistant") return <AssistantTab shop={shop} />;
   if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
-  if (page === "home") return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
+  if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
   if (page === "company") return <CompanyHirePage goto={goto} />;
   if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
   if (page === "company_build") return <CompanyBuildPage goto={goto} />;

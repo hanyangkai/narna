@@ -175,6 +175,25 @@ Remaining blockers: partner credentials for pending platforms; Cloud CI `test` f
 
 No module was renamed or moved. No connector was marked live. No governance check was removed. No production data path was altered.
 
+### P1–P6 foundation on the existing Shop stack
+
+Completed in code, still behind mock mode unless `NANA_SHOP_MODE=live` and partner credentials exist:
+
+- Canonical order and product rows, plus retained payloads. Marketplace payloads are the normalized snapshot because those adapters do not keep the original platform body. TikTok Shop stores the platform JSON.
+- Marketplace and TikTok product sync now writes `shop_ci_listings`.
+- Social connector sync reports `pulled: false` and `mode: webhook`.
+- Connector descriptions include aliases such as `read_orders` and `publish_content`.
+- Shop locale fields: language, currency, timezone. Defaults remain Vietnamese, VND, `Asia/Ho_Chi_Minh`. Analytics uses the shop timezone.
+- Commerce approvals record an ADQA score when the core engine imports. Approval is still required before a consequential action.
+- Gateway status reports the Shop provider and the Ask router. It does not switch traffic.
+- Agent runs write workforce checkpoints. Failed or blocked tasks can be retried.
+- North-star review reads ads, drafts content for approval, skips stores that are not connected, and leaves missing profit null.
+- Shop home supports command-first review and Vietnamese/English navigation labels.
+
+Tests: `web/backend/tests/test_shop_platform.py` plus the existing shop suite.
+
+Known limitations: Ask and Shop still call separate model providers. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed. Social channels still do not pull historical messages on sync.
+
 ## 8. Hybrid AI Company status from main
 
 Updated: 2026-12-20
@@ -209,3 +228,4 @@ Missing before this slice: company template, company instance, org chart UI, Hir
 - Fabricated performance dashboards
 - Automatic migration of existing users
 - Android companion app still covers pairing, bots, chat, and inbox. It does not host the shop workspace.
+

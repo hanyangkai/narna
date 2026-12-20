@@ -16,8 +16,8 @@ from ...database import get_db
 from ...models import Organization
 from ..models import Shop
 from . import (
-    agents, analytics, campaigns, catalog, command, content, governance, inbox, orders_intel,
-    overview, registry, sync, tenants,
+    agents, analytics, campaigns, canonical, catalog, command, content, gateway, governance, inbox,
+    locale, northstar, orders_intel, overview, registry, sync, tenants, workforce,
 )
 from .sdk import ConnectorError, ConnectorUnavailable
 
@@ -101,10 +101,72 @@ class QuestionIn(BaseModel):
     question: str
 
 
+class LocaleIn(BaseModel):
+    language: str | None = None
+    currency: str | None = None
+    timezone: str | None = None
+
+
+class NorthStarIn(BaseModel):
+    brief: str = ""
+
+
 @router.get("/commerce/connectors")
 def public_catalog() -> dict[str, Any]:
     registry.ensure_loaded()
     return {"connectors": registry.catalog(), "matrix": registry.capability_matrix()}
+
+
+@router.get("/commerce/gateway")
+def gateway_status() -> dict[str, Any]:
+    return gateway.status()
+
+
+@router.get("/shops/{shop_id}/commerce/locale")
+def get_locale(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    return locale.shop_locale(_shop(db, org, shop_id))
+
+
+@router.put("/shops/{shop_id}/commerce/locale")
+def put_locale(shop_id: int, body: LocaleIn, org: Organization = Depends(get_org_from_api_key),
+               db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    try:
+        saved = locale.save_locale(db, shop, body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"invalid {exc}")
+    db.commit()
+    return saved
+
+
+@router.get("/shops/{shop_id}/commerce/canonical")
+def get_canonical(shop_id: int, entity_type: str | None = None, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"records": canonical.list_records(db, _shop(db, org, shop_id), entity_type)}
+
+
+@router.post("/shops/{shop_id}/commerce/north-star")
+def run_north_star(shop_id: int, body: NorthStarIn, org: Organization = Depends(get_org_from_api_key),
+                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    return northstar.run(db, _shop(db, org, shop_id), body.brief)
+
+
+@router.get("/shops/{shop_id}/commerce/workforce")
+def get_workforce(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"tasks": workforce.list_tasks(db, _shop(db, org, shop_id))}
+
+
+@router.post("/shops/{shop_id}/commerce/workforce/{task_id}/retry")
+def retry_workforce(shop_id: int, task_id: int, org: Organization = Depends(get_org_from_api_key),
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        return workforce.retry_task(db, _shop(db, org, shop_id), task_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="task not found")
+    except ValueError:
+        raise HTTPException(status_code=409, detail="task is not retryable")
 
 
 @router.get("/shops/{shop_id}/commerce/overview")

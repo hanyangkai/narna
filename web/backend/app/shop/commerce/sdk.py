@@ -130,9 +130,16 @@ class Connector(ABC):
 
     def describe(self) -> dict[str, Any]:
         caps = {k: v.as_dict() for k, v in self.capabilities().items()}
+        aliases = {
+            "inbound_messages": "read_messages", "reply_messages": "reply_messages",
+            "inbound_comments": "read_comments", "publish_post": "publish_content",
+            "insights": "read_analytics", "orders": "read_orders", "products": "read_products",
+            "inventory": "manage_inventory", "account": "read_accounts",
+        }
         return {
             "key": self.key, "title": self.title, "category": self.category, "version": self.version,
             "description": self.description, "capabilities": caps,
+            "capability_aliases": {k: aliases[k] for k in caps if k in aliases},
             "credentials": [
                 {"name": c.name, "purpose": c.purpose, "required_live": c.required_live, "secret": c.secret}
                 for c in self.credentials()
