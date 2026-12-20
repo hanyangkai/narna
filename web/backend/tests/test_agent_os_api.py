@@ -110,3 +110,97 @@ def test_background_ask_job(client):
         if status in {"done", "error", "cancelled"}:
             break
     assert status == "done", got.text
+
+
+def test_builder_policy_insights_and_workspace_delete(client):
+    headers = {"X-Narna-Device": "os-device-finish"}
+    drafted = client.post(
+        "/v1/agent/builder/draft",
+        json={"description": "Tao agent nghien cuu doi thu va viet bao cao tuan"},
+        headers=headers,
+    )
+    assert drafted.status_code == 200, drafted.text
+    created = client.post(
+        "/v1/agent/builder",
+        json={"description": "Tao agent nghien cuu doi thu va viet bao cao tuan", "spec": drafted.json()["spec"]},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    skill_id = created.json()["skill"]["skillId"]
+    updated = client.patch(
+        f"/v1/agent/builder/{skill_id}",
+        json={"spec": {"objectives": ["Tim doi thu"], "memory": "organization"}},
+        headers=headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["spec"]["objectives"] == ["Tim doi thu"]
+
+    policy = client.put(
+        "/v1/agent/model-policy",
+        json={"defaultMode": "cheap", "allowedProviders": ["mock"]},
+        headers=headers,
+    )
+    assert policy.status_code == 200, policy.text
+
+    command = client.get("/v1/agent/command-center", headers=headers)
+    assert command.status_code == 200, command.text
+    assert isinstance(command.json().get("insights"), list)
+
+    denied = client.post("/v1/agent/workspace/delete", json={"confirm": "no"}, headers=headers)
+    assert denied.status_code == 400
+
+
+def test_organization_linked_report_export_and_sync_gate(client):
+    headers = {"X-Narna-Device": "os-device-close"}
+    saved = client.put(
+        "/v1/agent/organization",
+        json={"name": "Narna Co", "industry": "Phần mềm", "timezone": "Asia/Saigon", "budgetUsd": 25},
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.text
+    loaded = client.get("/v1/agent/organization", headers=headers)
+    assert loaded.json()["organization"]["name"] == "Narna Co"
+    assert loaded.json()["organization"]["timezone"] == "Asia/Saigon"
+
+    hidden = client.get("/v1/agent/organization", headers={"X-Narna-Device": "os-device-close-other"})
+    assert hidden.json()["organization"]["name"] == ""
+
+    asked = client.post(
+        "/v1/agent/ask",
+        json={
+            "message": "Have the marketing agent prepare our next campaign and ask the finance agent to check whether the proposed budget is affordable.",
+            "mode": "cheap",
+        },
+        headers=headers,
+    )
+    assert asked.status_code == 200, asked.text
+    tasks = client.get("/v1/agent/tasks", headers=headers).json()["tasks"]
+    assignees = {row.get("assignee") for row in tasks}
+    assert "Marketing Agent" in assignees
+    assert "Finance Agent" in assignees
+
+    report = client.post("/v1/agent/tasks/report", headers=headers)
+    assert report.status_code == 200, report.text
+    assert report.json()["artifact"]["title"] == "Báo cáo việc"
+
+    drafted = client.post(
+        "/v1/agent/builder/draft",
+        json={"description": "Tao agent kiem tra ngan sach"},
+        headers=headers,
+    )
+    created = client.post(
+        "/v1/agent/builder",
+        json={"description": "Tao agent kiem tra ngan sach", "spec": drafted.json()["spec"]},
+        headers=headers,
+    )
+    skill_id = created.json()["skill"]["skillId"]
+    exported = client.get(f"/v1/agent/builder/{skill_id}/export", headers=headers)
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["format"] == "narna-agent"
+
+    blocked = client.post("/v1/agent/integrations/github/sync", headers=headers)
+    assert blocked.status_code == 409
+
+    viewer_headers = {"X-Narna-Device": "os-device-close"}
+    policy = client.put("/v1/agent/action-policy", json={"requireApprovalFrom": 2}, headers=viewer_headers)
+    assert policy.status_code == 200, policy.text

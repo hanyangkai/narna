@@ -54,12 +54,36 @@ Verified against source, not only older docs.
 - Optional workspace encryption applies when `UAP_WORKSPACE_KEY` is set. Backup and retention are available to members who can manage the organization.
 - Navigation keeps the four experience levels and adds section links, pins, and persona onboarding.
 
+### Shipped after the finish-spec pass
+
+- Agent Builder edits objectives, knowledge sources, memory, permission scope, execution limits, and governance. Ask can select an agent, and tools outside that agent's list are refused.
+- Workforce can start in the background, show real progress, cancel, and finish with a reporting turn after verification.
+- Workflows store edges. A false condition can follow the false edge. Event triggers run when the event is posted.
+- Command center insights come from stored overdue tasks, blocked work, stale tasks, goals without KPI, missing documents, and failed workflows.
+- OAuth callback exchanges the provider code and stores the token in the tenant workspace when client credentials and redirect are configured. Disconnect removes that token.
+- Artifacts can be edited. XLSX export keeps comma or tab columns. Conversation text can be ingested as a knowledge document.
+- Workspace model policy, idempotency keys, a provider circuit breaker, and a confirmed workspace deletion are available.
+- The agent control list shows assigned, completed, and failed tasks. Evaluation notes can be written onto agent specs without changing permission scope.
+
+### Shipped after the close-spec pass
+
+- Organization profile stores name, industry, about, timezone, and a budget threshold.
+- A request that asks the marketing agent and the finance agent creates two linked tasks. A task report is saved as an artifact.
+- Scheduled workflows use the workspace timezone. Monday and daily schedules run at 09:00 in that zone.
+- A connected connector can sync a provider snapshot. Sync stays refused until a token is stored.
+- The model router retries a configured fallback provider when the primary provider fails and that fallback has credentials.
+- Agent control shows tokens, estimated cost, success rate, and the current workforce run. Approvals show action level and ADQA. Evaluation includes task completion, human intervention, and cost per task.
+- Agents export as a portable spec. Artifacts can be saved as code. Ask previews an attached image locally.
+
 ### Still not claimed
 
 - This VM has no live Gemini, OpenRouter, or Anthropic key, so hosted model answers were not proven here.
 - Knowledge search combines permissioned keyword overlap with a local hashed vector, phrase match, and freshness. Image text uses Tesseract when that program is installed. This is not a hosted neural embedding service.
-- OAuth connect returns a provider authorize URL only when the client id, secret, and redirect are configured. The connector stays unready until a refresh token is stored. This VM has none of those credentials.
-- PPTX export splits the artifact into slides of text. It is not a designed slide deck.
+- OAuth connect and callback work only when the client id, secret, and redirect are configured. This VM has none of those credentials, so a live provider login was not completed here.
+- PPTX export makes a title and section slides from the artifact text. It is not a designed slide deck.
+- Connected business systems do not produce campaign insights until those connectors have stored credentials and synced data. A workspace budget alert uses the saved budget threshold and the local cost ledger.
+- Connector sync reads a small provider snapshot only after a token is stored. This VM has no provider tokens, so a live sync was not completed here.
+- Image attachments are previewed in Ask. The model receives the file name. This is not a hosted vision analysis unless a configured vision tool runs.
 - Decision Memory remains the outcome record. Helpful and not-helpful feedback is also stored as decision memory.
 
 ## Capability matrix

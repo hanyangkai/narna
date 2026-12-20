@@ -173,3 +173,20 @@ class TaskStore:
             return False
         self._path(task_id).unlink()
         return True
+
+
+def task_report(workspace: str | Path) -> dict[str, Any]:
+    from .agent_artifacts import ArtifactStore
+
+    tasks = TaskStore(workspace).list_tasks()
+    lines = ["# Báo cáo việc", ""]
+    if not tasks:
+        lines.append("Chưa có việc nào được lưu.")
+    for task in tasks:
+        deps = ", ".join(task.get("dependsOn") or []) or "không"
+        lines.append(
+            f"- {task.get('title')} [{task.get('status')}] · {task.get('assignee') or 'chưa giao'} · phụ thuộc: {deps}"
+        )
+    text = "\n".join(lines)
+    artifact = ArtifactStore(workspace).save(title="Báo cáo việc", text=text, kind="report")
+    return {"artifact": artifact, "text": text, "count": len(tasks)}

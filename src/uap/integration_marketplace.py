@@ -49,6 +49,13 @@ CATALOG = [
     {"id": "github", "name": "GitHub", "kind": "oauth"},
     {"id": "notion", "name": "Notion", "kind": "oauth"},
     {"id": "slack-oauth", "name": "Slack OAuth", "kind": "oauth"},
+    {"id": "sheets", "name": "Google Sheets", "kind": "oauth"},
+    {"id": "docs", "name": "Google Docs", "kind": "oauth"},
+    {"id": "teams", "name": "Microsoft Teams", "kind": "oauth"},
+    {"id": "linear", "name": "Linear", "kind": "oauth"},
+    {"id": "hubspot", "name": "HubSpot", "kind": "oauth"},
+    {"id": "salesforce", "name": "Salesforce", "kind": "oauth"},
+    {"id": "webhook", "name": "Webhook", "kind": "webhook"},
 ]
 
 
@@ -96,7 +103,19 @@ def marketplace_status(
         "github": _has("GITHUB_TOKEN", "UAP_GITHUB_TOKEN"),
         "notion": _has("NOTION_TOKEN", "UAP_NOTION_TOKEN"),
         "slack-oauth": _has("SLACK_BOT_TOKEN", "UAP_SLACK_BOT_TOKEN"),
+        "sheets": False,
+        "docs": False,
+        "teams": False,
+        "linear": False,
+        "hubspot": False,
+        "salesforce": False,
+        "webhook": _has("UAP_WEBHOOK_SECRET"),
     }
+    from .oauth_connectors import OAuthTokenStore
+
+    tokens = OAuthTokenStore(ws)
+    for connector_id in ("gmail", "drive", "calendar", "github", "notion", "slack-oauth", "sheets", "docs", "teams", "linear", "hubspot", "salesforce"):
+        ready[connector_id] = bool(ready.get(connector_id)) or tokens.ready(connector_id)
     connectors = []
     for item in CATALOG:
         is_ready = bool(ready.get(item["id"]))

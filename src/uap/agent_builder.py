@@ -89,6 +89,55 @@ def create_agent_from_description(workspace: str | Path, description: str, spec:
     return {"skill": skill, "spec": saved}
 
 
+def update_agent_spec(workspace: str | Path, skill_id: str, spec: dict[str, Any]) -> dict[str, Any]:
+    skill = SkillStore(workspace).get(skill_id)
+    if not skill:
+        raise KeyError("agent not found")
+    current = AgentSpecStore(workspace).get(skill_id) or {}
+    merged = dict(current)
+    for key in (
+        "name",
+        "role",
+        "instructions",
+        "objectives",
+        "tools",
+        "knowledgeSources",
+        "memory",
+        "model",
+        "permissionScope",
+        "executionLimits",
+        "governance",
+        "successMetrics",
+        "evaluation",
+        "improvementNotes",
+    ):
+        if key in spec:
+            merged[key] = spec[key]
+    name = str(merged.get("name") or skill.get("name") or "Agent")
+    body = str(merged.get("instructions") or skill.get("body") or "")
+    SkillStore(workspace).save(name=name, body=body, skill_id=skill_id, tags=list(skill.get("tags") or ["agent", "builder"]))
+    if isinstance(merged.get("permissionScope"), list):
+        AgentControlStore(workspace).update(skill_id, permission_scope=list(merged.get("permissionScope") or []))
+    saved = AgentSpecStore(workspace).save(skill_id, merged)
+    return {"skill": SkillStore(workspace).get(skill_id), "spec": saved}
+
+
+def export_agent_spec(workspace: str | Path, skill_id: str) -> dict[str, Any]:
+    skill = SkillStore(workspace).get(skill_id)
+    if not skill:
+        raise KeyError("agent not found")
+    spec = AgentSpecStore(workspace).get(skill_id) or {
+        "name": skill.get("name"),
+        "instructions": skill.get("body"),
+    }
+    return {
+        "format": "narna-agent",
+        "version": 1,
+        "skillId": skill_id,
+        "spec": spec,
+    }
+
+
 def duplicate_agent(workspace: str | Path, skill_id: str) -> dict[str, Any]:
     skill = SkillStore(workspace).get(skill_id)
     if not skill:

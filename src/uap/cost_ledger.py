@@ -99,7 +99,13 @@ class CostLedger:
         }
 
 
-def record_ask_cost(workspace: str | Path, result: dict[str, Any], *, provider: str = "mock") -> dict[str, Any]:
+def record_ask_cost(
+    workspace: str | Path,
+    result: dict[str, Any],
+    *,
+    provider: str = "mock",
+    agent_id: str | None = None,
+) -> dict[str, Any]:
     answer = str(result.get("answer") or "")
     models = result.get("modelsUsed") or []
     model = ""
@@ -121,6 +127,7 @@ def record_ask_cost(workspace: str | Path, result: dict[str, Any], *, provider: 
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         session_id=str(result.get("sessionId") or "") or None,
+        agent_id=agent_id or str(result.get("skillId") or "") or None,
         actual_usd=float(actual) if actual is not None else None,
         kind="ask",
     )

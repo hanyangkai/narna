@@ -21,6 +21,11 @@ import {
   modifyApproval,
   updateAgentControl,
   updateMemberRole,
+  applyEvaluations,
+  deleteWorkspaceData,
+  saveModelPolicy,
+  fetchActionPolicy,
+  saveActionPolicy,
   type DecisionTraceSummary,
 } from "../api";
 
@@ -34,9 +39,11 @@ export default function Govern() {
   const [permission, setPermission] = useState("memory.read");
   const [decision, setDecision] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; reason?: string }>>([]);
-  const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean }>>([]);
-  const [evaluation, setEvaluation] = useState<{ count: number; averageDqs: number | null } | null>(null);
+  const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; reason?: string; level?: number; adqa?: { dqs?: number } }>>([]);
+  const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean; assignedTasks?: number; completedTasks?: number; failedTasks?: number; successRate?: number | null; promptTokens?: number; estimatedUsd?: number; currentExecution?: string | null }>>([]);
+  const [approvalFrom, setApprovalFrom] = useState("3");
+  const [policyProviders, setPolicyProviders] = useState("");
+  const [evaluation, setEvaluation] = useState<{ count: number; averageDqs: number | null; taskCompletionRate?: number | null; humanInterventionRate?: number | null; costPerTask?: number | null } | null>(null);
   const [audit, setAudit] = useState<{ ok: boolean; count: number; events: Array<{ eventId: string; kind: string }> } | null>(null);
   const [members, setMembers] = useState<Array<{ principal: string; name: string; role: string }>>([]);
   const [inviteRole, setInviteRole] = useState("member");
@@ -57,8 +64,10 @@ export default function Govern() {
       fetchAudit(key),
       fetchMembers(key),
       fetchCosts(key),
+      fetchActionPolicy(key),
     ])
-      .then(([nextSkills, nextTraces, nextApprovals, nextControl, nextEval, nextAudit, nextMembers, nextCosts]) => {
+      .then(([nextSkills, nextTraces, nextApprovals, nextControl, nextEval, nextAudit, nextMembers, nextCosts, nextPolicy]) => {
+        setApprovalFrom(String(nextPolicy.requireApprovalFrom ?? 3));
         setSkills(nextSkills);
         setTraces(nextTraces);
         setApprovals(nextApprovals);
@@ -133,6 +142,7 @@ export default function Govern() {
               <li key={approval.approvalId}>
                 <strong>{approval.tool}</strong>
                 <span>{approval.reason}</span>
+                <span>Mức {approval.level ?? "—"} · ADQA {approval.adqa?.dqs ?? "—"} · {(approval.level ?? 0) >= 4 ? "rủi ro cao" : "có thể hoàn tác sau khi duyệt"}</span>
                 <button type="button" className="btn btn-secondary" onClick={() => void decideApproval(approval.approvalId, "approve", apiKey()).then(reload)}>
                   Duyệt
                 </button>
@@ -161,7 +171,13 @@ export default function Govern() {
         <ul className="workspace-list">
           {control.map((agent) => (
             <li key={agent.skillId}>
-              <span>{agent.name}{agent.paused ? " · tạm dừng" : ""}</span>
+              <span>
+                {agent.name}{agent.paused ? " · tạm dừng" : ""}
+                {` · việc ${agent.assignedTasks ?? 0} · xong ${agent.completedTasks ?? 0} · lỗi ${agent.failedTasks ?? 0}`}
+                {` · token ${agent.promptTokens ?? 0} · ước tính $${agent.estimatedUsd ?? 0}`}
+                {agent.successRate != null ? ` · thành công ${Math.round(agent.successRate * 100)}%` : ""}
+                {agent.currentExecution ? ` · đang chạy ${agent.currentExecution}` : ""}
+              </span>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -181,7 +197,7 @@ export default function Govern() {
         <h2>Đánh giá</h2>
         <p>
           {evaluation
-            ? `${evaluation.count} quyết định · DQS trung bình ${evaluation.averageDqs ?? "—"}`
+            ? `${evaluation.count} quyết định · DQS trung bình ${evaluation.averageDqs ?? "—"} · hoàn thành việc ${evaluation.taskCompletionRate ?? "—"} · can thiệp ${evaluation.humanInterventionRate ?? "—"} · chi phí mỗi việc ${evaluation.costPerTask ?? "—"}`
             : "Chưa có số liệu đánh giá."}
         </p>
       </section>
@@ -275,6 +291,20 @@ export default function Govern() {
           </button>
         </div>
         {decision && <p>Kết quả: {decision}</p>}
+        <div className="workspace-form">
+          <input value={approvalFrom} onChange={(e) => setApprovalFrom(e.target.value)} aria-label="Mức cần duyệt" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void saveActionPolicy(Number(approvalFrom) || 3, apiKey())
+                .then(() => setOpsNote("Đã lưu mức hành động cần duyệt."))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu mức duyệt
+          </button>
+        </div>
       </section>
 
       <section className="workspace-section" id="activity">
@@ -305,6 +335,46 @@ export default function Govern() {
           </button>
         </div>
         {opsNote && <p className="muted">{opsNote}</p>}
+        <div className="workspace-form">
+          <input value={policyProviders} onChange={(e) => setPolicyProviders(e.target.value)} placeholder="Nhà cung cấp được phép" aria-label="Nhà cung cấp được phép" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void saveModelPolicy(
+                { defaultMode: "cheap", allowedProviders: policyProviders.split(",").map((item) => item.trim()).filter(Boolean) },
+                apiKey()
+              )
+                .then(() => setOpsNote("Đã lưu chính sách model."))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu chính sách model
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void applyEvaluations(apiKey())
+                .then((result) => setOpsNote(result.note))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Ghi chú cải thiện agent
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              if (!window.confirm("Xóa hội thoại, tài liệu, artifact và bộ nhớ của không gian này?")) return;
+              void deleteWorkspaceData(apiKey())
+                .then((result) => setOpsNote(`Đã xóa ${result.removedFiles} tệp. Nhật ký và thành viên được giữ.`))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Xóa dữ liệu không gian
+          </button>
+        </div>
       </section>
 
       <section className="workspace-section">

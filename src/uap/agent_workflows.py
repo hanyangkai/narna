@@ -79,6 +79,10 @@ class WorkflowStore:
                     "prompt": prompt[:4000],
                     "schedule": str(item.get("schedule") or "")[:80] or None,
                     "contains": str(item.get("contains") or "")[:120] or None,
+                    "event": str(item.get("event") or "")[:80] or None,
+                    "timezone": str(item.get("timezone") or "")[:64] or None,
+                    "next": str(item.get("next") or "")[:80] or None,
+                    "otherwise": str(item.get("otherwise") or "")[:80] or None,
                 }
             )
         if not any(node["type"] in {"action", "task"} for node in normalized):
@@ -91,6 +95,7 @@ class WorkflowStore:
         name: str,
         steps: list[dict[str, Any]] | None = None,
         nodes: list[dict[str, Any]] | None = None,
+        edges: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         cleaned = " ".join(str(name or "").split())[:80]
         if not cleaned:
@@ -101,6 +106,7 @@ class WorkflowStore:
             "name": cleaned,
             "steps": normalized,
             "nodes": normalized,
+            "edges": self._normalize_edges(normalized, edges),
             "status": "idle",
             "runs": [],
             "createdAt": _now(),
@@ -112,23 +118,36 @@ class WorkflowStore:
 
     def _schedule(self, row: dict[str, Any]) -> None:
         from .agent_jobs import AgentJobStore
-        from .workspace_ops import NotificationStore, schedule_minutes
+        from .org_profile import OrgProfileStore
+        from .workspace_ops import NotificationStore, next_schedule_run, schedule_minutes
 
         trigger = next((node for node in (row.get("nodes") or []) if node.get("type") == "trigger"), None)
-        minutes = schedule_minutes((trigger or {}).get("schedule") or (trigger or {}).get("prompt"))
+        event_name = str((trigger or {}).get("event") or "")
+        prompt = str((trigger or {}).get("prompt") or "")
+        if event_name or prompt.startswith("event:"):
+            row["eventName"] = event_name or prompt.split(":", 1)[-1].strip()
+            self._write(row)
+            return
+        schedule = (trigger or {}).get("schedule") or prompt
+        minutes = schedule_minutes(schedule)
         if not minutes:
             return
+        zone = str((trigger or {}).get("timezone") or OrgProfileStore(self.workspace).get().get("timezone") or "UTC")
         job = AgentJobStore(self.workspace).create(
             prompt=f"workflow:{row['workflowId']}",
             every_minutes=minutes,
             channel="workflow",
+            timezone=zone,
+            schedule=str(schedule),
         )
         row["scheduleJobId"] = job["jobId"]
         row["scheduleMinutes"] = minutes
+        row["timezone"] = zone
+        row["nextRunAt"] = job.get("nextRunAt") or next_schedule_run(str(schedule), zone)
         self._write(row)
         NotificationStore(self.workspace).add(
             kind="workflow.scheduled",
-            text=f"{row.get('name')} chạy mỗi {minutes} phút",
+            text=f"{row.get('name')} chạy lúc {row['nextRunAt']} ({zone})",
             ref=str(row.get("workflowId")),
         )
 
@@ -138,6 +157,7 @@ class WorkflowStore:
         *,
         name: str | None = None,
         nodes: list[dict[str, Any]] | None = None,
+        edges: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         row = self.get(workflow_id)
         if not row:
@@ -151,8 +171,64 @@ class WorkflowStore:
             normalized = self._normalize_nodes(nodes=nodes)
             row["nodes"] = normalized
             row["steps"] = normalized
+            row["edges"] = self._normalize_edges(normalized, edges if edges is not None else row.get("edges"))
+        elif edges is not None:
+            row["edges"] = self._normalize_edges(list(row.get("nodes") or []), edges)
         self._write(row)
         return row
+
+    def _normalize_edges(
+        self,
+        nodes: list[dict[str, Any]],
+        edges: list[dict[str, Any]] | None,
+    ) -> list[dict[str, Any]]:
+        ids = {str(node.get("nodeId")) for node in nodes}
+        cleaned: list[dict[str, Any]] = []
+        for edge in edges or []:
+            source = str((edge or {}).get("from") or "")
+            target = str((edge or {}).get("to") or "")
+            if source not in ids or target not in ids or source == target:
+                continue
+            cleaned.append(
+                {
+                    "from": source,
+                    "to": target,
+                    "when": str((edge or {}).get("when") or "always")[:20],
+                }
+            )
+        if cleaned:
+            return cleaned[:40]
+        return [
+            {"from": nodes[index]["nodeId"], "to": nodes[index + 1]["nodeId"], "when": "always"}
+            for index in range(len(nodes) - 1)
+        ]
+
+    def _follow(self, row: dict[str, Any], step: dict[str, Any], matched: bool | None) -> str | None:
+        edges = [edge for edge in (row.get("edges") or []) if edge.get("from") == step.get("nodeId")]
+        if matched is False:
+            for edge in edges:
+                if str(edge.get("when") or "") in {"false", "otherwise", "unmatched"}:
+                    return str(edge.get("to"))
+            return str(step.get("otherwise") or "") or None
+        if matched is True:
+            for edge in edges:
+                if str(edge.get("when") or "") in {"true", "matched", "always"}:
+                    return str(edge.get("to"))
+            return str(step.get("next") or "") or None
+        for edge in edges:
+            if str(edge.get("when") or "always") in {"always", ""}:
+                return str(edge.get("to"))
+        return str(step.get("next") or "") or None
+
+    def fire_event(self, name: str, *, ask_fn: Callable[[str], dict[str, Any]]) -> list[dict[str, Any]]:
+        event = " ".join(str(name or "").split())[:80]
+        if not event:
+            raise ValueError("event name is required")
+        ran: list[dict[str, Any]] = []
+        for row in self.list_workflows():
+            if str(row.get("eventName") or "") == event:
+                ran.append(self.run(str(row["workflowId"]), ask_fn=ask_fn))
+        return ran
 
     def run(
         self,
@@ -167,18 +243,28 @@ class WorkflowStore:
         self._write(row)
         outputs: list[dict[str, Any]] = []
         previous = ""
+        nodes = list(row.get("nodes") or row.get("steps") or [])
+        by_id = {str(node.get("nodeId")): node for node in nodes}
+        current_id = str((nodes[0] or {}).get("nodeId") or "") if nodes else ""
+        seen: set[str] = set()
         try:
-            for step in row.get("nodes") or row.get("steps") or []:
+            while current_id and current_id in by_id:
+                if current_id in seen:
+                    raise RuntimeError("workflow loop detected")
+                seen.add(current_id)
+                step = by_id[current_id]
                 kind = str(step.get("type") or "action")
+                matched: bool | None = None
                 if kind == "trigger":
                     outputs.append(
                         {
                             "stepId": step.get("stepId"),
                             "title": step.get("title"),
                             "type": kind,
-                            "answer": str(step.get("schedule") or "manual"),
+                            "answer": str(step.get("schedule") or step.get("event") or "manual"),
                         }
                     )
+                    current_id = self._follow(row, step, None) or ""
                     continue
                 if kind == "condition":
                     needle = str(step.get("contains") or step.get("prompt") or "").lower()
@@ -192,7 +278,8 @@ class WorkflowStore:
                             "answer": "matched" if matched else "skipped",
                         }
                     )
-                    if not matched:
+                    current_id = self._follow(row, step, matched) or ""
+                    if not current_id and not matched:
                         break
                     continue
                 if kind == "approval":
@@ -207,6 +294,7 @@ class WorkflowStore:
                     row["status"] = "waiting_approval"
                     row["pendingApprovalId"] = held["approvalId"]
                     row["resumeIndex"] = (row.get("nodes") or row.get("steps") or []).index(step) + 1
+                    row["resumeNodeId"] = self._follow(row, step, None)
                     row["resumeOutputs"] = outputs
                     row["resumePrevious"] = previous
                     outputs.append(
@@ -241,6 +329,7 @@ class WorkflowStore:
                             "answer": task["title"],
                         }
                     )
+                    current_id = self._follow(row, step, None) or ""
                     continue
                 try:
                     result = ask_fn(str(step.get("prompt") or ""))
@@ -257,6 +346,7 @@ class WorkflowStore:
                         "dqs": result.get("dqs"),
                     }
                 )
+                current_id = self._follow(row, step, None) or ""
             row["status"] = "done"
         except Exception as exc:
             row["status"] = "error"

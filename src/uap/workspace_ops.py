@@ -149,6 +149,43 @@ def apply_retention(workspace: str | Path, *, days: int) -> dict[str, Any]:
     return policy
 
 
+def next_schedule_run(
+    schedule: str | None,
+    timezone_name: str | None = "UTC",
+    *,
+    now: datetime | None = None,
+) -> str | None:
+    from .org_profile import zone_info
+
+    minutes = schedule_minutes(schedule)
+    if not minutes and not str(schedule or "").strip():
+        return None
+    text = str(schedule or "").strip().lower()
+    if not minutes and text not in {"every monday", "daily", "mỗi ngày", "every day", "weekly"}:
+        if "monday" not in text and "thứ hai" not in text and "daily" not in text and "mỗi ngày" not in text:
+            return None
+    zone = zone_info(timezone_name or "UTC")
+    current = (now or _now()).astimezone(zone)
+    if "hour" in text:
+        nxt = current + timedelta(hours=1)
+    elif "monday" in text or "thứ hai" in text or "weekly" in text:
+        days = (0 - current.weekday()) % 7
+        candidate = current.replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=days)
+        if candidate <= current:
+            candidate = candidate + timedelta(days=7)
+        nxt = candidate
+    elif "daily" in text or "mỗi ngày" in text or "every day" in text:
+        candidate = current.replace(hour=9, minute=0, second=0, microsecond=0)
+        if candidate <= current:
+            candidate = candidate + timedelta(days=1)
+        nxt = candidate
+    elif minutes:
+        nxt = current + timedelta(minutes=minutes)
+    else:
+        return None
+    return nxt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def schedule_minutes(schedule: str | None) -> int | None:
     text = str(schedule or "").strip().lower()
     if not text or text in {"manual", "khi chạy"}:

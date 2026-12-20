@@ -91,6 +91,7 @@ class WorkforceStore:
             "turnsUsed": 0,
             "loopDetected": False,
             "parallel": True,
+            "progress": [],
             "createdAt": _now(),
             "updatedAt": _now(),
         }
@@ -120,6 +121,7 @@ class WorkforceStore:
             return row
         row["status"] = "running"
         row["startedAt"] = row.get("startedAt") or _now()
+        self._progress(row, "Đang lập kế hoạch")
         skills = SkillStore(self.workspace).list_skills()
         if row.get("plan") and row.get("outputs"):
             return self._continue(row, ask_fn=ask_fn)
@@ -154,11 +156,13 @@ class WorkforceStore:
         outputs: list[dict[str, Any]] = []
         try:
             research = plan[0]
+            self._progress(row, "Đang nghiên cứu")
             outputs.append(self._specialist(row, research, "", ask_fn))
             row["outputs"] = list(outputs)
             self._write(row)
             prior = f"{outputs[0]['title']}: {outputs[0]['answer']}"
             rest = plan[1:]
+            self._progress(row, "Đang giao việc cho các chuyên gia")
             with ThreadPoolExecutor(max_workers=max(1, len(rest))) as pool:
                 futures = [pool.submit(self._specialist, row, step, prior, ask_fn) for step in rest]
                 for future in futures:
@@ -169,6 +173,7 @@ class WorkforceStore:
             row["outputs"] = outputs
             self._write(row)
             self._guard(row)
+            self._progress(row, "Đang kiểm tra bằng chứng")
             review_prompt = (
                 "Verify these specialist outputs. List unsupported claims, missing evidence, and the finished report.\n"
                 + "\n\n".join(f"## {item['title']}\n{item['answer']}" for item in outputs)
@@ -194,9 +199,25 @@ class WorkforceStore:
                     "answer": str(review.get("answer") or "")[:4000],
                 }
             )
+            self._guard(row)
+            self._progress(row, "Đang viết báo cáo")
+            report_turn = ask_fn(
+                "Write the finished report from the verified findings. Keep assumptions separate.\n" + report
+            )
+            row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
+            outputs.append(
+                {
+                    "role": "reporter",
+                    "title": "Reporting Agent",
+                    "sessionId": report_turn.get("sessionId"),
+                    "dqs": report_turn.get("dqs"),
+                    "answer": str(report_turn.get("answer") or "")[:4000],
+                }
+            )
             row["outputs"] = outputs
             row["reportArtifactId"] = artifact["artifactId"]
             row["status"] = "done"
+            self._progress(row, "Đã xong")
             self._write(row)
             AuditChain(self.workspace).append(
                 kind="workforce.completed",
@@ -215,6 +236,12 @@ class WorkforceStore:
             row["outputs"] = outputs
             self._write(row)
             raise
+
+    def _progress(self, row: dict[str, Any], text: str) -> None:
+        events = list(row.get("progress") or [])
+        events.append({"at": _now(), "text": text})
+        row["progress"] = events[-20:]
+        self._write(row)
 
     def _guard(self, row: dict[str, Any]) -> None:
         current = self.get(str(row.get("runId") or "")) or row
@@ -325,6 +352,18 @@ class WorkforceStore:
                     "sessionId": review.get("sessionId"),
                     "dqs": review.get("dqs"),
                     "answer": str(review.get("answer") or "")[:4000],
+                }
+            )
+            report_turn = ask_fn(
+                "Write the finished report from the verified findings. Keep assumptions separate.\n" + report
+            )
+            outputs.append(
+                {
+                    "role": "reporter",
+                    "title": "Reporting Agent",
+                    "sessionId": report_turn.get("sessionId"),
+                    "dqs": report_turn.get("dqs"),
+                    "answer": str(report_turn.get("answer") or "")[:4000],
                 }
             )
             row["outputs"] = outputs

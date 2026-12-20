@@ -53,6 +53,8 @@ class AgentJobStore:
         channel: str = "job",
         deliver_to: str | None = None,
         enabled: bool = True,
+        timezone: str | None = None,
+        schedule: str | None = None,
     ) -> dict[str, Any]:
         prompt = (prompt or "").strip()
         if not prompt:
@@ -61,6 +63,10 @@ class AgentJobStore:
         now = _now()
         if run_at:
             next_run = run_at
+        elif schedule:
+            from .workspace_ops import next_schedule_run
+
+            next_run = next_schedule_run(schedule, timezone or "UTC", now=now) or _iso(now)
         elif every_minutes and every_minutes > 0:
             next_run = _iso(now + timedelta(minutes=int(every_minutes)))
         else:
@@ -69,6 +75,8 @@ class AgentJobStore:
             "jobId": jid,
             "prompt": prompt[:4000],
             "everyMinutes": int(every_minutes) if every_minutes else None,
+            "timezone": (timezone or "UTC")[:64],
+            "schedule": (schedule or "")[:80] or None,
             "channel": channel,
             "deliverTo": (deliver_to or "").strip() or None,
             "enabled": bool(enabled),
@@ -130,7 +138,11 @@ class AgentJobStore:
             row["lastDelivery"] = delivery
         row["runCount"] = int(row.get("runCount") or 0) + 1
         every = row.get("everyMinutes")
-        if every and int(every) > 0:
+        if row.get("schedule"):
+            from .workspace_ops import next_schedule_run
+
+            row["nextRunAt"] = next_schedule_run(str(row.get("schedule")), str(row.get("timezone") or "UTC"), now=now)
+        elif every and int(every) > 0:
             row["nextRunAt"] = _iso(now + timedelta(minutes=int(every)))
         else:
             row["enabled"] = False

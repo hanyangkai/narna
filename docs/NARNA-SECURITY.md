@@ -27,3 +27,7 @@ This change does not log or return API keys. Template and session APIs return co
 ## Deletion
 
 Deleting a conversation removes that session file for the current tenant. It does not delete Decision Memory, traces, or skills created during the conversation.
+
+An organization manager can delete conversations, knowledge documents, artifacts, and scoped memory for that workspace. The audit chain and member list stay. OAuth tokens are stored in the tenant workspace and are removed when the connector is disconnected.
+
+Connector sync sends the stored token to the provider and saves only a short summary. The sync response does not return the token.

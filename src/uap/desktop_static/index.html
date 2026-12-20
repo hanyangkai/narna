@@ -1160,6 +1160,7 @@
                 <p class="card-desc" id="commandNote">Chưa tải trung tâm điều hành.</p>
                 <div class="field"><label for="workforceGoal">Mục tiêu cho đội ngũ</label><input id="workforceGoal" /></div>
                 <button type="button" class="btn btn-primary" id="runWorkforce">Giao cho đội ngũ</button>
+                <button type="button" class="btn btn-ghost" id="cancelWorkforce">Dừng đội ngũ</button>
                 <p class="card-desc" id="workforceNote"></p>
               </div>
               <div class="card">
@@ -2187,16 +2188,33 @@
       const r = await fetch("/v1/agent/workforce", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ objective }),
+        body: JSON.stringify({ objective, background: true }),
       });
       const j = await r.json();
-      document.getElementById("workforceNote").textContent = r.ok
-        ? `Đội ngũ đã chạy: ${j.run.status}`
-        : (j.detail || "Không chạy được đội ngũ");
-      if (r.ok) {
-        document.getElementById("workforceGoal").value = "";
-        loadWork();
+      if (!r.ok) {
+        document.getElementById("workforceNote").textContent = j.detail || "Không chạy được đội ngũ";
+        return;
       }
+      window.__workforceRunId = j.run.runId;
+      document.getElementById("workforceGoal").value = "";
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const current = await fetch("/v1/agent/workforce/" + j.run.runId).then((res) => res.json());
+        const run = current.run || {};
+        document.getElementById("workforceNote").textContent = "Đội ngũ: " + (run.status || "");
+        if (["done", "error", "cancelled"].includes(run.status)) {
+          loadWork();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+
+    document.getElementById("cancelWorkforce").onclick = async () => {
+      const runId = window.__workforceRunId;
+      if (!runId) return;
+      const r = await fetch("/v1/agent/workforce/" + runId + "/cancel", { method: "POST" });
+      const j = await r.json();
+      document.getElementById("workforceNote").textContent = r.ok ? "Đã yêu cầu dừng đội ngũ." : (j.detail || "Không dừng được");
     };
 
     document.getElementById("createTask").onclick = async () => {

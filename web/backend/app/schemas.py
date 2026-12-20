@@ -267,6 +267,7 @@ class AgentAskRequest(BaseModel):
     llmModel: str | None = None
     # cheap | quality | critical — multi-model consensus (NGS-0028 modes)
     mode: str | None = None
+    skillId: str | None = None
 
 
 class AgentOutcomeRequest(BaseModel):

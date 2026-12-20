@@ -7,7 +7,7 @@
 Four levels of the same product:
 
 - Người mới: `/ask` is one chat box and a **Giao việc** button. History stays closed until asked for.
-- Người kinh doanh: `/work` adds a command center, a workforce run, an AI team from role templates, projects, tasks, departments, knowledge documents, and reports from decision traces.
+- Người kinh doanh: `/work` adds an organization profile, a command center, a workforce run, an AI team from role templates, projects, tasks, a task report, departments, knowledge documents, and reports from decision traces.
 - Người chuyên nghiệp: `/studio` drafts an agent from a description, edits the draft, saves a job or a draggable workflow board, stores artifacts, exports PDF, shows connectors that already have credentials, and points to MCP and API docs. A repeating cloud schedule stays a Pro feature; on the free plan Studio saves the same work as a one-time job and says so.
 - Doanh nghiệp: `/govern` lists saved agents, pauses or duplicates them, manages members and invites, shows the approval inbox, cost estimates, evaluation summary, hash-chained audit, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
 
@@ -43,4 +43,4 @@ Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings st
 
 ## Not yet redesigned
 
-The workflow board stores node order and executes those nodes. Organization roles are stored and enforced. Live hosted model answers still depend on a configured provider key.
+The workflow board stores nodes and the edges between them. On narrow screens the section links stay available as a horizontal list. Organization roles are stored and enforced. Live hosted model answers still depend on a configured provider key.

@@ -53,6 +53,9 @@ No migration is required. Existing session files without a `title` still list, u
 
 ## Known operational limits
 
-- Stopping Ask in the browser does not cancel the server turn.
-- Long Ask calls still depend on the HTTP request staying open.
+- Stop requests a server cancel for that Ask turn. The browser also aborts its own fetch.
+- A background workforce run keeps going after the start request returns. Poll the run and cancel it from the business workspace.
+- OAuth connect needs the provider client id, secret, and `UAP_OAUTH_REDIRECT`. The callback stores the returned token in that tenant workspace.
+- `POST /v1/agent/integrations/{id}/sync` runs only when that connector has a stored token. `UAP_CONNECTOR_API_BASE` overrides the provider URL for tests.
+- `UAP_FALLBACK_PROVIDERS` lists providers the router may try after the primary provider fails. A fallback is used only when that provider is configured.
 - Cloud CI on main has had unrelated failures in older quota and well-known-key tests. Recheck those separately from this slice.

@@ -18,6 +18,11 @@ import {
   runWorkflow,
   saveArtifact,
   updateWorkflow,
+  updateArtifact,
+  disconnectIntegration,
+  fireWorkflowEvent,
+  exportBuiltAgent,
+  syncIntegration,
   type WorkflowNode,
 } from "../api";
 
@@ -47,8 +52,21 @@ export default function Studio() {
   const [draftTools, setDraftTools] = useState("");
   const [draftModel, setDraftModel] = useState("");
   const [draftMetrics, setDraftMetrics] = useState("");
+  const [draftObjectives, setDraftObjectives] = useState("");
+  const [draftKnowledge, setDraftKnowledge] = useState("");
+  const [draftMemory, setDraftMemory] = useState("");
+  const [draftScope, setDraftScope] = useState("");
+  const [draftLimits, setDraftLimits] = useState("");
+  const [draftGovernance, setDraftGovernance] = useState("");
+  const [eventName, setEventName] = useState("");
+  const [edgeFrom, setEdgeFrom] = useState("");
+  const [edgeTo, setEdgeTo] = useState("");
+  const [edgeWhen, setEdgeWhen] = useState("always");
+  const [edges, setEdges] = useState<Array<{ from: string; to: string; when: string }>>([]);
   const [preview, setPreview] = useState("");
   const [nodeSchedule, setNodeSchedule] = useState("");
+  const [nodeTimezone, setNodeTimezone] = useState("Asia/Saigon");
+  const [artifactKind, setArtifactKind] = useState("note");
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     { type: "trigger", title: "Khi chạy", prompt: "manual" },
     { type: "action", title: "Làm việc", prompt: "" },
@@ -86,7 +104,14 @@ export default function Studio() {
             successMetrics: draftMetrics
               ? draftMetrics.split(",").map((item) => item.trim()).filter(Boolean)
               : draftSpec?.successMetrics,
-            permissionScope: ["workspace.read", "workspace.write"],
+            permissionScope: draftScope
+              ? draftScope.split(",").map((item) => item.trim()).filter(Boolean)
+              : ["workspace.read", "workspace.write"],
+            objectives: draftObjectives ? draftObjectives.split(",").map((item) => item.trim()).filter(Boolean) : draftSpec?.objectives,
+            knowledgeSources: draftKnowledge ? draftKnowledge.split(",").map((item) => item.trim()).filter(Boolean) : draftSpec?.knowledgeSources,
+            memory: draftMemory || draftSpec?.memory,
+            executionLimits: draftLimits ? { note: draftLimits } : draftSpec?.executionLimits,
+            governance: draftGovernance ? { note: draftGovernance } : draftSpec?.governance,
           },
         },
         apiKey()
@@ -160,6 +185,12 @@ export default function Studio() {
                   setDraftTools(Array.isArray(spec.tools) ? spec.tools.join(", ") : "");
                   setDraftModel(String(spec.model || ""));
                   setDraftMetrics(Array.isArray(spec.successMetrics) ? spec.successMetrics.join(", ") : "");
+                  setDraftObjectives(Array.isArray(spec.objectives) ? spec.objectives.join(", ") : "");
+                  setDraftKnowledge(Array.isArray(spec.knowledgeSources) ? spec.knowledgeSources.join(", ") : "");
+                  setDraftMemory(String(spec.memory || ""));
+                  setDraftScope(Array.isArray(spec.permissionScope) ? spec.permissionScope.join(", ") : "");
+                  setDraftLimits(spec.executionLimits ? JSON.stringify(spec.executionLimits) : "");
+                  setDraftGovernance(spec.governance ? JSON.stringify(spec.governance) : "");
                   setNotice("Đã tạo bản nháp. Sửa rồi lưu.");
                 })
                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -178,6 +209,12 @@ export default function Studio() {
           <input value={draftTools} onChange={(e) => setDraftTools(e.target.value)} placeholder="Công cụ, cách nhau bởi dấu phẩy" aria-label="Công cụ agent" />
           <input value={draftModel} onChange={(e) => setDraftModel(e.target.value)} placeholder="Model" aria-label="Model agent" />
           <input value={draftMetrics} onChange={(e) => setDraftMetrics(e.target.value)} placeholder="Tiêu chí đánh giá" aria-label="Tiêu chí đánh giá" />
+          <input value={draftObjectives} onChange={(e) => setDraftObjectives(e.target.value)} placeholder="Mục tiêu, cách nhau bởi dấu phẩy" aria-label="Mục tiêu agent" />
+          <input value={draftKnowledge} onChange={(e) => setDraftKnowledge(e.target.value)} placeholder="Nguồn kiến thức" aria-label="Nguồn kiến thức" />
+          <input value={draftMemory} onChange={(e) => setDraftMemory(e.target.value)} placeholder="Cấu hình bộ nhớ" aria-label="Bộ nhớ agent" />
+          <input value={draftScope} onChange={(e) => setDraftScope(e.target.value)} placeholder="Phạm vi quyền" aria-label="Phạm vi quyền" />
+          <input value={draftLimits} onChange={(e) => setDraftLimits(e.target.value)} placeholder="Giới hạn thực thi" aria-label="Giới hạn thực thi" />
+          <input value={draftGovernance} onChange={(e) => setDraftGovernance(e.target.value)} placeholder="Chính sách quản trị" aria-label="Chính sách quản trị" />
           <button type="button" className="btn btn-primary" onClick={() => void saveAgent()}>
             Lưu agent
           </button>
@@ -188,6 +225,26 @@ export default function Studio() {
               <span>{skill.name}</span>
               <button type="button" className="btn btn-secondary" onClick={() => void duplicateAgent(skill.skillId, apiKey()).then(reload)}>
                 Nhân bản
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  void exportBuiltAgent(skill.skillId, apiKey())
+                    .then((result) => {
+                      const blob = new Blob([JSON.stringify(result, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `${skill.name || "agent"}.json`;
+                      link.click();
+                      URL.revokeObjectURL(url);
+                      setNotice(`Đã xuất ${skill.name}`);
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                Xuất agent
               </button>
             </li>
           ))}
@@ -221,7 +278,22 @@ export default function Studio() {
 
       <section className="workspace-section" id="workflows">
         <h2>Workflow theo bước</h2>
-        <input value={nodeSchedule} onChange={(e) => setNodeSchedule(e.target.value)} placeholder="Lịch bước kích hoạt, ví dụ every monday" aria-label="Lịch workflow" />
+        <input value={nodeSchedule} onChange={(e) => setNodeSchedule(e.target.value)} placeholder="Lịch bước kích hoạt, ví dụ every monday hoặc event:task.done" aria-label="Lịch workflow" />
+        <input value={nodeTimezone} onChange={(e) => setNodeTimezone(e.target.value)} placeholder="Múi giờ lịch" aria-label="Múi giờ workflow" />
+        <div className="workspace-form">
+          <input value={eventName} onChange={(e) => setEventName(e.target.value)} placeholder="Sự kiện, ví dụ task.done" aria-label="Sự kiện workflow" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void fireWorkflowEvent(eventName, apiKey())
+                .then((result) => setNotice(`Đã chạy ${result.count} workflow theo sự kiện.`))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Chạy theo sự kiện
+          </button>
+        </div>
         <div className="workspace-form workspace-form-stack">
           <input value={workflowName} onChange={(e) => setWorkflowName(e.target.value)} placeholder="Tên workflow" aria-label="Tên workflow" />
           <button
@@ -288,15 +360,45 @@ export default function Studio() {
           >
             Thêm bước
           </button>
+          <div className="workspace-form">
+            <input value={edgeFrom} onChange={(e) => setEdgeFrom(e.target.value)} placeholder="Từ bước, ví dụ step_1" aria-label="Cạnh từ" />
+            <input value={edgeTo} onChange={(e) => setEdgeTo(e.target.value)} placeholder="Đến bước, ví dụ step_2" aria-label="Cạnh đến" />
+            <select value={edgeWhen} onChange={(e) => setEdgeWhen(e.target.value)} aria-label="Điều kiện cạnh">
+              <option value="always">Luôn</option>
+              <option value="true">Khi đúng</option>
+              <option value="false">Khi sai</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                if (!edgeFrom || !edgeTo) return;
+                setEdges((prev) => [...prev, { from: edgeFrom, to: edgeTo, when: edgeWhen }]);
+                setEdgeFrom("");
+                setEdgeTo("");
+              }}
+            >
+              Nối bước
+            </button>
+          </div>
+          {edges.map((edge) => (
+            <p key={`${edge.from}-${edge.to}-${edge.when}`}>{edge.from} → {edge.to} · {edge.when}</p>
+          ))}
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
               void createWorkflow({
                 name: workflowName,
-                nodes: nodes.map((node, index) =>
-                  index === 0 && node.type === "trigger" ? { ...node, schedule: nodeSchedule || node.schedule, prompt: nodeSchedule || node.prompt } : node
-                ),
+                nodes: nodes.map((node, index) => {
+                  const nodeId = node.nodeId || `step_${index + 1}`;
+                  if (index === 0 && node.type === "trigger") {
+                    const event = nodeSchedule.startsWith("event:") ? nodeSchedule.slice(6) : node.event;
+                    return { ...node, nodeId, event, timezone: nodeTimezone, schedule: event ? undefined : nodeSchedule || node.schedule, prompt: nodeSchedule || node.prompt };
+                  }
+                  return { ...node, nodeId };
+                }),
+                edges,
               }, apiKey())
                 .then(() => {
                   setWorkflowName("");
@@ -347,11 +449,16 @@ export default function Studio() {
         <div className="workspace-form workspace-form-stack">
           <input value={artifactTitle} onChange={(e) => setArtifactTitle(e.target.value)} placeholder="Tên artifact" aria-label="Tên artifact" />
           <textarea value={artifactText} onChange={(e) => setArtifactText(e.target.value)} placeholder="Nội dung" aria-label="Nội dung artifact" rows={4} />
+          <select value={artifactKind} onChange={(e) => setArtifactKind(e.target.value)} aria-label="Loại artifact">
+            <option value="note">Tài liệu</option>
+            <option value="code">Mã nguồn</option>
+            <option value="report">Báo cáo</option>
+          </select>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              void saveArtifact({ title: artifactTitle, text: artifactText }, apiKey())
+              void saveArtifact({ title: artifactTitle, text: artifactText, kind: artifactKind }, apiKey())
                 .then(() => {
                   setArtifactTitle("");
                   setArtifactText("");
@@ -377,6 +484,21 @@ export default function Studio() {
                 }}
               >
                 Xem trước
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  void fetchArtifact(artifact.artifactId, apiKey())
+                    .then((row) => {
+                      const next = window.prompt("Sửa nội dung", row.text || "");
+                      if (next == null) return;
+                      return updateArtifact(artifact.artifactId, { text: next }, apiKey()).then(() => setPreview(next));
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                Sửa
               </button>
               <button
                 type="button"
@@ -452,6 +574,35 @@ export default function Studio() {
                     }}
                   >
                     Kết nối
+                  </button>
+                )}
+                {connector.ready && connector.id !== "mcp" && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void syncIntegration(connector.id, apiKey())
+                        .then((result) => setNotice(result.sync.summary || result.sync.detail || result.sync.status))
+                        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    Đồng bộ
+                  </button>
+                )}
+                {connector.ready && connector.id !== "mcp" && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void disconnectIntegration(connector.id, apiKey())
+                        .then(() => {
+                          setNotice(`Đã ngắt ${connector.name}`);
+                          reload();
+                        })
+                        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    Ngắt
                   </button>
                 )}
               </li>

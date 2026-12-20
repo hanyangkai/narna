@@ -73,9 +73,30 @@ class AgentControlStore:
         skills = SkillStore(self.workspace).list_skills()
         jobs = AgentJobStore(self.workspace).list_jobs()
         sessions = AgentSessionStore(self.workspace).list_sessions(limit=20)
+        from .agent_tasks import TaskStore
+        from .approval_store import ApprovalStore
+        from .cost_ledger import CostLedger
+        from .workforce import WorkforceStore
+
+        tasks = TaskStore(self.workspace).list_tasks()
+        costs = CostLedger(self.workspace).list_entries(limit=500)
+        approvals = ApprovalStore(self.workspace).list_approvals(status="pending")
+        runs = WorkforceStore(self.workspace).list_runs()
+        active = next((run for run in runs if run.get("status") in {"running", "queued"}), None)
         agents = []
         for skill in skills:
-            control = self.get(str(skill.get("skillId") or ""))
+            skill_id = str(skill.get("skillId") or "")
+            control = self.get(skill_id)
+            name = str(skill.get("name") or "")
+            assigned = [task for task in tasks if str(task.get("assignee") or "") in {name, skill_id}]
+            completed = [task for task in assigned if task.get("status") == "done"]
+            failed = [task for task in assigned if task.get("status") in {"blocked", "error"}]
+            agent_costs = [row for row in costs if str(row.get("agentId") or "") == skill_id]
+            prompt_tokens = sum(int(row.get("promptTokens") or 0) for row in agent_costs)
+            completion_tokens = sum(int(row.get("completionTokens") or 0) for row in agent_costs)
+            estimated = round(sum(float(row.get("estimatedUsd") or 0) for row in agent_costs), 6)
+            actual_values = [float(row["actualUsd"]) for row in agent_costs if row.get("actualUsd") is not None]
+            done_or_failed = len(completed) + len(failed)
             agents.append(
                 {
                     "skillId": skill.get("skillId"),
@@ -83,6 +104,17 @@ class AgentControlStore:
                     "paused": control.get("paused"),
                     "permissionScope": control.get("permissionScope"),
                     "updatedAt": skill.get("updatedAt") or control.get("updatedAt"),
+                    "assignedTasks": len(assigned),
+                    "completedTasks": len(completed),
+                    "failedTasks": len(failed),
+                    "successRate": round(len(completed) / done_or_failed, 3) if done_or_failed else None,
+                    "promptTokens": prompt_tokens,
+                    "completionTokens": completion_tokens,
+                    "estimatedUsd": estimated,
+                    "actualUsd": round(sum(actual_values), 6) if actual_values else None,
+                    "pendingApprovals": len(approvals),
+                    "currentExecution": (active or {}).get("runId"),
+                    "recentActivity": [task.get("title") for task in assigned[:3]],
                 }
             )
         return {

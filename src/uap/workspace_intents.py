@@ -17,6 +17,10 @@ _CREATE_PROJECT = re.compile(
     r"^(?:tạo dự án|create project)\s*[:\-]?\s*(.+)$",
     re.I,
 )
+_DELEGATE = re.compile(
+    r"(have the|ask the|giao|nhờ|nho).{0,80}(marketing|tiếp thị|tiep thi).{0,120}(finance|tài chính|tai chinh|ngân sách|ngan sach)",
+    re.I | re.S,
+)
 _LIST_TASKS = re.compile(
     r"^(?:liệt kê việc|danh sách việc|list tasks|show tasks)\s*$",
     re.I,
@@ -32,6 +36,29 @@ def apply_workspace_intents(
     text = " ".join(str(message or "").split())
     if not text:
         return None
+    if _DELEGATE.search(text):
+        store = TaskStore(workspace)
+        marketing = store.create(
+            title="Chuẩn bị chiến dịch tiếp theo",
+            detail=text[:4000],
+            session_id=session_id,
+            assignee="Marketing Agent",
+        )
+        finance = store.create(
+            title="Kiểm tra ngân sách chiến dịch",
+            detail=text[:4000],
+            session_id=session_id,
+            assignee="Finance Agent",
+            depends_on=[marketing["taskId"]],
+        )
+        return {
+            "kind": "linked_tasks",
+            "record": [marketing, finance],
+            "summary": (
+                f"Đã tạo việc liên kết: {marketing['title']} ({marketing['taskId']}) "
+                f"và {finance['title']} ({finance['taskId']}) phụ thuộc việc trước."
+            ),
+        }
     task_match = _CREATE_TASK.match(text)
     if task_match:
         title = task_match.group(1).strip(" .")

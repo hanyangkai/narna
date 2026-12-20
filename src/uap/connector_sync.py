@@ -1,0 +1,111 @@
+"""Pull a small provider snapshot when a connector token is stored."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .oauth_connectors import OAuthTokenStore
+
+_ENDPOINTS = {
+    "github": ("https://api.github.com/user", "login"),
+    "gmail": ("https://gmail.googleapis.com/gmail/v1/users/me/profile", "emailAddress"),
+    "drive": ("https://www.googleapis.com/drive/v3/about?fields=user", "user"),
+    "calendar": ("https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=5", "items"),
+    "slack-oauth": ("https://slack.com/api/auth.test", "team"),
+    "notion": ("https://api.notion.com/v1/users/me", "name"),
+    "linear": ("https://api.linear.app/graphql", "data"),
+}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class ConnectorSyncStore:
+    def __init__(self, workspace: str | Path | None = None) -> None:
+        self.workspace = Path(workspace) if workspace else Path.cwd()
+        self.root = self.workspace / ".uap" / "connector-sync"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def get(self, connector_id: str) -> dict[str, Any] | None:
+        path = self.root / f"{connector_id}.json"
+        if not path.exists():
+            return None
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        return row if isinstance(row, dict) else None
+
+    def list_snapshots(self) -> list[dict[str, Any]]:
+        rows = []
+        for path in self.root.glob("*.json"):
+            row = self.get(path.stem)
+            if row:
+                rows.append(row)
+        return rows
+
+    def save(self, row: dict[str, Any]) -> dict[str, Any]:
+        path = self.root / f"{row['connectorId']}.json"
+        path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return row
+
+
+def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
+    token = OAuthTokenStore(workspace).token(connector_id)
+    if not token:
+        raise PermissionError("connector is not connected")
+    endpoint = _ENDPOINTS.get(connector_id)
+    if not endpoint:
+        raise ValueError("this connector has no sync endpoint")
+    url, label_key = endpoint
+    override = (os.environ.get("UAP_CONNECTOR_API_BASE") or "").strip().rstrip("/")
+    if override:
+        url = override + "/" + connector_id
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    data = None
+    if connector_id == "linear" and not override:
+        data = json.dumps({"query": "{ viewer { name } }"}).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:240]
+        row = {
+            "connectorId": connector_id,
+            "status": "error",
+            "detail": detail or str(exc),
+            "syncedAt": _now(),
+            "summary": None,
+        }
+        return ConnectorSyncStore(workspace).save(row)
+    except Exception as exc:
+        row = {
+            "connectorId": connector_id,
+            "status": "error",
+            "detail": str(exc)[:240],
+            "syncedAt": _now(),
+            "summary": None,
+        }
+        return ConnectorSyncStore(workspace).save(row)
+    label = payload.get(label_key) if isinstance(payload, dict) else None
+    if isinstance(label, dict):
+        label = label.get("displayName") or label.get("emailAddress") or label.get("name")
+    if isinstance(label, list):
+        label = f"{len(label)} mục"
+    row = {
+        "connectorId": connector_id,
+        "status": "synced",
+        "detail": "Đã đọc dữ liệu từ nhà cung cấp",
+        "syncedAt": _now(),
+        "summary": str(label or "đã đồng bộ")[:200],
+    }
+    return ConnectorSyncStore(workspace).save(row)

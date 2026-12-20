@@ -9,6 +9,7 @@ import {
   editAgentMessage,
   getAgentSession,
   listAgentSessions,
+  listAgentSkills,
   recordAgentOutcome,
   regenerateAgentSession,
   renameAgentSession,
@@ -27,12 +28,22 @@ type ChatItem = {
 
 const SESSION_KEY = "narna_ask_session";
 
-function readFileAsText(file: File): Promise<{ name: string; text: string }> {
+function readFileAsText(file: File): Promise<{ name: string; text: string; preview?: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    if (file.type.startsWith("image/")) {
+      reader.onload = () =>
+        resolve({
+          name: file.name,
+          text: `[image: ${file.name}]`,
+          preview: String(reader.result || ""),
+        });
+      reader.readAsDataURL(file);
+      return;
+    }
     reader.onload = () =>
       resolve({ name: file.name, text: String(reader.result || "").slice(0, 12000) });
-    reader.onerror = () => reject(reader.error);
     reader.readAsText(file);
   });
 }
@@ -59,7 +70,7 @@ export default function Ask() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("Working");
   const [error, setError] = useState<string | null>(null);
-  const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
+  const [files, setFiles] = useState<Array<{ name: string; text: string; preview?: string }>>([]);
   const [quota, setQuota] = useState<{ used?: number; hard?: number | null }>({});
   const [installHint, setInstallHint] = useState(false);
   const [llmProvider] = useState(() => localStorage.getItem("narna_llm_provider") || "openrouter");
@@ -70,6 +81,9 @@ export default function Ask() {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
   const [streamText, setStreamText] = useState("");
+  const [timeline, setTimeline] = useState<string[]>([]);
+  const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
+  const [skillId, setSkillId] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const deferredPrompt = useRef<{ prompt: () => Promise<void> } | null>(null);
@@ -120,6 +134,12 @@ export default function Ask() {
     if (!items.length && !loading) return;
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [items, loading]);
+
+  useEffect(() => {
+    listAgentSkills(apiKey())
+      .then(setSkills)
+      .catch(() => setSkills([]));
+  }, []);
 
   useEffect(() => {
     const onBip = (e: Event) => {
@@ -179,12 +199,13 @@ export default function Ask() {
   const askOptions = () => ({
     apiKey: apiKey(),
     sessionId,
-    files,
+    files: files.map((file) => ({ name: file.name, text: file.text })),
     challenge: false,
     mode: askMode,
     llmProvider: llmApiKey ? llmProvider : undefined,
     llmApiKey: llmApiKey || undefined,
     llmModel: llmApiKey && llmModel ? llmModel : undefined,
+    skillId: skillId || undefined,
   });
 
   const runAsk = async (message: string) => {
@@ -193,6 +214,7 @@ export default function Ask() {
     setLoading(true);
     setStreamText("");
     setStatus("Understanding request");
+    setTimeline(["Đang đọc việc"]);
     const controller = new AbortController();
     abortRef.current = controller;
     try {
@@ -203,7 +225,11 @@ export default function Ask() {
       const resp = await askNarna(message, {
         ...askOptions(),
         signal: controller.signal,
-        onStatus: (phase) => setStatus(statusLabel(phase)),
+        onStatus: (phase) => {
+          const label = statusLabel(phase);
+          setStatus(label);
+          setTimeline((prev) => (prev.includes(label) ? prev : [...prev, label]));
+        },
         onTurn: (turnId) => {
           turnRef.current = turnId;
         },
@@ -613,9 +639,28 @@ export default function Ask() {
             </p>
           )}
 
-          <div className="ask-composer">
+          {timeline.length > 0 && (
+            <ol className="ask-timeline" aria-label="Tiến trình">
+              {timeline.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+          <div
+            className="ask-composer"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              void onFile(event.dataTransfer.files);
+            }}
+          >
             {files.length > 0 && (
-              <p className="ask-files">Attached: {files.map((f) => f.name).join(", ")}</p>
+              <div className="ask-files">
+                <p>Attached: {files.map((f) => f.name).join(", ")}</p>
+                {files.filter((file) => file.preview).map((file) => (
+                  <img key={file.name} src={file.preview} alt={file.name} className="ask-image-preview" />
+                ))}
+              </div>
             )}
             <textarea
               ref={composerRef}
@@ -632,6 +677,12 @@ export default function Ask() {
               }}
             />
             <div className="ask-actions">
+              <select value={skillId} onChange={(e) => setSkillId(e.target.value)} aria-label="Agent">
+                <option value="">Agent mặc định</option>
+                {skills.map((skill) => (
+                  <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>
+                ))}
+              </select>
               <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Chế độ">
                 <option value="cheap">Nhanh</option>
                 <option value="quality">Chất lượng</option>
@@ -668,7 +719,7 @@ export default function Ask() {
                 Đính kèm
                 <input
                   type="file"
-                  accept=".txt,.md,.csv,.json,.yaml,.yml"
+                  accept=".txt,.md,.csv,.json,.yaml,.yml,image/png,image/jpeg,image/webp,image/gif"
                   hidden
                   multiple
                   onChange={(e) => onFile(e.target.files)}

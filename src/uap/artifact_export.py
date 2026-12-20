@@ -153,12 +153,32 @@ def _docx(title: str, text: str) -> bytes:
     )
 
 
+def _col(index: int) -> str:
+    name = ""
+    current = index + 1
+    while current:
+        current, rem = divmod(current - 1, 26)
+        name = chr(65 + rem) + name
+    return name
+
+
 def _xlsx(title: str, text: str) -> bytes:
-    rows = [["title", "line"], *[[title, line] for line in (str(text or "").splitlines() or [""])]]
+    lines = [line for line in str(text or "").splitlines() if line.strip()] or [""]
+    parsed = []
+    for line in lines:
+        if "\t" in line:
+            parsed.append([cell.strip() for cell in line.split("\t")])
+        elif "," in line:
+            parsed.append([cell.strip() for cell in line.split(",")])
+        else:
+            parsed.append([title, line])
+    width = max(len(row) for row in parsed)
+    header = [f"c{index}" for index in range(1, width + 1)]
+    rows = [header, *[row + [""] * (width - len(row)) for row in parsed]]
     sheet_rows = []
     for index, row in enumerate(rows, start=1):
         cells = "".join(
-            f'<c r="{chr(65 + col)}{index}" t="inlineStr"><is><t>{escape(str(value))}</t></is></c>'
+            f'<c r="{_col(col)}{index}" t="inlineStr"><is><t>{escape(str(value))}</t></is></c>'
             for col, value in enumerate(row)
         )
         sheet_rows.append(f'<row r="{index}">{cells}</row>')
@@ -260,6 +280,8 @@ def _pptx(title: str, text: str) -> bytes:
         ),
     }
     for index, chunk in enumerate(slides, start=1):
-        heading = title if index == 1 else f"{title} ({index})"
-        files[f"ppt/slides/slide{index}.xml"] = _slide_xml(heading, " ".join(chunk.split())[:500])
+        lines = [line.strip(" -*\t") for line in chunk.splitlines() if line.strip()]
+        heading = title if index == 1 else (lines[0][:80] if lines else f"{title} ({index})")
+        body = "\n".join(lines[1:] if index > 1 and len(lines) > 1 else lines)[:500]
+        files[f"ppt/slides/slide{index}.xml"] = _slide_xml(heading, body or " ".join(chunk.split())[:500])
     return _zip(files)

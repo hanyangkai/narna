@@ -2565,7 +2565,16 @@ table.data-table th {
 
 @media (max-width: 720px) {
   .workspace-sidebar {
-    display: none;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+
+  .ask-timeline {
+    margin: 0.5rem 0;
+    padding-left: 1.2rem;
   }
 }
 
@@ -2778,6 +2787,14 @@ table.data-table th {
 
 .ask-md ul {
   padding-left: 1.2rem;
+}
+
+.ask-image-preview {
+  display: block;
+  max-width: 180px;
+  max-height: 120px;
+  margin-top: 0.4rem;
+  border-radius: 8px;
 }
 
 .ask-code {

@@ -85,6 +85,30 @@ class ArtifactStore:
             row["text"] = text_path.read_text(encoding="utf-8")
         return row
 
+    def update(self, artifact_id: str, *, title: str | None = None, text: str | None = None) -> dict[str, Any] | None:
+        row = self.get(artifact_id)
+        if not row:
+            return None
+        if title is not None:
+            cleaned = " ".join(str(title).split())[:160]
+            if not cleaned:
+                raise ValueError("title is required")
+            row["title"] = cleaned
+        if text is not None:
+            body = str(text)
+            if not body.strip():
+                raise ValueError("text is required")
+            text_path = self.workspace / str(row.get("path") or "")
+            text_path.write_text(body[:100000], encoding="utf-8")
+            row["bytes"] = text_path.stat().st_size
+            row["text"] = body[:100000]
+        row["updatedAt"] = _now()
+        stored = {k: v for k, v in row.items() if k != "text"}
+        self._meta_path(artifact_id).write_text(
+            json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        return row
+
     def delete(self, artifact_id: str) -> bool:
         row = self.get(artifact_id)
         if not row:

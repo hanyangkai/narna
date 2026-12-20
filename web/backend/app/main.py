@@ -2210,6 +2210,7 @@ def agent_ask(
             use_tools=True,
             mode=str(body.mode or "cheap"),
             principal=principal,
+            skill_id=body.skillId,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -3445,6 +3446,7 @@ def agent_ask_stream(
                     principal=(request.headers.get("x-narna-device") or "").strip() or None,
                     on_token=_on_token,
                     turn_id=turn_id,
+                    skill_id=body.skillId,
                 )
                 events.put(("result", out))
             except Exception as e:

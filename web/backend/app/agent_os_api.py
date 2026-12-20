@@ -344,6 +344,8 @@ def knowledge_docs_list(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
     q: str | None = None,
+    source: str | None = None,
+    visibility: str | None = None,
 ) -> dict[str, Any]:
     from uap.agent_departments import DepartmentStore
     from uap.knowledge_docs import KnowledgeDocStore
@@ -352,7 +354,7 @@ def knowledge_docs_list(
     departments = DepartmentStore(ws).departments_for(principal)
     store = KnowledgeDocStore(ws)
     if q:
-        hits = store.search(q, principal=principal, departments=departments)
+        hits = store.search(q, principal=principal, departments=departments, source=source, visibility=visibility)
         return {"ok": True, "documents": hits, "count": len(hits)}
     rows = []
     for row in store.visible(principal=principal, departments=departments):
@@ -465,7 +467,12 @@ def workflow_create(
     steps = body.get("steps") if isinstance(body.get("steps"), list) else []
     nodes = body.get("nodes") if isinstance(body.get("nodes"), list) else None
     try:
-        row = WorkflowStore(ws).create(name=str(body.get("name") or ""), steps=steps, nodes=nodes)
+        row = WorkflowStore(ws).create(
+            name=str(body.get("name") or ""),
+            steps=steps,
+            nodes=nodes,
+            edges=body.get("edges") if isinstance(body.get("edges"), list) else None,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "workflow.created", {"workflowId": row["workflowId"], "principal": principal})
@@ -562,12 +569,27 @@ def evaluations(
     for trace in traces:
         key = str(trace.get("guardian") or "unknown")
         guardians[key] = guardians.get(key, 0) + 1
+    from uap.agent_tasks import TaskStore
+    from uap.approval_store import ApprovalStore
+    from uap.cost_ledger import CostLedger
+
+    tasks = TaskStore(ws).list_tasks()
+    done = [task for task in tasks if task.get("status") == "done"]
+    failed = [task for task in tasks if task.get("status") in {"blocked", "error"}]
+    approvals = ApprovalStore(ws).list_approvals()
+    decided = [row for row in approvals if row.get("status") in {"approved", "denied", "executed"}]
+    costs = CostLedger(ws).summary()
     return {
         "ok": True,
         "count": len(traces),
         "averageDqs": round(sum(scores) / len(scores), 1) if scores else None,
         "guardians": guardians,
         "recent": traces[:12],
+        "taskCompletionRate": round(len(done) / len(tasks), 3) if tasks else None,
+        "taskFailureRate": round(len(failed) / len(tasks), 3) if tasks else None,
+        "humanInterventionRate": round(len(decided) / len(approvals), 3) if approvals else None,
+        "estimatedUsd": costs.get("estimatedUsd"),
+        "costPerTask": round(float(costs.get("estimatedUsd") or 0) / len(tasks), 6) if tasks else None,
     }
 
 
@@ -877,7 +899,8 @@ def workflow_update(
         row = WorkflowStore(ws).update_graph(
             workflow_id,
             name=str(body["name"]) if "name" in body else None,
-            nodes=body.get("nodes") if isinstance(body.get("nodes"), list) else None,
+                nodes=body.get("nodes") if isinstance(body.get("nodes"), list) else None,
+                edges=body.get("edges") if isinstance(body.get("edges"), list) else None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -1057,6 +1080,7 @@ def command_center(
         "layout": layout,
         "goals": __import__("uap.workspace_ops", fromlist=["GoalStore"]).GoalStore(ws).list_goals(),
         "notifications": __import__("uap.workspace_ops", fromlist=["NotificationStore"]).NotificationStore(ws).list_notifications(),
+        "insights": __import__("uap.workspace_lifecycle", fromlist=["workspace_insights"]).workspace_insights(ws),
     }
 
 
@@ -1095,6 +1119,13 @@ def workforce_start(
     _, ws, principal = _require(request, org, db, "workspace.write")
     resolved = _resolved(request, org, db)
     store = WorkforceStore(ws)
+    from uap.reliability import IdempotencyStore
+
+    idem = (request.headers.get("idempotency-key") or "").strip()
+    if idem:
+        cached = IdempotencyStore(ws).get(idem)
+        if cached:
+            return cached
     try:
         row = store.create(str(body.get("objective") or ""))
     except ValueError as e:
@@ -1107,12 +1138,31 @@ def workforce_start(
         )
         return worker.ask(prompt, channel="workforce", capture_skill=False, principal=principal)
 
+    if body.get("background"):
+        import threading
+
+        def _run() -> None:
+            try:
+                store.run(row["runId"], ask_fn=_ask)
+            except Exception:
+                return
+
+        threading.Thread(target=_run, name="workforce-run", daemon=True).start()
+        payload = {"ok": True, "run": store.get(row["runId"]) or row}
+        _audit(ws, "workforce.started", {"runId": row["runId"], "principal": principal})
+        if idem:
+            IdempotencyStore(ws).remember(idem, payload)
+        return payload
+
     try:
         done = store.run(row["runId"], ask_fn=_ask)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     _audit(ws, "workforce.started", {"runId": row["runId"], "principal": principal})
-    return {"ok": True, "run": done}
+    payload = {"ok": True, "run": done}
+    if idem:
+        IdempotencyStore(ws).remember(idem, payload)
+    return payload
 
 
 @router.get("/v1/agent/workforce/{run_id}")
@@ -1419,53 +1469,344 @@ def integration_connect(
 ) -> dict[str, Any]:
     import os
 
-    _require(request, org, db, "workspace.read")
-    env_names = {
-        "gmail": ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"),
-        "drive": ("GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET"),
-        "calendar": ("GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET"),
-        "github": ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"),
-        "notion": ("NOTION_CLIENT_ID", "NOTION_CLIENT_SECRET"),
-        "slack-oauth": ("SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET"),
-    }
-    needed = env_names.get(connector_id)
-    if not needed:
-        raise HTTPException(status_code=404, detail="connector not found")
-    missing = [name for name in needed if not (os.environ.get(name) or "").strip()]
-    if missing:
-        return {
-            "ok": False,
-            "ready": False,
-            "connectorId": connector_id,
-            "missing": missing,
-            "detail": "OAuth client credentials are not configured",
-        }
-    client_id = os.environ[needed[0]]
-    redirect = (os.environ.get("UAP_OAUTH_REDIRECT") or "").strip()
-    if not redirect:
-        return {
-            "ok": False,
-            "ready": False,
-            "connectorId": connector_id,
-            "missing": ["UAP_OAUTH_REDIRECT"],
-            "detail": "OAuth redirect URL is not configured",
-        }
-    authorize = {
-        "gmail": "https://accounts.google.com/o/oauth2/v2/auth",
-        "drive": "https://accounts.google.com/o/oauth2/v2/auth",
-        "calendar": "https://accounts.google.com/o/oauth2/v2/auth",
-        "github": "https://github.com/login/oauth/authorize",
-        "notion": "https://api.notion.com/v1/oauth/authorize",
-        "slack-oauth": "https://slack.com/oauth/v2/authorize",
-    }[connector_id]
-    from urllib.parse import urlencode
+    _, ws, principal = _require(request, org, db, "workspace.read")
+    from uap.oauth_connectors import begin_oauth
 
-    query = urlencode({"client_id": client_id, "redirect_uri": redirect, "response_type": "code", "state": connector_id})
-    return {
-        "ok": True,
-        "ready": False,
-        "connectorId": connector_id,
-        "authorizeUrl": f"{authorize}?{query}",
-        "detail": "Connector stays unready until the provider refresh token is stored",
-    }
+    try:
+        return begin_oauth(ws, connector_id, principal=principal)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="connector not found") from exc
+
+
+@router.get("/v1/agent/integrations/oauth/callback")
+def integration_oauth_callback(code: str = "", state: str = "", error: str = "") -> Any:
+    from fastapi.responses import HTMLResponse
+    from uap.oauth_connectors import finish_oauth
+
+    if error or not code or not state:
+        return HTMLResponse("<p>Kết nối chưa hoàn tất.</p>", status_code=400)
+    try:
+        result = finish_oauth(code=code, state=state)
+    except Exception as exc:
+        return HTMLResponse(f"<p>Không lưu được kết nối: {exc}</p>", status_code=400)
+    return HTMLResponse(f"<p>Đã lưu kết nối {result['connectorId']}.</p>")
+
+
+@router.post("/v1/agent/integrations/{connector_id}/disconnect")
+def integration_disconnect(
+    connector_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.oauth_connectors import OAuthTokenStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    removed = OAuthTokenStore(ws).revoke(connector_id)
+    _audit(ws, "integration.disconnected", {"connectorId": connector_id, "principal": principal})
+    return {"ok": True, "removed": removed, "connectorId": connector_id}
+
+
+@router.get("/v1/agent/integrations/{connector_id}/health")
+def integration_health(
+    connector_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.oauth_connectors import OAuthTokenStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, **OAuthTokenStore(ws).health(connector_id)}
+
+
+@router.get("/v1/agent/builder/{skill_id}")
+def builder_get(
+    skill_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_builder import AgentSpecStore
+    from uap.agent_skills import SkillStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    skill = SkillStore(ws).get(skill_id)
+    if not skill:
+        raise HTTPException(status_code=404, detail="agent not found")
+    return {"ok": True, "skill": skill, "spec": AgentSpecStore(ws).get(skill_id)}
+
+
+@router.patch("/v1/agent/builder/{skill_id}")
+def builder_update(
+    skill_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_builder import update_agent_spec
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    spec = body.get("spec") if isinstance(body.get("spec"), dict) else body
+    try:
+        updated = update_agent_spec(ws, skill_id, spec)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="agent not found") from exc
+    _audit(ws, "agent.updated", {"skillId": skill_id, "principal": principal})
+    return {"ok": True, **updated}
+
+
+@router.patch("/v1/agent/artifacts/{artifact_id}")
+def artifact_update(
+    artifact_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_artifacts import ArtifactStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = ArtifactStore(ws).update(
+            artifact_id,
+            title=str(body["title"]) if "title" in body else None,
+            text=str(body["text"]) if "text" in body else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not row:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    _audit(ws, "artifact.updated", {"artifactId": artifact_id, "principal": principal})
+    return {"ok": True, "artifact": row}
+
+
+@router.post("/v1/agent/knowledge/conversation")
+def knowledge_from_conversation(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_session import AgentSessionStore
+    from uap.knowledge_docs import KnowledgeDocStore
+
+    _, ws, principal = _require(request, org, db, "knowledge.write")
+    session_id = str(body.get("sessionId") or "")
+    session = AgentSessionStore(ws).get(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="session not found")
+    lines = []
+    for message in session.get("messages") or []:
+        lines.append(f"{message.get('role')}: {message.get('content')}")
+    text = "\n".join(lines).strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="conversation is empty")
+    row = KnowledgeDocStore(ws).ingest(
+        title=str(body.get("title") or session.get("title") or "Hội thoại"),
+        text=text,
+        visibility=str(body.get("visibility") or "private"),
+        owner=principal,
+        source=f"conversation:{session_id}",
+    )
+    _audit(ws, "knowledge.conversation", {"docId": row["docId"], "sessionId": session_id, "principal": principal})
+    return {"ok": True, "document": {k: v for k, v in row.items() if k not in {"text", "vector", "chunks"}}}
+
+
+@router.post("/v1/agent/workflows/events")
+def workflow_event(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_workflows import WorkflowStore
+    from uap.narna_agent import NarnaAgent
+
+    from .main import _router_for_org
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    resolved = _resolved(request, org, db)
+
+    def _ask(prompt: str) -> dict[str, Any]:
+        worker = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(resolved.id), router=_router_for_org(resolved))
+        return worker.ask(prompt, channel="workflow", capture_skill=False, principal=principal)
+
+    try:
+        ran = WorkflowStore(ws).fire_event(str(body.get("name") or ""), ask_fn=_ask)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _audit(ws, "workflow.event", {"name": body.get("name"), "count": len(ran), "principal": principal})
+    return {"ok": True, "runs": ran, "count": len(ran)}
+
+
+@router.get("/v1/agent/model-policy")
+def model_policy_get(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_lifecycle import ModelPolicyStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, "policy": ModelPolicyStore(ws).get()}
+
+
+@router.put("/v1/agent/model-policy")
+def model_policy_put(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_lifecycle import ModelPolicyStore
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    try:
+        policy = ModelPolicyStore(ws).save(
+            default_mode=str(body.get("defaultMode") or "cheap"),
+            allowed_providers=body.get("allowedProviders") if isinstance(body.get("allowedProviders"), list) else [],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _audit(ws, "model_policy.updated", {"principal": principal})
+    return {"ok": True, "policy": policy}
+
+
+@router.post("/v1/agent/workspace/delete")
+def workspace_delete(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_lifecycle import delete_workspace_data
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    try:
+        result = delete_workspace_data(ws, confirm=str(body.get("confirm") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _audit(ws, "workspace.deleted", {"principal": principal, "removedFiles": result["removedFiles"]})
+    return result
+
+
+@router.get("/v1/agent/organization")
+def organization_get(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.org_profile import OrgProfileStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, "organization": OrgProfileStore(ws).get()}
+
+
+@router.put("/v1/agent/organization")
+def organization_put(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.org_profile import OrgProfileStore
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    try:
+        profile = OrgProfileStore(ws).save(
+            name=str(body.get("name") or ""),
+            industry=str(body.get("industry") or ""),
+            about=str(body.get("about") or ""),
+            timezone_name=str(body.get("timezone") or "UTC"),
+            budget_usd=body.get("budgetUsd"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _audit(ws, "organization.updated", {"principal": principal})
+    return {"ok": True, "organization": profile}
+
+
+@router.post("/v1/agent/tasks/report")
+def tasks_report(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_tasks import task_report
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    report = task_report(ws)
+    _audit(ws, "task.report", {"principal": principal, "artifactId": report["artifact"]["artifactId"]})
+    return {"ok": True, **report}
+
+
+@router.get("/v1/agent/builder/{skill_id}/export")
+def builder_export(
+    skill_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_builder import export_agent_spec
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    try:
+        exported = export_agent_spec(ws, skill_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="agent not found") from exc
+    return {"ok": True, **exported}
+
+
+@router.post("/v1/agent/integrations/{connector_id}/sync")
+def integration_sync(
+    connector_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.connector_sync import sync_connector
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = sync_connector(ws, connector_id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _audit(ws, "integration.synced", {"connectorId": connector_id, "principal": principal, "status": row.get("status")})
+    return {"ok": True, "sync": row}
+
+
+@router.post("/v1/agent/evaluations/apply")
+def evaluations_apply(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_builder import AgentSpecStore, update_agent_spec
+    from uap.agent_skills import SkillStore
+    from uap.decision_trace import DecisionTraceStore
+
+    resolved, ws, principal = _require(request, org, db, "agent.control")
+    traces = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).list_traces(limit=100)
+    scores = [int(item.get("dqs") or 0) for item in traces if item.get("dqs") is not None]
+    average = round(sum(scores) / len(scores), 1) if scores else None
+    note = (
+        f"Đánh giá gần nhất: {len(traces)} quyết định, DQS trung bình {average}."
+        if average is not None
+        else "Chưa có điểm đánh giá để cải thiện cấu hình."
+    )
+    updated = []
+    for skill in SkillStore(ws).list_skills():
+        skill_id = str(skill.get("skillId") or "")
+        spec = AgentSpecStore(ws).get(skill_id)
+        if not spec:
+            continue
+        scope = list(spec.get("permissionScope") or [])
+        row = update_agent_spec(ws, skill_id, {"improvementNotes": note, "permissionScope": scope})
+        updated.append(row["spec"]["skillId"])
+    _audit(ws, "evaluation.applied", {"principal": principal, "agents": updated})
+    return {"ok": True, "note": note, "updated": updated, "permissionScopeUnchanged": True}
 

@@ -103,7 +103,7 @@ class RemainingOsTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(done["status"], "done")
-            self.assertEqual(len(done["outputs"]), 5)
+            self.assertEqual(len(done["outputs"]), 6)
             self.assertTrue(done["reportArtifactId"])
             self.assertTrue(Path(td, ".uap", "tasks").exists())
             self.assertTrue(done.get("planner"))

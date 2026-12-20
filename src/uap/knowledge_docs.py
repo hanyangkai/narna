@@ -190,11 +190,19 @@ class KnowledgeDocStore:
         principal: str | None,
         departments: list[str] | None = None,
         limit: int = 6,
+        source: str | None = None,
+        visibility: str | None = None,
     ) -> list[dict[str, Any]]:
         needle = _tokens(query)
         query_vector = _vector(query)
         hits: list[tuple[float, dict[str, Any]]] = []
+        source_filter = str(source or "").strip().lower()
+        visibility_filter = str(visibility or "").strip().lower()
         for row in self.visible(principal=principal, departments=departments):
+            if source_filter and source_filter not in str(row.get("source") or "").lower():
+                continue
+            if visibility_filter and str(row.get("visibility") or "") != visibility_filter:
+                continue
             hay_text = f"{row.get('title') or ''} {row.get('text') or ''}"
             hay = _tokens(hay_text)
             keyword = len(needle & hay) if needle else 1

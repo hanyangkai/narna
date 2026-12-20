@@ -145,6 +145,7 @@ class NarnaAgent:
         on_token: Any = None,
         principal: str | None = None,
         turn_id: str | None = None,
+        skill_id: str | None = None,
     ) -> dict[str, Any]:
         msg = (message or "").strip()
         if not msg:
@@ -185,6 +186,32 @@ class NarnaAgent:
         skill_lines = [
             f"- {s.get('skillId')}: {s.get('name')}" for s in self.skills.list_skills()[:8]
         ]
+        allowed_tools: set[str] | None = None
+        if skill_id:
+            from .agent_builder import AgentSpecStore
+            from .agent_control import AgentControlStore
+
+            if AgentControlStore(self.workspace).is_paused(skill_id):
+                raise ValueError("agent is paused")
+            selected = self.skills.get(skill_id)
+            if not selected:
+                raise ValueError("agent not found")
+            spec = AgentSpecStore(self.workspace).get(skill_id) or {}
+            skill_lines.insert(0, f"Active agent {selected.get('name')}: {spec.get('instructions') or selected.get('body') or ''}")
+            tools = spec.get("tools") if isinstance(spec.get("tools"), list) else selected.get("tools")
+            if isinstance(tools, list) and tools:
+                allowed_tools = {str(item) for item in tools if str(item).strip()}
+            sources.append({"type": "agent", "name": str(selected.get("name") or skill_id)})
+        from .workspace_lifecycle import ModelPolicyStore
+
+        policy = ModelPolicyStore(self.workspace).get()
+        allowed_providers = [str(item) for item in (policy.get("allowedProviders") or []) if str(item).strip()]
+        provider_name = str(getattr(self.router, "provider", "") or "")
+        if allowed_providers and provider_name and provider_name not in allowed_providers and provider_name != "mock":
+            raise ValueError("model provider is not allowed by workspace policy")
+        fallback = [item for item in allowed_providers if item != provider_name]
+        if fallback:
+            self.router.fallback_providers = fallback
         profile = self.fts.get_profile()
         profile_lines = [f"- {k}: {v}" for k, v in list(profile.items())[:8]]
         fts_hits = self.fts.search(msg, limit=8)
@@ -372,7 +399,10 @@ class NarnaAgent:
                 else:
                     if name == "knowledge_search" and not args.get("principal"):
                         args = {**args, "principal": principal or self.tenant_id}
-                    out = self.tools.call(name, args)
+                    if allowed_tools is not None and name not in allowed_tools:
+                        out = {"ok": False, "error": f"tool {name} is outside this agent's tool list"}
+                    else:
+                        out = self.tools.call(name, args)
                 tool_trace.append({"tool": name, "args": args, "result": out})
                 if name == "web_fetch" and out.get("ok"):
                     sources.append({"type": "url", "name": str(args.get("url") or "")})
@@ -632,6 +662,7 @@ class NarnaAgent:
             "sources": sources,
             "usage": usage,
             "sessionId": sid,
+            "skillId": skill_id,
             "turnId": turn_id,
             "cancelled": bool(turn_id and cancel_store.cancelled(turn_id)),
             "adqa": adqa,

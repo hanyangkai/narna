@@ -15,6 +15,9 @@ import {
   installAgentTemplate,
   listScopedMemory,
   runWorkforce,
+  fetchWorkforce,
+  cancelWorkforce,
+  ingestConversation,
   saveScopedMemory,
   uploadKnowledgeFile,
   listAgentProjects,
@@ -26,6 +29,9 @@ import {
   listKnowledgeDocs,
   updateAgentProject,
   updateAgentTask,
+  fetchOrganization,
+  saveOrganization,
+  createTaskReport,
   type AgentProject,
   type AgentTask,
   type AgentTemplate,
@@ -69,12 +75,20 @@ export default function Work() {
     layout?: { widgets?: string[] };
     goals?: Array<{ goalId: string; title: string; kpi?: string }>;
     notifications?: Array<{ notificationId: string; text: string }>;
+    insights?: Array<{ text: string }>;
   } | null>(null);
   const [workforceNote, setWorkforceNote] = useState<string | null>(null);
+  const [workforceRunId, setWorkforceRunId] = useState<string | null>(null);
   const [goalTitle, setGoalTitle] = useState("");
   const [goalKpi, setGoalKpi] = useState("");
   const [dependsOn, setDependsOn] = useState("");
   const [attachDoc, setAttachDoc] = useState<Record<string, string>>({});
+  const [orgName, setOrgName] = useState("");
+  const [orgIndustry, setOrgIndustry] = useState("");
+  const [orgAbout, setOrgAbout] = useState("");
+  const [orgTimezone, setOrgTimezone] = useState("UTC");
+  const [orgBudget, setOrgBudget] = useState("");
+  const [reportNote, setReportNote] = useState<string | null>(null);
 
   const reload = () => {
     const key = apiKey();
@@ -88,8 +102,14 @@ export default function Work() {
       listKnowledgeDocs(key, docQuery || undefined),
       fetchCommandCenter(key),
       listScopedMemory(key),
+      fetchOrganization(key),
     ])
-      .then(([nextTemplates, nextSkills, nextProjects, nextTraces, nextTasks, nextDepartments, nextDocs, nextCommand, nextMemories]) => {
+      .then(([nextTemplates, nextSkills, nextProjects, nextTraces, nextTasks, nextDepartments, nextDocs, nextCommand, nextMemories, nextOrg]) => {
+        setOrgName(nextOrg.name || "");
+        setOrgIndustry(nextOrg.industry || "");
+        setOrgAbout(nextOrg.about || "");
+        setOrgTimezone(nextOrg.timezone || "UTC");
+        setOrgBudget(nextOrg.budgetUsd == null ? "" : String(nextOrg.budgetUsd));
         setTemplates(nextTemplates);
         setSkills(nextSkills);
         setProjects(nextProjects);
@@ -147,6 +167,37 @@ export default function Work() {
       {error && <p className="error">{error}</p>}
       {workforceNote && <p className="muted">{workforceNote}</p>}
 
+      <section className="workspace-section" id="organization">
+        <h2>Hồ sơ tổ chức</h2>
+        <div className="workspace-form workspace-form-stack">
+          <input value={orgName} onChange={(e) => setOrgName(e.target.value)} placeholder="Tên tổ chức" aria-label="Tên tổ chức" />
+          <input value={orgIndustry} onChange={(e) => setOrgIndustry(e.target.value)} placeholder="Ngành" aria-label="Ngành" />
+          <input value={orgAbout} onChange={(e) => setOrgAbout(e.target.value)} placeholder="Mô tả ngắn" aria-label="Mô tả tổ chức" />
+          <input value={orgTimezone} onChange={(e) => setOrgTimezone(e.target.value)} placeholder="Múi giờ, ví dụ Asia/Saigon" aria-label="Múi giờ" />
+          <input value={orgBudget} onChange={(e) => setOrgBudget(e.target.value)} placeholder="Ngưỡng chi phí USD" aria-label="Ngưỡng chi phí" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void saveOrganization(
+                {
+                  name: orgName,
+                  industry: orgIndustry,
+                  about: orgAbout,
+                  timezone: orgTimezone,
+                  budgetUsd: orgBudget.trim() ? Number(orgBudget) : null,
+                },
+                apiKey()
+              )
+                .then(reload)
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu hồ sơ
+          </button>
+        </div>
+      </section>
+
       <section className="workspace-section" id="command">
         <h2>Trung tâm điều hành</h2>
         <div className="workspace-form">
@@ -170,6 +221,9 @@ export default function Work() {
         ))}
         {(command?.notifications || []).slice(0, 5).map((note) => (
           <p key={note.notificationId}>{note.text}</p>
+        ))}
+        {(command?.insights || []).map((insight) => (
+          <p key={insight.text}>{insight.text}</p>
         ))}
         <div className="workspace-form">
           <input value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Mục tiêu" aria-label="Mục tiêu" />
@@ -211,16 +265,39 @@ export default function Work() {
             className="btn btn-primary"
             onClick={() => {
               void runWorkforce(objective, apiKey())
-                .then((run) => {
-                  setWorkforceNote(`Đội ngũ đã chạy: ${run.status}. Báo cáo ${run.reportArtifactId || "đã lưu"}.`);
+                .then(async (run) => {
+                  setWorkforceRunId(run.runId);
+                  setWorkforceNote(`Đội ngũ: ${run.status}`);
                   setObjective("");
-                  reload();
+                  for (let attempt = 0; attempt < 80; attempt += 1) {
+                    const current = await fetchWorkforce(run.runId, apiKey());
+                    const last = (current.progress || []).slice(-1)[0]?.text;
+                    setWorkforceNote(`Đội ngũ: ${current.status}${last ? ` · ${last}` : ""}`);
+                    if (["done", "error", "cancelled"].includes(current.status)) {
+                      reload();
+                      return;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                  }
                 })
                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
             }}
           >
             Giao cho đội ngũ
           </button>
+          {workforceRunId && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                void cancelWorkforce(workforceRunId, apiKey())
+                  .then(() => setWorkforceNote("Đã yêu cầu dừng đội ngũ."))
+                  .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+              }}
+            >
+              Dừng đội ngũ
+            </button>
+          )}
         </div>
       </section>
 
@@ -291,6 +368,18 @@ export default function Work() {
 
       <section className="workspace-section" id="tasks">
         <h2>Việc</h2>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => {
+            void createTaskReport(apiKey())
+              .then((result) => setReportNote(`Đã lưu ${result.artifact.title}`))
+              .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+          }}
+        >
+          Tạo báo cáo việc
+        </button>
+        {reportNote && <p className="muted">{reportNote}</p>}
         <div className="workspace-form">
           <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Tên việc" aria-label="Tên việc" />
           <select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value)} aria-label="Mức ưu tiên">
@@ -413,6 +502,22 @@ export default function Work() {
         <h2 id="knowledge">Tài liệu</h2>
         <div className="workspace-form workspace-form-stack">
           <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder="Tìm tài liệu" aria-label="Tìm tài liệu" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              const sessionId = localStorage.getItem("narna_ask_session") || "";
+              if (!sessionId) {
+                setError("Chưa có hội thoại để lưu vào kiến thức.");
+                return;
+              }
+              void ingestConversation(sessionId, apiKey())
+                .then(() => reload())
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu hội thoại gần nhất
+          </button>
           <input value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://..." aria-label="Địa chỉ tài liệu" />
           <button
             type="button"

@@ -71,7 +71,11 @@ Cloud and Desktop keep tenant files under the workspace:
 
 ## Known architectural limits
 
-- Stop in the web UI aborts the browser fetch. The server turn can still finish.
+- Stop asks the server to cancel that Ask turn, and the browser also aborts the fetch.
 - ADQA scores the finished answer and also scores consequential tools before they run.
-- Knowledge retrieval is permissioned keyword search, not embeddings.
+- Knowledge retrieval combines permissioned keyword overlap, a local hashed vector, phrase match, freshness, and source or visibility filters. This is not a hosted neural embedding index.
+- Workflows store nodes and edges. A condition can follow a true edge or a false edge. An event trigger runs when that event is posted.
+- Workforce runs can start in the background, report progress, and accept cancel while they run.
+- Organization profile, timezone schedules, connector snapshots, and portable agent export live in the tenant workspace.
+- The model router can fall back to another configured provider after the primary provider fails.
 - A joined device reaches the inviting organization through the member binding index.

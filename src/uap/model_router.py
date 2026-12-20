@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -73,6 +74,7 @@ class RouterResult:
     task: str
     usage: dict[str, int]
     tool_calls: list[dict[str, Any]] | None = None
+    latency_ms: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -108,6 +110,7 @@ class ModelRouter:
         self.api_key = api_key
         self.base_url = base_url
         self.models = models or {}
+        self.fallback_providers: list[str] = []
 
     def _resolve_key(self) -> str:
         if self.api_key:
@@ -183,26 +186,82 @@ class ModelRouter:
     ) -> RouterResult:
         tag = normalize_task(task)
         model = self.pick_model(tag)
+        started = time.monotonic()
         if self.provider == "mock":
-            return self._mock_complete(messages=messages, model=model, task=tag)
-        if self.provider == "anthropic":
-            return self._anthropic_complete(
+            result = self._mock_complete(messages=messages, model=model, task=tag)
+            result.latency_ms = int((time.monotonic() - started) * 1000)
+            return result
+        from .reliability import provider_breaker
+
+        breaker = provider_breaker()
+        breaker.guard(self.provider)
+
+        def _call() -> RouterResult:
+            if self.provider == "anthropic":
+                return self._anthropic_complete(
+                    messages=messages,
+                    model=model,
+                    task=tag,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    tools=tools,
+                )
+            return self._openai_compat_complete(
                 messages=messages,
                 model=model,
                 task=tag,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 tools=tools,
+                tool_choice=tool_choice,
             )
-        return self._openai_compat_complete(
-            messages=messages,
-            model=model,
-            task=tag,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            tools=tools,
-            tool_choice=tool_choice,
+
+        try:
+            try:
+                result = _call()
+            except RuntimeError as exc:
+                text = str(exc).lower()
+                if "http 5" not in text and "timed out" not in text and "timeout" not in text:
+                    raise
+                result = _call()
+        except Exception:
+            breaker.failure(self.provider)
+            fallback = self._fallback_complete(
+                messages=messages,
+                task=tag,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                tools=tools,
+                tool_choice=tool_choice,
+            )
+            if fallback is None:
+                raise
+            fallback.latency_ms = int((time.monotonic() - started) * 1000)
+            return fallback
+        breaker.success(self.provider)
+        result.latency_ms = int((time.monotonic() - started) * 1000)
+        return result
+
+    def _fallback_complete(self, **kwargs: Any) -> RouterResult | None:
+        names = list(self.fallback_providers)
+        names.extend(
+            item.strip().lower()
+            for item in (os.environ.get("UAP_FALLBACK_PROVIDERS") or "").split(",")
+            if item.strip()
         )
+        seen = {self.provider}
+        for name in names:
+            if name in seen:
+                continue
+            seen.add(name)
+            candidate = ModelRouter(provider=name)
+            if name != "mock" and name != "ollama" and not candidate._resolve_key():
+                continue
+            try:
+                return candidate.complete(**kwargs)
+            except Exception:
+                continue
+        return None
 
     def reason(self, prompt: str, **kwargs: Any) -> RouterResult:
         return self.complete(

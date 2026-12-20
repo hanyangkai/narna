@@ -487,6 +487,7 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
             "workforce": WorkforceStore(ws).list_runs()[:6],
             "costs": CostLedger(ws).summary(),
             "alerts": alerts,
+            "insights": __import__("uap.workspace_lifecycle", fromlist=["workspace_insights"]).workspace_insights(ws),
         }
 
     @app.post("/v1/agent/workforce")
@@ -501,6 +502,18 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
             raise HTTPException(status_code=400, detail=str(e)) from e
         def _ask(prompt: str) -> dict[str, Any]:
             return make_agent(ws).ask(prompt, channel="workforce", capture_skill=False, principal="desktop")
+
+        if body.get("background"):
+            import threading
+
+            def _run() -> None:
+                try:
+                    store.run(row["runId"], ask_fn=_ask)
+                except Exception:
+                    return
+
+            threading.Thread(target=_run, name="desktop-workforce", daemon=True).start()
+            return {"ok": True, "run": store.get(row["runId"]) or row}
 
         try:
             done = store.run(row["runId"], ask_fn=_ask)
@@ -619,3 +632,129 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
         except KeyError as e:
             raise HTTPException(status_code=404, detail="workforce run not found") from e
         return {"ok": True, "run": row}
+
+    @app.get("/v1/agent/workforce/{run_id}")
+    def workforce_get(run_id: str) -> dict[str, Any]:
+        from uap.workforce import WorkforceStore
+
+        row = WorkforceStore(ws).get(run_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="workforce run not found")
+        return {"ok": True, "run": row}
+
+    @app.post("/v1/agent/workforce/{run_id}/cancel")
+    def workforce_cancel(run_id: str) -> dict[str, Any]:
+        from uap.workforce import WorkforceStore
+
+        row = WorkforceStore(ws).cancel(run_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="workforce run not found")
+        return {"ok": True, "run": row}
+
+    @app.get("/v1/agent/builder/{skill_id}")
+    def builder_get(skill_id: str) -> dict[str, Any]:
+        from uap.agent_builder import AgentSpecStore
+        from uap.agent_skills import SkillStore
+
+        skill = SkillStore(ws).get(skill_id)
+        if not skill:
+            raise HTTPException(status_code=404, detail="agent not found")
+        return {"ok": True, "skill": skill, "spec": AgentSpecStore(ws).get(skill_id)}
+
+    @app.patch("/v1/agent/builder/{skill_id}")
+    def builder_update(skill_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_builder import update_agent_spec
+
+        spec = body.get("spec") if isinstance(body.get("spec"), dict) else body
+        try:
+            updated = update_agent_spec(ws, skill_id, spec)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="agent not found") from e
+        return {"ok": True, **updated}
+
+    @app.patch("/v1/agent/artifacts/{artifact_id}")
+    def artifact_update(artifact_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_artifacts import ArtifactStore
+
+        try:
+            row = ArtifactStore(ws).update(
+                artifact_id,
+                title=str(body["title"]) if "title" in body else None,
+                text=str(body["text"]) if "text" in body else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not row:
+            raise HTTPException(status_code=404, detail="artifact not found")
+        return {"ok": True, "artifact": row}
+
+    @app.post("/v1/agent/backup")
+    def workspace_backup() -> dict[str, Any]:
+        from uap.workspace_ops import backup_workspace
+
+        path = backup_workspace(ws)
+        return {"ok": True, "file": path.name}
+
+    @app.post("/v1/agent/workflows/events")
+    def workflow_event(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_workflows import WorkflowStore
+        from uap.narna_config import make_agent
+
+        def _ask(prompt: str) -> dict[str, Any]:
+            return make_agent(ws).ask(prompt, channel="workflow", capture_skill=False, principal="desktop")
+
+        try:
+            ran = WorkflowStore(ws).fire_event(str(body.get("name") or ""), ask_fn=_ask)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "runs": ran, "count": len(ran)}
+
+    @app.get("/v1/agent/organization")
+    def organization_get() -> dict[str, Any]:
+        from uap.org_profile import OrgProfileStore
+
+        return {"ok": True, "organization": OrgProfileStore(ws).get()}
+
+    @app.put("/v1/agent/organization")
+    def organization_put(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.org_profile import OrgProfileStore
+
+        try:
+            profile = OrgProfileStore(ws).save(
+                name=str(body.get("name") or ""),
+                industry=str(body.get("industry") or ""),
+                about=str(body.get("about") or ""),
+                timezone_name=str(body.get("timezone") or "UTC"),
+                budget_usd=body.get("budgetUsd"),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "organization": profile}
+
+    @app.post("/v1/agent/tasks/report")
+    def tasks_report() -> dict[str, Any]:
+        from uap.agent_tasks import task_report
+
+        return {"ok": True, **task_report(ws)}
+
+    @app.get("/v1/agent/builder/{skill_id}/export")
+    def builder_export(skill_id: str) -> dict[str, Any]:
+        from uap.agent_builder import export_agent_spec
+
+        try:
+            exported = export_agent_spec(ws, skill_id)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="agent not found") from e
+        return {"ok": True, **exported}
+
+    @app.post("/v1/agent/integrations/{connector_id}/sync")
+    def integration_sync(connector_id: str) -> dict[str, Any]:
+        from uap.connector_sync import sync_connector
+
+        try:
+            row = sync_connector(ws, connector_id)
+        except PermissionError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "sync": row}
