@@ -48,8 +48,8 @@ final class ShopSession: ObservableObject {
 
     func signIn(apiKey: String) async {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard key.hasPrefix("uap_live_") else {
-            errorMessage = "API key phải bắt đầu bằng uap_live_…"
+        guard key.hasPrefix("uap_live_") || key.hasPrefix("nana_m_") else {
+            errorMessage = "API key phải bắt đầu bằng uap_live_ hoặc nana_m_…"
             return
         }
         credentials.apiKey = key
@@ -57,6 +57,42 @@ final class ShopSession: ObservableObject {
         if phase == .signedOut || phase == .failed {
             credentials.apiKey = nil
             phase = .signedOut
+        }
+    }
+
+    func signInWithPassword(email: String, password: String) async {
+        await signInUsing {
+            try await client.loginWithPassword(
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password
+            )
+        }
+    }
+
+    func signInMember(email: String, password: String) async {
+        await signInUsing {
+            try await client.loginMember(
+                email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: password
+            )
+        }
+    }
+
+    private func signInUsing(_ login: () async throws -> String) async {
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            credentials.apiKey = try await login()
+            await loadShops()
+            if phase == .signedOut || phase == .failed {
+                credentials.apiKey = nil
+                phase = .signedOut
+            }
+        } catch {
+            credentials.apiKey = nil
+            phase = .signedOut
+            errorMessage = shopMessage(for: error)
         }
     }
 

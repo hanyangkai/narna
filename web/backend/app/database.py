@@ -114,6 +114,32 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE registry_governance_packages {clause}"))
 
+    if "shop_members" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_members")}
+        alterations = []
+        if "password_hash" not in cols:
+            alterations.append("ADD COLUMN password_hash VARCHAR(255)")
+        if "access_key_hash" not in cols:
+            alterations.append("ADD COLUMN access_key_hash VARCHAR(64)")
+        if "access_key_prefix" not in cols:
+            alterations.append("ADD COLUMN access_key_prefix VARCHAR(16) DEFAULT ''")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shop_members {clause}"))
+
+    if "shop_tasks" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_tasks")}
+        alterations = []
+        if "project_id" not in cols:
+            alterations.append("ADD COLUMN project_id INTEGER")
+        if "assignee_agent_id" not in cols:
+            alterations.append("ADD COLUMN assignee_agent_id INTEGER")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shop_tasks {clause}"))
+
     if "marketplace_purchases" in tables:
         cols = {c["name"] for c in insp.get_columns("marketplace_purchases")}
         alterations = []
@@ -130,6 +156,7 @@ def _migrate_schema() -> None:
 def init_db() -> None:
     from . import models  # noqa: F401
     from .shop import models as shop_models  # noqa: F401
+    from .shop.workspace import models as workspace_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
