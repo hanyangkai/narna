@@ -21,7 +21,7 @@ final class ShopModuleViewModel: ShopViewModel {
 
     var canManage: Bool { role != "staff" }
     var canCreate: Bool {
-        canManage && ["projects", "documents", "members", "automations"].contains(page.id)
+        canManage && ["projects", "documents", "members", "automations", "social", "company_ceo", "helpers"].contains(page.id)
     }
 
     init(client: ShopAPIClient, shopId: Int, page: ShopModulePage) {
@@ -112,6 +112,24 @@ final class ShopModuleViewModel: ShopViewModel {
                 _ = try await client.sendShopJSON(shopId: shopId, method: "POST", path: "/automations", body: .object([
                     "name": .string(text), "trigger": .string("new_order"), "action": .string("create_task"), "enabled": .bool(true), "config": .object([:]),
                 ]))
+            case "social":
+                _ = try await client.sendShopJSON(shopId: shopId, method: "POST", path: "/posts", body: .object(["message": .string(text)]))
+            case "company_ceo":
+                let listed = try await client.cloudJSON("/v1/companies")
+                guard let companyId = listed["companies"]?.arrayValue?.first?["companyId"]?.stringValue else {
+                    errorMessage = "Chưa có công ty để giao mục tiêu."
+                    return
+                }
+                let created = try await client.sendCloudJSON("POST", "/v1/companies/\(companyId)/objectives", body: .object([
+                    "title": .string(text), "detail": .string(""),
+                ]))
+                let objectiveId = created["objective"]?["objectiveId"]?.stringValue ?? ""
+                _ = try await client.sendCloudJSON("POST", "/v1/companies/\(companyId)/delegate", body: .object([
+                    "objectiveId": .string(objectiveId), "runWorkforce": .bool(true),
+                ]))
+            case "helpers":
+                try await assignHelper(mission: text)
+                return
             default:
                 return
             }
@@ -155,6 +173,64 @@ final class ShopModuleViewModel: ShopViewModel {
         }
     }
 
+    func deployCompany(templateId: String) async {
+        guard canManage, page.id == "company" else { return }
+        do {
+            _ = try await client.sendCloudJSON("POST", "/v1/companies", body: .object(["templateId": .string(templateId)]))
+            note = "Đã triển khai công ty."
+            await load()
+        } catch {
+            fail(error)
+        }
+    }
+
+    func hireHelper(templateId: String) async {
+        guard canManage, page.id == "helpers" else { return }
+        do {
+            let out = try await client.sendCloudJSON("POST", "/v1/agent/templates/\(templateId)/install", body: .object([:]))
+            note = out["created"] == .bool(false) ? "Agent đã có trong workspace." : "Đã thuê agent."
+            await load()
+        } catch {
+            fail(error)
+        }
+    }
+
+    func assignHelper(mission: String) async throws {
+        let templates = try await client.cloudJSON("/v1/agent/templates")
+        let skills = try await client.cloudJSON("/v1/agent/skills")
+        let rows = templates["templates"]?.arrayValue ?? []
+        let hiredSkills = skills["skills"]?.arrayValue ?? []
+        let template = rows.first { row in
+            let name = row["name"]?.stringValue ?? ""
+            return hiredSkills.contains { $0["name"]?.stringValue == name }
+        } ?? rows.first
+        guard let template else {
+            errorMessage = "Chưa có mẫu agent."
+            return
+        }
+        let templateId = template["templateId"]?.stringValue ?? ""
+        let name = template["name"]?.stringValue ?? ""
+        var skillId = hiredSkills.first { skill in
+            skill["name"]?.stringValue == name
+        }?["skillId"]?.stringValue ?? ""
+        if skillId.isEmpty {
+            let installed = try await client.sendCloudJSON("POST", "/v1/agent/templates/\(templateId)/install", body: .object([:]))
+            skillId = installed["skill"]?["skillId"]?.stringValue ?? ""
+        }
+        _ = try await client.sendShopJSON(
+            shopId: shopId,
+            method: "POST",
+            path: "/tasks",
+            body: .object(["title": .string(String((name + ": " + mission).prefix(80))), "detail": .string(mission)])
+        )
+        let asked = try await client.sendCloudJSON("POST", "/v1/agent/ask", body: .object([
+            "message": .string(mission), "skillId": .string(skillId),
+        ]))
+        draft = ""
+        note = asked["answer"]?.stringValue ?? "Agent đã nhận việc."
+        await load()
+    }
+
     func adjustStock(product: String, delta: Int) async {
         guard canManage, delta != 0 else { return }
         do {
@@ -172,6 +248,24 @@ final class ShopModuleViewModel: ShopViewModel {
 
     private func loadPayload() async throws -> JSONValue {
         switch page.id {
+        case "company":
+            return try await client.cloudJSON("/v1/company-templates")
+        case "company_mine":
+            return try await client.cloudJSON("/v1/companies")
+        case "company_command", "company_ceo":
+            let listed = try await client.cloudJSON("/v1/companies")
+            guard let companyId = listed["companies"]?.arrayValue?.first?["companyId"]?.stringValue else {
+                return listed
+            }
+            let detail = try await client.cloudJSON("/v1/companies/\(companyId)")
+            return detail["company"] ?? detail
+        case "helpers":
+            let templates = try await client.cloudJSON("/v1/agent/templates")
+            let skills = try await client.cloudJSON("/v1/agent/skills")
+            return .object([
+                "templates": templates["templates"] ?? .array([]),
+                "skills": skills["skills"] ?? .array([]),
+            ])
         case "skills": return try await client.shopJSON(shopId: shopId, path: "/skills")
         case "automations": return try await client.shopJSON(shopId: shopId, path: "/automations")
         case "runs":
@@ -194,6 +288,11 @@ final class ShopModuleViewModel: ShopViewModel {
         case "documents": return try await client.shopJSON(shopId: shopId, path: "/documents")
         case "team", "members": return try await client.shopJSON(shopId: shopId, path: "/members")
         case "accounts": return try await client.shopJSON(shopId: shopId, path: "/pages")
+        case "social": return try await client.shopJSON(shopId: shopId, path: "/posts")
+        case "inbox":
+            let conversations = try await client.shopJSON(shopId: shopId, path: "/conversations")
+            if conversations.arrayValue != nil { return .object(["conversations": conversations]) }
+            return conversations
         case "calendar":
             let posts = try await client.shopJSON(shopId: shopId, path: "/posts")
             let scheduled = (posts["posts"]?.arrayValue ?? []).filter { $0["status"]?.stringValue == "scheduled" }

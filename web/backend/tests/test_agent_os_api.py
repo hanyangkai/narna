@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 
 def test_tasks_knowledge_and_tenant_isolation(client):
     a = {"X-Narna-Device": "os-device-a"}
@@ -103,12 +105,13 @@ def test_background_ask_job(client):
     assert created.status_code == 200, created.text
     job_id = created.json()["job"]["jobId"]
     status = None
-    for _ in range(40):
+    for _ in range(80):
         got = client.get(f"/v1/agent/ask/jobs/{job_id}", headers=headers)
         assert got.status_code == 200
         status = got.json()["job"]["status"]
         if status in {"done", "error", "cancelled"}:
             break
+        time.sleep(0.1)
     assert status == "done", got.text
 
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -61,6 +61,32 @@ function highlightCode(source: string): ReactNode[] {
   return nodes;
 }
 
+function CodeBlock({ language, code }: { language: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="ask-code-wrap">
+      <div className="ask-code-bar">
+        <span className="ask-code-lang">{language || "code"}</span>
+        <button
+          type="button"
+          className="ask-code-copy"
+          onClick={() => {
+            void navigator.clipboard.writeText(code).then(() => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1200);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className="ask-code">
+        <code>{highlightCode(code)}</code>
+      </pre>
+    </div>
+  );
+}
+
 /** Safe, dependency-free markdown for Ask answers. Raw HTML is never interpreted. */
 export function AskMarkdown({ source }: { source: string }) {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
@@ -71,6 +97,7 @@ export function AskMarkdown({ source }: { source: string }) {
   while (i < lines.length) {
     const line = lines[i];
     if (line.startsWith("```")) {
+      const language = line.slice(3).trim().split(/\s+/)[0] || "";
       const code: string[] = [];
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) {
@@ -78,11 +105,7 @@ export function AskMarkdown({ source }: { source: string }) {
         i++;
       }
       if (i < lines.length) i++;
-      blocks.push(
-        <pre key={key++} className="ask-code">
-          <code>{highlightCode(code.join("\n"))}</code>
-        </pre>
-      );
+      blocks.push(<CodeBlock key={key++} language={language} code={code.join("\n")} />);
       continue;
     }
     if (line.startsWith("### ")) {
@@ -102,7 +125,12 @@ export function AskMarkdown({ source }: { source: string }) {
     }
     if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
       const rows: string[][] = [];
-      const split = (value: string) => value.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim());
+      const split = (value: string) =>
+        value
+          .replace(/^\s*\|/, "")
+          .replace(/\|\s*$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
       rows.push(split(line));
       i += 2;
       while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
@@ -112,11 +140,19 @@ export function AskMarkdown({ source }: { source: string }) {
       blocks.push(
         <table key={key++} className="ask-table">
           <thead>
-            <tr>{rows[0].map((cell, idx) => <th key={idx}>{inline(cell, `th-${key}-${idx}`)}</th>)}</tr>
+            <tr>
+              {rows[0].map((cell, idx) => (
+                <th key={idx}>{inline(cell, `th-${key}-${idx}`)}</th>
+              ))}
+            </tr>
           </thead>
           <tbody>
             {rows.slice(1).map((row, rowIdx) => (
-              <tr key={rowIdx}>{row.map((cell, idx) => <td key={idx}>{inline(cell, `td-${key}-${rowIdx}-${idx}`)}</td>)}</tr>
+              <tr key={rowIdx}>
+                {row.map((cell, idx) => (
+                  <td key={idx}>{inline(cell, `td-${key}-${rowIdx}-${idx}`)}</td>
+                ))}
+              </tr>
             ))}
           </tbody>
         </table>

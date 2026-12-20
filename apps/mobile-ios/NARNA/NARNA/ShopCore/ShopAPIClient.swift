@@ -377,6 +377,15 @@ final class ShopAPIClient {
         try await get(shopPath(shopId, path))
     }
 
+    /// Org-level routes used by Công ty AI and Agent phụ, same Bearer key as the shop.
+    func cloudJSON(_ path: String) async throws -> JSONValue {
+        try await get(path)
+    }
+
+    func sendCloudJSON(_ method: String, _ path: String, body: JSONValue) async throws -> JSONValue {
+        try await send(method, path, body: body)
+    }
+
     func sendShopJSON(shopId: Int, method: String, path: String, body: JSONValue) async throws -> JSONValue {
         try await send(method, shopPath(shopId, path), body: body)
     }
