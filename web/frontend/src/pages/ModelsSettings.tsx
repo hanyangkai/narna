@@ -69,8 +69,9 @@ export default function ModelsSettings() {
         <p className="pill-label">Models</p>
         <h1>Bring Your Own LLM</h1>
         <p>
-          Hermes-style BYOK: paste OpenRouter, OpenAI, Gemini, or Ollama credentials. NARNA does not host
-          an LLM for you — it routes, tools, scores (ADQA), and remembers.
+          Without a personal key, web Ask uses the server hosted free model when one is configured.
+          You can also paste OpenRouter, OpenAI, Gemini, or Ollama credentials. NARNA still routes,
+          tools, scores (ADQA), and remembers.
         </p>
       </header>
 
@@ -119,6 +120,9 @@ export default function ModelsSettings() {
             <option value="openrouter">OpenRouter</option>
             <option value="openai">OpenAI</option>
             <option value="gemini">Gemini</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="qwen">Qwen</option>
             <option value="ollama">Ollama</option>
             <option value="mock">Mock (dev)</option>
           </select>
@@ -135,7 +139,14 @@ export default function ModelsSettings() {
               if (provider === "ollama" || provider === "mock") return;
               if (trimmed.startsWith("sk-or-")) setProvider("openrouter");
               else if (trimmed.startsWith("AIza")) setProvider("gemini");
-              else if (trimmed.startsWith("sk-") && !trimmed.startsWith("sk-or-")) setProvider("openai");
+              else if (trimmed.startsWith("sk-ant-")) setProvider("anthropic");
+              else if (
+                trimmed.startsWith("sk-") &&
+                !trimmed.startsWith("sk-or-") &&
+                (provider === "openrouter" || provider === "openai")
+              ) {
+                setProvider("openai");
+              }
             }}
             placeholder="sk-or-… / sk-… / AIza… — blank keeps existing"
             className="mono"

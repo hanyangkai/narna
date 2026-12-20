@@ -38,8 +38,8 @@ Ask UI / PWA / Desktop / Telegram
     →  Model Router  →  ADQA  →  Decision Trace + Memory + Skills
 ```
 
-BYO LLM (all plans, Hermes-style): OpenRouter / OpenAI / Ollama.  
-**No hosted LLM** — without a key, Ask runs **mock** (still ADQA-scored).
+BYO LLM (all plans, Hermes-style): OpenRouter / OpenAI / Ollama / Gemini.  
+Without a user key, cloud Ask uses the hosted free Gemini model when `NANA_GEMINI_API_KEY` or `GEMINI_API_KEY` is set, with `NANA_OPENROUTER_API_KEY` as fallback. If no hosted key is configured, Ask stays in mock mode and the reply does not echo internal memory files.
 
 ### Surfaces
 

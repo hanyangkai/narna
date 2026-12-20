@@ -60,6 +60,9 @@ class AskBody(BaseModel):
     llmApiKey: str | None = None
     llmBaseUrl: str | None = None
     model: str | None = None
+    skillId: str | None = None
+    responseFormat: str | None = None
+    thinking: bool = False
 
 
 class ConfigBody(BaseModel):
@@ -230,10 +233,146 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 challenge=bool(body.challenge),
                 mode=body.mode or "cheap",
                 channel="desktop",
+                principal="desktop",
+                skill_id=body.skillId,
+                response_format=body.responseFormat,
+                thinking=bool(body.thinking),
             )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        from uap.ask_audit import ask_completed_payload
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
+
+        record_ask_cost(ws, out, provider=str(getattr(agent.router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload=ask_completed_payload(out, principal="desktop"),
+        )
         return {"ok": True, **out}
+
+    @app.get("/v1/agent/sessions")
+    def agent_sessions_list(q: str | None = None, limit: int = 50, archived: bool = False, folder: str | None = None) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        sessions = AgentSessionStore(ws).list_sessions(query=q, limit=limit, include_archived=archived, folder=folder)
+        return {"ok": True, "sessions": sessions, "count": len(sessions)}
+
+    @app.get("/v1/agent/sessions/{session_id}")
+    def agent_session_get(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        row = AgentSessionStore(ws).get(session_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.patch("/v1/agent/sessions/{session_id}")
+    def agent_session_rename(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        store = AgentSessionStore(ws)
+        try:
+            row = None
+            if "title" in body:
+                row = store.rename(session_id, str(body.get("title") or ""))
+            if "archived" in body or "folder" in body:
+                row = store.organize(
+                    session_id,
+                    archived=bool(body.get("archived")) if "archived" in body else None,
+                    folder=str(body.get("folder") or "") if "folder" in body else None,
+                )
+            if row is None and "title" not in body and "archived" not in body and "folder" not in body:
+                raise ValueError("title, archived, or folder is required")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.delete("/v1/agent/sessions/{session_id}")
+    def agent_session_delete(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        if not AgentSessionStore(ws).delete(session_id):
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "sessionId": session_id}
+
+    @app.get("/v1/agent/templates")
+    def agent_templates_list() -> dict[str, Any]:
+        from uap.agent_templates import list_templates
+
+        templates = list_templates()
+        return {"ok": True, "templates": templates, "count": len(templates)}
+
+    @app.post("/v1/agent/templates/{template_id}/install")
+    def agent_template_install(template_id: str) -> dict[str, Any]:
+        from uap.agent_templates import install_template
+
+        try:
+            out = install_template(ws, template_id)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="template not found") from e
+        return {"ok": True, **out}
+
+    @app.post("/v1/agent/skills")
+    def agent_skill_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        name = str(body.get("name") or "").strip()
+        skill_body = str(body.get("body") or "").strip()
+        if not name or not skill_body:
+            raise HTTPException(status_code=400, detail="name and body are required")
+        skill = SkillStore(ws).save(name=name[:80], body=skill_body[:20000], tags=["agent-builder"])
+        return {"ok": True, "skill": skill}
+
+    @app.delete("/v1/agent/skills/{skill_id}")
+    def agent_skill_delete(skill_id: str) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        if not SkillStore(ws).delete(skill_id):
+            raise HTTPException(status_code=404, detail="skill not found")
+        return {"ok": True, "skillId": skill_id}
+
+    @app.get("/v1/agent/projects")
+    def agent_projects_list() -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        projects = ProjectStore(ws).list_projects()
+        return {"ok": True, "projects": projects, "count": len(projects)}
+
+    @app.post("/v1/agent/projects")
+    def agent_project_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).create(
+                name=str(body.get("name") or ""),
+                goal=str(body.get("goal") or ""),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "project": project}
+
+    @app.patch("/v1/agent/projects/{project_id}")
+    def agent_project_update(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).update(
+                project_id,
+                name=str(body["name"]) if "name" in body else None,
+                goal=str(body["goal"]) if "goal" in body else None,
+                status=str(body["status"]) if "status" in body else None,
+                session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not project:
+            raise HTTPException(status_code=404, detail="project not found")
+        return {"ok": True, "project": project}
 
     @app.get("/v1/agent/status")
     def agent_status() -> dict[str, Any]:
@@ -269,6 +408,23 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
 
         agent = make_agent(ws)
         return {"ok": True, "skills": agent.skills.list_skills()[:50]}
+
+    @app.post("/v1/policy/evaluate")
+    def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.policy import PolicyEngine
+
+        permission = str(body.get("permission") or "").strip()
+        if not permission:
+            raise HTTPException(status_code=400, detail="permission required")
+        decision = PolicyEngine(ws).evaluate(
+            policy_ref=str(body.get("policyRef") or "local-default@0.0.0"),
+            agent_permissions=body.get("grants") if isinstance(body.get("grants"), list) else [],
+            permission=permission,
+            parameters=body.get("parameters") if isinstance(body.get("parameters"), dict) else {},
+            agent_id=str(body.get("agentId") or "desktop"),
+            run_id=str(body.get("runId") or "desktop"),
+        )
+        return {"ok": True, "decision": decision}
 
     @app.get("/v1/agent/traces")
     def agent_traces(limit: int = 20) -> dict[str, Any]:
@@ -490,6 +646,10 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             raise HTTPException(status_code=int(pulled.get("status") or 402), detail=str(pulled["error"]))
         applied = apply_sync_pull(ws, pulled) if not pulled.get("empty") else {}
         return {"ok": True, "pulled": pulled, "applied": applied}
+
+    from uap.desktop_os import install_desktop_os
+
+    install_desktop_os(app, ws)
 
     @app.get("/")
     def index() -> HTMLResponse:

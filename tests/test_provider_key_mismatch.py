@@ -25,6 +25,10 @@ class InferProviderTests(unittest.TestCase):
     def test_ollama_is_not_overridden(self):
         self.assertEqual(infer_provider("AIzaSyFakeGeminiKeyNotReal", "ollama"), "ollama")
 
+    def test_anthropic_key_is_not_treated_as_openai(self):
+        self.assertEqual(infer_provider("sk-ant-fake-anthropic-key", "openrouter"), "anthropic")
+        self.assertEqual(infer_provider("sk-ant-fake-anthropic-key", "anthropic"), "anthropic")
+
     def test_gemini_model_does_not_fit_openrouter_default_id(self):
         self.assertFalse(model_fits_provider("gemini", "openai/gpt-4o-mini"))
         self.assertTrue(model_fits_provider("gemini", "gemini-3.5-flash-lite"))

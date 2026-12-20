@@ -20,6 +20,9 @@ def _slug(name: str) -> str:
     return s[:48] or "skill"
 
 
+_SAFE_SKILL_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
 class SkillStore:
     def __init__(self, workspace: str | Path | None = None) -> None:
         self.workspace = Path(workspace) if workspace else Path.cwd()
@@ -39,12 +42,17 @@ class SkillStore:
         return list(self._read_index().get("skills") or [])
 
     def get(self, skill_id: str) -> dict[str, Any] | None:
+        if not _SAFE_SKILL_ID.fullmatch(skill_id or ""):
+            return None
         path = self.root / f"{skill_id}.json"
         if not path.exists():
             # try slug match in index
             for meta in self.list_skills():
                 if meta.get("skillId") == skill_id or meta.get("slug") == skill_id:
-                    path = self.root / f"{meta['skillId']}.json"
+                    resolved = str(meta.get("skillId") or "")
+                    if not _SAFE_SKILL_ID.fullmatch(resolved):
+                        return None
+                    path = self.root / f"{resolved}.json"
                     break
         if not path.exists():
             return None
@@ -89,6 +97,21 @@ class SkillStore:
         idx["skills"] = skills[-500:]
         self._write_index(idx)
         return row
+
+    def delete(self, skill_id: str) -> bool:
+        row = self.get(skill_id)
+        if not row:
+            return False
+        sid = str(row.get("skillId") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", sid):
+            return False
+        path = self.root / f"{sid}.json"
+        if path.exists():
+            path.unlink()
+        idx = self._read_index()
+        idx["skills"] = [s for s in (idx.get("skills") or []) if s.get("skillId") != sid]
+        self._write_index(idx)
+        return True
 
     def bump_use(self, skill_id: str) -> None:
         row = self.get(skill_id)

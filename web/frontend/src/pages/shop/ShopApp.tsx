@@ -14,7 +14,7 @@ import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
-import { requestRecovery, signupAccount } from "../../api";
+import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
@@ -34,11 +34,12 @@ const TABS: [string, string, string][] = [
   ["billing", "Gói dịch vụ & Thanh toán", "💳"],
 ];
 
-type LoginMode = "signup" | "login" | "key";
+type LoginMode = "signup" | "login" | "magic" | "key";
 
 function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void; error?: string | null }) {
   const [mode, setMode] = useState<LoginMode>("signup");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [shopName, setShopName] = useState("");
   const [key, setKeyInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,14 +56,19 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     setBusy(true);
     setErr(null);
     try {
-      const out = await signupAccount(email.trim(), shopName.trim() || undefined, "shop");
+      const pw = password.trim() ? password : undefined;
+      if (pw && (pw.length < 8 || pw.length > 64)) {
+        setErr("Mật khẩu phải từ 8 đến 64 ký tự.");
+        return;
+      }
+      const out = await signupAccount(email.trim(), shopName.trim() || undefined, "shop", pw);
       localStorage.setItem(KEY_STORAGE, out.apiKey);
       onKey(out.apiKey, shopName.trim() || undefined);
     } catch (e) {
       const msg = errMsg(e);
       if (/đã có tài khoản|already registered/i.test(msg)) {
         setMode("login");
-        setErr("Email này đã có tài khoản. Bấm «Gửi link đăng nhập» để vào.");
+        setErr("Email này đã có tài khoản. Đăng nhập bằng mật khẩu hoặc gửi link đăng nhập.");
       } else {
         setErr(msg);
       }
@@ -71,7 +77,26 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     }
   };
 
-  const onLogin = async () => {
+  const onPasswordLogin = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const out = await loginWithPassword(email.trim(), password);
+      localStorage.setItem(KEY_STORAGE, out.apiKey);
+      onKey(out.apiKey);
+    } catch (e) {
+      const msg = errMsg(e);
+      if (/invalid email or password/i.test(msg)) {
+        setErr("Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
+      } else {
+        setErr(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onMagicLink = async () => {
     setBusy(true);
     setErr(null);
     try {
@@ -85,6 +110,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
   };
 
   const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const passwordOk = password.length >= 8 && password.length <= 64;
 
   return (
     <div className="shop-center shop-auth">
@@ -119,6 +145,16 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
               <span className="shop-field-label">Tên shop</span>
               <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder="Ví dụ: Thời trang Mây" />
             </label>
+            <label className="shop-field">
+              <span className="shop-field-label">Mật khẩu <span className="shop-field-hint">(tuỳ chọn, 8–64 ký tự)</span></span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Để trống nếu chỉ dùng link email"
+              />
+            </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
               {busy ? "Đang tạo…" : "Tạo tài khoản và bắt đầu"}
             </button>
@@ -128,8 +164,36 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
           </form>
         )}
 
-        {mode === "login" && !sent && (
-          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onLogin(); }}>
+        {mode === "login" && (
+          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && passwordOk && !busy) onPasswordLogin(); }}>
+            <p className="shop-muted">Đăng nhập bằng email và mật khẩu.</p>
+            <label className="shop-field">
+              <span className="shop-field-label">Email</span>
+              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
+            </label>
+            <label className="shop-field">
+              <span className="shop-field-label">Mật khẩu</span>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Mật khẩu của bạn"
+              />
+            </label>
+            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail || !passwordOk}>
+              {busy ? "Đang đăng nhập…" : "Đăng nhập"}
+            </button>
+            <p className="shop-muted shop-auth-foot">
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>Gửi link đăng nhập qua email</button>
+              {" · "}
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập</button>
+            </p>
+          </form>
+        )}
+
+        {mode === "magic" && !sent && (
+          <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onMagicLink(); }}>
             <p className="shop-muted">Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu.</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
@@ -139,12 +203,14 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
               {busy ? "Đang gửi…" : "Gửi link đăng nhập"}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập (cho nhà phát triển)</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
+              {" · "}
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Mã truy cập</button>
             </p>
           </form>
         )}
 
-        {mode === "login" && sent && (
+        {mode === "magic" && sent && (
           <Notice kind="ok">
             Đã gửi link đăng nhập tới <strong>{email.trim()}</strong>. Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org.
           </Notice>
@@ -169,7 +235,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
               Vào Nana
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng email</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
             </p>
           </form>
         )}
