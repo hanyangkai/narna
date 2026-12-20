@@ -109,6 +109,8 @@ class DesktopServerTests(unittest.TestCase):
                 json={"name": "Trợ lý báo cáo", "body": "Viết báo cáo ngắn."},
             )
             self.assertEqual(skill.status_code, 200)
+            deleted = client.delete(f"/v1/agent/skills/{skill.json()['skill']['skillId']}")
+            self.assertEqual(deleted.status_code, 200)
             policy = client.post("/v1/policy/evaluate", json={"permission": "memory.read"})
             self.assertEqual(policy.status_code, 200)
             self.assertIn("decision", policy.json()["decision"])

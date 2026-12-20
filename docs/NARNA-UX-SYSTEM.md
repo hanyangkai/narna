@@ -8,8 +8,8 @@ Four levels of the same product:
 
 - Người mới: `/ask` is one chat box and a **Giao việc** button. History stays closed until asked for.
 - Người kinh doanh: `/work` adds an AI team from role templates, projects, and reports from decision traces.
-- Người chuyên nghiệp: `/studio` saves an agent skill, creates a job workflow, and points to MCP and API docs.
-- Doanh nghiệp: `/govern` lists saved agents, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
+- Người chuyên nghiệp: `/studio` saves an agent skill, creates a job workflow, and points to MCP and API docs. A repeating cloud schedule stays a Pro feature; on the free plan Studio saves the same work as a one-time job and says so.
+- Doanh nghiệp: `/govern` lists saved agents, deletes an agent, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
 
 Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings stay available.
 
@@ -30,6 +30,7 @@ Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings st
 - A conversation rail lists, searches, renames, deletes, and reopens local sessions. It stays closed until Lịch sử.
 - Kinh doanh, Chuyên nghiệp, and Doanh nghiệp tabs call the local project, skill, trace, job, and policy APIs.
 - The last desktop session restores after reload.
+- First run can skip the key and open Giao việc. Studio can create a local workflow from the same schedule box.
 
 ## Accessibility notes
 

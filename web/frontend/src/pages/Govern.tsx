@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ExperienceNav from "../components/ExperienceNav";
-import { evaluatePolicy, listAgentSkills, listDecisionTraces, type DecisionTraceSummary } from "../api";
+import {
+  deleteAgentSkill,
+  evaluatePolicy,
+  listAgentSkills,
+  listDecisionTraces,
+  type DecisionTraceSummary,
+} from "../api";
 
 function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
@@ -23,6 +29,16 @@ export default function Govern() {
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   }, []);
+
+  const remove = async (skillId: string, name: string) => {
+    if (!window.confirm(`Xóa agent “${name}”?`)) return;
+    try {
+      await deleteAgentSkill(skillId, apiKey());
+      setSkills((prev) => prev.filter((skill) => skill.skillId !== skillId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const check = async () => {
     try {
@@ -50,7 +66,12 @@ export default function Govern() {
         ) : (
           <ul className="workspace-list">
             {skills.map((skill) => (
-              <li key={skill.skillId}>{skill.name}</li>
+              <li key={skill.skillId}>
+                <span>{skill.name}</span>
+                <button type="button" className="btn btn-secondary" onClick={() => void remove(skill.skillId, skill.name)}>
+                  Xóa
+                </button>
+              </li>
             ))}
           </ul>
         )}

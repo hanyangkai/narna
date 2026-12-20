@@ -11,7 +11,7 @@
 
 ## Still true
 
-- Cloud Ask without a caller key runs in mock mode. Keys sent from the browser stay in the request and in browser storage, matching the existing BYOK design.
+- Cloud Ask without a caller key uses the hosted free model when the server has a Gemini or shop OpenRouter key. Otherwise it stays in mock mode. Keys sent from the browser stay in the request and in browser storage.
 - Shell tools can return `needsApproval`. Ask still asks the user to approve by sending a follow-up. That is not a full approval center.
 - ADQA scores answers after generation. It is not yet a pre-action gate for every tool.
 - Retrieved web pages, files, and tool output remain untrusted. This slice does not add a new prompt-injection filter.

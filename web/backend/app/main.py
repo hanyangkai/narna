@@ -2036,11 +2036,16 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
 
     provider = str(cfg.get("provider") or "").lower()
     api_key = str(cfg.get("apiKey") or "").strip()
-    # No hosted OpenRouter fallback — mock unless user brought a key
+    # User BYOK wins. With no user key, Ask uses the hosted free model when configured.
+    if not api_key:
+        from uap.hosted_free import hosted_free_router
+
+        hosted = hosted_free_router()
+        if hosted is not None:
+            return hosted
+        return ModelRouter(provider="mock")
     if not provider:
-        provider = "openrouter" if api_key else "mock"
-    if provider in {"openrouter", "openai"} and not api_key:
-        provider = "mock"
+        provider = "openrouter"
     models = {}
     if cfg.get("modelCheap"):
         models["cheap"] = str(cfg["modelCheap"])
@@ -2054,6 +2059,13 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
         base_url=str(cfg.get("baseUrl") or "") or None,
         models=models or None,
     )
+
+
+def _annotate_router_mode(out: dict[str, Any], router: Any) -> None:
+    if getattr(router, "hosted_free", False):
+        out["hostedFree"] = True
+    elif getattr(router, "provider", None) == "mock":
+        out["mockMode"] = True
 
 
 @app.post("/v1/router/complete")
@@ -2148,8 +2160,7 @@ def agent_ask(
     out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
     if warn:
         out["quota"] = warn
-    if getattr(router, "provider", None) == "mock":
-        out["mockMode"] = True
+    _annotate_router_mode(out, router)
     # Hide model ids for free UX unless power header set
     if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
         if normalize_plan(resolved.plan) == "free":
@@ -2422,6 +2433,21 @@ def agent_skill_create(
         tags=[str(tag)[:40] for tag in tags][:8],
     )
     return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+
+
+@app.delete("/v1/agent/skills/{skill_id}")
+def agent_skill_delete(
+    skill_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_skills import SkillStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    if not SkillStore(tenant_workspace(resolved.id)).delete(skill_id):
+        raise HTTPException(status_code=404, detail="skill not found")
+    return {"ok": True, "skillId": skill_id}
 
 
 @app.get("/v1/agent/projects")
@@ -3318,10 +3344,11 @@ def agent_ask_stream(
         yield f"event: status\ndata: {_json.dumps({'phase': 'start'})}\n\n"
         from uap.narna_agent import NarnaAgent
 
+        router = _router_for_org(resolved, override=override)
         agent = NarnaAgent(
             workspace=ws,
             tenant_id=tenant_id_for_org(resolved.id),
-            router=_router_for_org(resolved, override=override),
+            router=router,
         )
         yield f"event: status\ndata: {_json.dumps({'phase': 'reason'})}\n\n"
         try:
@@ -3343,8 +3370,7 @@ def agent_ask_stream(
         out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
         if warn:
             out["quota"] = warn
-        if getattr(agent.router, "provider", None) == "mock":
-            out["mockMode"] = True
+        _annotate_router_mode(out, router)
         if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
             if normalize_plan(resolved.plan) == "free":
                 out["modelsUsed"] = []

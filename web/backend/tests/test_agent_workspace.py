@@ -93,6 +93,11 @@ def test_project_and_builder_skill(client):
     )
     assert skill.status_code == 200, skill.text
     assert skill.json()["skill"]["name"] == "Trợ lý báo cáo"
+    skill_id = skill.json()["skill"]["skillId"]
+    deleted = client.delete(f"/v1/agent/skills/{skill_id}", headers=headers)
+    assert deleted.status_code == 200
+    skills = client.get("/v1/agent/skills", headers=headers)
+    assert all(row["skillId"] != skill_id for row in skills.json()["skills"])
 
     other = client.get("/v1/agent/projects", headers={"X-Narna-Device": "device-projects-other"})
     assert all(row["projectId"] != project_id for row in other.json()["projects"])

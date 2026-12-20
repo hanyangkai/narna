@@ -1190,6 +1190,9 @@
               <div class="card">
                 <h3>Workflow</h3>
                 <p class="card-desc">Workflow dùng lịch việc sẵn có. Desktop chạy job khi ứng dụng đang mở.</p>
+                <div class="field"><label for="studioJob">Việc cần làm</label><input id="studioJob" placeholder="mỗi ngày tóm tắt việc đang mở" /></div>
+                <button type="button" class="btn btn-primary" id="saveStudioJob">Tạo workflow</button>
+                <p class="card-desc" id="studioJobNote"></p>
                 <button type="button" class="btn btn-ghost" id="openJobs">Mở Jobs</button>
               </div>
               <div class="card">
@@ -1466,15 +1469,15 @@
           <circle cx="12" cy="15" r="1.6" fill="#fff" stroke="none"/>
         </svg>
       </div>
-      <h2>Welcome to NARNA</h2>
-      <p class="card-desc">Your local AI agent — chat, tools, and decision quality on this computer.</p>
+      <h2>Bắt đầu giao việc</h2>
+      <p class="card-desc">Có thể giao việc ngay. Thêm khóa mô hình nếu muốn câu trả lời trực tiếp trên máy này.</p>
       <div class="wizard-steps">
         <span class="step-dot on"></span>
         <span class="step-dot"></span>
         <span class="step-dot"></span>
       </div>
       <div class="field">
-        <label for="wizProvider">Provider</label>
+        <label for="wizProvider">Nhà cung cấp</label>
         <select id="wizProvider">
           <option value="openrouter">OpenRouter</option>
           <option value="openai">OpenAI</option>
@@ -1482,12 +1485,12 @@
         </select>
       </div>
       <div class="field">
-        <label for="wizKey">API key</label>
+        <label for="wizKey">Khóa API</label>
         <input id="wizKey" type="password" placeholder="sk-…" autocomplete="off" />
       </div>
       <div class="row" style="margin-top:8px">
-        <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Save &amp; start</button>
-        <button type="button" class="btn btn-ghost" id="wizSkip">Try demo</button>
+        <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Lưu khóa</button>
+        <button type="button" class="btn btn-ghost" id="wizSkip">Giao việc ngay</button>
       </div>
     </div>
   </div>
@@ -1865,7 +1868,7 @@
         const j = await r.json();
         agentBadge.innerHTML = j.hasKey
           ? "<strong>" + (j.toolCount || 0) + "</strong> tools · " + (j.provider || "mock")
-          : "No key · mock mode";
+          : "Chưa có khóa · câu trả lời thử";
         document.getElementById("statGrid").innerHTML =
           "<div class='stat'><b>" + (j.toolCount || 0) + "</b><span>Tools</span></div>" +
           "<div class='stat'><b>" + (j.skillCount || 0) + "</b><span>Skills</span></div>" +
@@ -1878,7 +1881,7 @@
         }
         return j;
       } catch {
-        agentBadge.textContent = "Status error";
+        agentBadge.textContent = "Không đọc được trạng thái";
         return null;
       }
     }
@@ -1889,7 +1892,7 @@
       document.getElementById("provider").value = j.provider || "openrouter";
       document.getElementById("model").value = j.model || "";
       const el = document.getElementById("cfgStatus");
-      el.textContent = j.hasKey ? "Key saved (" + (j.maskedKey || "set") + ")" : "No key — mock mode";
+      el.textContent = j.hasKey ? "Đã lưu khóa (" + (j.maskedKey || "set") + ")" : "Chưa có khóa — câu trả lời thử";
       el.className = "status-text" + (j.hasKey ? " ok" : "");
       return j;
     }
@@ -1925,14 +1928,14 @@
       wizard.classList.add("hidden");
       await loadCfg();
       await refreshStatus();
-      addMsg("bot", "Key saved. Your agent is ready — ask anything.");
+      addMsg("bot", "Đã lưu khóa. Có thể giao việc ngay.");
     };
 
     document.getElementById("wizSkip").onclick = () => {
       localStorage.setItem("narna_wizard_done", "1");
       wizard.classList.add("hidden");
       if (state.empty) showWelcome();
-      else addMsg("bot", "Running in **mock mode**. Add a key in Settings for real LLM responses.");
+      else addMsg("bot", "Đang trả lời thử. Thêm khóa trong Cài đặt để dùng mô hình trực tiếp.");
     };
 
     document.getElementById("newSession").onclick = () => {
@@ -2010,13 +2013,35 @@
       document.getElementById("openJobs").onclick = () => showTab("jobs");
     }
 
+    document.getElementById("saveStudioJob").onclick = async () => {
+      const schedule = document.getElementById("studioJob").value.trim();
+      const r = await fetch("/v1/agent/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ schedule }),
+      });
+      const j = await r.json();
+      document.getElementById("studioJobNote").textContent = r.ok
+        ? ("Đã tạo workflow: " + ((j.job && j.job.prompt) || schedule))
+        : (j.detail || "Không tạo được workflow");
+    };
+
     async function loadGovern() {
       const skills = await (await fetch("/v1/agent/skills")).json();
       renderList(
         "governSkills",
-        (skills.skills || []).map((s) => "<li>" + escapeHtml(s.name) + "</li>"),
+        (skills.skills || []).map((s) =>
+          "<li>" + escapeHtml(s.name) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-del-skill="' + escapeHtml(s.skillId) + '">Xóa</button></li>'
+        ),
         "Chưa có agent."
       );
+      document.querySelectorAll("[data-del-skill]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/skills/" + encodeURIComponent(btn.getAttribute("data-del-skill") || ""), { method: "DELETE" });
+          loadGovern();
+        };
+      });
       const traces = await (await fetch("/v1/agent/traces?limit=12")).json();
       renderList(
         "governTraces",

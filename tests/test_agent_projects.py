@@ -31,6 +31,8 @@ class ProjectStoreTests(unittest.TestCase):
                 tags=["agent-builder"],
             )
             self.assertEqual(SkillStore(td).get(skill["skillId"])["name"], "Trợ lý báo cáo")
+            self.assertTrue(SkillStore(td).delete(skill["skillId"]))
+            self.assertIsNone(SkillStore(td).get(skill["skillId"]))
 
 
 if __name__ == "__main__":

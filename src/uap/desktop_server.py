@@ -291,6 +291,14 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         skill = SkillStore(ws).save(name=name[:80], body=skill_body[:20000], tags=["agent-builder"])
         return {"ok": True, "skill": skill}
 
+    @app.delete("/v1/agent/skills/{skill_id}")
+    def agent_skill_delete(skill_id: str) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        if not SkillStore(ws).delete(skill_id):
+            raise HTTPException(status_code=404, detail="skill not found")
+        return {"ok": True, "skillId": skill_id}
+
     @app.get("/v1/agent/projects")
     def agent_projects_list() -> dict[str, Any]:
         from uap.agent_projects import ProjectStore

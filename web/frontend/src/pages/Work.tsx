@@ -134,6 +134,19 @@ export default function Work() {
                 <button type="button" className="btn btn-secondary" onClick={() => assign(project)}>
                   Giao việc
                 </button>
+                {project.status !== "done" && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void updateAgentProject(project.projectId, { status: "done" }, apiKey())
+                        .then(reload)
+                        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    Xong
+                  </button>
+                )}
               </li>
             ))}
           </ul>

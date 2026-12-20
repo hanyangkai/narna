@@ -14,6 +14,13 @@ _TMP = tempfile.mkdtemp(prefix="nana-shop-test-")
 os.environ["UAP_DATABASE_URL"] = f"sqlite:///{_TMP}/shop_test.db"
 os.environ["UAP_RATE_LIMIT_PER_MIN"] = "1000000"
 os.environ["UAP_TENANT_ROOT"] = _TMP
+for _hosted_key in (
+    "NANA_GEMINI_API_KEY",
+    "GEMINI_API_KEY",
+    "UAP_GEMINI_API_KEY",
+    "NANA_OPENROUTER_API_KEY",
+):
+    os.environ.pop(_hosted_key, None)
 os.environ.update({
     "NANA_SHOP_MODE": "mock",
     "NANA_FB_APP_SECRET": "test-app-secret",

@@ -69,8 +69,9 @@ export default function ModelsSettings() {
         <p className="pill-label">Models</p>
         <h1>Bring Your Own LLM</h1>
         <p>
-          Hermes-style BYOK: paste OpenRouter, OpenAI, or Ollama credentials. NARNA does not host
-          an LLM for you — it routes, tools, scores (ADQA), and remembers.
+          Without a personal key, web Ask uses the server hosted free model when one is configured.
+          You can also paste OpenRouter, OpenAI, Gemini, or Ollama credentials. NARNA still routes,
+          tools, scores (ADQA), and remembers.
         </p>
       </header>
 

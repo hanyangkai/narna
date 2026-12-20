@@ -51,7 +51,21 @@ export default function Studio() {
       setSchedule("");
       reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const message = e instanceof Error ? e.message : String(e);
+      if (schedule && message.includes("Recurring cloud jobs require Pro")) {
+        try {
+          await createAgentJob({ prompt: `${schedule}: ${prompt}`.trim() }, apiKey());
+          setNotice("Đã lưu việc chạy một lần. Lịch lặp trên cloud cần gói Pro. Desktop vẫn chạy lịch miễn phí.");
+          setPrompt("");
+          setSchedule("");
+          reload();
+          return;
+        } catch (retryError) {
+          setError(retryError instanceof Error ? retryError.message : String(retryError));
+          return;
+        }
+      }
+      setError(message);
     }
   };
 

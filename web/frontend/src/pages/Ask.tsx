@@ -434,8 +434,11 @@ export default function Ask() {
                   <div className="ask-meta">
                     {item.meta.mockMode && (
                       <span className="ask-mock-badge">
-                        Mock answer — add your LLM key for live models
+                        Chưa kết nối mô hình trực tiếp. Đây là câu trả lời thử.
                       </span>
+                    )}
+                    {item.meta.hostedFree && !item.meta.mockMode && (
+                      <span className="ask-mock-badge">Đang dùng mô hình miễn phí trên máy chủ.</span>
                     )}
                     <span className="ask-dqs">
                       Verified by ADQA · DQS {item.meta.dqs ?? "—"} · {item.meta.guardian}

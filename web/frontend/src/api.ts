@@ -470,7 +470,16 @@ export type AgentAskResponse = {
   skillSaved?: { skillId?: string; name?: string } | null;
   challenge?: string | null;
   mockMode?: boolean;
+  hostedFree?: boolean;
 };
+
+export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}`, {
+    method: "DELETE",
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
 
 function deviceId(): string {
   const key = "narna_device_id";
