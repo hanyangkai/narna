@@ -347,7 +347,7 @@ def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get
 
 
 @router.post("/shops/{shop_id}/crm/support-inbox-demo")
-def seed_support_inbox(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def seed_support_inbox(shop_id: int, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     """Mock mode only: idempotent curated buyer threads (stock/sizing/shipping) for the Customer Support inbox."""
     shop = _shop(db, org, shop_id)

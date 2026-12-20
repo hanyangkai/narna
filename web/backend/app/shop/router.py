@@ -490,7 +490,7 @@ def _is_demo_conversation(conv: ShopConversation) -> bool:
 
 
 @router.post("/shops/{shop_id}/conversations/{cid}/draft")
-def draft_conversation_reply(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+def draft_conversation_reply(shop_id: int, cid: int, org: Organization = Depends(get_shop_org),
                              db: Session = Depends(get_db)) -> dict[str, Any]:
     """AI-assisted owner reply draft (never sent). Same policy engine as marketplace chat drafts."""
     from .channels.marketplace import drafting
