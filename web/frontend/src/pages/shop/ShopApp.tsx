@@ -152,7 +152,27 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
   const passwordOk = password.length >= 8 && password.length <= 64;
 
   return (
-    <div className="shop-center shop-auth">
+    <div className="shop-auth-page">
+      <aside className="shop-auth-aside">
+        <div className="shop-auth-brand">
+          <span className="shop-logo" aria-hidden>N</span>
+          <div>
+            <strong>Nana Shop</strong>
+            <small>Không gian vận hành shop online</small>
+          </div>
+        </div>
+        <div>
+          <h2>Vận hành shop trong một chỗ.</h2>
+          <p>Hộp thư, đơn hàng, nội dung và trợ lý Nana nằm cùng một workspace.</p>
+          <ul className="shop-auth-points">
+            <li>Trả lời khách trên Facebook, Instagram, Zalo và Threads</li>
+            <li>Theo dõi đơn, tồn kho và việc cần xử lý trong ngày</li>
+            <li>Bắt đầu với gói Free, không cần thẻ</li>
+          </ul>
+        </div>
+        <p>Dành cho chủ shop bán online tại Việt Nam.</p>
+      </aside>
+      <div className="shop-auth">
       <div className="shop-auth-brand">
         <span className="shop-logo" aria-hidden>N</span>
         <div>
@@ -304,6 +324,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       <p className="shop-muted shop-auth-help">
         Cần hỗ trợ? Viết cho <a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">Nana làm được gì?</Link>
       </p>
+      </div>
     </div>
   );
 }
@@ -341,6 +362,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
   }, []);
 
   return (
+    <div className="shop-onboard">
     <div className="shop-center">
       <Card title="Thiết lập shop của bạn">
         <p>{showPresets ? "Chọn mẫu để bắt đầu nhanh. Bạn có thể sửa mọi thông tin trong «Kiến thức Shop»." : "Đặt tên shop. Sau đó bạn kết nối Facebook Page và dạy Nana sản phẩm, giá, chính sách trong «Kiến thức Shop»."}</p>
@@ -378,6 +400,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
           )}
         </div>
       </Card>
+    </div>
     </div>
   );
 }

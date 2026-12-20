@@ -19,8 +19,9 @@ export default function OverviewTab({ overview, goto }: { overview: Overview; go
   const page = overview.pages.find((p) => p.status === "connected");
 
   return (
-    <div className="shop-grid">
-      <Card title="Tin nhắn AI tháng này" className="shop-span-2">
+    <div className="shop-stack">
+    <div className="shop-overview-kpis">
+      <Card title="Tin nhắn AI tháng này">
         <div className="shop-quota-nums">
           <strong>{q.used.toLocaleString("vi-VN")}</strong> / {q.limit.toLocaleString("vi-VN")} tin
           <Badge tone={tone}>{q.percent}%</Badge>
@@ -52,8 +53,10 @@ export default function OverviewTab({ overview, goto }: { overview: Overview; go
           Mở hộp thư →
         </button>
       </Card>
+    </div>
+    <div className="shop-grid">
 
-      <Card title="Kết nối Facebook" className="shop-span-2">
+      <Card title="Kết nối Facebook" className="shop-span-3">
         <ul className="shop-list">
           <li>
             <span>Page</span>
@@ -114,6 +117,7 @@ export default function OverviewTab({ overview, goto }: { overview: Overview; go
           ))}
         </div>
       </Card>
+    </div>
     </div>
   );
 }
