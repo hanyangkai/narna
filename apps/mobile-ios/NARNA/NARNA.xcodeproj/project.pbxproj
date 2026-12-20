@@ -54,6 +54,9 @@
 		B1000000012A /* ShopAddonsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000129 /* ShopAddonsView.swift */; };
 		B1000000012C /* ShopBillingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000012B /* ShopBillingView.swift */; };
 		B1000000012E /* ShopKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000012D /* ShopKeychainStore.swift */; };
+		B10000000132 /* ShopWorkspaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000131 /* ShopWorkspaceModels.swift */; };
+		B10000000134 /* ShopWorkspaceViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000133 /* ShopWorkspaceViewModels.swift */; };
+		B10000000136 /* ShopAgentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000135 /* ShopAgentViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -106,6 +109,9 @@
 		B10000000129 /* ShopAddonsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAddonsView.swift; sourceTree = "<group>"; };
 		B1000000012B /* ShopBillingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopBillingView.swift; sourceTree = "<group>"; };
 		B1000000012D /* ShopKeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopKeychainStore.swift; sourceTree = "<group>"; };
+		B10000000131 /* ShopWorkspaceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopWorkspaceModels.swift; sourceTree = "<group>"; };
+		B10000000133 /* ShopWorkspaceViewModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopWorkspaceViewModels.swift; sourceTree = "<group>"; };
+		B10000000135 /* ShopAgentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAgentViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -215,6 +221,8 @@
 				B1000000010F /* ShopAPIClient.swift */,
 				B10000000111 /* ShopSession.swift */,
 				B10000000113 /* ShopViewModels.swift */,
+				B10000000131 /* ShopWorkspaceModels.swift */,
+				B10000000133 /* ShopWorkspaceViewModels.swift */,
 			);
 			path = ShopCore;
 			sourceTree = "<group>";
@@ -225,6 +233,7 @@
 				B10000000115 /* ShopComponents.swift */,
 				B10000000117 /* ShopRootView.swift */,
 				B10000000119 /* ShopMainView.swift */,
+				B10000000135 /* ShopAgentViews.swift */,
 				B1000000011B /* ShopAssistantView.swift */,
 				B1000000011D /* ShopOverviewView.swift */,
 				B1000000011F /* ShopInboxView.swift */,
@@ -340,9 +349,12 @@
 				B10000000110 /* ShopAPIClient.swift in Sources */,
 				B10000000112 /* ShopSession.swift in Sources */,
 				B10000000114 /* ShopViewModels.swift in Sources */,
+				B10000000132 /* ShopWorkspaceModels.swift in Sources */,
+				B10000000134 /* ShopWorkspaceViewModels.swift in Sources */,
 				B10000000116 /* ShopComponents.swift in Sources */,
 				B10000000118 /* ShopRootView.swift in Sources */,
 				B1000000011A /* ShopMainView.swift in Sources */,
+				B10000000136 /* ShopAgentViews.swift in Sources */,
 				B1000000011C /* ShopAssistantView.swift in Sources */,
 				B1000000011E /* ShopOverviewView.swift in Sources */,
 				B10000000120 /* ShopInboxView.swift in Sources */,

@@ -1,0 +1,18 @@
+{
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Soạn câu trả lời giá",
+      "detail": "Khách hỏi giá áo\n\nKịch bản sáng: Dạ mình cho em xin tên sản phẩm để em tư vấn và chốt đơn ạ.",
+      "status": "open",
+      "due_at": "2020-01-01T08:00:00+00:00",
+      "assignee_id": null,
+      "assignee_name": "",
+      "project_id": null,
+      "assignee_agent_id": 1,
+      "source": "manual",
+      "created_at": "2026-12-20T05:38:27.508967+00:00",
+      "done_at": null
+    }
+  ]
+}

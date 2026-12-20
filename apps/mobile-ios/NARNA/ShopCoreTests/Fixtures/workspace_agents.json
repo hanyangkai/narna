@@ -1,0 +1,46 @@
+{
+  "agents": [
+    {
+      "id": 1,
+      "name": "Kịch bản sáng",
+      "purpose": "Trả lời giá",
+      "instructions": "",
+      "skill_key": "consult_close",
+      "skill_name": "Tư vấn và chốt đơn",
+      "enabled": true,
+      "created_at": "2026-12-20T05:38:27.501450+00:00"
+    }
+  ],
+  "skills": [
+    {
+      "key": "consult_close",
+      "name": "Tư vấn và chốt đơn",
+      "agent": "sales"
+    },
+    {
+      "key": "faq_script",
+      "name": "Trả lời theo kịch bản shop",
+      "agent": "sales"
+    },
+    {
+      "key": "order_status",
+      "name": "Kiểm tra đơn và vận chuyển",
+      "agent": "care"
+    },
+    {
+      "key": "returns_exchange",
+      "name": "Đổi trả",
+      "agent": "care"
+    },
+    {
+      "key": "followup_abandoned",
+      "name": "Nhắc hội thoại bỏ dở",
+      "agent": "care"
+    },
+    {
+      "key": "reengage_customers",
+      "name": "Chăm lại khách đã mua",
+      "agent": "sales"
+    }
+  ]
+}

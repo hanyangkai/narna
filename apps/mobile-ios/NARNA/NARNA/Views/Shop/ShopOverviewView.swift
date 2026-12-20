@@ -34,7 +34,7 @@ struct ShopOverviewView: View {
                 .padding(16)
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle(session.current?.name ?? "Tổng quan")
+            .navigationTitle("Không gian kinh doanh")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
             .refreshable {

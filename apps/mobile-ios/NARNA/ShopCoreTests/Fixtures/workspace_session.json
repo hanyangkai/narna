@@ -1,0 +1,17 @@
+{
+  "role": "owner",
+  "member": null,
+  "email": "ios-fixture-1797745107@example.com",
+  "require_post_approval": false,
+  "permissions": {
+    "owner": [
+      "Toàn quyền workspace, thành viên, gói và thanh toán"
+    ],
+    "manager": [
+      "Vận hành, nội dung, thương mại, đội ngũ AI, tự động hóa, phân tích"
+    ],
+    "staff": [
+      "Hộp thư, đơn hàng, việc nội bộ, khách hàng, tồn kho và giao hàng"
+    ]
+  }
+}

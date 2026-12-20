@@ -1,0 +1,72 @@
+{
+  "agents": [
+    {
+      "key": "sales",
+      "name": "Bán hàng",
+      "skills": [
+        "consult_close",
+        "faq_script",
+        "reengage_customers"
+      ]
+    },
+    {
+      "key": "care",
+      "name": "Chăm sóc khách hàng",
+      "skills": [
+        "order_status",
+        "returns_exchange",
+        "followup_abandoned"
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "key": "consult_close",
+      "name": "Tư vấn và chốt đơn",
+      "agent": "sales",
+      "trigger": "Khách hỏi giá, còn hàng, hoặc gửi đủ tên, số điện thoại và địa chỉ để mua."
+    },
+    {
+      "key": "faq_script",
+      "name": "Trả lời theo kịch bản shop",
+      "agent": "sales",
+      "trigger": "Câu hỏi trùng câu trong FAQ hoặc kịch bản shop."
+    },
+    {
+      "key": "order_status",
+      "name": "Kiểm tra đơn và vận chuyển",
+      "agent": "care",
+      "trigger": "Khách hỏi đơn hàng, mã vận đơn, hoặc hàng giao tới đâu."
+    },
+    {
+      "key": "returns_exchange",
+      "name": "Đổi trả",
+      "agent": "care",
+      "trigger": "Khách muốn đổi hàng, trả hàng, hoặc báo hàng lỗi."
+    },
+    {
+      "key": "followup_abandoned",
+      "name": "Nhắc hội thoại bỏ dở",
+      "agent": "care",
+      "trigger": "Khách nhắn cuối cùng rồi im, hoặc chủ shop yêu cầu nhắc các hội thoại bỏ dở."
+    },
+    {
+      "key": "reengage_customers",
+      "name": "Chăm lại khách đã mua",
+      "agent": "sales",
+      "trigger": "Khách đã có đơn hoàn thành, hoặc chủ shop yêu cầu chăm lại khách cũ."
+    }
+  ],
+  "runs": [
+    {
+      "id": 1,
+      "skill_key": "consult_close",
+      "agent": "sales",
+      "input_text": "Khách hỏi giá áo",
+      "status": "ok",
+      "reply": "Dạ mình cho em xin tên sản phẩm để em tư vấn và chốt đơn ạ.",
+      "created_at": "2026-12-20T05:38:27.524607+00:00"
+    }
+  ],
+  "bot_replies": []
+}

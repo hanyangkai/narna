@@ -1,0 +1,12 @@
+{
+  "agent": {
+    "id": 1,
+    "name": "Kịch bản sáng",
+    "purpose": "Trả lời giá",
+    "instructions": "",
+    "skill_key": "consult_close",
+    "skill_name": "Tư vấn và chốt đơn",
+    "enabled": true,
+    "created_at": "2026-12-20T05:38:27.501450+00:00"
+  }
+}

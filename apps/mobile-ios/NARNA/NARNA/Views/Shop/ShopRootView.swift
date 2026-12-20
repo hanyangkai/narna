@@ -75,7 +75,7 @@ struct ShopSignInView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Nana Shop").font(.title2.weight(.bold))
-                        Text("Trợ lý AI chạy shop Facebook của bạn: trả lời Messenger, chốt đơn, đăng bài, đọc quảng cáo. Không cần Desktop.")
+                        Text("Không gian agent của shop. Gặp agent, giao việc, rồi mở hộp thư, đơn hàng và vận hành khi cần.")
                             .font(.subheadline).foregroundColor(.secondary)
                     }
                     .padding(.vertical, 4)

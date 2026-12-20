@@ -2,7 +2,8 @@
 //  ShopMainView.swift
 //  NARNA
 //
-//  Four bottom tabs (Tổng quan, Inbox, Đơn hàng, Thêm). Trợ lý Nana stays available under Thêm.
+//  Four bottom tabs (Trang chủ, Agent, Công việc, Thêm), matching the seller web landing.
+//  Inbox, đơn hàng and the business workspace stay under Thêm.
 //
 
 import SwiftUI
@@ -14,22 +15,21 @@ struct ShopMainView: View {
     var body: some View {
         if let shop = session.current {
             TabView(selection: $tab) {
-                ShopOverviewView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Tổng quan", systemImage: "chart.bar.fill") }
+                ShopAgentHomeView(client: session.client, shopId: shop.id, openTab: { tab = $0 })
+                    .tabItem { Label("Trang chủ", systemImage: "sparkles") }
                     .tag(0)
 
-                ShopInboxView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Inbox", systemImage: "tray.full.fill") }
-                    .badge(session.overview?.needsHuman ?? 0)
+                ShopAgentsView(client: session.client, shopId: shop.id)
+                    .tabItem { Label("Agent", systemImage: "person.2.fill") }
                     .tag(1)
 
-                ShopOrdersView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Đơn hàng", systemImage: "shippingbox.fill") }
-                    .badge(session.overview?.newOrders ?? 0)
+                ShopTasksView(client: session.client, shopId: shop.id)
+                    .tabItem { Label("Công việc", systemImage: "checklist") }
                     .tag(2)
 
                 ShopMoreView()
                     .tabItem { Label("Thêm", systemImage: "ellipsis.circle.fill") }
+                    .badge((session.overview?.needsHuman ?? 0) + (session.overview?.newOrders ?? 0))
                     .tag(3)
             }
             .id(shop.id)
@@ -53,9 +53,27 @@ struct ShopMoreView: View {
         NavigationView {
             if let shop = session.current {
                 List {
-                    Section(header: Text("Quản lý shop")) {
+                    Section(header: Text("Không gian AI")) {
+                        NavigationLink(destination: ShopTemplatesView(client: session.client, shopId: shop.id)) {
+                            Label("Mẫu agent", systemImage: "square.grid.2x2")
+                        }
+                        NavigationLink(destination: ShopCommandView(client: session.client, shopId: shop.id)) {
+                            Label("Điều phối", systemImage: "person.3.fill")
+                        }
                         NavigationLink(destination: ShopAssistantView(client: session.client, shopId: shop.id)) {
                             Label("Trợ lý Nana", systemImage: "sparkles")
+                        }
+                    }
+
+                    Section(header: Text("Vận hành shop")) {
+                        NavigationLink(destination: ShopOverviewView(client: session.client, shopId: shop.id)) {
+                            Label("Không gian kinh doanh", systemImage: "chart.bar.fill")
+                        }
+                        NavigationLink(destination: ShopInboxView(client: session.client, shopId: shop.id)) {
+                            Label("Hộp thư", systemImage: "tray.full.fill")
+                        }
+                        NavigationLink(destination: ShopOrdersView(client: session.client, shopId: shop.id)) {
+                            Label("Đơn hàng", systemImage: "shippingbox.fill")
                         }
                         NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
                             Label("Page & bài đăng", systemImage: "megaphone.fill")
