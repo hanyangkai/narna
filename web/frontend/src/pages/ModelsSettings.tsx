@@ -69,8 +69,9 @@ export default function ModelsSettings() {
         <p className="pill-label">Models</p>
         <h1>Bring Your Own LLM</h1>
         <p>
-          Optional BYOK: paste OpenRouter, OpenAI, or Ollama credentials to override the free
-          hosted model. NARNA still routes, tools, scores (ADQA), and remembers.
+          Without a personal key, web Ask uses the server hosted free model when one is configured.
+          You can also paste OpenRouter, OpenAI, Gemini, or Ollama credentials. NARNA still routes,
+          tools, scores (ADQA), and remembers.
         </p>
       </header>
 
@@ -118,6 +119,10 @@ export default function ModelsSettings() {
           <select value={provider} onChange={(e) => setProvider(e.target.value)}>
             <option value="openrouter">OpenRouter</option>
             <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="qwen">Qwen</option>
             <option value="ollama">Ollama</option>
             <option value="mock">Mock (dev)</option>
           </select>

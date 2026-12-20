@@ -87,6 +87,21 @@ class HostedFreeRouterTests(unittest.TestCase):
         self.assertEqual(out.content, "live free answer")
         self.assertEqual(router.provider, "openrouter")
 
+    def test_mock_answer_hides_internal_context(self):
+        router = ModelRouter(provider="mock")
+        out = router.complete(
+            messages=[
+                {
+                    "role": "user",
+                    "content": "MEMORY.md:\nsecret notes\n\nUser question:\nViết một câu chào",
+                }
+            ],
+            task="reason",
+        )
+        self.assertIn("Viết một câu chào", out.content)
+        self.assertNotIn("MEMORY.md", out.content)
+        self.assertNotIn("secret notes", out.content)
+
 
 if __name__ == "__main__":
     unittest.main()

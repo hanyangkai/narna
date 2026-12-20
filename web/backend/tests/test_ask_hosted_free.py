@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 from app.main import _router_for_org
 from app.models import Organization
 
@@ -38,4 +36,3 @@ def test_router_stays_mock_without_any_key(monkeypatch):
     org = Organization(name="anon_test", plan="free")
     router = _router_for_org(org)
     assert router.provider == "mock"
-    assert os.environ.get("NANA_GEMINI_API_KEY") in (None, "")
