@@ -6,7 +6,7 @@ import AdsTab from "./AdsTab";
 import AssistantTab from "./AssistantTab";
 import BillingTab from "./BillingTab";
 import ChannelsTab from "./ChannelsTab";
-import CommerceWorkspace, { COMMERCE_TABS } from "./CommerceWorkspace";
+import CommerceWorkspace from "./CommerceWorkspace";
 import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
@@ -22,31 +22,46 @@ import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TAB_EN: Record<string, string> = {
   home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
-  customers: "Customers", channels: "Channels", content: "Content", orders: "Orders", shipping: "Shipping",
+  customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
   ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
   "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
   "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
-  "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Orders",
-  "sc-inventory": "Inventory", "sc-customers": "Customers", "sc-analytics": "Profit", "sc-agents": "Agents",
+  "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
+  "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
   "sc-integrations": "Integrations",
 };
 
-const TABS: [string, string, string][] = [
-  ["home", "Trang chủ", "🏠"],
-  ["assistant", "Trợ lý Nana", "💬"],
-  ["skills", "Kỹ năng", "✨"],
-  ["overview", "Tổng quan", "📊"],
-  ["business", "Tổng quan kinh doanh", "📈"],
-  ["customers", "Khách hàng", "👥"],
-  ["channels", "Kênh bán hàng", "🔗"],
-  ["content", "Page & Nội dung", "📣"],
-  ["orders", "Đơn hàng", "🧾"],
-  ["shipping", "Vận chuyển", "🚚"],
-  ["ads", "Quảng cáo FB", "🎯"],
-  ["knowledge", "Kiến thức Shop", "📚"],
-  ["addons", "Tiện ích mở rộng", "🧩"],
-  ["billing", "Gói dịch vụ & Thanh toán", "💳"],
+const PAGE_VI: Record<string, string> = {
+  home: "Trang chủ", assistant: "Trợ lý", skills: "Kỹ năng", overview: "Vận hành shop", business: "Tổng quan kinh doanh",
+  customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
+  ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
+  "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
+  "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
+  "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
+  "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
+  "sc-integrations": "Tích hợp",
+};
+
+type Section = { id: string; vi: string; en: string; icon: string; home: string; pages: string[] };
+
+const SECTIONS: Section[] = [
+  { id: "overview", vi: "Tổng quan", en: "Overview", icon: "🏠", home: "home", pages: ["home"] },
+  { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "customers", "shipping"] },
+  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "channels", "content", "sc-listening", "sc-campaigns", "ads"] },
+  { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "sc-products", "orders", "sc-orders", "sc-inventory", "sc-customers"] },
+  { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "sc-command"] },
+  { id: "automations", vi: "Tự động hóa", en: "Automations", icon: "✨", home: "skills", pages: ["skills", "addons"] },
+  { id: "analytics", vi: "Phân tích", en: "Analytics", icon: "💹", home: "sc-analytics", pages: ["sc-analytics"] },
+  { id: "knowledge", vi: "Tri thức & bộ nhớ", en: "Knowledge & Memory", icon: "📚", home: "knowledge", pages: ["knowledge"] },
+  { id: "integrations", vi: "Tích hợp", en: "Integrations", icon: "🔌", home: "sc-integrations", pages: ["sc-integrations"] },
+  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing"] },
 ];
+
+const MOBILE_PRIMARY = ["overview", "social", "commerce", "workforce"];
+
+function sectionFor(tab: string): Section {
+  return SECTIONS.find((section) => section.pages.includes(tab)) ?? SECTIONS[0];
+}
 
 type LoginMode = "signup" | "login" | "magic" | "key";
 
@@ -131,8 +146,8 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       <div className="shop-auth-brand">
         <span className="shop-logo" aria-hidden>N</span>
         <div>
-          <strong>Nana Shop</strong>
-          <small>Trợ lý AI bán hàng cho shop online</small>
+          <strong>NARNA</strong>
+          <small>Quản trị và vận hành doanh nghiệp</small>
         </div>
       </div>
       <Card>
@@ -338,15 +353,22 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 export default function ShopApp() {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") || "home";
+  const rawTab = params.get("tab") || "home";
+  const tab = rawTab === "assistant" || !PAGE_VI[rawTab] ? "home" : rawTab;
+  const assistantOpen = rawTab === "assistant" || params.get("assistant") === "1";
   const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
-  const labelOf = (key: string, fallback: string) => (lang === "en" ? TAB_EN[key] || fallback : fallback);
+  const [query, setQuery] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const section = sectionFor(tab);
+  const labelOf = (key: string) => (lang === "en" ? TAB_EN[key] || PAGE_VI[key] || key : PAGE_VI[key] || key);
+  const sectionLabel = (item: Section) => (lang === "en" ? item.en : item.vi);
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
   const [pendingName, setPendingName] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    document.title = "Nana — Trợ lý bán hàng đa kênh";
+    document.title = "NARNA — Business workspace";
   }, []);
 
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
@@ -355,7 +377,31 @@ export default function ShopApp() {
   const overview = useAsync(() => (current ? api<Overview>(`/shops/${current.id}`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
-  const goto = (t: string) => setParams({ tab: t });
+  const goto = (t: string) => {
+    const next = new URLSearchParams();
+    if (t === "assistant") {
+      next.set("tab", tab);
+      next.set("assistant", "1");
+    } else {
+      next.set("tab", PAGE_VI[t] ? t : "home");
+      if (assistantOpen) next.set("assistant", "1");
+    }
+    setParams(next);
+    setMoreOpen(false);
+    setNotesOpen(false);
+  };
+
+  const closeAssistant = () => {
+    const next = new URLSearchParams();
+    next.set("tab", tab);
+    setParams(next);
+  };
+
+  const searchHits = query.trim().length < 1 ? [] : SECTIONS.flatMap((item) =>
+    item.pages
+      .filter((page) => `${sectionLabel(item)} ${labelOf(page)}`.toLowerCase().includes(query.trim().toLowerCase()))
+      .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
+  ).slice(0, 8);
 
   if (!key || (shops.error && !shops.data)) {
     return (
@@ -388,6 +434,7 @@ export default function ShopApp() {
   }
 
   const ov = overview.data;
+  const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
   return (
     <div className="shop-app">
       <header className="shop-topbar">
@@ -398,14 +445,38 @@ export default function ShopApp() {
             <small>{lang === "en" ? "Business workspace" : "Không gian kinh doanh"}</small>
           </div>
         </div>
+        <div className="shop-search">
+          <label className="shop-sr" htmlFor="shop-nav-search">{lang === "en" ? "Search workspace" : "Tìm trong không gian làm việc"}</label>
+          <input
+            id="shop-nav-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={lang === "en" ? "Go to a module" : "Đi tới một module"}
+          />
+          {searchHits.length > 0 && (
+            <div className="shop-search-hits" role="listbox">
+              {searchHits.map((hit) => (
+                <button key={hit.page} type="button" onClick={() => { goto(hit.page); setQuery(""); }}>
+                  {hit.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="shop-topbar-right">
           {ov?.mode === "mock" && <Badge tone="info">{lang === "en" ? "Trial mode" : "Chế độ thử nghiệm"}</Badge>}
+          <button type="button" className="btn btn-secondary" onClick={() => goto("assistant")}>
+            {lang === "en" ? "Assistant" : "Trợ lý"}
+          </button>
+          <button type="button" className="btn btn-ghost" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
+            {lang === "en" ? "Alerts" : "Cần xử lý"}{alertCount > 0 ? ` (${alertCount})` : ""}
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => {
             const next = lang === "vi" ? "en" : "vi";
             localStorage.setItem("narna_lang", next);
             setLang(next);
           }}>{lang === "vi" ? "EN" : "VI"}</button>
-          <select aria-label="Chọn shop" value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
+          <select aria-label={lang === "en" ? "Workspace" : "Không gian làm việc"} value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
             {list.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -423,26 +494,41 @@ export default function ShopApp() {
               setKey("");
             }}
           >
-            Đăng xuất
+            {lang === "en" ? "Sign out" : "Đăng xuất"}
           </button>
         </div>
+        {notesOpen && (
+          <div className="shop-notes" role="dialog" aria-label={lang === "en" ? "Alerts" : "Cần xử lý"}>
+            {(ov?.needs_human ?? 0) > 0 && (
+              <button type="button" className="shop-link" onClick={() => goto("content")}>
+                {lang === "en" ? "Conversations waiting for a person" : "Hội thoại cần người xử lý"}: {ov?.needs_human}
+              </button>
+            )}
+            {(ov?.new_orders ?? 0) > 0 && (
+              <button type="button" className="shop-link" onClick={() => goto("orders")}>
+                {lang === "en" ? "New orders" : "Đơn mới"}: {ov?.new_orders}
+              </button>
+            )}
+            {alertCount === 0 && <p className="shop-muted">{lang === "en" ? "Nothing is waiting on you." : "Không có việc đang chờ."}</p>}
+          </div>
+        )}
       </header>
 
-      <div className="shop-body">
-        <nav className="shop-nav" aria-label="Điều hướng">
-          {TABS.map(([k, label, icon]) => (
-            <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={`shop-nav-item ${tab === k ? "active" : ""}`} onClick={() => goto(k)}>
-              <span aria-hidden>{icon}</span>
-              <span>{labelOf(k, label)}</span>
-              {k === "content" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
-              {k === "orders" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
-            </button>
-          ))}
-          <div className="shop-nav-section">Social & Commerce</div>
-          {COMMERCE_TABS.map(([k, label, icon]) => (
-            <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={`shop-nav-item ${tab === k ? "active" : ""}`} onClick={() => goto(k)}>
-              <span aria-hidden>{icon}</span>
-              <span>{labelOf(k, label)}</span>
+      <div className={`shop-body ${assistantOpen ? "with-assistant" : ""}`}>
+        <nav className="shop-nav" aria-label={lang === "en" ? "Workspace" : "Điều hướng"}>
+          <div className="shop-nav-section">{lang === "en" ? "Workspace" : "Không gian"}</div>
+          {SECTIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={section.id === item.id ? "page" : undefined}
+              className={`shop-nav-item ${section.id === item.id ? "active" : ""}`}
+              onClick={() => goto(item.home)}
+            >
+              <span aria-hidden>{item.icon}</span>
+              <span>{sectionLabel(item)}</span>
+              {item.id === "social" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
+              {item.id === "commerce" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
             </button>
           ))}
           <div className="shop-nav-foot">
@@ -451,11 +537,19 @@ export default function ShopApp() {
         </nav>
 
         <main className="shop-main">
+          {section.pages.length > 1 && (
+            <div className="shop-subnav" role="tablist" aria-label={sectionLabel(section)}>
+              {section.pages.map((page) => (
+                <button key={page} type="button" role="tab" aria-selected={tab === page} className={tab === page ? "on" : ""} onClick={() => goto(page)}>
+                  {labelOf(page)}
+                </button>
+              ))}
+            </div>
+          )}
           {overview.error && <Notice kind="error">{overview.error}</Notice>}
           {current && ov && (
             <>
               {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
-              {tab === "assistant" && <AssistantTab shop={current} />}
               {tab === "skills" && <SkillsTab shop={current} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
               {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} />}
@@ -473,7 +567,38 @@ export default function ShopApp() {
           )}
           {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
         </main>
+
+        {assistantOpen && current && (
+          <aside className="shop-assistant" aria-label={lang === "en" ? "Assistant" : "Trợ lý"}>
+            <div className="shop-assistant-head">
+              <strong>{lang === "en" ? "Assistant" : "Trợ lý"}</strong>
+              <span className="shop-muted">{sectionLabel(section)}</span>
+              <button type="button" className="btn btn-ghost" onClick={closeAssistant}>{lang === "en" ? "Close" : "Đóng"}</button>
+            </div>
+            <AssistantTab shop={current} />
+          </aside>
+        )}
       </div>
+
+      <nav className="shop-bottom" aria-label={lang === "en" ? "Primary" : "Điều hướng chính"}>
+        {SECTIONS.filter((item) => MOBILE_PRIMARY.includes(item.id)).map((item) => (
+          <button key={item.id} type="button" className={section.id === item.id ? "active" : ""} onClick={() => goto(item.home)}>
+            <span aria-hidden>{item.icon}</span>
+            <span>{sectionLabel(item)}</span>
+          </button>
+        ))}
+        <button type="button" className={moreOpen || !MOBILE_PRIMARY.includes(section.id) ? "active" : ""} onClick={() => setMoreOpen((open) => !open)}>
+          <span aria-hidden>⋯</span>
+          <span>{lang === "en" ? "More" : "Thêm"}</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <div className="shop-more" role="dialog" aria-label={lang === "en" ? "More modules" : "Thêm module"}>
+          {SECTIONS.filter((item) => !MOBILE_PRIMARY.includes(item.id)).map((item) => (
+            <button key={item.id} type="button" onClick={() => goto(item.home)}>{sectionLabel(item)}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
