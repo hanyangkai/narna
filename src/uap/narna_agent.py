@@ -397,10 +397,44 @@ class NarnaAgent:
         openai_tools = openai_tools_schema(self.tools.specs()) if use_tools else None
 
         rounds = tool_rounds if use_tools else 0
+        already_streamed = False
         for _ in range(rounds + 1):
             if cancel_store.cancelled(turn_id):
                 draft = "Đã dừng lượt này theo yêu cầu."
                 break
+            # Stream live tokens when tool-call detection is unlikely / already done.
+            stream_fn = getattr(self.router, "stream_complete", None) if on_token else None
+            stream_final = bool(
+                stream_fn
+                and ask_mode not in {"quality", "critical"}
+                and (
+                    not use_tools
+                    or bool(tool_trace)
+                    or (_ == 0 and not tools_needed)
+                )
+            )
+            if stream_final:
+                pieces: list[str] = []
+                try:
+                    for token in stream_fn(  # type: ignore[misc]
+                        messages=messages,
+                        task="reason",
+                        response_format="json" if want_json else None,
+                        thinking=want_thinking,
+                    ):
+                        if cancel_store.cancelled(turn_id):
+                            break
+                        piece = str(token)
+                        pieces.append(piece)
+                        on_token(piece)
+                except Exception:
+                    pieces = []
+                if pieces:
+                    draft = "".join(pieces)
+                    models_used.append(self.router.pick_model("reason"))
+                    usage["completionTokens"] += max(1, len(draft) // 4)
+                    already_streamed = True
+                    break
             # First round may use multi-model mode; tool follow-ups stay single-pass cheap
             if _ == 0 and ask_mode in {"quality", "critical"} and not tool_trace:
                 result = self.router.complete_mode(
@@ -414,7 +448,7 @@ class NarnaAgent:
                 result = self.router.complete(
                     messages=messages,
                     task="reason",
-                    tools=openai_tools,
+                    tools=openai_tools if not tool_trace else None,
                     response_format="json" if want_json else None,
                     thinking=want_thinking,
                 )
@@ -563,36 +597,12 @@ class NarnaAgent:
         except Exception:
             intent = None
 
-        if on_token:
-            stream_fn = getattr(self.router, "stream_complete", None)
-            streamed = False
-            if (
-                stream_fn
-                and not pending
-                and not challenge
-                and not tool_trace
-                and not intent
-            ):
-                try:
-                    pieces: list[str] = []
-                    for token in stream_fn(
-                        messages=messages,
-                        task="reason",
-                        response_format="json" if want_json else None,
-                        thinking=want_thinking,
-                    ):
-                        pieces.append(str(token))
-                        on_token(str(token))
-                    joined = "".join(pieces).strip()
-                    if joined:
-                        draft = joined
-                        streamed = True
-                except Exception:
-                    streamed = False
-            if not streamed:
-                for word in (draft or "").split(" "):
-                    if word:
-                        on_token(word + " ")
+        # Only faux-stream when the live token path above did not already emit tokens
+        # (e.g. challenge/intent mutated the draft, or the first tool-aware complete had no tools).
+        if on_token and not already_streamed:
+            for word in (draft or "").split(" "):
+                if word:
+                    on_token(word + " ")
 
         decision_result = {
             "decision": "ask",

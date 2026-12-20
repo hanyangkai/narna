@@ -1212,8 +1212,34 @@ export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId
   return data.artifacts || [];
 }
 
-export async function saveArtifact(body: { title: string; text: string; kind?: string }, apiKey?: string): Promise<void> {
-  await osJson("/v1/agent/artifacts", apiKey, { method: "POST", body: JSON.stringify(body) });
+export async function saveArtifact(
+  body: { title: string; text: string; kind?: string },
+  apiKey?: string
+): Promise<{ artifactId: string; title: string; text: string; kind?: string }> {
+  const data = await osJson<{ artifact: { artifactId: string; title: string; text: string; kind?: string } }>(
+    "/v1/agent/artifacts",
+    apiKey,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return data.artifact;
+}
+
+export async function exportArtifactFile(
+  artifactId: string,
+  format: string,
+  apiKey?: string
+): Promise<{ blob: Blob; filename: string }> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const res = await fetch(
+    `${API_BASE}/v1/agent/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}`,
+    { headers }
+  );
+  if (!res.ok) throw new Error(await res.text());
+  const disposition = res.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || `artifact.${format}`;
+  return { blob: await res.blob(), filename };
 }
 
 export async function fetchMarketplace(apiKey?: string): Promise<Array<{ id: string; name: string; ready: boolean; status: string }>> {
@@ -1649,3 +1675,135 @@ export const PLAN_PRICES: Record<string, string> = {
   team: "$99/seat",
   business: "$199",
 };
+
+export type CompanyTemplate = {
+  templateId: string;
+  version: string;
+  name: string;
+  industry: string;
+  purpose: string;
+  summary: string;
+  deployable: boolean;
+  blockedReason?: string;
+  departments: Array<{
+    key: string;
+    name: string;
+    headRoleTemplateId?: string;
+    roleTemplateIds?: string[];
+    responsibilities?: string[];
+  }>;
+  roles?: Array<{ templateId: string; name: string; department?: string; kind?: string }>;
+  kpis?: Array<{ kpiId: string; name: string; target?: string }>;
+  requiredConnectors?: string[];
+  optionalConnectors?: string[];
+  approvalPolicies?: string[];
+  workflows?: string[];
+  disclaimer?: string;
+};
+
+export type CompanySnapshot = {
+  companyId: string;
+  name: string;
+  about?: string;
+  industry?: string;
+  templateId?: string;
+  custom?: boolean;
+  status?: string;
+  ceo?: { skillId?: string; name?: string; roleTemplateId?: string };
+  departments: Array<{
+    departmentId: string;
+    name: string;
+    headSkillId?: string | null;
+    agentIds?: string[];
+    agents?: Array<{ skillId: string; name: string }>;
+    responsibilities?: string[];
+  }>;
+  kpis?: Array<{ kpiId?: string; name: string; target?: string }>;
+  objectives?: Array<{ objectiveId: string; title: string; detail?: string; status?: string }>;
+  delegations?: Array<{
+    delegationId: string;
+    objectiveId: string;
+    taskIds?: string[];
+    workforceRunId?: string | null;
+    status?: string;
+  }>;
+  tasks?: Array<{ taskId: string; title: string; status: string; detail?: string }>;
+  workforceRuns?: Array<{ runId: string; objective?: string; status?: string; outputs?: Array<{ role?: string; answer?: string }> }>;
+  pendingApprovals?: Array<{ approvalId: string; tool?: string; status?: string }>;
+  costs?: { estimatedUsd?: number; count?: number };
+  openTaskCount?: number;
+  pendingApprovalCount?: number;
+  approvalPolicies?: string[];
+  disclaimer?: string;
+};
+
+export async function listCompanyTemplates(): Promise<CompanyTemplate[]> {
+  const res = await fetch(`${API_BASE}/v1/company-templates`);
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.templates || [];
+}
+
+export async function fetchCompanyTemplate(templateId: string): Promise<CompanyTemplate> {
+  const res = await fetch(`${API_BASE}/v1/company-templates/${encodeURIComponent(templateId)}`);
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.template;
+}
+
+export async function listCompanies(apiKey?: string): Promise<CompanySnapshot[]> {
+  const data = await osJson<{ companies?: CompanySnapshot[] }>("/v1/companies", apiKey);
+  return data.companies || [];
+}
+
+export async function deployCompany(
+  body: { templateId?: string; name?: string; about?: string; industry?: string; departments?: string[] },
+  apiKey?: string
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>("/v1/companies", apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return data.company;
+}
+
+export async function fetchCompany(companyId: string, apiKey?: string): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey);
+  return data.company;
+}
+
+export async function updateCompany(
+  companyId: string,
+  body: { name?: string; about?: string; industry?: string },
+  apiKey?: string
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return data.company;
+}
+
+export async function createCompanyObjective(
+  companyId: string,
+  body: { title: string; detail?: string },
+  apiKey?: string
+): Promise<{ objectiveId: string; title: string }> {
+  const data = await osJson<{ objective: { objectiveId: string; title: string } }>(
+    `/v1/companies/${encodeURIComponent(companyId)}/objectives`,
+    apiKey,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return data.objective;
+}
+
+export async function delegateCompanyObjective(
+  companyId: string,
+  body: { objectiveId?: string; title?: string; detail?: string; runWorkforce?: boolean },
+  apiKey?: string
+): Promise<{ company: CompanySnapshot }> {
+  return osJson(`/v1/companies/${encodeURIComponent(companyId)}/delegate`, apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

@@ -18,6 +18,7 @@ os.environ["UAP_TENANT_ROOT"] = _TMP
 for _hosted_key in (
     "NANA_GEMINI_API_KEY",
     "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
     "UAP_GEMINI_API_KEY",
     "NANA_OPENROUTER_API_KEY",
 ):

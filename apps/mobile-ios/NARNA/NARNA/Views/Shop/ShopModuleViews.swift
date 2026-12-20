@@ -78,6 +78,9 @@ struct ShopModuleView: View {
         case "members": return "Tên thành viên"
         case "automations": return "Tên luồng việc"
         case "documents": return "Tiêu đề tài liệu"
+        case "social": return "Nội dung bài đăng"
+        case "company_ceo": return "Mục tiêu cho AI CEO"
+        case "helpers": return "Việc giao cho agent phụ"
         default: return "Tên"
         }
     }
@@ -124,6 +127,14 @@ struct ShopModuleView: View {
                     Button("Xuất 1") { Task { await vm.adjustStock(product: row.title, delta: -1) } }
                 }
                 .buttonStyle(.borderless)
+            }
+            if vm.page.id == "company", vm.canManage, row.badge == "deployable" {
+                Button("Triển khai") { Task { await vm.deployCompany(templateId: row.id) } }
+                    .buttonStyle(.borderless)
+            }
+            if vm.page.id == "helpers", vm.canManage, section.id == "templates" {
+                Button("Thuê") { Task { await vm.hireHelper(templateId: row.id) } }
+                    .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, 2)

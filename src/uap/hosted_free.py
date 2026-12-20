@@ -1,7 +1,7 @@
 """Hosted free LLM for Ask/agent when the user has not brought a key.
 
 Uses the same free-tier credentials as Nana Shop:
-- NANA_GEMINI_API_KEY (or GEMINI_API_KEY) → gemini-3.5-flash-lite
+- NANA_GEMINI_API_KEY / GEMINI_API_KEY / GOOGLE_API_KEY → gemini-3.5-flash-lite
 - NANA_OPENROUTER_API_KEY → openrouter/free as fallback
 
 Keys stay on the server. Desktop and CLI keep local BYOK / mock.
@@ -27,7 +27,7 @@ def _env(*names: str) -> str:
 
 
 def gemini_api_key() -> str:
-    return _env("NANA_GEMINI_API_KEY", "GEMINI_API_KEY", "UAP_GEMINI_API_KEY")
+    return _env("NANA_GEMINI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "UAP_GEMINI_API_KEY")
 
 
 def openrouter_free_key() -> str:

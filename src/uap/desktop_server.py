@@ -105,6 +105,160 @@ def _device_id(cfg: dict[str, Any], ws: Path) -> str:
     return did
 
 
+def _install_desktop_company(app: FastAPI, ws: Path) -> None:
+    """AI Company APIs for the local Desktop app. Reuses CompanyStore, not a second runtime."""
+
+    @app.get("/v1/company-templates")
+    def company_templates_list() -> dict[str, Any]:
+        from uap.company_templates import list_company_templates
+
+        rows = list_company_templates()
+        return {"ok": True, "templates": rows, "count": len(rows)}
+
+    @app.get("/v1/company-templates/{template_id}")
+    def company_template_get(template_id: str) -> dict[str, Any]:
+        from uap.company_templates import get_company_template
+
+        row = get_company_template(template_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="template not found")
+        return {"ok": True, "template": row}
+
+    @app.get("/v1/companies")
+    def companies_list() -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        rows = CompanyStore(ws).list_companies()
+        return {"ok": True, "companies": rows, "count": len(rows)}
+
+    @app.post("/v1/companies")
+    def company_deploy(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        store = CompanyStore(ws)
+        try:
+            if body.get("templateId"):
+                row = store.deploy_from_template(
+                    str(body.get("templateId")),
+                    name=str(body.get("name") or ""),
+                    about=str(body.get("about") or ""),
+                    industry=str(body.get("industry") or ""),
+                    principal="desktop",
+                )
+            else:
+                departments = body.get("departments") if isinstance(body.get("departments"), list) else []
+                row = store.deploy_custom(
+                    name=str(body.get("name") or ""),
+                    industry=str(body.get("industry") or ""),
+                    about=str(body.get("about") or ""),
+                    department_names=[str(item) for item in departments],
+                    principal="desktop",
+                )
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="template not found") from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        snapshot = store.snapshot(row["companyId"]) or row
+        return {"ok": True, "company": snapshot}
+
+    @app.get("/v1/companies/{company_id}")
+    def company_get(company_id: str) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        snapshot = CompanyStore(ws).snapshot(company_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="company not found")
+        return {"ok": True, "company": snapshot}
+
+    @app.post("/v1/companies/{company_id}/objectives")
+    def company_objective_create(company_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        try:
+            objective = CompanyStore(ws).add_objective(
+                company_id,
+                title=str(body.get("title") or ""),
+                detail=str(body.get("detail") or ""),
+            )
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="company not found") from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "objective": objective}
+
+    @app.post("/v1/companies/{company_id}/delegate")
+    def company_delegate(company_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_tasks import TaskStore
+        from uap.company_store import CompanyStore
+        from uap.narna_config import make_agent
+        from uap.workforce import WorkforceStore
+
+        store = CompanyStore(ws)
+        company = store.get(company_id)
+        if company is None:
+            raise HTTPException(status_code=404, detail="company not found")
+        objective_id = str(body.get("objectiveId") or "")
+        objective = next((item for item in company.get("objectives") or [] if item.get("objectiveId") == objective_id), None)
+        if objective is None:
+            title = str(body.get("title") or "").strip()
+            if not title:
+                raise HTTPException(status_code=400, detail="objectiveId or title is required")
+            try:
+                objective = store.add_objective(company_id, title=title, detail=str(body.get("detail") or ""))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            company = store.get(company_id) or company
+
+        tasks = TaskStore(ws)
+        task_ids: list[str] = []
+        for dept in company.get("departments") or []:
+            created = tasks.create(
+                title=f"{dept.get('name')}: {objective['title']}"[:160],
+                detail=(
+                    f"Company {company.get('name')} · objective {objective['objectiveId']}\n"
+                    f"{objective.get('detail') or objective['title']}\n"
+                    "Prepare work, cite evidence, and wait for approval before external actions."
+                ),
+                assignee=str((dept.get("agentIds") or [None])[0] or "") or None,
+            )
+            task_ids.append(str(created["taskId"]))
+
+        run_id = None
+        if body.get("runWorkforce", True):
+            workforce = WorkforceStore(ws)
+            run = workforce.create(str(objective["title"]))
+            run_id = str(run["runId"])
+
+            def _ask(prompt: str) -> dict[str, Any]:
+                return make_agent(ws).ask(prompt, channel="company-ceo", capture_skill=False, principal="desktop")
+
+            import threading
+
+            def _run() -> None:
+                try:
+                    workforce.run(run_id, ask_fn=_ask)
+                except Exception:
+                    return
+
+            threading.Thread(target=_run, name="desktop-company-ceo-run", daemon=True).start()
+
+        try:
+            delegation = store.record_delegation(
+                company_id,
+                objective_id=str(objective["objectiveId"]),
+                task_ids=task_ids,
+                workforce_run_id=run_id,
+            )
+        except (KeyError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {
+            "ok": True,
+            "objective": objective,
+            "delegation": delegation,
+            "company": store.snapshot(company_id),
+        }
+
+
 def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> FastAPI:
     ws = Path(workspace) if workspace else default_workspace()
     ws.mkdir(parents=True, exist_ok=True)
@@ -458,6 +612,97 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             raise HTTPException(status_code=404, detail="job not found")
         return {"ok": True, "jobId": job_id, "deleted": True}
 
+    def _local_channels() -> dict[str, Any]:
+        status = gateway_status()
+        raw = status.get("channels") or {}
+        if isinstance(raw, dict) and isinstance(raw.get("channels"), dict):
+            raw = raw["channels"]
+        if isinstance(raw, dict):
+            return raw
+        return {}
+
+    def _cloud_link() -> tuple[str, str]:
+        from uap.cloud_client import default_cloud_url
+
+        cfg = load_config(ws)
+        key = str(cfg.get("cloudApiKey") or "").strip()
+        base = str(cfg.get("cloudApiUrl") or default_cloud_url()).strip()
+        return key, base
+
+    @app.get("/v1/desktop/social")
+    def desktop_social() -> dict[str, Any]:
+        from uap.cloud_client import cloud_get
+
+        key, base = _cloud_link()
+        out: dict[str, Any] = {
+            "ok": True,
+            "linked": bool(key),
+            "channels": _local_channels(),
+            "shops": [],
+            "pages": [],
+            "posts": [],
+            "conversations": [],
+            "comments": [],
+        }
+        if not key:
+            out["note"] = "Liên kết NARNA Cloud để mở Page, bài đăng và hộp thư của shop."
+            return out
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        if not isinstance(shops, dict) or shops.get("ok") is False:
+            out["ok"] = False
+            out["error"] = (shops.get("error") if isinstance(shops, dict) else None) or "Không đọc được shop trên Cloud."
+            return out
+        rows = shops.get("shops") or []
+        out["shops"] = rows
+        if not rows:
+            out["note"] = "Cloud chưa có shop. Tạo shop trên web rồi mở lại Mạng xã hội."
+            return out
+        shop_id = rows[0].get("id")
+        prefix = f"/v1/shop/shops/{shop_id}"
+        for field, path in (
+            ("pages", "/pages"),
+            ("posts", "/posts"),
+            ("conversations", "/conversations"),
+            ("comments", "/comments"),
+        ):
+            payload = cloud_get(path=prefix + path, api_key=key, base_url=base)
+            if isinstance(payload, list):
+                out[field] = payload
+                continue
+            if not isinstance(payload, dict) or payload.get("ok") is False:
+                out[field] = []
+                out["error"] = (payload.get("error") if isinstance(payload, dict) else None) or out.get("error")
+                continue
+            out[field] = payload.get(field) or []
+        out["shopId"] = shop_id
+        out["shopName"] = rows[0].get("name")
+        return out
+
+    @app.post("/v1/desktop/social/posts")
+    def desktop_social_post(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.cloud_client import cloud_get, cloud_post
+
+        key, base = _cloud_link()
+        if not key:
+            raise HTTPException(status_code=400, detail="Link NARNA Cloud API key in Cloud tab")
+        message = str(body.get("message") or "").strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="message is required")
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        rows = shops.get("shops") or []
+        if shops.get("ok") is False or not rows:
+            raise HTTPException(status_code=400, detail=str(shops.get("error") or "Chưa có shop trên Cloud."))
+        shop_id = rows[0].get("id")
+        created = cloud_post(
+            path=f"/v1/shop/shops/{shop_id}/posts",
+            api_key=key,
+            base_url=base,
+            body={"message": message},
+        )
+        if created.get("ok") is False:
+            raise HTTPException(status_code=int(created.get("status") or 502), detail=str(created.get("error") or "Không soạn được bài."))
+        return {"ok": True, **created}
+
     @app.get("/v1/gateway/status")
     def gateway_status() -> dict[str, Any]:
         if runtime is not None:
@@ -710,6 +955,7 @@ load();
     from uap.desktop_os import install_desktop_os
 
     install_desktop_os(app, ws)
+    _install_desktop_company(app, ws)
 
     @app.get("/")
     def index() -> HTMLResponse:

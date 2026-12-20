@@ -71,9 +71,10 @@ def save_narna_config(data: dict[str, Any], home: Path | None = None, *, as_yaml
     root = Path(home) if home else default_home()
     root.mkdir(parents=True, exist_ok=True)
     clean = {k: data[k] for k in KNOWN_KEYS if k in data and data[k] is not None}
-    # preserve unknown keys from previous load
+    # Keep Cloud link and other Desktop keys that are not model settings.
     prev = load_narna_config(root)
-    merged = {**prev, **clean}
+    extra = {k: v for k, v in data.items() if k not in KNOWN_KEYS and v is not None}
+    merged = {**prev, **clean, **extra}
     if as_yaml or _yaml_path(root).exists():
         path = _yaml_path(root)
         try:

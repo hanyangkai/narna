@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
-type Goto = (tab: string) => void;
+type Goto = (tab: string, extra?: Record<string, string>) => void;
 type OpenAgent = (ref: string) => void;
 
 type CustomAgent = {
@@ -113,20 +113,20 @@ export function AgentHome({
       </section>
 
       <div className="shop-command">
-        <button type="button" className="shop-command-card" onClick={() => goto("agents")}>
-          <span className="shop-kicker">Agent</span>
-          <strong>{enabledAgents}</strong>
-          <span className="shop-muted">Agent chuyên môn đang có trong workspace</span>
-        </button>
-        <button type="button" className="shop-command-card" onClick={() => goto("command")}>
-          <span className="shop-kicker">Đội ngũ AI</span>
-          <strong>{assigned.length}</strong>
-          <span className="shop-muted">Việc đang mở đã giao cho agent</span>
-        </button>
-        <button type="button" className="shop-command-card" onClick={() => goto("overview")}>
-          <span className="shop-kicker">Kinh doanh</span>
+        <button type="button" className="shop-command-card" onClick={() => goto("company")}>
+          <span className="shop-kicker">Công ty AI</span>
           <strong>Mở</strong>
-          <span className="shop-muted">Đơn, khách, nội dung và vận hành shop</span>
+          <span className="shop-muted">Thuê, dựng và điều hành công ty trong cùng app</span>
+        </button>
+        <button type="button" className="shop-command-card" onClick={() => goto("social")}>
+          <span className="shop-kicker">Mạng xã hội</span>
+          <strong>Mở</strong>
+          <span className="shop-muted">Page, nội dung, hộp thư, bình luận và lịch đăng</span>
+        </button>
+        <button type="button" className="shop-command-card" onClick={() => goto("helpers")}>
+          <span className="shop-kicker">Agent phụ</span>
+          <strong>{enabledAgents}</strong>
+          <span className="shop-muted">Agent chuyên môn: nghiên cứu, nội dung, bán hàng, phân tích</span>
         </button>
       </div>
 
