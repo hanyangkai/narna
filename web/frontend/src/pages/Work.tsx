@@ -55,6 +55,7 @@ export default function Work() {
   const [error, setError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [taskTitle, setTaskTitle] = useState("");
+  const [taskAssignee, setTaskAssignee] = useState("");
   const [taskPriority, setTaskPriority] = useState("normal");
   const [taskDue, setTaskDue] = useState("");
   const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
@@ -430,14 +431,21 @@ export default function Work() {
           </select>
           <input value={taskDue} onChange={(e) => setTaskDue(e.target.value)} placeholder="Hạn, ví dụ 2026-12-31" aria-label="Hạn việc" />
           <input value={dependsOn} onChange={(e) => setDependsOn(e.target.value)} placeholder="Phụ thuộc mã việc" aria-label="Phụ thuộc việc" />
+          <select value={taskAssignee} onChange={(e) => setTaskAssignee(e.target.value)} aria-label="Giao cho agent">
+            <option value="">Chưa giao agent</option>
+            {skills.map((skill) => (
+              <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>
+            ))}
+          </select>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              void createAgentTask({ title: taskTitle, priority: taskPriority, dueAt: taskDue || undefined, dependsOn: dependsOn ? [dependsOn] : undefined }, apiKey())
+              void createAgentTask({ title: taskTitle, priority: taskPriority, dueAt: taskDue || undefined, dependsOn: dependsOn ? [dependsOn] : undefined, assignee: taskAssignee || undefined }, apiKey())
                 .then(() => {
                   setTaskTitle("");
                   setDependsOn("");
+                  setTaskAssignee("");
                   reload();
                 })
                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -453,7 +461,7 @@ export default function Work() {
             {tasks.map((task) => (
               <li key={task.taskId}>
                 <strong>{task.title}</strong>
-                <span>{task.status} · {task.priority || "normal"}{task.dueAt ? ` · hạn ${task.dueAt}` : ""}{(task.dependsOn || []).length ? ` · phụ thuộc ${(task.dependsOn || []).join(", ")}` : ""}</span>
+                <span>{task.status} · {task.priority || "normal"}{task.assignee ? ` · ${skills.find((skill) => skill.skillId === task.assignee)?.name || task.assignee}` : ""}{task.dueAt ? ` · hạn ${task.dueAt}` : ""}{(task.dependsOn || []).length ? ` · phụ thuộc ${(task.dependsOn || []).join(", ")}` : ""}</span>
                 <input
                   value={attachDoc[task.taskId] || ""}
                   onChange={(e) => setAttachDoc((prev) => ({ ...prev, [task.taskId]: e.target.value }))}

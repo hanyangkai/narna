@@ -110,6 +110,15 @@ export default function App() {
             <Route path="/console/guardian" element={<GuardianConsole />} />
             <Route path="/console/runs/:runId" element={<RunDetail />} />
             <Route path="/console/sessions/:sessionId" element={<SessionDetail />} />
+            <Route
+              path="*"
+              element={
+                <div className="layout-wide">
+                  <h1>Không tìm thấy trang</h1>
+                  <p>Đường dẫn này không có trong NARNA.</p>
+                </div>
+              }
+            />
           </Routes>
         </Suspense>
       </main>

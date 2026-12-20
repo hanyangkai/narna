@@ -35,6 +35,19 @@ function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
 }
 
+function executionLimitsFromDraft(raw: string, fallback: unknown): unknown {
+  const text = raw.trim();
+  if (!text) return fallback;
+  if (/^\d+$/.test(text)) return { maxToolRounds: Number(text) };
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+    return { note: text };
+  }
+  return { note: text };
+}
+
 export default function Studio() {
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [jobs, setJobs] = useState<Array<{ jobId: string; prompt: string }>>([]);
@@ -123,7 +136,7 @@ export default function Studio() {
             objectives: draftObjectives ? draftObjectives.split(",").map((item) => item.trim()).filter(Boolean) : draftSpec?.objectives,
             knowledgeSources: draftKnowledge ? draftKnowledge.split(",").map((item) => item.trim()).filter(Boolean) : draftSpec?.knowledgeSources,
             memory: draftMemory || draftSpec?.memory,
-            executionLimits: draftLimits ? { note: draftLimits } : draftSpec?.executionLimits,
+            executionLimits: executionLimitsFromDraft(draftLimits, draftSpec?.executionLimits),
             governance: draftGovernance ? { note: draftGovernance } : draftSpec?.governance,
           },
         },
