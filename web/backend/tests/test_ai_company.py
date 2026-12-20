@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 
+def _account(client, label: str) -> dict[str, str]:
+    response = client.post("/v1/auth/signup", json={"email": f"{label}@example.com", "password": "password12"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['apiKey']}"}
+
+
 def test_company_templates_list_and_growth_is_deployable(client):
     listed = client.get("/v1/company-templates")
     assert listed.status_code == 200, listed.text
@@ -15,8 +21,8 @@ def test_company_templates_list_and_growth_is_deployable(client):
 
 
 def test_deploy_growth_company_creates_org_chart_and_isolates_tenants(client):
-    a = {"X-Narna-Device": "company-device-a"}
-    b = {"X-Narna-Device": "company-device-b"}
+    a = _account(client, "company-device-a")
+    b = _account(client, "company-device-b")
     deployed = client.post(
         "/v1/companies",
         json={"templateId": "ai-growth-company", "name": "Acme Growth", "about": "Coffee brand"},
@@ -38,7 +44,7 @@ def test_deploy_growth_company_creates_org_chart_and_isolates_tenants(client):
 
 
 def test_ceo_delegate_creates_department_tasks(client):
-    headers = {"X-Narna-Device": "company-device-ceo"}
+    headers = _account(client, "company-device-ceo")
     company = client.post(
         "/v1/companies",
         json={"templateId": "ai-growth-company", "name": "Northwind"},
@@ -63,7 +69,7 @@ def test_ceo_delegate_creates_department_tasks(client):
 
 
 def test_custom_company_builder(client):
-    headers = {"X-Narna-Device": "company-device-custom"}
+    headers = _account(client, "company-device-custom")
     created = client.post(
         "/v1/companies",
         json={"name": "Studio Ops", "industry": "services", "departments": ["Ops", "Support"]},

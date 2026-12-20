@@ -23,13 +23,17 @@ def _resolved(request: Request, org: Organization | None, db: Session) -> Organi
 
 
 def _ws(request: Request, org: Organization | None, db: Session):
-    resolved = _resolved(request, org, db)
+    from .main import _authorize_workspace
+
+    permission = "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write"
+    resolved = _authorize_workspace(request, org, db, permission)
     return resolved, tenant_workspace(resolved.id)
 
 
 def _principal(request: Request, resolved: Organization) -> str:
-    device = (request.headers.get("x-narna-device") or "").strip()
-    return device or tenant_id_for_org(resolved.id)
+    from .main import _workspace_principal
+
+    return _workspace_principal(request, resolved)
 
 
 def _embedding_credentials(org: Organization) -> dict[str, Any]:
@@ -45,32 +49,16 @@ def _embedding_credentials(org: Organization) -> dict[str, Any]:
     return {"provider": cfg.get("provider"), "apiKey": cfg.get("apiKey")}
 
 
-def _org_credential(request: Request, org: Organization | None) -> bool:
-    if org is None:
-        return False
-    auth = (request.headers.get("authorization") or "").strip()
-    return bool(auth)
-
-
 def _require(
     request: Request,
     org: Organization | None,
     db: Session,
     permission: str,
 ):
-    from uap.org_members import MemberStore
+    from .main import _authorize_workspace, _workspace_principal
 
-    resolved, ws = _ws(request, org, db)
-    principal = _principal(request, resolved)
-    store = MemberStore(ws)
-    credential = _org_credential(request, org)
-    try:
-        store.ensure_actor(principal, org_credential=credential)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if not store.can(principal, permission, org_credential=credential):
-        raise HTTPException(status_code=403, detail=f"missing permission {permission}")
-    return resolved, ws, principal
+    resolved = _authorize_workspace(request, org, db, permission)
+    return resolved, tenant_workspace(resolved.id), _workspace_principal(request, resolved)
 
 
 def _average_latency(ws) -> float | None:
@@ -889,10 +877,9 @@ def members_list(
     resolved, ws = _ws(request, org, db)
     principal = _principal(request, resolved)
     store = MemberStore(ws)
-    try:
-        actor = store.ensure_actor(principal, org_credential=_org_credential(request, org))
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    actor = store.get(principal)
+    if actor is None:
+        raise HTTPException(status_code=403, detail="not authorized")
     return {
         "ok": True,
         "principal": principal,
@@ -937,9 +924,11 @@ def member_join(
     from .tenants import cloud_data_root, tenant_workspace
 
     token = str(body.get("token") or "").strip()
-    device = (request.headers.get("x-narna-device") or "").strip()
-    if not token or not device:
-        raise HTTPException(status_code=400, detail="token and device are required")
+    if not token:
+        raise HTTPException(status_code=400, detail="token is required")
+    home = _resolved(request, org, db)
+    principal = _principal(request, home)
+    home_id = int(getattr(request.state, "narna_home_org_id", home.id))
     bindings = MemberBindingStore(cloud_data_root())
     org_id = bindings.org_for_invite(token)
     if not org_id:
@@ -947,23 +936,16 @@ def member_join(
     target = db.query(Organization).filter(Organization.id == org_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="organization not found")
+    if int(target.id) == home_id:
+        raise HTTPException(status_code=400, detail="already a member of this organization")
     ws = tenant_workspace(target.id)
     try:
-        member = MemberStore(ws).accept_invite(token, principal=device, name=str(body.get("name") or device))
+        member = MemberStore(ws).accept_invite(token, principal=principal, name=str(body.get("name") or principal))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    from .main import _anon_org_name
-
-    home_name = _anon_org_name(request)
-    home = db.query(Organization).filter(Organization.name == home_name).first()
-    if home is None:
-        home = Organization(name=home_name, plan="free")
-        db.add(home)
-        db.commit()
-        db.refresh(home)
-    bindings.bind(device, target.id, home_org_id=home.id)
+    bindings.bind(principal, target.id, home_org_id=home_id)
     bindings.forget_invite(token)
-    _audit(ws, "member.joined", {"principal": device, "role": member.get("role")})
+    _audit(ws, "member.joined", {"principal": principal, "role": member.get("role")})
     return {"ok": True, "member": member, "orgId": target.id}
 
 
@@ -2078,41 +2060,35 @@ def organizations_list(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.member_bindings import MemberBindingStore
+    from uap.org_members import MemberStore
     from uap.org_profile import OrgProfileStore
 
-    from .main import _anon_org_name
     from .tenants import cloud_data_root
 
-    device = (request.headers.get("x-narna-device") or "").strip()
-    if not device:
-        resolved = _resolved(request, org, db)
-        profile = OrgProfileStore(tenant_workspace(resolved.id)).get()
-        return {
-            "ok": True,
-            "activeOrgId": resolved.id,
-            "organizations": [{"orgId": resolved.id, "name": profile.get("name") or "Tổ chức hiện tại", "home": True}],
-        }
-    home_name = _anon_org_name(request)
-    home = db.query(Organization).filter(Organization.name == home_name).first()
-    if home is None:
-        home = Organization(name=home_name, plan="free")
-        db.add(home)
-        db.commit()
-        db.refresh(home)
+    resolved, _ws_path = _ws(request, org, db)
+    principal = _principal(request, resolved)
+    home_id = int(getattr(request.state, "narna_home_org_id", resolved.id))
     bindings = MemberBindingStore(cloud_data_root())
-    bindings.remember_home(device, home.id)
-    active = bindings.org_for(device) or home.id
+    active = bindings.org_for(principal) or home_id
     rows = []
-    for org_id in bindings.memberships_for(device):
+    seen: set[int] = set()
+    for org_id in [home_id, *bindings.memberships_for(principal)]:
+        if org_id in seen:
+            continue
+        seen.add(org_id)
         row = db.query(Organization).filter(Organization.id == org_id).first()
         if row is None:
             continue
+        if org_id != home_id:
+            member = MemberStore(tenant_workspace(row.id)).get(principal)
+            if member is None or member.get("status") != "active":
+                continue
         profile = OrgProfileStore(tenant_workspace(row.id)).get()
         rows.append(
             {
                 "orgId": row.id,
-                "name": profile.get("name") or ("Tổ chức của tôi" if row.id == home.id else f"Tổ chức {row.id}"),
-                "home": row.id == home.id,
+                "name": profile.get("name") or ("Tổ chức của tôi" if row.id == home_id else f"Tổ chức {row.id}"),
+                "home": row.id == home_id,
                 "active": row.id == active,
             }
         )
@@ -2129,12 +2105,11 @@ def organizations_activate(
     from uap.member_bindings import MemberBindingStore
     from uap.org_members import MemberStore
 
-    from .main import _anon_org_name
     from .tenants import cloud_data_root
 
-    device = (request.headers.get("x-narna-device") or "").strip()
-    if not device:
-        raise HTTPException(status_code=400, detail="device is required")
+    resolved = _resolved(request, org, db)
+    principal = _principal(request, resolved)
+    home_id = int(getattr(request.state, "narna_home_org_id", resolved.id))
     try:
         target_id = int(body.get("orgId"))
     except Exception as exc:
@@ -2142,18 +2117,16 @@ def organizations_activate(
     target = db.query(Organization).filter(Organization.id == target_id).first()
     if target is None:
         raise HTTPException(status_code=404, detail="organization not found")
-    home_name = _anon_org_name(request)
-    home = db.query(Organization).filter(Organization.name == home_name).first()
     bindings = MemberBindingStore(cloud_data_root())
-    if home is not None:
-        bindings.remember_home(device, home.id)
-    allowed = target.id == (home.id if home is not None else None) or MemberStore(tenant_workspace(target.id)).get(device)
+    bindings.remember_home(principal, home_id)
+    member = MemberStore(tenant_workspace(target.id)).get(principal)
+    allowed = target.id == home_id or (member is not None and member.get("status") == "active")
     if not allowed:
-        raise HTTPException(status_code=403, detail="organization is not available to this device")
+        raise HTTPException(status_code=403, detail="organization is not available")
     try:
-        bindings.activate(device, target.id)
+        bindings.activate(principal, target.id)
     except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail="organization is not available") from exc
     return {"ok": True, "activeOrgId": target.id}
 
 
