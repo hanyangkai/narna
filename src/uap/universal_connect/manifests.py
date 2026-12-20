@@ -270,7 +270,7 @@ _add(_connector(
 ))
 _add(_connector(
     "meta", "Meta", "social",
-    "Facebook Page connection stays in the shop workspace. This row reports that shop status.",
+    "Facebook Page connection stays in Social business. This row reports that channel status.",
     auth_type="shop", provider="meta",
     read_scopes=[],
     actions=[],

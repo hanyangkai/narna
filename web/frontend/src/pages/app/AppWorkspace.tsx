@@ -37,6 +37,8 @@ import {
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { ConnectionsPane } from "./ConnectionsPane";
+import ShopApp from "../shop/ShopApp";
+import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import "./app.css";
 
 const KEY = "uap_api_key";
@@ -175,7 +177,8 @@ function AssistantBody({ text }: { text: string }) {
   );
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+  if (pathname.startsWith("/app/social-business")) return "social";
   if (pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/app/agents")) return "agents";
   if (pathname.startsWith("/app/companies/")) return "company";
@@ -209,6 +212,7 @@ export default function AppWorkspace() {
   const [models, setModels] = useState<AgentModelChoice[]>([]);
   const [modelId, setModelId] = useState(() => localStorage.getItem(MODEL_KEY) || "");
   const [liveAvailable, setLiveAvailable] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
@@ -261,18 +265,34 @@ export default function AppWorkspace() {
       if (rows[0] && !companyChoice) setCompanyChoice(rows[0].companyId);
     }).catch((err) => { setCompanies([]); setError(errorText(err)); });
     listCompanyTemplates().then(setTemplates).catch(() => setTemplates([]));
-    fetchAgentModelCatalog(apiKey)
-      .then((catalog) => {
-        setModels(catalog.models);
-        setLiveAvailable(catalog.liveAvailable);
-        const saved = localStorage.getItem(MODEL_KEY) || "";
-        const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
-        if (next) {
-          setModelId(next.id);
-          localStorage.setItem(MODEL_KEY, next.id);
-        }
-      })
-      .catch((err) => setError(errorText(err)));
+    setCatalogStatus("loading");
+    setLiveAvailable(false);
+    const loadCatalog = (attempt: number) => {
+      fetchAgentModelCatalog(apiKey)
+        .then((catalog) => {
+          setModels(catalog.models);
+          setLiveAvailable(catalog.liveAvailable);
+          setCatalogStatus("ready");
+          setError((current) => (current === "No live model is configured for this account." ? null : current));
+          const saved = localStorage.getItem(MODEL_KEY) || "";
+          const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
+          if (next) {
+            setModelId(next.id);
+            localStorage.setItem(MODEL_KEY, next.id);
+          }
+        })
+        .catch((err) => {
+          if (attempt < 1) {
+            loadCatalog(attempt + 1);
+            return;
+          }
+          setModels([]);
+          setLiveAvailable(false);
+          setCatalogStatus("error");
+          setError(errorText(err));
+        });
+    };
+    loadCatalog(0);
   }, [apiKey]);
 
   useEffect(() => {
@@ -426,6 +446,8 @@ export default function AppWorkspace() {
   };
 
   const runAsk = async (message: string, skill?: string) => {
+    if (catalogStatus === "loading") return;
+    if (catalogStatus === "error") return;
     if (!liveAvailable || !selectedModel) {
       setError("No live model is configured for this account.");
       return;
@@ -627,8 +649,8 @@ export default function AppWorkspace() {
           <NavLink to="/app/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
           <NavLink to="/app/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
           <NavLink to="/app/connections" onClick={() => setDrawer(false)} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <NavLink to="/app/social-business" onClick={() => setDrawer(false)} title="Social business" aria-label="Social business"><NavGlyph name="shop" /><span className="app-nav-label">Social business</span></NavLink>
           <NavLink to="/app/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
-          <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
         <div className="app-account">
           <span>{apiKey.slice(0, 8)}…</span>
@@ -642,9 +664,9 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
             <p className="app-kicker">NARNA</p>
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "social" ? "Social business" : page === "settings" ? "Settings" : page}</h1>
           </div>
-          <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
+          {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>}
         </header>
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
@@ -665,6 +687,7 @@ export default function AppWorkspace() {
             modelId={selectedModel?.id || ""}
             setModelId={(id) => { setModelId(id); localStorage.setItem(MODEL_KEY, id); }}
             liveAvailable={liveAvailable}
+            catalogStatus={catalogStatus}
             mode={mode}
             setMode={setMode}
             skills={skills}
@@ -718,6 +741,7 @@ export default function AppWorkspace() {
         {page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
         {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
+        {page === "social" && <div className="app-social"><ShopApp embedded /></div>}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             <div className="app-settings-card">
@@ -789,6 +813,7 @@ function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [accessKey, setAccessKey] = useState("");
+  const [member, setMember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -810,14 +835,33 @@ function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme
 
   return (
     <div className="narna-app app-login" data-theme={theme}>
-      <form className="app-login-card" onSubmit={(event) => void submit(event, "login")}>
+      <form className="app-login-card" onSubmit={(event) => {
+        if (!member) {
+          void submit(event, "login");
+          return;
+        }
+        event.preventDefault();
+        setBusy(true);
+        setError(null);
+        void fetch(`${API_BASE}/v1/shop/member-login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        }).then(async (res) => {
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Team sign-in failed");
+          if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
+          onReady(body.apiKey);
+        }).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
+      }}>
         <p className="app-kicker">NARNA</p>
         <h1>Sign in to the AI Workspace</h1>
         <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}
-        <button type="submit" disabled={busy}>Sign in</button>
-        <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>Create account</button>
+        <button type="submit" disabled={busy}>{member ? "Sign in as team member" : "Sign in"}</button>
+        {!member && <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>Create account</button>}
+        <button type="button" className="app-login-switch" disabled={busy} onClick={() => { setMember((value) => !value); setError(null); }}>{member ? "Owner sign in" : "Team member"}</button>
         <label>Or paste an access key
           <input value={accessKey} onChange={(event) => setAccessKey(event.target.value)} />
         </label>
@@ -848,6 +892,7 @@ function ChatPane(props: {
   modelId: string;
   setModelId: (id: string) => void;
   liveAvailable: boolean;
+  catalogStatus: "loading" | "ready" | "error";
   mode: Mode;
   setMode: (mode: Mode) => void;
   skills: Skill[];
@@ -874,7 +919,7 @@ function ChatPane(props: {
     ? (props.selectedCompany?.name || "Select a company")
     : props.mode === "agent"
       ? (props.selectedSkill?.name || "Select an agent")
-      : (props.liveAvailable ? "Model ready" : "No live model");
+      : (props.liveAvailable ? "Model ready" : props.catalogStatus === "loading" ? "Loading models" : "No live model");
   return (
     <div className="app-chat">
       <div className="app-log" ref={props.logRef}>
@@ -936,7 +981,7 @@ function ChatPane(props: {
             <option value="company">AI Company</option>
           </select>
           <select value={props.modelId} onChange={(event) => props.setModelId(event.target.value)} aria-label="Model" disabled={!props.liveAvailable}>
-            {!props.liveAvailable && <option value="">No live model configured</option>}
+            {!props.liveAvailable && <option value="">{props.catalogStatus === "loading" ? "Loading models" : "No live model configured"}</option>}
             {props.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
           </select>
           {props.mode === "agent" && (
@@ -975,7 +1020,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : "No live model is configured"}
+          placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : props.catalogStatus === "loading" ? "Loading models" : "No live model is configured"}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {

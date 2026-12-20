@@ -283,6 +283,16 @@ def test_catalog_and_orders_include_canonical_ids(client, make_shop, db):
     assert exported.json()["counts"]["canonical"] >= 1
 
 
+def test_shop_create_without_a_name_uses_the_account(client, owner):
+    created = client.post("/v1/shop/shops", headers=owner["headers"], json={"reuse_if_any": True})
+    assert created.status_code == 200, created.text
+    assert created.json()["created"] is True
+    assert created.json()["shop"]["name"]
+    again = client.post("/v1/shop/shops", headers=owner["headers"], json={})
+    assert again.status_code == 200, again.text
+    assert again.json()["shop"]["name"]
+
+
 def test_first_shop_create_can_reuse_the_existing_shop(client, owner):
     first = client.post("/v1/shop/shops", headers=owner["headers"], json={"name": "Shop Một", "reuse_if_any": True})
     assert first.status_code == 200, first.text

@@ -22,7 +22,7 @@ const STATUS_LABEL: Record<string, string> = {
   disconnected: "Not connected",
   needs_operator_credentials: "Waiting for operator credentials",
   not_available: "Not available yet",
-  managed_in_shop: "Managed in the shop workspace",
+  managed_in_shop: "Managed in Social business",
   error: "Connection error",
 };
 
@@ -220,7 +220,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                     {row.status === "connected" ? "Verify and replace" : "Verify and connect"}
                   </button>
                 ) : null}
-                {row.authType === "shop" ? <Link to="/shop?tab=channels">Open shop channels</Link> : null}
+                {row.authType === "shop" ? <Link to="/app/social-business?tab=channels">Open social channels</Link> : null}
                 {row.account && row.authType !== "shop" ? (
                   <>
                     <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "test")}>Test connection</button>
@@ -373,7 +373,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
           </ul>
         )}
         <p className="app-muted">
-          Shop channels such as Facebook stay in the <Link to="/shop?tab=channels">shop workspace</Link>.
+          Social channels such as Facebook stay in <Link to="/app/social-business?tab=channels">Social business</Link>. Connect a channel there to activate it.
         </p>
       </div>
     </div>

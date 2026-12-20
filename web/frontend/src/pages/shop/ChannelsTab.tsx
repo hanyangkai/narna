@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, API_BASE, CHANNELS, fmtTime, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
+import { api, API_BASE, CHANNELS, fmtTime, notifySocialChannels, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 const STATUS: Record<ChannelInfo["status"], { label: string; en: string; tone: "ok" | "warn" | "muted" }> = {
@@ -670,6 +670,10 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
     setFlash(oauth === "ok" ? { kind: "ok", text: en ? `Connected ${name}` : `Đã kết nối ${name}` } : { kind: "error", text: en ? `Could not connect ${name}: ${params.get("message") ?? "unknown error"}` : `Không kết nối được ${name}: ${params.get("message") ?? "lỗi không xác định"}` });
   }, [params, en]);
 
+  const reload = () => {
+    data.reload();
+    notifySocialChannels();
+  };
   const connected = data.data?.channels.filter((c) => c.status !== "not_connected").length ?? 0;
   return (
     <div className="shop-stack">
@@ -682,7 +686,7 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <div className="shop-grid shop-grid-2">
         {data.data?.channels.map((c) => (
-          <ChannelCard key={c.key} shop={shop} ch={c} goto={goto} reload={data.reload} lang={lang} />
+          <ChannelCard key={c.key} shop={shop} ch={c} goto={goto} reload={reload} lang={lang} />
         ))}
       </div>
       {!data.data && !data.error && <p className="shop-muted">{en ? "Loading…" : "Đang tải…"}</p>}
@@ -706,7 +710,7 @@ function Marketplaces({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
         {data.error && <Notice kind="error">{data.error}</Notice>}
       </Card>
       {(data.data?.marketplaces ?? []).map((m) => (
-        <MarketCard key={m.channel} shop={shop} m={m} reload={data.reload} lang={lang} />
+        <MarketCard key={m.channel} shop={shop} m={m} reload={() => { data.reload(); notifySocialChannels(); }} lang={lang} />
       ))}
     </div>
   );
@@ -757,6 +761,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
     if (tiktok === "connected") {
       setFlash({ kind: "ok", text: "Đã kết nối TikTok Shop. Đồng bộ đơn/sản phẩm hoặc mở Hộp thư để xem tin nhắn." });
       status.reload();
+      notifySocialChannels();
     } else {
       setFlash({ kind: "error", text: `Kết nối TikTok Shop thất bại (${params.get("reason") || "lỗi"}). Thử lại từ nút «Kết nối».` });
     }
@@ -775,6 +780,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
       const res = await fn();
       setMsg({ kind: "ok", text: `${label}: ${summarize(res)}` });
       status.reload();
+      notifySocialChannels();
     } catch (e) {
       setMsg({ kind: "error", text: errMsg(e) });
     } finally {
