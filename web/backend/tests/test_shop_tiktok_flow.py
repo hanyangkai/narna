@@ -130,7 +130,7 @@ def test_capabilities_are_public_and_honest():
 # =========================================================================== authorization
 def test_authorize_callback_connects_vn_shop_and_encrypts_tokens(client, owner, shop, db, mock):
     loc = connect(client, owner, shop)
-    assert loc == f"https://shop.test/shop?tiktok=connected&shop_id={shop}"
+    assert loc == f"https://shop.test/shop?tab=channels&tiktok=connected&shop_id={shop}"
     st = api(client, owner, "GET", shop, "/status").json()
     assert st["mode"] == "mock" and len(st["connections"]) == 1
     c = st["connections"][0]

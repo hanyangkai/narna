@@ -1,0 +1,16 @@
+{
+  "task": {
+    "assignee_agent_id": 1,
+    "assignee_id": null,
+    "assignee_name": "",
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "detail": "Khách hỏi giá áo",
+    "done_at": null,
+    "due_at": "2026-01-01T00:00:00+00:00",
+    "id": 1,
+    "project_id": null,
+    "source": "manual",
+    "status": "open",
+    "title": "Soạn câu trả lời giá"
+  }
+}

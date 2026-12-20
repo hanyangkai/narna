@@ -11,7 +11,9 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 | **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
 The packaged app opens NARNA in **its own window** (no terminal, no browser tab).
-Closing the window quits the app. Logs go to `~/.narna/desktop.log`.
+Closing the window hides to the **system tray** (Open / Quit from the tray icon);
+Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
+`app` extra and PyInstaller builds). Logs go to `~/.narna/desktop.log`.
 
 `narna desktop --business --window` opens the saved business workspace. If no URL is saved yet, the launcher asks for it, for example `https://narna.org/shop`. The desktop window then uses the same login, shops, and server jobs as the browser. The local agent remains at `/` for offline Ask. Closing the desktop window does not cancel a job already queued on the server. An available update can be downloaded to `~/.narna/updates`. The running app is not replaced by that download.
 

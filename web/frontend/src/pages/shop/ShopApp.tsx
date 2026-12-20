@@ -4,7 +4,8 @@ import "./shop.css";
 import AddonsTab from "./AddonsTab";
 import AdsTab from "./AdsTab";
 import AssistantTab from "./AssistantTab";
-import BillingTab from "./BillingTab";
+import AutomationsPage from "./AutomationsPage";
+import BusinessOpsPage from "./BusinessOpsPage";
 import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace from "./CommerceWorkspace";
 import WorkspaceHome from "./WorkspaceHome";
@@ -16,10 +17,45 @@ import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
+import {
+  AccountsPage,
+  ActivityCard,
+  AgentsPage,
+  AutomationRules,
+  CalendarPage,
+  FaqPage,
+  HealthPage,
+  MarketingPage,
+  PoliciesPage,
+  ProductsEditor,
+  RunsPage,
+  SalesPage,
+  SocialStatsPage,
+  TasksPage,
+  TeamPage,
+  WorkspaceSettingsPage,
+} from "./WorkspacePages";
+import {
+  ApprovalsPage,
+  CustomAgentsPanel,
+  DocumentsPage,
+  FinancePage,
+  FulfillmentPage,
+  InventoryPage,
+  MemoryPage,
+  NotificationBell,
+  ProjectsPage,
+  SecurityPage,
+  StoresPage,
+} from "./RemainingPages";
+import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
+import { CommandPage } from "./CommandPage";
+import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
-import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
+import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopBridge";
 import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
+import { contentSection, resolvePage, type PageId } from "./nav";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TAB_EN: Record<string, string> = {
@@ -32,6 +68,13 @@ const TAB_EN: Record<string, string> = {
   "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
   "sc-integrations": "Integrations", members: "Team", audit: "Audit log", jobs: "Server jobs",
   approvals: "Approvals", data: "Data controls",
+  agents: "Agents", templates: "Templates", tasks: "Tasks", command: "Dispatch", automations: "Automations", runs: "Runs",
+  agent: "Agent", ops: "To do", projects: "Projects", documents: "Documents", team: "Team",
+  accounts: "Accounts", social: "Posts", calendar: "Calendar", inbox: "Inbox", comments: "Comments", social_stats: "Social results",
+  stores: "Stores", products: "Products", inventory: "Inventory", fulfillment: "Fulfillment",
+  sales: "Sales", marketing: "Marketing", finance: "Finance", memory: "Decisions",
+  faq: "FAQ", policies: "Policies", health: "Connection health",
+  workspace: "Workspace", security: "Security",
 };
 
 const PAGE_VI: Record<string, string> = {
@@ -44,21 +87,28 @@ const PAGE_VI: Record<string, string> = {
   "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
   "sc-integrations": "Tích hợp", members: "Thành viên", audit: "Nhật ký", jobs: "Việc máy chủ",
   approvals: "Duyệt", data: "Dữ liệu",
+  agents: "Agent của tôi", templates: "Mẫu agent", tasks: "Công việc", command: "Điều phối", automations: "Luồng việc", runs: "Nhật ký",
+  agent: "Chi tiết agent", ops: "Việc cần làm", projects: "Dự án", documents: "Tài liệu", team: "Đội ngũ",
+  accounts: "Tài khoản", social: "Nội dung", calendar: "Lịch đăng", inbox: "Hộp thư", comments: "Bình luận", social_stats: "Hiệu quả",
+  stores: "Cửa hàng", products: "Sản phẩm", inventory: "Tồn kho", fulfillment: "Giao hàng",
+  sales: "Bán hàng", marketing: "Marketing", finance: "Tài chính", memory: "Quyết định",
+  faq: "FAQ", policies: "Chính sách", health: "Sức khỏe kết nối",
+  workspace: "Workspace", security: "Bảo mật",
 };
 
 type Section = { id: string; vi: string; en: string; icon: string; home: string; pages: string[] };
 
 const SECTIONS: Section[] = [
   { id: "overview", vi: "Tổng quan", en: "Overview", icon: "🏠", home: "home", pages: ["home"] },
-  { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "customers", "shipping"] },
-  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "channels", "content", "sc-listening", "sc-campaigns", "ads"] },
-  { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "sc-products", "orders", "sc-orders", "sc-inventory", "sc-customers"] },
-  { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "sc-command"] },
+  { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "ops", "customers", "shipping", "projects", "documents", "team"] },
+  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
+  { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "stores", "sc-products", "products", "orders", "sc-orders", "inventory", "sc-inventory", "sc-customers", "fulfillment"] },
+  { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "agents", "templates", "sc-command", "tasks", "command", "automations", "runs"] },
   { id: "automations", vi: "Tự động hóa", en: "Automations", icon: "✨", home: "skills", pages: ["skills", "addons"] },
-  { id: "analytics", vi: "Phân tích", en: "Analytics", icon: "💹", home: "sc-analytics", pages: ["sc-analytics"] },
-  { id: "knowledge", vi: "Tri thức & bộ nhớ", en: "Knowledge & Memory", icon: "📚", home: "knowledge", pages: ["knowledge"] },
-  { id: "integrations", vi: "Tích hợp", en: "Integrations", icon: "🔌", home: "sc-integrations", pages: ["sc-integrations"] },
-  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing", "members", "approvals", "audit", "jobs", "data"] },
+  { id: "analytics", vi: "Phân tích", en: "Analytics", icon: "💹", home: "sc-analytics", pages: ["sc-analytics", "sales", "marketing", "finance", "memory"] },
+  { id: "knowledge", vi: "Tri thức & bộ nhớ", en: "Knowledge & Memory", icon: "📚", home: "knowledge", pages: ["knowledge", "faq", "policies"] },
+  { id: "integrations", vi: "Tích hợp", en: "Integrations", icon: "🔌", home: "sc-integrations", pages: ["sc-integrations", "health"] },
+  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing", "workspace", "members", "approvals", "audit", "jobs", "data", "security"] },
 ];
 
 const MOBILE_PRIMARY = ["overview", "social", "commerce", "workforce"];
@@ -67,7 +117,7 @@ function sectionFor(tab: string): Section {
   return SECTIONS.find((section) => section.pages.includes(tab)) ?? SECTIONS[0];
 }
 
-type LoginMode = "signup" | "login" | "magic" | "key";
+type LoginMode = "signup" | "login" | "magic" | "key" | "member";
 
 function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: string) => void; error?: string | null; lang: "vi" | "en"; onLang: (lang: "vi" | "en") => void }) {
   const en = lang === "en";
@@ -130,6 +180,27 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
     }
   };
 
+  const onMemberLogin = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`${API_BASE}/v1/shop/member-login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Không đăng nhập được");
+      localStorage.setItem(KEY_STORAGE, body.apiKey);
+      if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
+      onKey(body.apiKey);
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onMagicLink = async () => {
     setBusy(true);
     setErr(null);
@@ -147,7 +218,27 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
   const passwordOk = password.length >= 8 && password.length <= 64;
 
   return (
-    <div className="shop-center shop-auth">
+    <div className="shop-auth-page">
+      <aside className="shop-auth-aside">
+        <div className="shop-auth-brand">
+          <span className="shop-logo" aria-hidden>N</span>
+          <div>
+            <strong>Nana Shop</strong>
+            <small>Đội ngũ AI trước, vận hành khi cần</small>
+          </div>
+        </div>
+        <div>
+          <h2>Đội ngũ AI sẵn sàng làm việc.</h2>
+          <p>Đăng nhập để gặp agent, giao việc và duyệt hành động. Không gian kinh doanh vẫn mở khi bạn cần.</p>
+          <ul className="shop-auth-points">
+            <li>Xem agent đang làm việc và việc đang mở</li>
+            <li>Tạo agent từ kỹ năng Nana đã có, rồi giao việc</li>
+            <li>Đơn hàng, hộp thư và nội dung vẫn nằm trong workspace</li>
+          </ul>
+        </div>
+        <p>Dành cho chủ shop bán online tại Việt Nam.</p>
+      </aside>
+      <div className="shop-auth">
       <div className="shop-auth-brand">
         <span className="shop-logo" aria-hidden>N</span>
         <div>
@@ -223,6 +314,8 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>{en ? "Email me a sign-in link" : "Gửi link đăng nhập qua email"}</button>
               {" · "}
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Sign in with an access key" : "Đăng nhập bằng mã truy cập"}</button>
+              {" · "}
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("member")}>{en ? "Team member" : "Thành viên"}</button>
             </p>
           </form>
         )}
@@ -278,6 +371,7 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
       <p className="shop-muted shop-auth-help">
         {en ? "Need help? Write to " : "Cần hỗ trợ? Viết cho "}<a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">{en ? "What can NARNA do?" : "Nana làm được gì?"}</Link>
       </p>
+      </div>
     </div>
   );
 }
@@ -317,6 +411,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
   }, []);
 
   return (
+    <div className="shop-onboard">
     <div className="shop-center">
       <Card title="Thiết lập shop của bạn">
         <p>{showPresets ? "Chọn mẫu để bắt đầu nhanh. Bạn có thể sửa mọi thông tin trong «Kiến thức Shop»." : "Đặt tên shop. Sau đó bạn kết nối Facebook Page và dạy Nana sản phẩm, giá, chính sách trong «Kiến thức Shop»."}</p>
@@ -354,6 +449,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
           )}
         </div>
       </Card>
+    </div>
     </div>
   );
 }
@@ -468,13 +564,13 @@ export default function ShopApp() {
   const ov = overview.data;
   const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
   return (
-    <div className="shop-app">
+    <div className="shop-app shop-shell">
       <header className="shop-topbar">
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>NARNA</strong>
-            <small>{lang === "en" ? "Business workspace" : "Không gian kinh doanh"}</small>
+            <strong>Nana</strong>
+            <small>Không gian agent</small>
           </div>
         </div>
         <div className="shop-search">
@@ -515,9 +611,12 @@ export default function ShopApp() {
               </option>
             ))}
           </select>
-          <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
-            + Shop
-          </button>
+          {session.data?.role === "owner" ? (
+            <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
+              + Shop
+            </button>
+          ) : null}
+          {current && <NotificationBell shop={current} goto={goto} />}
           <button
             type="button"
             className="btn btn-ghost"
@@ -604,6 +703,26 @@ export default function ShopApp() {
               {tab === "jobs" && <JobsPane shop={current} lang={lang} canWrite={canWrite} />}
               {tab === "data" && <DataPane shop={current} lang={lang} />}
               {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} lang={lang} />}
+              {!["home", "skills", "overview", "business", "customers", "channels", "content", "orders", "shipping", "ads", "knowledge", "addons", "billing", "members", "approvals", "audit", "jobs", "data"].includes(tab) && !tab.startsWith("sc-") && (
+                <ShopPage
+                  page={resolvePage(tab)}
+                  section={contentSection(resolvePage(tab))}
+                  shop={current}
+                  overview={ov}
+                  goto={goto}
+                  reloadOverview={reloadOverview}
+                  role={session.data?.role}
+                  agentRef={params.get("agent") || ""}
+                  openAgent={(ref) => {
+                    const next = new URLSearchParams();
+                    next.set("tab", "agent");
+                    next.set("agent", ref);
+                    if (assistantOpen) next.set("assistant", "1");
+                    setParams(next);
+                  }}
+                  lang={lang}
+                />
+              )}
             </>
           )}
           {!ov && !overview.error && <p className="shop-muted">{lang === "en" ? "Loading…" : "Đang tải…"}</p>}
@@ -642,4 +761,73 @@ export default function ShopApp() {
       )}
     </div>
   );
+}
+
+function ShopPage({
+  page,
+  section,
+  shop,
+  overview,
+  goto,
+  reloadOverview,
+  role,
+  agentRef,
+  openAgent,
+  lang,
+}: {
+  page: PageId;
+  section: ReturnType<typeof contentSection>;
+  shop: ShopSummary;
+  overview: Overview;
+  goto: (tab: string) => void;
+  reloadOverview: () => void;
+  role?: string;
+  agentRef: string;
+  openAgent: (ref: string) => void;
+  lang: "vi" | "en";
+}) {
+  if (page === "assistant") return <AssistantTab shop={shop} />;
+  if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
+  if (page === "skills") return <SkillsTab shop={shop} />;
+  if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
+  if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
+  if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
+  if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
+  if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
+  if (page === "tasks") return <TasksPage shop={shop} role={role} goto={goto} />;
+  if (page === "command") return <CommandPage shop={shop} role={role} goto={goto} />;
+  if (page === "projects") return <ProjectsPage shop={shop} />;
+  if (page === "documents") return <DocumentsPage shop={shop} />;
+  if (page === "team" || page === "members") return <TeamPage shop={shop} />;
+  if (page === "accounts") return <AccountsPage shop={shop} goto={goto} />;
+  if (page === "calendar") return <CalendarPage shop={shop} goto={goto} />;
+  if (page === "social_stats") return <SocialStatsPage shop={shop} />;
+  if (page === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} />;
+  if (page === "sales") return <SalesPage shop={shop} />;
+  if (page === "marketing") return <MarketingPage shop={shop} />;
+  if (page === "finance") return <FinancePage shop={shop} />;
+  if (page === "customers") return <CustomersTab shop={shop} />;
+  if (page === "channels") return <ChannelsTab shop={shop} goto={goto} />;
+  if (page === "health") return <HealthPage shop={shop} goto={goto} />;
+  if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} />;
+  if (page === "stores") return <StoresPage currentId={shop.id} onSelect={(id) => { localStorage.setItem(SHOP_STORAGE, String(id)); window.location.assign("/shop"); }} goto={goto} />;
+  if (page === "orders") return <OrdersTab shop={shop} />;
+  if (page === "products") return <ProductsEditor shop={shop} />;
+  if (page === "inventory") return <InventoryPage shop={shop} />;
+  if (page === "shipping") return <ShippingTab shop={shop} />;
+  if (page === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
+  if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} />;
+  if (page === "agents") return <><AgentsRoster shop={shop} openAgent={openAgent} goto={goto} />{role !== "staff" && <AgentsPage shop={shop} goto={goto} />}<CustomAgentsPanel shop={shop} role={role} /></>;
+  if (page === "runs") return <><ActivityCard shop={shop} goto={goto} /><RunsPage shop={shop} /></>;
+  if (page === "automations") return <><AutomationsPage shop={shop} goto={goto} /><AutomationRules shop={shop} /></>;
+  if (page === "knowledge") return <KnowledgeTab shop={shop} />;
+  if (page === "faq") return <FaqPage shop={shop} />;
+  if (page === "policies") return <PoliciesPage shop={shop} />;
+  if (page === "memory") return <MemoryPage shop={shop} />;
+  if (page === "addons") return <AddonsTab shop={shop} />;
+  if (page === "workspace") return <WorkspaceSettingsPage shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "approvals") return <ApprovalsPage shop={shop} />;
+  if (page === "security") return <SecurityPage shop={shop} />;
+  return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
 }

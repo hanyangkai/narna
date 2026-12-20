@@ -204,6 +204,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
 
     smoke = os.environ.get("NARNA_WINDOW_SMOKE") == "1"
     frozen = bool(getattr(sys, "frozen", False))
+    tray = None
+    quitting = {"value": False}
     try:
         import webview  # pywebview
         from .desktop_bridge import DesktopBridge
@@ -220,42 +222,52 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
         bridge.window = window
         quitting = {"value": False}
         tray = None
-        if not smoke and os.environ.get("NARNA_NO_TRAY") != "1":
-            from .desktop_tray import start_tray, tray_status
 
-            def _show() -> None:
-                try:
-                    window.show()
-                except Exception:
-                    pass
+        def _show() -> None:
+            try:
+                window.show()
+            except Exception:
+                pass
 
-            def _quit() -> None:
-                quitting["value"] = True
-                try:
-                    window.destroy()
-                except Exception:
-                    pass
-
-            tray = start_tray(on_show=_show, on_quit=_quit)
-            if tray is None:
-                print(f"NARNA tray unavailable: {tray_status().get('reason')}", file=sys.stderr)
+        def _quit_app() -> None:
+            quitting["value"] = True
+            try:
+                window.destroy()
+            except Exception:
+                pass
 
         def _on_closing() -> bool:
-            if tray is not None and tray.active and not quitting["value"]:
-                try:
-                    window.hide()
-                except Exception:
-                    return True
-                return False
-            return True
+            # Return False to cancel the close (hide to tray instead).
+            if smoke or quitting["value"] or tray is None or not tray.active:
+                return True
+            try:
+                window.hide()
+                notify = getattr(tray, "notify", None)
+                if callable(notify):
+                    notify("NARNA", "Still running in the system tray. Open or Quit from the tray icon.")
+            except Exception:
+                return True
+            return False
 
         try:
             window.events.closing += _on_closing
         except Exception:
             pass
 
+        if not smoke and os.environ.get("NARNA_NO_TRAY") != "1":
+            try:
+                from .desktop_tray import DesktopTray, tray_status
+
+                tray = DesktopTray(on_open=_show, on_quit=_quit_app)
+                if not tray.start():
+                    print(f"NARNA tray unavailable: {tray_status().get('reason')}", file=sys.stderr)
+                    tray = None
+            except Exception as e:  # pragma: no cover - optional dep / platform
+                print(f"System tray unavailable: {e}", file=sys.stderr)
+                tray = None
+
         def _on_start() -> None:
-            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
+            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url} tray={bool(tray)}", file=sys.stderr)
             if smoke:
                 # CI check: the native window really opened and loaded the UI.
                 window.events.loaded.wait(30)
@@ -271,6 +283,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
         import traceback
 
         print("Native window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        if tray is not None:
+            tray.stop()
         if not frozen and not smoke:
             # Source checkout with --window: keep serving in the browser.
             webbrowser.open(url)
@@ -298,6 +312,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
             else:
                 _show_error("NARNA", f"NARNA could not open its window.\n\nDetails: {log_hint}\n{exc}")
         return 1
+    if tray is not None:
+        tray.stop()
     server.should_exit = True
     thread.join(5)
     return 0

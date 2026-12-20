@@ -21,6 +21,7 @@ export default function OverviewTab({ overview, goto, lang = "vi" }: { overview:
   const n = (value: number) => value.toLocaleString(en ? "en-US" : "vi-VN");
 
   return (
+    <>
     <div className="shop-grid">
       <Card title={en ? "AI messages this month" : "Tin nhắn AI tháng này"} className="shop-span-2">
         <div className="shop-quota-nums">
@@ -54,6 +55,8 @@ export default function OverviewTab({ overview, goto, lang = "vi" }: { overview:
           {en ? "Open inbox →" : "Mở hộp thư →"}
         </button>
       </Card>
+    </div>
+    <div className="shop-grid">
 
       <Card title={en ? "Facebook connection" : "Kết nối Facebook"} className="shop-span-2">
         <ul className="shop-list">
@@ -117,5 +120,6 @@ export default function OverviewTab({ overview, goto, lang = "vi" }: { overview:
         </div>
       </Card>
     </div>
+    </>
   );
 }

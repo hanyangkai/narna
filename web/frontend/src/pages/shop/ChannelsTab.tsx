@@ -712,10 +712,208 @@ function Marketplaces({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
+type TikTokConnection = {
+  id: number;
+  tiktok_shop_id: string;
+  shop_name: string;
+  region: string;
+  status: string;
+  customer_service_enabled: boolean;
+  last_order_sync_at_iso: string | null;
+  last_product_sync_at_iso: string | null;
+  authorization_expires_at_iso: string | null;
+  last_error: string;
+  webhook?: {
+    address: string;
+    recent_count: number;
+    last_event_type: string | null;
+    last_event_status: string | null;
+    last_event_at: string | null;
+    last_error: string | null;
+  };
+};
+
+type TikTokStatus = {
+  mode: string;
+  configured: boolean;
+  missing_config: string[];
+  connections: TikTokConnection[];
+};
+
+function TikTokShopCard({ shop }: { shop: ShopSummary }) {
+  const caps = useAsync(
+    () => api<{ configured: boolean; mode: string; missing_config?: string[] }>("/tiktok-shop/capabilities"),
+    [shop.id],
+  );
+  const status = useAsync(() => api<TikTokStatus>(`/tiktok-shop/shops/${shop.id}/status`), [shop.id]);
+  const [params] = useSearchParams();
+  const [flash, setFlash] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    const tiktok = params.get("tiktok");
+    if (!tiktok) return;
+    if (tiktok === "connected") {
+      setFlash({ kind: "ok", text: "Đã kết nối TikTok Shop. Đồng bộ đơn/sản phẩm hoặc mở Hộp thư để xem tin nhắn." });
+      status.reload();
+    } else {
+      setFlash({ kind: "error", text: `Kết nối TikTok Shop thất bại (${params.get("reason") || "lỗi"}). Thử lại từ nút «Kết nối».` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  const configured = caps.data?.configured ?? status.data?.configured ?? false;
+  const missing = caps.data?.missing_config ?? status.data?.missing_config ?? [];
+  const connections = status.data?.connections ?? [];
+  const active = connections.find((c) => c.status === "connected") ?? connections[0];
+
+  const act = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fn();
+      setMsg({ kind: "ok", text: `${label}: ${summarize(res)}` });
+      status.reload();
+    } catch (e) {
+      setMsg({ kind: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connect = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ authorize_url: string; mode: string }>(`/tiktok-shop/shops/${shop.id}/authorize`, { method: "POST" });
+      const url = r.authorize_url.startsWith("http") ? r.authorize_url : `${API_BASE}${r.authorize_url}`;
+      // One-click OAuth: browser follows TikTok (live) or our mock callback — no manual code copy.
+      window.location.href = url;
+    } catch (e) {
+      setMsg({ kind: "error", text: errMsg(e) });
+      setBusy(false);
+    }
+  };
+
+  const syncNow = () =>
+    act("Đồng bộ ngay", async () => {
+      const orders = await api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" });
+      const products = await api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" });
+      return { orders, products };
+    });
+
+  return (
+    <div className="shop-stack">
+      <Card
+        title={
+          <span>
+            <span aria-hidden>🎵</span> TikTok Shop{" "}
+            {active?.status === "connected" ? (
+              <Badge tone="ok">Đã kết nối</Badge>
+            ) : configured ? (
+              <Badge tone="muted">Chưa kết nối</Badge>
+            ) : (
+              <Badge tone="warn">Chưa cấu hình máy chủ</Badge>
+            )}
+          </span>
+        }
+      >
+        <p>
+          Kết nối gian hàng TikTok Shop (VN) bằng OAuth một lần bấm — không cần chép mã. Đồng bộ đơn hàng, sản phẩm và tin nhắn khách vào Nana.
+          Chế độ: <Badge tone={status.data?.mode === "live" ? "warn" : "info"}>{status.data?.mode ?? caps.data?.mode ?? "…"}</Badge>
+        </p>
+        {!configured && missing.length > 0 && (
+          <Notice kind="info">Máy chủ thiếu cấu hình: {missing.join(", ")}</Notice>
+        )}
+        {flash && (
+          <Notice kind={flash.kind} onClose={() => setFlash(null)}>
+            {flash.text}
+          </Notice>
+        )}
+        {msg && (
+          <Notice kind={msg.kind} onClose={() => setMsg(null)}>
+            {msg.text}
+          </Notice>
+        )}
+        {status.error && <Notice kind="error">{status.error}</Notice>}
+        <div className="shop-post-actions">
+          <button type="button" className="btn btn-primary" disabled={busy || !configured} onClick={connect}>
+            {active ? "Kết nối lại / uỷ quyền lại" : "Kết nối TikTok Shop"}
+          </button>
+        </div>
+        {active && (
+          <div className="shop-card" style={{ marginTop: 12 }}>
+            <b>{active.shop_name || active.tiktok_shop_id}</b>{" "}
+            <Badge tone={active.status === "connected" ? "ok" : "bad"}>{active.status}</Badge>{" "}
+            {active.customer_service_enabled ? <Badge tone="ok">CS chat</Badge> : <Badge tone="muted">CS chờ duyệt</Badge>}
+            <p>
+              Shop ID: {active.tiktok_shop_id}
+              {active.region ? ` · ${active.region}` : ""} · Đồng bộ đơn: {fmt(active.last_order_sync_at_iso)} · Đồng bộ sản phẩm:{" "}
+              {fmt(active.last_product_sync_at_iso)}
+              {active.authorization_expires_at_iso ? ` · Uỷ quyền đến: ${fmt(active.authorization_expires_at_iso)}` : ""}
+            </p>
+            {active.webhook && (
+              <p className="shop-muted">
+                Webhook: {active.webhook.address}
+                {active.webhook.last_event_at
+                  ? ` · Sự kiện gần nhất: ${active.webhook.last_event_type || "—"} (${active.webhook.last_event_status || "—"}) lúc ${fmt(active.webhook.last_event_at)}`
+                  : " · Chưa nhận sự kiện"}
+              </p>
+            )}
+            {active.last_error && <Notice kind="error">{active.last_error}</Notice>}
+            <div className="shop-post-actions">
+              <button type="button" className="btn btn-primary" disabled={busy || active.status !== "connected"} onClick={syncNow}>
+                Đồng bộ ngay
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Đơn hàng", () => api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" }))}
+              >
+                Đồng bộ đơn hàng
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Sản phẩm", () => api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" }))}
+              >
+                Đồng bộ sản phẩm
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Webhook", () => api(`/tiktok-shop/shops/${shop.id}/webhooks/subscribe`, { method: "POST" }))}
+              >
+                Đăng ký webhook
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm("Ngắt kết nối sẽ xoá token TikTok đã lưu. Tiếp tục?") &&
+                  act("Ngắt kết nối", () => api(`/tiktok-shop/shops/${shop.id}/connection`, { method: "DELETE" }))
+                }
+              >
+                Ngắt kết nối
+              </button>
+            </div>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
 export default function ChannelsTab({ shop, goto, lang = "vi" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
   return (
     <>
       <SocialChannels shop={shop} goto={goto} lang={lang} />
+      <TikTokShopCard shop={shop} />
       <Marketplaces shop={shop} lang={lang} />
     </>
   );

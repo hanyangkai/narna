@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
@@ -156,6 +156,8 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const [sel, setSel] = useState<number | null>(null);
   const [reply, setReply] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
   const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
   const thread = useAsync(
@@ -164,14 +166,39 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
   const conv = thread.data?.conversation;
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, success?: string) => {
     setError(null);
+    setOk(null);
     try {
       await fn();
       thread.reload();
       convs.reload();
+      if (success) setOk(success);
     } catch (e) {
       setError(errMsg(e));
+    }
+  };
+
+  const draftReply = async () => {
+    if (!conv) return;
+    setDraftBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const out = await api<{ draft: string; needs_human: boolean; reason: string }>(
+        `/shops/${shop.id}/conversations/${conv.id}/draft`,
+        { method: "POST" },
+      );
+      if (out.draft) {
+        setReply(out.draft);
+        setOk("Đã soạn nháp AI — bạn có thể sửa rồi gửi");
+      } else {
+        setOk(out.reason ? `Cần người xử lý: ${out.reason}` : "AI đề xuất chuyển người xử lý");
+      }
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setDraftBusy(false);
     }
   };
 
@@ -180,7 +207,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       title={en ? "Shared inbox" : "Hộp thư thống nhất"}
       actions={
         <>
-          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label={en ? "Filter conversations by channel" : "Lọc hội thoại theo kênh"} allLabel={en ? "All channels" : "Tất cả kênh"} only={["facebook", "instagram", "zalo"]} />
+          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label={en ? "Filter conversations by channel" : "Lọc hội thoại theo kênh"} allLabel={en ? "All channels" : "Tất cả kênh"} only={["facebook", "instagram", "zalo", "tiktok_shop"]} />
           <select aria-label={en ? "Filter conversations" : "Lọc hội thoại"} value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">{en ? "All" : "Tất cả"}</option>
             <option value="needs_human">{en ? "Needs a person" : "Cần người xử lý"}</option>
@@ -190,6 +217,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       }
     >
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      {ok && <Notice kind="ok" onClose={() => setOk(null)}>{ok}</Notice>}
       <div className="shop-inbox">
         <ul className="shop-convs">
           {convs.data?.conversations.map((c) => (
@@ -204,10 +232,10 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
               </button>
             </li>
           ))}
-          {convs.data?.conversations.length === 0 && <li className="shop-muted">{en ? "No conversations yet. Threads has no private messages; Threads comments are on the Comments tab." : "Chưa có hội thoại. Threads không có tin nhắn riêng — bình luận Threads nằm ở tab «Bình luận»."}</li>}
+          {convs.data?.conversations.length === 0 && <li className="shop-muted">{en ? "No conversations yet. Threads has no private messages; Threads comments are on the Comments tab. In trial mode, load sample data from the business overview." : "Chưa có hội thoại. Threads không có tin nhắn riêng — bình luận Threads nằm ở tab «Bình luận». Ở chế độ thử nghiệm, mở «Tổng quan kinh doanh» để tải dữ liệu mẫu."}</li>}
         </ul>
         <div className="shop-thread">
-          {!conv && <p className="shop-muted">{en ? "Select a conversation to read it." : "Chọn một hội thoại để xem."}</p>}
+          {!conv && <p className="shop-muted">{en ? "Select a conversation to read it and reply." : "Chọn một hội thoại để xem tin nhắn và trả lời khách."}</p>}
           {conv && thread.data && (
             <>
               <div className="shop-thread-head">
@@ -231,15 +259,21 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   </div>
                 ))}
               </div>
+              <div className="shop-post-actions" style={{ marginBottom: 8 }}>
+                <button type="button" className="btn btn-secondary" disabled={draftBusy} onClick={draftReply}>
+                  {draftBusy ? "Đang soạn…" : "Soạn nháp AI"}
+                </button>
+              </div>
               <form
                 className="shop-chat-input"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!reply.trim()) return;
+                  const text = reply.trim();
                   act(async () => {
-                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text: reply } });
+                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text } });
                     setReply("");
-                  });
+                  }, "Đã gửi trả lời");
                 }}
               >
                 <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={en ? "Reply to the customer (the bot pauses)…" : "Trả lời khách (bot sẽ tạm dừng)…"} aria-label={en ? "Reply to customer" : "Trả lời khách"} />
@@ -302,12 +336,16 @@ function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-export default function ContentTab({ shop, overview, reloadOverview, lang = "vi" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang }) {
+export default function ContentTab({ shop, overview, reloadOverview, lang = "vi", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
   const en = lang === "en";
-  const [sub, setSub] = useState<"posts" | "inbox" | "comments">("inbox");
+  const [sub, setSub] = useState<"posts" | "inbox" | "comments">(section === "all" ? "inbox" : section);
+  useEffect(() => {
+    if (section !== "all") setSub(section);
+  }, [section]);
   return (
     <div className="shop-stack">
       <PageConnect shop={shop} overview={overview} onDone={reloadOverview} lang={lang} />
+      {section === "all" && (
       <div className="shop-subtabs" role="tablist">
         {(
           [
@@ -321,6 +359,7 @@ export default function ContentTab({ shop, overview, reloadOverview, lang = "vi"
           </button>
         ))}
       </div>
+      )}
       {sub === "posts" && <Posts shop={shop} lang={lang} />}
       {sub === "inbox" && <Inbox shop={shop} lang={lang} />}
       {sub === "comments" && <Comments shop={shop} lang={lang} />}
