@@ -49,7 +49,7 @@ const COPY = {
 
 export default function WorkspaceHome({ shop, lang, goto }: { shop: ShopSummary; lang: Lang; goto: (t: string) => void }) {
   const t = COPY[lang];
-  const overview = useAsync(() => api<any>(`/shops/${shop.id}/commerce/overview`), [shop.id]);
+  const overview = useAsync(() => api<any>(`/shops/${shop.id}/commerce/overview?lang=${lang}`), [shop.id, lang]);
   const tasks = useAsync(() => api<{ tasks: any[] }>(`/shops/${shop.id}/commerce/workforce`), [shop.id]);
   const locale = useAsync(() => api<{ language: string; currency: string; timezone: string }>(`/shops/${shop.id}/commerce/locale`), [shop.id]);
   const [text, setText] = useState("");

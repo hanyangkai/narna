@@ -111,10 +111,20 @@ export type Preset = { key: string; title: string; subtitle: string; page_id: st
 export const vnd = (n: number | null | undefined): string =>
   n === null || n === undefined ? "—" : `${Math.round(n).toLocaleString("vi-VN")}đ`;
 
-export const fmtTime = (iso: string | null | undefined): string => {
+export const formatMoney = (n: number | null | undefined, currency = "VND", lang: "vi" | "en" = "vi"): string => {
+  if (n === null || n === undefined) return "—";
+  if ((currency || "VND") === "VND") return vnd(n);
+  try {
+    return new Intl.NumberFormat(lang === "en" ? "en-US" : "vi-VN", { style: "currency", currency }).format(n);
+  } catch {
+    return `${n} ${currency}`;
+  }
+};
+
+export const fmtTime = (iso: string | null | undefined, lang: "vi" | "en" = "vi"): string => {
   if (!iso) return "—";
   const d = new Date(iso);
-  return d.toLocaleString("vi-VN", { hour12: false, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString(lang === "en" ? "en-US" : "vi-VN", { hour12: false, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 };
 
 export type PlatformKey = "facebook" | "instagram" | "zalo" | "threads";

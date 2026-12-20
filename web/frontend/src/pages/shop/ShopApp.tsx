@@ -565,7 +565,7 @@ export default function ShopApp() {
             </button>
           ))}
           <div className="shop-nav-foot">
-            <Link to="/privacy">Quyền riêng tư</Link> · <Link to="/terms">Điều khoản</Link> · <Link to="/data-deletion">Xóa dữ liệu</Link>
+            <Link to="/privacy">{lang === "en" ? "Privacy" : "Quyền riêng tư"}</Link> · <Link to="/terms">{lang === "en" ? "Terms" : "Điều khoản"}</Link> · <Link to="/data-deletion">{lang === "en" ? "Delete data" : "Xóa dữ liệu"}</Link>
           </div>
         </nav>
 
@@ -586,18 +586,18 @@ export default function ShopApp() {
           {current && ov && (
             <>
               {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
-              {tab === "skills" && <SkillsTab shop={current} />}
+              {tab === "skills" && <SkillsTab shop={current} lang={lang} />}
               {tab === "overview" && <OverviewTab overview={ov} goto={goto} lang={lang} />}
-              {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} />}
-              {tab === "customers" && <CustomersTab shop={current} />}
-              {tab === "channels" && <ChannelsTab shop={current} goto={goto} />}
-              {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
+              {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} lang={lang} />}
+              {tab === "customers" && <CustomersTab shop={current} lang={lang} />}
+              {tab === "channels" && <ChannelsTab shop={current} goto={goto} lang={lang} />}
+              {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} lang={lang} />}
               {tab === "orders" && <OrdersTab shop={current} lang={lang} />}
-              {tab === "shipping" && <ShippingTab shop={current} />}
-              {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} />}
-              {tab === "knowledge" && <KnowledgeTab shop={current} />}
-              {tab === "addons" && <AddonsTab shop={current} />}
-              {tab === "billing" && <BillingTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
+              {tab === "shipping" && <ShippingTab shop={current} lang={lang} />}
+              {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} lang={lang} />}
+              {tab === "knowledge" && <KnowledgeTab shop={current} lang={lang} />}
+              {tab === "addons" && <AddonsTab shop={current} lang={lang} />}
+              {tab === "billing" && <BillingTab shop={current} overview={ov} reloadOverview={reloadOverview} lang={lang} />}
               {tab === "members" && <MembersPane lang={lang} canAdmin={canAdmin} />}
               {tab === "approvals" && <ApprovalsPane shop={current} lang={lang} canAdmin={canAdmin} />}
               {tab === "audit" && <AuditPane shop={current} lang={lang} />}

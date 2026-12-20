@@ -56,6 +56,7 @@ class ContentIn(BaseModel):
     brief: str = ""
     platforms: list[str] = Field(default_factory=lambda: ["facebook", "instagram"])
     product_name: str = ""
+    lang: str | None = None
 
 
 class ScheduleIn(BaseModel):
@@ -280,9 +281,9 @@ def retry_workforce(shop_id: int, task_id: int, org: Organization = Depends(get_
 
 
 @router.get("/shops/{shop_id}/commerce/overview")
-def commerce_overview(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def commerce_overview(shop_id: int, lang: str | None = None, org: Organization = Depends(get_org_from_api_key),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
-    return overview.build(db, _shop(db, org, shop_id))
+    return overview.build(db, _shop(db, org, shop_id), lang)
 
 
 @router.get("/shops/{shop_id}/commerce/connectors")
@@ -332,7 +333,7 @@ def put_brand(shop_id: int, body: BrandIn, org: Organization = Depends(get_org_f
 @router.post("/shops/{shop_id}/commerce/content")
 def create_content(shop_id: int, body: ContentIn, org: Organization = Depends(get_org_from_api_key),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
-    return content.generate_campaign(db, _shop(db, org, shop_id), body.brief, body.platforms, body.product_name)
+    return content.generate_campaign(db, _shop(db, org, shop_id), body.brief, body.platforms, body.product_name, body.lang)
 
 
 @router.get("/shops/{shop_id}/commerce/content")
@@ -477,10 +478,10 @@ def ask_analytics(shop_id: int, body: QuestionIn, org: Organization = Depends(ge
 
 
 @router.get("/shops/{shop_id}/commerce/agents")
-def get_agents(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_agents(shop_id: int, lang: str | None = None, org: Organization = Depends(get_org_from_api_key),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"agents": agents.list_agents(), "runs": agents.recent_runs(db, shop)}
+    return {"agents": agents.list_agents(lang), "runs": agents.recent_runs(db, shop)}
 
 
 @router.post("/shops/{shop_id}/commerce/agents/{agent_key}/run")

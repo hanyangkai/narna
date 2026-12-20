@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CHANNELS, type PlatformKey } from "./shopApi";
 
+export type Lang = "vi" | "en";
+
+export function t(lang: Lang, vi: string, en: string) {
+  return lang === "en" ? en : vi;
+}
+
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`shop-card ${className}`}>

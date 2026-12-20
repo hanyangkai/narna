@@ -126,6 +126,110 @@ def test_catalog_lists_marketplace_sku_missing_from_knowledge(client, make_shop,
     assert row["cost"] is None
 
 
+def test_overview_recommendations_follow_requested_language(client, make_shop):
+    shop = make_shop()
+    vi = shop.get("/commerce/overview")
+    en = shop.get("/commerce/overview?lang=en")
+    assert vi.status_code == 200, vi.text
+    assert en.status_code == 200, en.text
+    vi_text = " ".join(item["text"] for item in vi.json()["recommendations"])
+    en_text = " ".join(item["text"] for item in en.json()["recommendations"])
+    assert "kết nối" in vi_text or "hội thoại" in vi_text or "SKU" in vi_text
+    assert "connect" in en_text.lower() or "conversation" in en_text.lower() or "SKU" in en_text
+
+
+def test_mock_content_draft_is_labeled_template(client, make_shop):
+    shop = make_shop()
+    created = shop.post("/commerce/content", {"brief": "Áo thun tuần này", "platforms": ["facebook"]})
+    assert created.status_code == 200, created.text
+    assert created.json()["generation"] == "template"
+    assert created.json()["variants"]["facebook"]["body"]
+    english = shop.post("/commerce/content", {"brief": "This week's tee", "platforms": ["facebook"], "lang": "en"})
+    assert english.status_code == 200, english.text
+    assert english.json()["title"].startswith("Campaign ")
+    assert "Message the shop" in english.json()["variants"]["facebook"]["body"]
+    assert english.json()["variants"]["facebook"]["format"] == "post"
+
+
+def test_agent_run_records_unpriced_cost(client, make_shop):
+    shop = make_shop()
+    run = shop.post("/commerce/agents/customer_support/run", {"command": "tin cho tra loi"})
+    assert run.status_code == 200, run.text
+    cost = (run.json().get("result") or {}).get("cost") or {}
+    assert cost.get("amount") is None
+    assert cost.get("model_calls") == 0
+    assert cost.get("reason") == "router_mock"
+
+
+def test_catalog_reads_canonical_product_when_sku_is_missing_from_knowledge(client, make_shop, db):
+    from app.shop.commerce.models import CanonicalRecord
+
+    from app.shop.models import Shop
+
+    shop = make_shop()
+    row = db.get(Shop, shop.id)
+    db.add(CanonicalRecord(
+        shop_id=shop.id, org_id=row.org_id, entity_type="product", platform="shopee",
+        external_id="canon-1", fields_json='{"sku":"sku-canon","name":"Áo canonical","price":99000,"stock":4}',
+        provenance="test", sync_status="synced",
+    ))
+    db.commit()
+    products = shop.get("/commerce/products").json()["products"]
+    row = next(p for p in products if p["sku"] == "sku-canon")
+    assert row["source"] == "canonical"
+    assert row["name"] == "Áo canonical"
+    assert row["price"] == 99000
+    assert row["cost"] is None
+    inventory = shop.get("/commerce/inventory").json()
+    assert inventory["source_of_truth"] == "canonical"
+
+
+def test_english_skills_and_timeline_titles(client, make_shop, db):
+    shop = make_shop("bebe")
+    skills = shop.get("/skills", params={"lang": "en"}).json()
+    consult = next(item for item in skills["skills"] if item["key"] == "consult_close")
+    assert consult["name"] == "Consult and close the order"
+    assert skills["agents"][0]["name"] == "Sales"
+    assert consult["templates"]["consult"].startswith("Dạ")
+    asked = shop.post("/skills/run", {"text": "How much is the XXL item?", "lang": "en"}).json()
+    assert asked["matched"] is True
+    assert asked["skill"] == "consult_close"
+    assert asked["name"] == "Consult and close the order"
+    assert "is in stock" in asked["reply"]
+
+
+def test_english_customer_timeline_titles(client, make_shop, db):
+    from tests.conftest import fb_post, msg_event
+    from tests.test_shop_security_and_units import BEBE_PAGE
+
+    shop = make_shop("bebe")
+    shop.connect_page(BEBE_PAGE)
+    fb_post(client, msg_event(BEBE_PAGE, "tl-en", "xin chào shop"))
+    customers = shop.get("/crm/customers").json()["customers"]
+    cid = customers[0]["id"]
+    shop.post(f"/crm/customers/{cid}/notes", {"text": "Prefers morning delivery"})
+    tl = shop.get(f"/crm/customers/{cid}/timeline", params={"lang": "en"}).json()
+    assert any(event["title"] == "Customer" for event in tl["events"])
+    assert any(event["title"] == "Note" for event in tl["events"])
+
+
+def test_english_agent_descriptions(client, make_shop):
+    shop = make_shop()
+    agents = shop.get("/commerce/agents", params={"lang": "en"}).json()["agents"]
+    support = next(item for item in agents if item["key"] == "customer_support")
+    assert support["does"] == "Waiting messages and support drafts"
+
+
+def test_dashboard_uses_shop_timezone_and_currency(client, make_shop, db):
+    shop = make_shop()
+    saved = shop.put("/commerce/locale", {"language": "en", "currency": "USD", "timezone": "UTC"})
+    assert saved.status_code == 200, saved.text
+    dash = shop.get("/dashboard")
+    assert dash.status_code == 200, dash.text
+    assert dash.json()["timezone"] == "UTC"
+    assert dash.json()["currency"] == "USD"
+
+
 def test_catalog_and_orders_include_canonical_ids(client, make_shop, db):
     from app.shop.commerce.models import CanonicalRecord, CommerceListing
     from app.shop.models import Shop, ShopOrder

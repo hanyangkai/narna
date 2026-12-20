@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { api, fmtTime, vnd, type ShopSummary } from "./shopApi";
+import { api, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 export const COMMERCE_TABS: [string, string, string][] = [
@@ -26,6 +26,10 @@ type Props = { shop: ShopSummary; tab: string; goto: (tab: string) => void; lang
 
 function t(lang: Lang, vi: string, en: string) {
   return lang === "en" ? en : vi;
+}
+
+function money(shop: ShopSummary, lang: Lang, value: number | null | undefined) {
+  return formatMoney(value, shop.currency || "VND", lang);
 }
 
 const CAP_LABEL: Record<string, [string, string]> = {
@@ -114,7 +118,7 @@ export default function CommerceWorkspace({ shop, tab, goto, lang = "vi" }: Prop
 }
 
 function OverviewPane({ shop, goto, lang }: { shop: ShopSummary; goto: (t: string) => void; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/overview`), [shop.id]);
+  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/overview?lang=${lang}`), [shop.id, lang]);
   if (data.error) return <Notice kind="error">{data.error}</Notice>;
   if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   const d = data.data;
@@ -123,7 +127,7 @@ function OverviewPane({ shop, goto, lang }: { shop: ShopSummary; goto: (t: strin
       <Card title={t(lang, `Xin chào ${shop.name}`, `Hello ${shop.name}`)}>
         <p>{t(lang, "Một chỗ để xem kênh đã nối, đơn hàng, tin chờ trả lời và việc cần bạn duyệt. Không cần biết API.", "One place for connected channels, orders, unanswered messages, and items waiting for your approval.")}</p>
         <div className="shop-kpis">
-          <div><span>{t(lang, "Doanh thu (7 ngày)", "Revenue (7 days)")}</span><strong>{vnd(d.sales?.revenue)}</strong></div>
+          <div><span>{t(lang, "Doanh thu (7 ngày)", "Revenue (7 days)")}</span><strong>{money(shop, lang, d.sales?.revenue)}</strong></div>
           <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{d.sales?.orders ?? "—"}</strong></div>
           <div><span>{t(lang, "Tin chờ trả lời", "Unanswered")}</span><strong>{d.unanswered_messages ?? 0}</strong></div>
           <div><span>{t(lang, "Việc chờ duyệt", "Waiting for approval")}</span><strong>{d.pending_approvals?.length ?? 0}</strong></div>
@@ -155,7 +159,7 @@ function OverviewPane({ shop, goto, lang }: { shop: ShopSummary; goto: (t: strin
         <Card title={t(lang, "Đơn gần đây", "Recent orders")} className="shop-span-2">
           <ul className="shop-list">
             {(d.recent_orders || []).slice(0, 6).map((o: any) => (
-              <li key={o.id}><span>#{o.id} · {o.customer_name || t(lang, "Khách", "Customer")} · {o.platform || o.source}</span><strong>{vnd(o.total_amount)}</strong></li>
+              <li key={o.id}><span>#{o.id} · {o.customer_name || t(lang, "Khách", "Customer")} · {o.platform || o.source}</span><strong>{money(shop, lang, o.total_amount)}</strong></li>
             ))}
             {!d.recent_orders?.length && <li className="shop-muted">{t(lang, "Chưa có đơn.", "No orders yet.")}</li>}
           </ul>
@@ -173,7 +177,7 @@ function OverviewPane({ shop, goto, lang }: { shop: ShopSummary; goto: (t: strin
   );
 }
 
-function CommandResult({ data, intent, lang }: { data: any; intent: string; lang: Lang }) {
+function CommandResult({ data, intent, lang, currency }: { data: any; intent: string; lang: Lang; currency: string }) {
   if (!data) return null;
   if (intent === "unanswered") {
     return (
@@ -191,9 +195,9 @@ function CommandResult({ data, intent, lang }: { data: any; intent: string; lang
   if (data.kpis) {
     return (
       <div className="shop-kpis">
-        <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{vnd(data.kpis.revenue)}</strong></div>
+        <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{formatMoney(data.kpis.revenue, currency, lang)}</strong></div>
         <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{data.kpis.orders}</strong></div>
-        <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{data.kpis.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : vnd(data.kpis.gross_profit)}</strong></div>
+        <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{data.kpis.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : formatMoney(data.kpis.gross_profit, currency, lang)}</strong></div>
       </div>
     );
   }
@@ -231,7 +235,7 @@ function CommandPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
         <Card title={`${t(lang, "Kết quả", "Result")} · ${result.intent}`}>
           {result.approval_required && <Notice kind="info">{t(lang, "Việc này cần bạn duyệt trước khi đăng, gửi hoặc đổi giá.", "This needs your approval before anything is published, sent, or repriced.")}</Notice>}
           <p className="shop-muted">{t(lang, "Nana dùng dữ liệu shop thật. Kênh chưa nối sẽ hiện là chờ, không giả vờ thành công.", "Nana uses real shop data. A channel that is not connected stays pending.")}</p>
-          <CommandResult data={result.deliverable} intent={result.intent} lang={lang} />
+          <CommandResult data={result.deliverable} intent={result.intent} lang={lang} currency={shop.currency || "VND"} />
         </Card>
       )}
     </div>
@@ -319,7 +323,7 @@ function StudioPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const create = async () => {
     setBusy(true); setError(null);
     try {
-      await api(`/shops/${shop.id}/commerce/content`, { method: "POST", json: { brief, platforms: ["facebook", "instagram", "tiktok", "shopee"] } });
+      await api(`/shops/${shop.id}/commerce/content`, { method: "POST", json: { brief, platforms: ["facebook", "instagram", "tiktok", "shopee"], lang } });
       list.reload();
     } catch (e) { setError(errMsg(e)); }
     finally { setBusy(false); }
@@ -331,7 +335,7 @@ function StudioPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   return (
     <div className="shop-stack">
       <Card title={t(lang, "Giọng thương hiệu", "Brand voice")}>
-        {brand.data && <p>{brand.data.name} · {brand.data.tone || t(lang, "chưa đặt giọng", "tone not set")} · {brand.data.language}</p>}
+        {brand.data && <p>{brand.data.name} · {(lang === "en" && brand.data.tone === "thân thiện" ? "friendly" : brand.data.tone) || t(lang, "chưa đặt giọng", "tone not set")} · {brand.data.language}</p>}
       </Card>
       <Card title={t(lang, "Soạn một lần, Nana viết riêng từng kênh", "Write once. Nana adapts each channel.")}>
         <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
@@ -343,6 +347,7 @@ function StudioPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       {(list.data?.items || []).map((item: any) => (
         <Card key={item.id} title={item.title} actions={<Badge tone="muted">{item.status}</Badge>}>
           <p className="shop-muted">{item.brief}</p>
+          <p className="shop-muted">{item.generation === "model" ? t(lang, "Nháp do model viết.", "Draft written by the model.") : t(lang, "Nháp theo mẫu. Chế độ thử nghiệm không gọi model.", "Template draft. Trial mode does not call a model.")}</p>
           {Object.values(item.variants || {}).map((v: any) => (
             <div key={v.platform} className="shop-post">
               <div className="shop-post-top"><strong>{v.platform}</strong><span className="shop-muted">{v.format}</span></div>
@@ -459,13 +464,13 @@ function ProductsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   return (
     <div className="shop-stack">
       <Card title={t(lang, "Danh mục thống nhất", "Unified catalog")}>
-        <p className="shop-muted">{t(lang, "SKU lấy từ kiến thức shop. Listing sàn được đối chiếu, không tạo trùng một cách mù quáng.", "Shop knowledge stays the owner catalog. Marketplace listings are matched and are not blindly duplicated.")}</p>
+        <p className="shop-muted">{t(lang, "Giá và tồn do chủ shop sửa vẫn nằm trong kiến thức. SKU chỉ có trên sàn được đọc từ hồ sơ chung khi đã đồng bộ.", "Owner-edited price and stock stay in shop knowledge. A marketplace-only SKU is read from the canonical record after sync.")}</p>
         <div className="shop-table-wrap">
           <table className="shop-table">
             <thead><tr><th>SKU</th><th>{t(lang, "Tên", "Name")}</th><th>{t(lang, "Giá", "Price")}</th><th>{t(lang, "Tồn", "Stock")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
               {(data.data?.products || []).map((p: any) => (
-                <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{vnd(p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
+                <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{money(shop, lang, p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
               ))}
             </tbody>
           </table>
@@ -489,7 +494,7 @@ function OrdersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
             <thead><tr><th>{t(lang, "Đơn", "Order")}</th><th>{t(lang, "Kênh", "Channel")}</th><th>{t(lang, "Khách", "Customer")}</th><th>{t(lang, "Giá trị", "Value")}</th><th>{t(lang, "Trạng thái", "Status")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
               {(data.data?.orders || []).map((o: any) => (
-                <tr key={o.id}><td>#{o.order_number}</td><td>{o.platform}</td><td>{o.customer_name}</td><td>{vnd(o.order_value)}</td><td>{o.fulfillment_status}</td><td>{o.canonical_id ?? "—"}</td></tr>
+                <tr key={o.id}><td>#{o.order_number}</td><td>{o.platform}</td><td>{o.customer_name}</td><td>{money(shop, lang, o.order_value)}</td><td>{o.fulfillment_status}</td><td>{o.canonical_id ?? "—"}</td></tr>
               ))}
             </tbody>
           </table>
@@ -536,7 +541,7 @@ function CustomersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       <p className="shop-muted">{t(lang, "Chỉ gộp khi trùng số điện thoại hoặc cùng tài khoản trên cùng một kênh.", "Records merge only on the same phone number or the same account on the same channel.")}</p>
       <ul className="shop-list">
         {(data.data?.customers || []).map((c: any) => (
-          <li key={c.id}><span>{c.name || t(lang, "Khách", "Customer")} · {c.orders} {t(lang, "đơn", "orders")}</span><strong>{c.lifetime_value == null ? "—" : vnd(c.lifetime_value)}</strong></li>
+          <li key={c.id}><span>{c.name || t(lang, "Khách", "Customer")} · {c.orders} {t(lang, "đơn", "orders")}</span><strong>{c.lifetime_value == null ? "—" : money(shop, lang, c.lifetime_value)}</strong></li>
         ))}
       </ul>
     </Card>
@@ -554,10 +559,10 @@ function AnalyticsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
     <div className="shop-stack">
       <Card title={t(lang, "Số liệu kinh doanh", "Business numbers")}>
         <div className="shop-kpis">
-          <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{vnd(k.revenue)}</strong></div>
+          <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{money(shop, lang, k.revenue)}</strong></div>
           <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{k.orders}</strong></div>
-          <div><span>{t(lang, "Giá trị đơn TB", "Average order")}</span><strong>{k.average_order_value == null ? "—" : vnd(k.average_order_value)}</strong></div>
-          <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{k.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : vnd(k.gross_profit)}</strong></div>
+          <div><span>{t(lang, "Giá trị đơn TB", "Average order")}</span><strong>{k.average_order_value == null ? "—" : money(shop, lang, k.average_order_value)}</strong></div>
+          <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{k.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : money(shop, lang, k.gross_profit)}</strong></div>
           <div><span>ROAS</span><strong>{k.roas == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : k.roas}</strong></div>
         </div>
         <p className="shop-muted">{t(lang, "Còn thiếu để tính đủ lãi", "Still missing for a full profit figure")}: {(data.data.missing_fields || []).map((f: string) => pair(MISSING_LABEL, f, lang)).join(", ") || t(lang, "không", "none")}</p>
@@ -573,13 +578,13 @@ function AnalyticsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
 }
 
 function AgentsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/agents`), [shop.id]);
+  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/agents?lang=${lang}`), [shop.id, lang]);
   const tasks = useAsync(() => api<{ tasks: { id: number; agent_key: string; status: string; attempts: number; last_error: string }[] }>(`/shops/${shop.id}/commerce/workforce`), [shop.id]);
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (key: string) => {
     setBusy(key);
     try {
-      const queued = await api<{ job: { id: number } }>(`/shops/${shop.id}/commerce/jobs`, { method: "POST", json: { kind: "agent", agent_key: key, command: "Kiểm tra shop" } });
+      const queued = await api<{ job: { id: number } }>(`/shops/${shop.id}/commerce/jobs`, { method: "POST", json: { kind: "agent", agent_key: key, command: lang === "en" ? "Check the shop" : "Kiểm tra shop" } });
       for (let i = 0; i < 20; i += 1) {
         const got = await api<{ job: { status: string } }>(`/shops/${shop.id}/commerce/jobs/${queued.job.id}`);
         if (got.job.status === "done" || got.job.status === "failed") break;

@@ -34,13 +34,14 @@ class RunBody(BaseModel):
     text: str = Field(default="", max_length=2000)
     agent: str | None = None
     skill: str | None = None
+    lang: str | None = None
 
 
 @router.get("/shops/{shop_id}/skills")
-def get_skills(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_skills(shop_id: int, lang: str | None = None, org: Organization = Depends(get_org_from_api_key),
                db: Session = Depends(get_db)) -> dict:
     shop = _shop(db, org, shop_id)
-    return list_state(db, shop)
+    return list_state(db, shop, lang)
 
 
 @router.put("/shops/{shop_id}/skills/{key}")
@@ -68,4 +69,4 @@ def run_skill(shop_id: int, body: RunBody, org: Organization = Depends(get_org_f
         raise HTTPException(status_code=422, detail="unknown agent")
     if body.skill is not None and body.skill not in SKILLS:
         raise HTTPException(status_code=404, detail="skill not found")
-    return run(db, shop, text=body.text, agent=body.agent, skill=body.skill)
+    return run(db, shop, text=body.text, agent=body.agent, skill=body.skill, lang=body.lang)

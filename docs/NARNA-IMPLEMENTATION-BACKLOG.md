@@ -33,3 +33,11 @@ The target folders `apps/`, `packages/`, `modules/`, and `core/` are a logical m
 - Pending platforms stay blocked until official API access exists.
 - Desktop code signing needs the project's signing credentials.
 - Profit stays blank until cost data exists.
+- A live north-star run needs partner credentials. Mock mode does not count.
+- The desktop updater can download a release package. Installing that package, and a desktop tray, are not implemented.
+
+## Landed after the shell
+
+- Durable jobs, member roles, approval center, audit, and data export.
+- Commerce ADQA against the default decision package, official social history pull, and the live Shop path onto the shared model router.
+- Shop locale on dashboard dates and money, canonical catalog read, honest workforce cost, and Vietnamese/English shop pages.

@@ -29,6 +29,23 @@ AGENTS: dict[str, dict[str, str]] = {
     "governance": {"title": "Governance", "does": "Phân loại thao tác và phê duyệt"},
 }
 
+AGENT_DOES_EN = {
+    "social_media_manager": "Content calendar and connected channels",
+    "content_creator": "Draft copy for each platform",
+    "creative_director": "Image and video brief",
+    "social_listening": "Classify comments and messages the shop is allowed to read",
+    "community_manager": "Interaction queue",
+    "customer_support": "Waiting messages and support drafts",
+    "ecommerce_manager": "Orders, catalog, and exceptions",
+    "marketplace_optimization": "Listings and marketplace status",
+    "performance_marketing": "Read ads and suggest actions without spending",
+    "seo_listing": "Draft listing titles and descriptions",
+    "competitor_intelligence": "Uses only authorized data",
+    "business_intelligence": "Real figures only",
+    "chief_growth_officer": "Coordinates the other agents",
+    "governance": "Classifies actions and approvals",
+}
+
 
 def _task(name: str, status: str, detail: Any) -> dict[str, Any]:
     return {"name": name, "status": status, "detail": detail}
@@ -82,9 +99,15 @@ def _run_seo(db: Session, shop: Shop, command: str) -> list[dict[str, Any]]:
 
 
 def _run_competitor(db: Session, shop: Shop, command: str) -> list[dict[str, Any]]:
+    from .locale import shop_locale
+
+    en = shop_locale(shop)["language"] == "en"
     return [_task("competitor", "blocked", {
         "status": "unavailable",
-        "reason": "Chưa có nguồn đối thủ được ủy quyền. Không thu thập dữ liệu trái phép.",
+        "reason": (
+            "No authorized competitor source is connected. Unauthorized collection is not performed."
+            if en else "Chưa có nguồn đối thủ được ủy quyền. Không thu thập dữ liệu trái phép."
+        ),
     })]
 
 
@@ -137,8 +160,12 @@ RUNNERS: dict[str, Callable[[Session, Shop, str], list[dict[str, Any]]]] = {
 }
 
 
-def list_agents() -> list[dict[str, str]]:
-    return [{"key": k, **v} for k, v in AGENTS.items()]
+def list_agents(lang: str | None = None) -> list[dict[str, str]]:
+    en = (lang or "vi").lower() == "en"
+    return [
+        {"key": k, "title": v["title"], "does": AGENT_DOES_EN.get(k, v["does"]) if en else v["does"]}
+        for k, v in AGENTS.items()
+    ]
 
 
 def _score_run(shop_id: int, agent_key: str, command: str) -> dict[str, Any]:
@@ -182,11 +209,17 @@ def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any =
         row.tasks_json = dumps(tasks)
         governance = _score_run(shop.id, agent_key, command)
         model = _model_note(agent_key, command, len(tasks))
+        cost = {
+            "amount": None,
+            "currency": getattr(shop, "currency", None) or "VND",
+            "model_calls": 1 if model.get("used") else 0,
+            "reason": "priced_usage_unavailable" if model.get("used") else (model.get("reason") or "router_mock"),
+        }
         row.result_json = dumps({
             "tasks": len(tasks), "blocked": blocked, "workforce_task_id": work.id,
-            "adqa": governance, "model": model,
+            "adqa": governance, "model": model, "cost": cost,
         })
-        finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks), "adqa": governance})
+        finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks), "adqa": governance, "cost": cost})
     except Exception as exc:  # noqa: BLE001
         row.status = "failed"
         row.result_json = dumps({"error": str(exc)})

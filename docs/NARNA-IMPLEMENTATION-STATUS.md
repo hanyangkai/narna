@@ -220,5 +220,18 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - Connected Facebook, Instagram, and Zalo accounts pull recent official history into the inbox. The pull stores messages and does not send a reply. Threads sync uses the existing reply poll.
 - In mock mode, Shop and Ask both stay on their mock policy. When `NANA_SHOP_MODE=live` and `UAP_ROUTER_PROVIDER` is a live provider, Shop calls that same `ModelRouter`.
 - Catalog shows a marketplace listing even when that SKU is not yet in shop knowledge. Cost stays empty.
-- Social and commerce workspace pages, shop overview, shop orders, and the assistant follow the Vietnamese/English switch. Channels, customers, content, knowledge, ads, billing, and shipping pages are still mostly Vietnamese. Backend recommendation text is still Vietnamese.
+- Social and commerce workspace pages, shop overview, shop orders, and the assistant follow the Vietnamese/English switch.
 - Live partner pulls, signed desktop builds, and a live north-star run still need credentials. Tray and in-place desktop install are not implemented.
+
+### Locale, catalog, and remaining bilingual pages
+
+- Overview recommendations follow `?lang=en` or the shop language.
+- Mock content drafts are labeled `generation: template`. A live Shop model rewrite runs only when shop mode is live and a non-mock provider exists. If the model call fails, the template stays.
+- Content drafts requested with `lang=en` use English template copy. The saved shop language stays the default until the owner changes it.
+- Catalog rows can come from a canonical product when that SKU is not in shop knowledge. Owner-edited knowledge price and stock stay authoritative for knowledge SKUs. Cost stays empty.
+- Workforce runs record cost with a null amount. Mock runs record `model_calls: 0` and `reason: router_mock`. A live model call records `model_calls: 1` and `reason: priced_usage_unavailable` because usage is not priced.
+- CRM day boundaries, the owner assistant's today, and the dashboard date range use the shop timezone. Dashboard payloads include the shop currency and timezone. Money formatting keeps the existing VND form and uses `Intl` for other currencies. Plan prices stay VND because shop billing is VietQR.
+- Channels, customers, dashboard, content, knowledge, ads, billing, add-ons, shipping, skills, and workforce agent descriptions follow the Vietnamese/English switch. English skill screens show English default templates. Saving without an edit keeps the stored Vietnamese reply text. Customer messages still use the saved templates.
+- Sample dashboard figures stay labeled as simulated. Pending connectors stay unavailable.
+
+The locked cross-platform spec is not fully accepted. A live north-star run, signed desktop builds, updater install, and the desktop tray are still open.

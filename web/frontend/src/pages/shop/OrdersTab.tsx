@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, downloadOrdersCsv, fmtTime, vnd, type ShopSummary } from "./shopApi";
+import { api, downloadOrdersCsv, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import OrderShipping, { useShipments } from "./shipping/OrderShipping";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Notice, useAsync } from "./ui";
 
@@ -109,8 +109,8 @@ export default function OrdersTab({ shop, lang = "vi" }: { shop: ShopSummary; la
                     ))}
                     {o.notes && <div className="shop-muted">{o.notes}</div>}
                   </td>
-                  <td>{vnd(o.total_amount)}</td>
-                  <td>{fmtTime(o.created_at)}</td>
+                  <td>{formatMoney(o.total_amount, shop.currency || "VND", lang)}</td>
+                  <td>{fmtTime(o.created_at, lang)}</td>
                   <td>
                     <Badge tone={ORDER_STATUS[o.status]?.tone ?? "muted"}>{statusLabel(o.status)}</Badge>
                     <select aria-label={en ? `Order ${o.id} status` : `Trạng thái đơn ${o.id}`} value={o.status} onChange={(e) => setStatus(o.id, e.target.value)}>
@@ -126,6 +126,7 @@ export default function OrdersTab({ shop, lang = "vi" }: { shop: ShopSummary; la
                       shop={shop}
                       order={o}
                       shipment={shipments.byOrder.get(o.id)}
+                      lang={lang}
                       onChanged={() => {
                         shipments.reload();
                         orders.reload();
