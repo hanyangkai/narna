@@ -289,4 +289,109 @@ final class ShopAPIClient {
     func invoice(shopId: Int, refCode: String) async throws -> ShopInvoiceStatus {
         try await get(shopPath(shopId, "/billing/invoices/\(refCode)"))
     }
+
+    // MARK: Agent workspace (same routes as the seller web app)
+
+    func session(shopId: Int) async throws -> ShopSessionInfo {
+        try await get(shopPath(shopId, "/session"))
+    }
+
+    func agents(shopId: Int) async throws -> ShopAgentsResponse {
+        try await get(shopPath(shopId, "/agents"))
+    }
+
+    func createAgent(shopId: Int, name: String, skillKey: String, purpose: String, instructions: String = "") async throws -> ShopCustomAgent {
+        struct Body: Encodable {
+            let name: String
+            let skillKey: String
+            let purpose: String
+            let instructions: String
+            enum CodingKeys: String, CodingKey {
+                case name, purpose, instructions
+                case skillKey = "skill_key"
+            }
+        }
+        let env: ShopAgentEnvelope = try await send(
+            "POST", shopPath(shopId, "/agents"),
+            body: Body(name: name, skillKey: skillKey, purpose: purpose, instructions: instructions)
+        )
+        return env.agent
+    }
+
+    func patchAgent(shopId: Int, agentId: Int, enabled: Bool) async throws -> ShopCustomAgent {
+        struct Body: Encodable { let enabled: Bool }
+        let env: ShopAgentEnvelope = try await send("PATCH", shopPath(shopId, "/agents/\(agentId)"), body: Body(enabled: enabled))
+        return env.agent
+    }
+
+    func tasks(shopId: Int) async throws -> [ShopTask] {
+        (try await get(shopPath(shopId, "/tasks")) as ShopTasksResponse).tasks
+    }
+
+    func createTask(shopId: Int, title: String, detail: String, dueAt: String?, assigneeAgentId: Int?) async throws -> ShopTask {
+        struct Body: Encodable {
+            let title: String
+            let detail: String
+            let dueAt: String?
+            let assigneeAgentId: Int?
+            enum CodingKeys: String, CodingKey {
+                case title, detail
+                case dueAt = "due_at"
+                case assigneeAgentId = "assignee_agent_id"
+            }
+        }
+        let env: ShopTaskEnvelope = try await send(
+            "POST", shopPath(shopId, "/tasks"),
+            body: Body(title: title, detail: detail, dueAt: dueAt, assigneeAgentId: assigneeAgentId)
+        )
+        return env.task
+    }
+
+    func patchTask(shopId: Int, taskId: Int, status: String) async throws -> ShopTask {
+        struct Body: Encodable { let status: String }
+        let env: ShopTaskEnvelope = try await send("PATCH", shopPath(shopId, "/tasks/\(taskId)"), body: Body(status: status))
+        return env.task
+    }
+
+    func runTaskAgent(shopId: Int, taskId: Int) async throws -> ShopRunAgentResponse {
+        try await sendEmpty("POST", shopPath(shopId, "/tasks/\(taskId)/run-agent"))
+    }
+
+    func activity(shopId: Int) async throws -> [ShopActivityItem] {
+        (try await get(shopPath(shopId, "/activity")) as ShopActivityResponse).items
+    }
+
+    func approvals(shopId: Int) async throws -> [ShopApproval] {
+        (try await get(shopPath(shopId, "/approvals")) as ShopApprovalsResponse).approvals
+    }
+
+    func workforce(shopId: Int) async throws -> ShopWorkforce {
+        try await get(shopPath(shopId, "/workforce"))
+    }
+
+    func skills(shopId: Int) async throws -> [ShopSkillRef] {
+        (try await get(shopPath(shopId, "/skills")) as ShopSkillsResponse).skills
+    }
+
+    func shopJSON(shopId: Int, path: String) async throws -> JSONValue {
+        try await get(shopPath(shopId, path))
+    }
+
+    func sendShopJSON(shopId: Int, method: String, path: String, body: JSONValue) async throws -> JSONValue {
+        try await send(method, shopPath(shopId, path), body: body)
+    }
+
+    func loginWithPassword(email: String, password: String) async throws -> String {
+        struct Body: Encodable { let email: String; let password: String }
+        struct Reply: Decodable { let apiKey: String }
+        let reply: Reply = try await send("POST", "/v1/auth/login", body: Body(email: email, password: password), authenticated: false)
+        return reply.apiKey
+    }
+
+    func loginMember(email: String, password: String) async throws -> String {
+        struct Body: Encodable { let email: String; let password: String }
+        struct Reply: Decodable { let apiKey: String }
+        let reply: Reply = try await send("POST", "/v1/shop/member-login", body: Body(email: email, password: password), authenticated: false)
+        return reply.apiKey
+    }
 }

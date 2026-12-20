@@ -79,6 +79,43 @@ class DesktopServerTests(unittest.TestCase):
             br = client.get("/v1/browser/status")
             self.assertEqual(br.status_code, 200)
 
+    def test_sessions_and_templates(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            app = create_app(workspace=Path(td))
+            client = TestClient(app)
+            ask = client.post("/v1/agent/ask", json={"message": "Draft a weekly report"})
+            self.assertEqual(ask.status_code, 200)
+            session_id = ask.json()["sessionId"]
+            listed = client.get("/v1/agent/sessions")
+            self.assertEqual(listed.status_code, 200)
+            self.assertTrue(any(row["sessionId"] == session_id for row in listed.json()["sessions"]))
+            renamed = client.patch(f"/v1/agent/sessions/{session_id}", json={"title": "Weekly report"})
+            self.assertEqual(renamed.status_code, 200)
+            self.assertEqual(renamed.json()["session"]["title"], "Weekly report")
+            templates = client.get("/v1/agent/templates")
+            self.assertEqual(templates.status_code, 200)
+            self.assertGreaterEqual(templates.json()["count"], 8)
+            installed = client.post("/v1/agent/templates/operations-manager/install")
+            self.assertEqual(installed.status_code, 200)
+            self.assertEqual(installed.json()["skill"]["name"], "Operations Manager")
+            deleted = client.delete(f"/v1/agent/sessions/{session_id}")
+            self.assertEqual(deleted.status_code, 200)
+            page = client.get("/")
+            self.assertIn("Conversations", page.text)
+            project = client.post("/v1/agent/projects", json={"name": "Báo cáo tuần", "goal": "Tóm tắt"})
+            self.assertEqual(project.status_code, 200)
+            skill = client.post(
+                "/v1/agent/skills",
+                json={"name": "Trợ lý báo cáo", "body": "Viết báo cáo ngắn."},
+            )
+            self.assertEqual(skill.status_code, 200)
+            deleted = client.delete(f"/v1/agent/skills/{skill.json()['skill']['skillId']}")
+            self.assertEqual(deleted.status_code, 200)
+            policy = client.post("/v1/policy/evaluate", json={"permission": "memory.read"})
+            self.assertEqual(policy.status_code, 200)
+            self.assertIn("decision", policy.json()["decision"])
+            self.assertIn("Giao việc", page.text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,10 @@ been made by this work.**
 Safe by default: `NANA_SHOP_MODE=mock` (the default) serves Vietnam fixtures and never opens a socket.
 `NANA_SHOP_MODE=live` is required for any call to TikTok.
 
+**Owner UI:** `narna.org/shop` → tab **Kênh bán hàng** shows a first-class **TikTok Shop** card:
+one-click OAuth (no manual code), connected badge (shop name / ID / last sync), **Đồng bộ ngay**,
+and webhook status. OAuth callback returns to `/shop?tab=channels&tiktok=connected`.
+
 ## What it does
 
 | Capability | Status | Scope needed | Where |
@@ -153,8 +157,8 @@ Nothing below has been started. All of it is done by the Nana operator in Partne
 |---|---|---|
 | `NANA_SHOP_MODE` | – | `mock` (default) or `live` |
 | `NANA_SHOP_SECRET_KEY` | live | Encrypts stored TikTok tokens (shared with the rest of the shop module) |
-| `NANA_TIKTOK_APP_KEY` / `NANA_TIKTOK_APP_SECRET` | webhook + live | App credentials. Webhooks fail closed (`503`) without them |
-| `NANA_TIKTOK_SERVICE_ID` | live | Builds the seller authorization URL |
+| `NANA_TIKTOK_APP_KEY` / `NANA_TIKTOK_APP_SECRET` | webhook + live | App credentials. Webhooks fail closed (`503`) without them. Aliases: `TIKTOK_SHOP_APP_KEY` / `TIKTOK_SHOP_APP_SECRET` |
+| `NANA_TIKTOK_SERVICE_ID` | live | Builds the seller authorization URL. Alias: `TIKTOK_SHOP_SERVICE_ID` |
 | `NANA_TIKTOK_CS_ENABLED` | – | `true` only if TikTok's token response omits `granted_scopes` and the CS scope is approved |
 | `NANA_TIKTOK_CS_SEND_VERSION` | – | Send Message API version, default `202606` |
 | `NANA_TIKTOK_ORDER_LOOKBACK_DAYS` | – | First-sync window, default `7` |
@@ -170,7 +174,7 @@ Nothing below has been started. All of it is done by the Nana operator in Partne
 |---|---|---|
 | `GET /capabilities` | none | Capability manifest (implemented vs optional, scopes, verification state) |
 | `POST /shops/{id}/authorize` | API key | Returns `authorize_url` + `state` (mock: points to the local callback with the fixture code) |
-| `GET /oauth/callback` | state | Seller redirect target; 302 to `…/shop?tiktok=connected` or `?tiktok=error&reason=…` |
+| `GET /oauth/callback` | state | Seller redirect target; 302 to `…/shop?tab=channels&tiktok=connected` or `?tab=channels&tiktok=error&reason=…` |
 | `GET /shops/{id}/status` · `DELETE /shops/{id}/connection` | API key | Connection state (`connected, reauth_required, deauthorized, disconnected`) |
 | `POST /shops/{id}/webhooks/subscribe` | API key | (Re)register webhook topics |
 | `POST /shops/{id}/sync/orders` · `/sync/products` | API key | Manual sync |
