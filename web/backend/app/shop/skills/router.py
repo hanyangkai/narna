@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ...auth import get_org_from_api_key
+from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from ..models import Shop
@@ -37,14 +37,14 @@ class RunBody(BaseModel):
 
 
 @router.get("/shops/{shop_id}/skills")
-def get_skills(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_skills(shop_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict:
     shop = _shop(db, org, shop_id)
     return list_state(db, shop)
 
 
 @router.put("/shops/{shop_id}/skills/{key}")
-def put_skill(shop_id: int, key: str, body: SkillUpdate, org: Organization = Depends(get_org_from_api_key),
+def put_skill(shop_id: int, key: str, body: SkillUpdate, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict:
     shop = _shop(db, org, shop_id)
     if key not in SKILLS:
@@ -61,11 +61,14 @@ def put_skill(shop_id: int, key: str, body: SkillUpdate, org: Organization = Dep
 
 
 @router.post("/shops/{shop_id}/skills/run")
-def run_skill(shop_id: int, body: RunBody, org: Organization = Depends(get_org_from_api_key),
+def run_skill(shop_id: int, body: RunBody, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict:
     shop = _shop(db, org, shop_id)
     if body.agent is not None and body.agent not in _AGENTS:
         raise HTTPException(status_code=422, detail="unknown agent")
     if body.skill is not None and body.skill not in SKILLS:
         raise HTTPException(status_code=404, detail="skill not found")
-    return run(db, shop, text=body.text, agent=body.agent, skill=body.skill)
+    result = run(db, shop, text=body.text, agent=body.agent, skill=body.skill)
+    from ..workspace.service import record_skill_run
+    record_skill_run(db, shop, body.text, result)
+    return result

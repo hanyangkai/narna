@@ -83,7 +83,7 @@ export type Overview = {
   mode: "mock" | "live";
 };
 
-export type Product = { name: string; price: number | null; old_price: number | null; unit: string; note: string; aliases: string[]; combos: { label: string; price: number }[]; stock: number | boolean | null };
+export type Product = { name: string; price: number | null; old_price: number | null; unit: string; note: string; aliases: string[]; combos: { label: string; price: number }[]; stock: number | boolean | null; sku?: string };
 
 export type Knowledge = {
   shop_name: string;
@@ -117,13 +117,14 @@ export const fmtTime = (iso: string | null | undefined): string => {
   return d.toLocaleString("vi-VN", { hour12: false, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 };
 
-export type PlatformKey = "facebook" | "instagram" | "zalo" | "threads";
+export type PlatformKey = "facebook" | "instagram" | "zalo" | "threads" | "tiktok_shop";
 
 export const CHANNELS: Record<PlatformKey, { label: string; icon: string }> = {
   facebook: { label: "Facebook", icon: "📘" },
   instagram: { label: "Instagram", icon: "📸" },
   zalo: { label: "Zalo OA", icon: "💬" },
   threads: { label: "Threads", icon: "🧵" },
+  tiktok_shop: { label: "TikTok Shop", icon: "🎵" },
 };
 
 export const channelLabel = (p: string | null | undefined): string => (p && CHANNELS[p as PlatformKey]?.label) || p || "—";

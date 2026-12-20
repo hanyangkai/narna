@@ -2,8 +2,8 @@
 //  ShopMainView.swift
 //  NARNA
 //
-//  Five bottom tabs (Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm) + a "Thêm" list for the rest, so the
-//  iPhone never falls back to the system "More" overflow tab.
+//  Four bottom tabs (Trang chủ, Agent, Công việc, Thêm), matching the seller web landing.
+//  Inbox, đơn hàng and the business workspace stay under Thêm.
 //
 
 import SwiftUI
@@ -15,27 +15,22 @@ struct ShopMainView: View {
     var body: some View {
         if let shop = session.current {
             TabView(selection: $tab) {
-                ShopAssistantView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Trợ lý Nana", systemImage: "sparkles") }
+                ShopAgentHomeView(client: session.client, shopId: shop.id, openTab: { tab = $0 })
+                    .tabItem { Label("Trang chủ", systemImage: "sparkles") }
                     .tag(0)
 
-                ShopOverviewView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Tổng quan", systemImage: "chart.bar.fill") }
+                ShopAgentsView(client: session.client, shopId: shop.id)
+                    .tabItem { Label("Agent", systemImage: "person.2.fill") }
                     .tag(1)
 
-                ShopInboxView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Inbox", systemImage: "tray.full.fill") }
-                    .badge(session.overview?.needsHuman ?? 0)
+                ShopTasksView(client: session.client, shopId: shop.id)
+                    .tabItem { Label("Công việc", systemImage: "checklist") }
                     .tag(2)
-
-                ShopOrdersView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Đơn hàng", systemImage: "shippingbox.fill") }
-                    .badge(session.overview?.newOrders ?? 0)
-                    .tag(3)
 
                 ShopMoreView()
                     .tabItem { Label("Thêm", systemImage: "ellipsis.circle.fill") }
-                    .tag(4)
+                    .badge((session.overview?.needsHuman ?? 0) + (session.overview?.newOrders ?? 0))
+                    .tag(3)
             }
             .id(shop.id)
         }
@@ -53,16 +48,40 @@ struct ShopMoreView: View {
     }
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
+    @State private var role = "owner"
 
     var body: some View {
         NavigationView {
             if let shop = session.current {
                 List {
-                    Section(header: Text("Quản lý shop")) {
-                        NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
-                            Label("Page & bài đăng", systemImage: "megaphone.fill")
+                    Section(header: Text("Không gian AI")) {
+                        NavigationLink(destination: ShopTemplatesView(client: session.client, shopId: shop.id)) {
+                            Label("Mẫu agent", systemImage: "square.grid.2x2")
                         }
-                        if showFeature(\.ads) {
+                        NavigationLink(destination: ShopCommandView(client: session.client, shopId: shop.id)) {
+                            Label("Điều phối", systemImage: "person.3.fill")
+                        }
+                        NavigationLink(destination: ShopAssistantView(client: session.client, shopId: shop.id)) {
+                            Label("Trợ lý Nana", systemImage: "sparkles")
+                        }
+                    }
+
+                    Section(header: Text("Vận hành shop")) {
+                        NavigationLink(destination: ShopOverviewView(client: session.client, shopId: shop.id)) {
+                            Label("Không gian kinh doanh", systemImage: "chart.bar.fill")
+                        }
+                        NavigationLink(destination: ShopInboxView(client: session.client, shopId: shop.id)) {
+                            Label("Hộp thư", systemImage: "tray.full.fill")
+                        }
+                        NavigationLink(destination: ShopOrdersView(client: session.client, shopId: shop.id)) {
+                            Label("Đơn hàng", systemImage: "shippingbox.fill")
+                        }
+                        if role != "staff" {
+                            NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
+                                Label("Page & bài đăng", systemImage: "megaphone.fill")
+                            }
+                        }
+                        if role != "staff", showFeature(\.ads) {
                             NavigationLink(destination: ShopAdsView(client: session.client, shopId: shop.id)) {
                                 Label("Quảng cáo FB", systemImage: "target")
                             }
@@ -70,13 +89,25 @@ struct ShopMoreView: View {
                         NavigationLink(destination: ShopKnowledgeView(client: session.client, shopId: shop.id)) {
                             Label("Kiến thức Shop", systemImage: "books.vertical.fill")
                         }
-                        if showFeature(\.addons) {
+                        if role != "staff", showFeature(\.addons) {
                             NavigationLink(destination: ShopAddonsView(client: session.client, shopId: shop.id)) {
                                 Label("Tiện ích mở rộng", systemImage: "puzzlepiece.extension.fill")
                             }
                         }
-                        NavigationLink(destination: ShopBillingView(client: session.client, shopId: shop.id)) {
-                            Label(AppEdition.appStoreShopOnly ? "Gói & hạn mức" : "Gói dịch vụ", systemImage: "gauge")
+                        if role == "owner" {
+                            NavigationLink(destination: ShopBillingView(client: session.client, shopId: shop.id)) {
+                                Label(AppEdition.appStoreShopOnly ? "Gói & hạn mức" : "Gói dịch vụ", systemImage: "gauge")
+                            }
+                        }
+                    }
+
+                    ForEach(ShopModuleCatalog.sections(role: role), id: \.0) { section, pages in
+                        Section(header: Text(section)) {
+                            ForEach(pages) { page in
+                                NavigationLink(destination: ShopModuleView(client: session.client, shopId: shop.id, page: page)) {
+                                    Text(page.label)
+                                }
+                            }
                         }
                     }
 
@@ -128,6 +159,11 @@ struct ShopMoreView: View {
                 }
                 .navigationTitle("Thêm")
                 .shopCloseButton()
+                .task {
+                    if let info = try? await session.client.session(shopId: shop.id) {
+                        role = info.role
+                    }
+                }
                 .confirmationDialog("Đăng xuất khỏi Nana Shop?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                     Button("Đăng xuất", role: .destructive) { session.signOut() }
                     Button("Hủy", role: .cancel) {}

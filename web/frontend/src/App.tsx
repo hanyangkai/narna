@@ -5,6 +5,9 @@ import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
 
 const Ask = lazy(() => import("./pages/Ask"));
+const Work = lazy(() => import("./pages/Work"));
+const Studio = lazy(() => import("./pages/Studio"));
+const Govern = lazy(() => import("./pages/Govern"));
 const Benchmark = lazy(() => import("./pages/Benchmark"));
 const Billing = lazy(() => import("./pages/Billing"));
 const Compatibility = lazy(() => import("./pages/Compatibility"));
@@ -77,6 +80,9 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
+            <Route path="/work" element={<Work />} />
+            <Route path="/studio" element={<Studio />} />
+            <Route path="/govern" element={<Govern />} />
             <Route path="/settings/models" element={<ModelsSettings />} />
             <Route path="/docs" element={<Docs />} />
             <Route path="/docs/:slug" element={<Docs />} />

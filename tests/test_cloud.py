@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import os
 import json
+import socket
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 class CloudIntegrationTest(unittest.TestCase):
@@ -30,6 +37,7 @@ class CloudIntegrationTest(unittest.TestCase):
             **os.environ,
             "UAP_DATABASE_URL": f"sqlite:///{db_path.as_posix()}",
         }
+        port = _free_port()
         proc = subprocess.Popen(
             [
                 "uvicorn",
@@ -37,7 +45,7 @@ class CloudIntegrationTest(unittest.TestCase):
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "8765",
+                str(port),
             ],
             cwd=str(REPO / "web" / "backend"),
             env=env,
@@ -50,7 +58,7 @@ class CloudIntegrationTest(unittest.TestCase):
 
             for _ in range(30):
                 try:
-                    with urllib.request.urlopen("http://127.0.0.1:8765/v1/health", timeout=1):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/health", timeout=1):
                         break
                 except Exception:
                     time.sleep(0.2)
@@ -68,7 +76,7 @@ class CloudIntegrationTest(unittest.TestCase):
                 workspace=self.ws,
                 run_id=result.run_id,
                 api_key="uap_live_dev_local_key_change_in_prod",
-                base_url="http://127.0.0.1:8765",
+                base_url=f"http://127.0.0.1:{port}",
                 agent_id=agent.spec.agent_id,
                 agent_name=agent.spec.name,
             )
@@ -84,6 +92,7 @@ class CloudIntegrationTest(unittest.TestCase):
             **os.environ,
             "UAP_DATABASE_URL": f"sqlite:///{db_path.as_posix()}",
         }
+        port = _free_port()
         proc = subprocess.Popen(
             [
                 "uvicorn",
@@ -91,7 +100,7 @@ class CloudIntegrationTest(unittest.TestCase):
                 "--host",
                 "127.0.0.1",
                 "--port",
-                "8766",
+                str(port),
             ],
             cwd=str(REPO / "web" / "backend"),
             env=env,
@@ -105,7 +114,7 @@ class CloudIntegrationTest(unittest.TestCase):
             for _ in range(30):
                 try:
                     with urllib.request.urlopen(
-                        "http://127.0.0.1:8766/v1/health", timeout=1
+                        f"http://127.0.0.1:{port}/v1/health", timeout=1
                     ):
                         break
                 except Exception:
@@ -117,7 +126,7 @@ class CloudIntegrationTest(unittest.TestCase):
             headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
             req = urllib.request.Request(
-                "http://127.0.0.1:8766/v1/billing/mock/set-plan",
+                f"http://127.0.0.1:{port}/v1/billing/mock/set-plan",
                 data=json.dumps({"plan": "pro"}).encode("utf-8"),
                 headers=headers,
                 method="POST",
@@ -127,7 +136,7 @@ class CloudIntegrationTest(unittest.TestCase):
             self.assertTrue(body.get("ok"))
 
             req2 = urllib.request.Request(
-                "http://127.0.0.1:8766/v1/metrics",
+                f"http://127.0.0.1:{port}/v1/metrics",
                 headers={"Authorization": f"Bearer {api_key}"},
                 method="GET",
             )
@@ -137,7 +146,7 @@ class CloudIntegrationTest(unittest.TestCase):
             self.assertEqual(metrics.get("plan"), "cloud")
 
             req3 = urllib.request.Request(
-                "http://127.0.0.1:8766/v1/billing/status",
+                f"http://127.0.0.1:{port}/v1/billing/status",
                 headers={"Authorization": f"Bearer {api_key}"},
                 method="GET",
             )
@@ -147,7 +156,7 @@ class CloudIntegrationTest(unittest.TestCase):
             self.assertIn("eventsInPeriod", status)
 
             req4 = urllib.request.Request(
-                "http://127.0.0.1:8766/v1/billing/crypto/checkout-session",
+                f"http://127.0.0.1:{port}/v1/billing/crypto/checkout-session",
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
                 method="POST",
                 data=json.dumps({"plan": "team", "asset": "usdc", "network": "polygon"}).encode("utf-8"),
@@ -164,7 +173,7 @@ class CloudIntegrationTest(unittest.TestCase):
             self.assertIn("qrPayload", crypto)
 
             req5 = urllib.request.Request(
-                "http://127.0.0.1:8766/v1/billing/crypto/networks",
+                f"http://127.0.0.1:{port}/v1/billing/crypto/networks",
                 method="GET",
             )
             with urllib.request.urlopen(req5, timeout=10) as resp5:
