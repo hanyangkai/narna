@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ....auth import get_org_from_api_key
+from ...access import get_shop_org
 from ....database import get_db
 from ....models import Organization
 from ... import config as core
@@ -54,7 +54,7 @@ def _ctx(db: Session, org: Organization, shop_id: int, channel: str, account_id:
 
 # --------------------------------------------------------------------------- catalogue
 @router.get("/shops/{shop_id}/marketplaces")
-def list_marketplaces(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_marketplaces(shop_id: int, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     out = []
@@ -72,7 +72,7 @@ def list_marketplaces(shop_id: int, org: Organization = Depends(get_org_from_api
 
 # --------------------------------------------------------------------------- authorization
 @router.post("/shops/{shop_id}/marketplaces/{channel}/authorize")
-def authorize(shop_id: int, channel: str, org: Organization = Depends(get_org_from_api_key),
+def authorize(shop_id: int, channel: str, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     adapter = get_adapter(channel)
@@ -95,7 +95,7 @@ def oauth_callback(channel: str, request: Request, db: Session = Depends(get_db)
 
 
 @router.delete("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}")
-def disconnect(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_org_from_api_key),
+def disconnect(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     _, _, acc = _ctx(db, org, shop_id, channel, account_id)
     service.disconnect(db, acc)
@@ -113,7 +113,7 @@ class ProductSync(BaseModel):
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/sync/orders")
 def sync_orders(shop_id: int, channel: str, account_id: int, body: OrderSync | None = None,
-                org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     counts = service.sync_orders(db, acc, adapter, days=(body or OrderSync()).days)
     return {"orders": counts, "account": service.account_dict(acc)}
@@ -121,7 +121,7 @@ def sync_orders(shop_id: int, channel: str, account_id: int, body: OrderSync | N
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/sync/products")
 def sync_products(shop_id: int, channel: str, account_id: int, body: ProductSync | None = None,
-                  org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                  org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     counts = service.sync_products(db, acc, adapter, overwrite_prices=(body or ProductSync()).overwrite_prices)
     return {"products": counts, "account": service.account_dict(acc)}
@@ -140,7 +140,7 @@ def _review(db: Session, acc: ShopMpAccount, review_id: int) -> ShopMpReview:
 
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/sync/reviews")
-def sync_reviews(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_org_from_api_key),
+def sync_reviews(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     return {"reviews": reviews.sync_reviews(db, acc, adapter), "account": service.account_dict(acc)}
@@ -148,7 +148,7 @@ def sync_reviews(shop_id: int, channel: str, account_id: int, org: Organization 
 
 @router.get("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/reviews")
 def list_reviews(shop_id: int, channel: str, account_id: int, status: str | None = None,
-                 org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                 org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     reviews._require(adapter)
     q = db.query(ShopMpReview).filter(ShopMpReview.account_id == acc.id)
@@ -159,7 +159,7 @@ def list_reviews(shop_id: int, channel: str, account_id: int, status: str | None
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/reviews/{review_id}/draft")
 def draft_review(shop_id: int, channel: str, account_id: int, review_id: int,
-                 org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                 org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     reviews._require(adapter)
     return {"review": reviews.review_dict(reviews.make_draft(db, shop, _review(db, acc, review_id)))}
@@ -167,7 +167,7 @@ def draft_review(shop_id: int, channel: str, account_id: int, review_id: int,
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/reviews/{review_id}/approve")
 def approve_review(shop_id: int, channel: str, account_id: int, review_id: int, body: ReviewApprove | None = None,
-                   org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                   org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     r = reviews.approve_and_send(db, shop, acc, adapter, _review(db, acc, review_id), (body or ReviewApprove()).text)
     return {"review": reviews.review_dict(r)}
@@ -175,7 +175,7 @@ def approve_review(shop_id: int, channel: str, account_id: int, review_id: int, 
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/reviews/{review_id}/skip")
 def skip_review(shop_id: int, channel: str, account_id: int, review_id: int,
-                org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, _, acc = _ctx(db, org, shop_id, channel, account_id)
     return {"review": reviews.review_dict(reviews.skip_review(db, _review(db, acc, review_id)))}
 
@@ -193,14 +193,14 @@ def _session(db: Session, acc: ShopMpAccount, session_pk: int) -> ShopMpChatSess
 
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/chat/sync")
-def chat_sync(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_org_from_api_key),
+def chat_sync(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     return {"chat": chat_service.sync_history(db, acc, adapter), "account": service.account_dict(acc)}
 
 
 @router.get("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/chat/sessions")
-def chat_sessions(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_org_from_api_key),
+def chat_sessions(shop_id: int, channel: str, account_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     chat_service.require_chat(adapter)
@@ -211,7 +211,7 @@ def chat_sessions(shop_id: int, channel: str, account_id: int, org: Organization
 
 @router.get("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/chat/sessions/{session_pk}/messages")
 def chat_messages(shop_id: int, channel: str, account_id: int, session_pk: int,
-                  org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                  org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     chat_service.require_chat(adapter)
     s = _session(db, acc, session_pk)
@@ -221,7 +221,7 @@ def chat_messages(shop_id: int, channel: str, account_id: int, session_pk: int,
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/chat/sessions/{session_pk}/draft")
 def chat_draft(shop_id: int, channel: str, account_id: int, session_pk: int,
-               org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+               org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     chat_service.require_chat(adapter)
     s = chat_service.make_draft(db, shop, _session(db, acc, session_pk), adapter.display_name)
@@ -230,7 +230,7 @@ def chat_draft(shop_id: int, channel: str, account_id: int, session_pk: int,
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/chat/sessions/{session_pk}/send")
 def chat_send(shop_id: int, channel: str, account_id: int, session_pk: int, body: ChatSend,
-              org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+              org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
     msg = chat_service.send_reply(db, acc, adapter, _session(db, acc, session_pk), body.text)
     return {"message": chat_service.message_dict(msg)}

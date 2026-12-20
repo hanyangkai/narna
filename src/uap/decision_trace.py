@@ -3,11 +3,25 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .ids import new_id
+
+_INDEX_LOCKS: dict[str, threading.Lock] = {}
+_INDEX_GUARD = threading.Lock()
+
+
+def _index_lock(path: Path) -> threading.Lock:
+    key = str(path)
+    with _INDEX_GUARD:
+        lock = _INDEX_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _INDEX_LOCKS[key] = lock
+        return lock
 
 
 def _now() -> str:
@@ -35,11 +49,17 @@ class DecisionTraceStore:
     def _read_index(self) -> dict[str, Any]:
         if not self.index.exists():
             return {"traces": [], "tenantId": self.tenant_id}
-        return json.loads(self.index.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(self.index.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {"traces": [], "tenantId": self.tenant_id}
+        return data if isinstance(data, dict) else {"traces": [], "tenantId": self.tenant_id}
 
     def _write_index(self, data: dict[str, Any]) -> None:
         data["tenantId"] = self.tenant_id
-        self.index.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp = self.index.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.index)
 
     def _path(self, trace_id: str) -> Path:
         return self.root / f"{trace_id}.json"
@@ -103,19 +123,20 @@ class DecisionTraceStore:
             "standard": "NGS-0030-trace",
         }
         self._path(tid).write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
-        idx = self._read_index()
-        traces = list(idx.get("traces") or [])
-        traces.append(
-            {
-                "traceId": tid,
-                "decisionId": decision_id,
-                "goal": row["goal"][:120],
-                "dqs": row["adqa"].get("dqs"),
-                "createdAt": row["createdAt"],
-            }
-        )
-        idx["traces"] = traces[-2000:]
-        self._write_index(idx)
+        with _index_lock(self.index):
+            idx = self._read_index()
+            traces = list(idx.get("traces") or [])
+            traces.append(
+                {
+                    "traceId": tid,
+                    "decisionId": decision_id,
+                    "goal": row["goal"][:120],
+                    "dqs": row["adqa"].get("dqs"),
+                    "createdAt": row["createdAt"],
+                }
+            )
+            idx["traces"] = traces[-2000:]
+            self._write_index(idx)
         return row
 
     def get(self, trace_id: str) -> dict[str, Any] | None:

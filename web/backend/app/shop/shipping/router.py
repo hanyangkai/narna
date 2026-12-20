@@ -13,7 +13,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ...auth import get_org_from_api_key
+from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from .. import security
@@ -79,14 +79,14 @@ class ConnectBody(BaseModel):
 
 
 @router.get("/shops/{shop_id}/shipping/connections")
-def list_connections(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_connections(shop_id: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"connections": [service.connection_dict(c) for c in service.list_connections(db, shop)]}
 
 
 @router.put("/shops/{shop_id}/shipping/connections/{provider}")
-def put_connection(shop_id: int, provider: str, body: ConnectBody, org: Organization = Depends(get_org_from_api_key),
+def put_connection(shop_id: int, provider: str, body: ConnectBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.connect(db, shop, provider, body.token, body.shop_ref, body.sandbox, body.settings)
@@ -98,7 +98,7 @@ class SettingsBody(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/shipping/connections/{provider}")
-def patch_connection(shop_id: int, provider: str, body: SettingsBody, org: Organization = Depends(get_org_from_api_key),
+def patch_connection(shop_id: int, provider: str, body: SettingsBody, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.update_settings(db, service.get_connection(db, shop, provider), body.settings)
@@ -106,7 +106,7 @@ def patch_connection(shop_id: int, provider: str, body: SettingsBody, org: Organ
 
 
 @router.delete("/shops/{shop_id}/shipping/connections/{provider}")
-def delete_connection(shop_id: int, provider: str, org: Organization = Depends(get_org_from_api_key),
+def delete_connection(shop_id: int, provider: str, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     service.disconnect(db, service.get_connection(db, shop, provider))
@@ -114,7 +114,7 @@ def delete_connection(shop_id: int, provider: str, org: Organization = Depends(g
 
 
 @router.post("/shops/{shop_id}/shipping/connections/{provider}/test")
-def test_connection(shop_id: int, provider: str, org: Organization = Depends(get_org_from_api_key),
+def test_connection(shop_id: int, provider: str, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.get_connection(db, shop, provider)
@@ -123,7 +123,7 @@ def test_connection(shop_id: int, provider: str, org: Organization = Depends(get
 
 
 @router.post("/shops/{shop_id}/shipping/connections/{provider}/webhook/rotate")
-def rotate_webhook(shop_id: int, provider: str, org: Organization = Depends(get_org_from_api_key),
+def rotate_webhook(shop_id: int, provider: str, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.get_connection(db, shop, provider)
@@ -132,7 +132,7 @@ def rotate_webhook(shop_id: int, provider: str, org: Organization = Depends(get_
 
 # --------------------------------------------------------------------------- master data + address
 @router.get("/shops/{shop_id}/shipping/master/provinces")
-def master_provinces(shop_id: int, provider: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def master_provinces(shop_id: int, provider: str | None = None, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.pick_connection(db, shop, provider)
@@ -145,7 +145,7 @@ def master_provinces(shop_id: int, provider: str | None = None, org: Organizatio
 
 @router.get("/shops/{shop_id}/shipping/master/wards")
 def master_wards(shop_id: int, province_id: int, provider: str | None = None,
-                 org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                 org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = service.pick_connection(db, shop, provider)
     if not PROVIDERS[conn.provider].supports_master_data:
@@ -161,7 +161,7 @@ class NormalizeBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/shipping/address/normalize")
-def normalize_address(shop_id: int, body: NormalizeBody, org: Organization = Depends(get_org_from_api_key),
+def normalize_address(shop_id: int, body: NormalizeBody, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if body.provider or service.list_connections(db, shop):
@@ -187,14 +187,14 @@ def _options(b: ShipOptions) -> dict[str, Any]:
 
 
 @router.post("/shops/{shop_id}/orders/{order_id}/shipping/quote")
-def quote_order(shop_id: int, order_id: int, body: ShipOptions, org: Organization = Depends(get_org_from_api_key),
+def quote_order(shop_id: int, order_id: int, body: ShipOptions, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return service.quote(db, shop, _order(db, shop, order_id), body.provider, _options(body))
 
 
 @router.post("/shops/{shop_id}/orders/{order_id}/shipments")
-def create_shipment(shop_id: int, order_id: int, body: ShipOptions, org: Organization = Depends(get_org_from_api_key),
+def create_shipment(shop_id: int, order_id: int, body: ShipOptions, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     order = _order(db, shop, order_id)
@@ -203,7 +203,7 @@ def create_shipment(shop_id: int, order_id: int, body: ShipOptions, org: Organiz
 
 
 @router.get("/shops/{shop_id}/shipments")
-def list_shipments(shop_id: int, order_id: int | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_shipments(shop_id: int, order_id: int | None = None, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopShipment).filter(ShopShipment.shop_id == shop.id)
@@ -214,14 +214,14 @@ def list_shipments(shop_id: int, order_id: int | None = None, org: Organization 
 
 
 @router.get("/shops/{shop_id}/shipments/{sid}")
-def get_shipment(shop_id: int, sid: int, org: Organization = Depends(get_org_from_api_key),
+def get_shipment(shop_id: int, sid: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"shipment": service.shipment_dict(db, _shipment(db, shop, sid))}
 
 
 @router.post("/shops/{shop_id}/shipments/{sid}/cancel")
-def cancel_shipment(shop_id: int, sid: int, org: Organization = Depends(get_org_from_api_key),
+def cancel_shipment(shop_id: int, sid: int, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     s = _shipment(db, shop, sid)
@@ -231,7 +231,7 @@ def cancel_shipment(shop_id: int, sid: int, org: Organization = Depends(get_org_
 
 
 @router.post("/shops/{shop_id}/shipments/{sid}/refresh")
-def refresh_shipment(shop_id: int, sid: int, org: Organization = Depends(get_org_from_api_key),
+def refresh_shipment(shop_id: int, sid: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     s = _shipment(db, shop, sid)
@@ -241,7 +241,7 @@ def refresh_shipment(shop_id: int, sid: int, org: Organization = Depends(get_org
 
 
 @router.post("/shops/{shop_id}/shipping/sync")
-def sync_shipments(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def sync_shipments(shop_id: int, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     return service.sync_active(db, _shop(db, org, shop_id))
 
@@ -251,7 +251,7 @@ class NotifyBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/shipments/{sid}/notify")
-def notify_buyer(shop_id: int, sid: int, body: NotifyBody, org: Organization = Depends(get_org_from_api_key),
+def notify_buyer(shop_id: int, sid: int, body: NotifyBody, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     s = _shipment(db, shop, sid)

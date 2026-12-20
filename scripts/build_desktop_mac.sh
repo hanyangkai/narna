@@ -20,7 +20,7 @@ fi
 echo "==> using $PY ($($PY -V))"
 
 echo "==> install build deps"
-"$PY" -m pip install -q -e ".[desktop,app]" pyinstaller pillow
+"$PY" -m pip install -q -e ".[desktop,app]" pyinstaller
 
 echo "==> pyinstaller"
 cd desktop
