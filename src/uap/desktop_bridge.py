@@ -17,7 +17,10 @@ _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 class DesktopBridge:
     def __init__(self, workspace: Path):
         self.workspace = workspace
-        self.window: Any = None
+        # Private: pywebview exposes public js_api attributes to JavaScript.
+        # A public Window reference walks into WinForms AccessibilityObject and
+        # recurses until the page never finishes loading.
+        self._window: Any = None
 
     def _secret_path(self, name: str) -> Path:
         safe = _SAFE.sub("", name or "") or "secret"
@@ -65,11 +68,11 @@ class DesktopBridge:
             return {"ok": False, "error": str(exc)}
 
     def pick_file(self) -> str:
-        if self.window is None:
+        if self._window is None:
             return ""
         import webview
 
-        chosen = self.window.create_file_dialog(webview.OPEN_DIALOG)
+        chosen = self._window.create_file_dialog(webview.OPEN_DIALOG)
         if not chosen:
             return ""
         return str(chosen[0])

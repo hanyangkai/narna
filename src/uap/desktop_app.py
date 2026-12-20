@@ -261,7 +261,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
             min_size=(900, 600),
             js_api=bridge,
         )
-        bridge.window = window
+        bridge._window = window
         quitting = {"value": False}
         tray = None
 
