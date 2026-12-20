@@ -14,6 +14,7 @@
 .shop-nav-item.active { background: #e6f7fa; color: var(--shop-brand); font-weight: 600; }
 .shop-dot { margin-left: auto; background: #dc2626; color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; }
 .shop-nav-foot { margin-top: auto; font-size: 12px; color: var(--shop-muted); padding: 8px; }
+.shop-nav-section { margin: 12px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--shop-muted); }
 .shop-main { padding: 20px; min-width: 0; }
 .shop-center { max-width: 760px; margin: 40px auto; padding: 0 16px; }
 .shop-stack { display: flex; flex-direction: column; gap: 16px; }
@@ -109,7 +110,7 @@
 @media (max-width: 900px) {
   .shop-body { grid-template-columns: 1fr; }
   .shop-nav { position: static; height: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--shop-line); padding: 8px; }
-  .shop-nav-item { white-space: nowrap; } .shop-nav-foot { display: none; }
+  .shop-nav-item { white-space: nowrap; } .shop-nav-foot, .shop-nav-section { display: none; }
   .shop-grid, .shop-grid-2 { grid-template-columns: 1fr; } .shop-span-2, .shop-span-3 { grid-column: auto; }
   .shop-two-col, .shop-inbox, .shop-pay { grid-template-columns: 1fr; } .shop-sticky { position: static; }
   .shop-form-row, .shop-form-grid, .shop-product, .shop-faq { grid-template-columns: 1fr; }

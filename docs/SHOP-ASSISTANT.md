@@ -40,6 +40,8 @@ web/backend/tests/             pytest suite (mock mode)
 
 Marketplace connectors (Shopee, Lazada: orders, products, review replies, Lazada IM) live in `web/backend/app/shop/channels/` — see [docs/channels/](channels/PLUGGING-IN.md).
 
+Social Commerce Intelligence (unified connectors, content studio, inbox, catalog, analytics, agents) wraps those modules: see [SOCIAL-COMMERCE.md](SOCIAL-COMMERCE.md).
+
 ## Marketing page (`/facebook-shop`, `/en/facebook-shop`)
 
 Public bilingual landing page for shop owners: `web/frontend/src/pages/facebookShop/` (`content.ts` = copy, `seo.ts` = head tags).

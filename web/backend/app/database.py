@@ -130,6 +130,7 @@ def _migrate_schema() -> None:
 def init_db() -> None:
     from . import models  # noqa: F401
     from .shop import models as shop_models  # noqa: F401
+    from .shop.commerce import models as commerce_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()

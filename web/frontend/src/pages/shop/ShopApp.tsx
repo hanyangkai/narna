@@ -6,6 +6,7 @@ import AdsTab from "./AdsTab";
 import AssistantTab from "./AssistantTab";
 import BillingTab from "./BillingTab";
 import ChannelsTab from "./ChannelsTab";
+import CommerceWorkspace, { COMMERCE_TABS } from "./CommerceWorkspace";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
@@ -417,6 +418,13 @@ export default function ShopApp() {
               {k === "orders" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
             </button>
           ))}
+          <div className="shop-nav-section">Social & Commerce</div>
+          {COMMERCE_TABS.map(([k, label, icon]) => (
+            <button key={k} type="button" aria-current={tab === k ? "page" : undefined} className={`shop-nav-item ${tab === k ? "active" : ""}`} onClick={() => goto(k)}>
+              <span aria-hidden>{icon}</span>
+              <span>{label}</span>
+            </button>
+          ))}
           <div className="shop-nav-foot">
             <Link to="/privacy">Quyền riêng tư</Link> · <Link to="/terms">Điều khoản</Link> · <Link to="/data-deletion">Xóa dữ liệu</Link>
           </div>
@@ -439,6 +447,7 @@ export default function ShopApp() {
               {tab === "knowledge" && <KnowledgeTab shop={current} />}
               {tab === "addons" && <AddonsTab shop={current} />}
               {tab === "billing" && <BillingTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
+              {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} />}
             </>
           )}
           {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
