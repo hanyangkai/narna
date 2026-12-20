@@ -11,10 +11,11 @@ import {
 } from "./nav";
 
 describe("shop application navigation", () => {
-  it("lands on Agent Home when no tab is given", () => {
-    expect(resolvePage(null)).toBe("home");
-    expect(resolvePage("")).toBe("home");
-    expect(DEFAULT_PAGE).toBe("home");
+  it("lands on the chat workspace when no tab is given", () => {
+    expect(resolvePage(null)).toBe("chat");
+    expect(resolvePage("")).toBe("chat");
+    expect(DEFAULT_PAGE).toBe("chat");
+    expect(resolvePage("home")).toBe("home");
   });
 
   it("keeps every legacy shop tab working", () => {
@@ -49,8 +50,8 @@ describe("shop application navigation", () => {
     expect(Object.keys(TAB_ALIASES).length).toBeGreaterThan(0);
   });
 
-  it("falls back to Agent Home for unknown tabs", () => {
-    expect(resolvePage("not-a-page")).toBe("home");
+  it("falls back to the chat workspace for unknown tabs", () => {
+    expect(resolvePage("not-a-page")).toBe("chat");
     expect(isKnownTab("not-a-page")).toBe(false);
   });
 
@@ -73,6 +74,7 @@ describe("shop application navigation", () => {
     expect(MODULES.find((m) => m.id === "social")?.section).toBe("primary");
     expect(MODULES.find((m) => m.id === "business")?.section).toBe("operations");
     expect(MODULES[0].pages.map((page) => page.id)).toEqual([
+      "chat",
       "home",
       "agents",
       "templates",
@@ -87,6 +89,7 @@ describe("shop application navigation", () => {
   it("keeps analytics on the existing business dashboard tab", () => {
     expect(moduleFor("business")).toBe("analytics");
     expect(pageMeta("business").page.label).toBe("Hiệu suất");
+    expect(moduleFor("chat")).toBe("home");
     expect(moduleFor("tasks")).toBe("home");
     expect(moduleFor("overview")).toBe("business");
     expect(moduleFor("calendar")).toBe("social");

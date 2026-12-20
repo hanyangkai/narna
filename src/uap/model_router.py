@@ -379,13 +379,21 @@ class ModelRouter:
             )
             drafts.append(c)
 
+        user_question = ""
+        for item in reversed(messages):
+            if str(item.get("role") or "") == "user":
+                user_question = str(item.get("content") or "")
+                break
+        marker = "User question:\n"
+        if marker in user_question:
+            user_question = user_question.split(marker, 1)[1]
         merge_prompt = (
             "You are a decision synthesizer. Merge the following draft answers into one "
             "careful recommendation. Note agreements, disagreements, and missing evidence.\n\n"
         )
         for i, d in enumerate(drafts, 1):
             merge_prompt += f"--- Draft {i} ({d.model}) ---\n{d.content}\n\n"
-        merge_prompt += "Produce the final recommendation now."
+        merge_prompt += "Produce the final recommendation now.\n\nUser question:\n" + user_question.strip()
         merged = self.complete(
             messages=[{"role": "user", "content": merge_prompt}],
             task="decide" if m == "critical" else "reason",

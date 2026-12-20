@@ -58,6 +58,7 @@ import {
   CompanyOrgPage,
 } from "./CompanyPages";
 import { HelperAgentsPage } from "./HelperAgentsPage";
+import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -492,7 +493,7 @@ export default function ShopApp() {
   const visibleModules = MODULES.map((mod) => ({
     ...mod,
     pages: mod.pages.filter((item) => {
-      if (role === "staff") return ["home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
+      if (role === "staff") return ["chat", "home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
       if (role === "manager") return item.id !== "billing" && item.id !== "security";
       return true;
     }),
@@ -504,7 +505,7 @@ export default function ShopApp() {
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana</strong>
-            <small>Không gian agent</small>
+            <small>AI Workspace</small>
           </div>
         </div>
         <div className="shop-topbar-right">
@@ -579,7 +580,13 @@ export default function ShopApp() {
                   type="button"
                   aria-current={page === item.id ? "page" : undefined}
                   className={`shop-nav-item ${page === item.id ? "active" : ""}`}
-                  onClick={() => goto(item.id)}
+                  onClick={() => {
+                    if (item.id === "chat") {
+                      sessionStorage.setItem("narna_new_chat", "1");
+                      window.dispatchEvent(new Event("narna-new-chat"));
+                    }
+                    goto(item.id);
+                  }}
                 >
                   <span>{item.label}</span>
                   {item.id === "inbox" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
@@ -595,8 +602,8 @@ export default function ShopApp() {
           </div>
         </nav>
 
-        <main className="shop-main">
-          {page !== "assistant" && (
+        <main className={page === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
+          {page !== "assistant" && page !== "chat" && (
             <header className="shop-pagehead">
               <div>
                 <p className="shop-kicker">{meta.module.label}</p>
@@ -617,7 +624,8 @@ export default function ShopApp() {
             </header>
           )}
           {overview.error && <Notice kind="error">{overview.error}</Notice>}
-          {current && ov && (
+          {current && page === "chat" && <WorkspaceChat goto={goto} />}
+          {current && page !== "chat" && ov && (
             <ShopPage
               page={page}
               section={section}
@@ -630,7 +638,7 @@ export default function ShopApp() {
               openAgent={openAgent}
             />
           )}
-          {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
+          {page !== "chat" && !ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
         </main>
       </div>
 

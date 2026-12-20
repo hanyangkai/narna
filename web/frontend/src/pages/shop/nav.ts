@@ -2,10 +2,11 @@
  *
  * Canonical `tab` values keep every existing deep link working
  * (`/shop?tab=orders`, `/shop?tab=business`, …). An omitted tab opens
- * Agent Home. Chat (`assistant`) stays reachable and is not the landing page.
+ * the chat workspace. Agent Home and shop chat (`assistant`) stay reachable.
  */
 
 export type PageId =
+  | "chat"
   | "home"
   | "company"
   | "company_mine"
@@ -89,7 +90,7 @@ export type NavModule = {
   pages: NavPage[];
 };
 
-export const DEFAULT_PAGE: PageId = "home";
+export const DEFAULT_PAGE: PageId = "chat";
 
 /** Older or marketing aliases that must keep resolving. */
 export const TAB_ALIASES: Record<string, PageId> = {
@@ -106,6 +107,7 @@ export const MODULES: NavModule[] = [
     label: "Không gian AI",
     section: "primary",
     pages: [
+      { id: "chat", label: "Chat mới", summary: "Không gian làm việc với AI. Chat, giao agent, hoặc giao cho AI Company." },
       { id: "home", label: "Trang chủ agent", summary: "Đội ngũ AI, việc đang mở và việc cần người duyệt." },
       { id: "agents", label: "Agent của tôi", summary: "Agent sẵn có và agent shop tự tạo, gắn với kỹ năng đang có." },
       { id: "templates", label: "Mẫu agent", summary: "Kỹ năng Nana đang có, dùng làm mẫu khi tạo agent." },

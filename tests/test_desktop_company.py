@@ -39,10 +39,11 @@ class DesktopCompanyTests(unittest.TestCase):
             self.assertEqual(len(delegated.json()["company"]["tasks"]), 5)
 
             page = client.get("/")
-            self.assertIn("Công ty AI", page.text)
+            self.assertIn("AI Companies", page.text)
             self.assertIn("Thuê Growth Company", page.text)
-            self.assertIn("Agent phụ", page.text)
+            self.assertIn("My Agents", page.text)
             self.assertIn("Mạng xã hội", page.text)
+            self.assertIn("Ask NARNA anything...", page.text)
 
 
 class DesktopUnifiedAppTests(unittest.TestCase):

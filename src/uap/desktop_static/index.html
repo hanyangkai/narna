@@ -325,6 +325,8 @@
       grid-template-columns: 240px minmax(0, 1fr);
     }
     .chat-history { display: none; }
+    .chat-layout { grid-template-columns: 240px minmax(0, 1fr); }
+    .chat-layout .chat-history { display: flex; }
     .chat-layout.history-open .chat-history { display: flex; }
     .chat-history {
       border-right: 1px solid var(--border);
@@ -370,7 +372,11 @@
     .chat-history-list strong,
     .chat-history-list span {
       display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
+    .chat-history-list strong { font-size: 13px; font-weight: 650; }
     .chat-history-list span {
       color: var(--text-muted);
       font-size: 12px;
@@ -415,7 +421,7 @@
     @media (max-width: 860px) {
       .chat-layout,
       .chat-layout.history-open { grid-template-columns: 1fr; }
-      .chat-history { display: none; }
+      .chat-layout .chat-history { display: none; }
       .chat-layout.history-open .chat-history { display: flex; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--border); }
     }
     .chat-log {
@@ -1045,10 +1051,10 @@
         <div class="nav-group">Workspace</div>
         <button type="button" data-tab="chat" class="active">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3.5V6.5z"/></svg>
-          Giao việc
+          Chat mới
         </button>
-        <button type="button" data-tab="company">Công ty AI</button>
-        <button type="button" data-tab="helpers">Agent phụ</button>
+        <button type="button" data-tab="company">AI Companies</button>
+        <button type="button" data-tab="helpers">My Agents</button>
         <button type="button" data-tab="channels">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 10h8M8 14h5"/><rect x="4" y="5" width="16" height="14" rx="3"/></svg>
           Mạng xã hội
@@ -1106,7 +1112,7 @@
 
     <main class="main">
       <header class="topbar">
-        <h2 id="tabTitle">Giao việc</h2>
+        <h2 id="tabTitle">AI Workspace</h2>
         <div class="topbar-meta">
           <span class="chip" id="agentBadge">Loading…</span>
         </div>
@@ -1118,8 +1124,8 @@
           <div class="chat-layout">
           <aside class="chat-history" id="chatHistory" aria-label="Conversations">
             <div class="chat-history-head">
-              <strong>Conversations</strong>
-              <button type="button" class="btn btn-ghost btn-sm" id="historyNew">New</button>
+              <strong>Recent chats</strong>
+              <button type="button" class="btn btn-ghost btn-sm" id="historyNew">New chat</button>
             </div>
             <input id="sessionSearch" type="search" placeholder="Search conversations" aria-label="Search conversations" />
             <ul class="chat-history-list" id="sessionList"><li class="empty-list">No conversations yet.</li></ul>
@@ -1132,7 +1138,7 @@
             </div>
             <div class="composer-wrap">
               <div class="composer">
-                <textarea id="prompt" rows="2" placeholder="Việc cần làm…"></textarea>
+                <textarea id="prompt" rows="2" placeholder="Ask NARNA anything..."></textarea>
                 <div class="composer-bar">
                   <div class="composer-left">
                     <select id="mode" class="select-compact" title="Response mode" hidden>
@@ -1630,9 +1636,9 @@ Sales</textarea></div>
     }
 
     const TITLES = {
-      chat: "Giao việc",
-      company: "Công ty AI",
-      helpers: "Agent phụ",
+      chat: "AI Workspace",
+      company: "AI Companies",
+      helpers: "My Agents",
       work: "Kinh doanh",
       studio: "Chuyên nghiệp",
       govern: "Doanh nghiệp",
@@ -1806,8 +1812,8 @@ Sales</textarea></div>
       logEl.innerHTML =
         '<div class="welcome" id="welcome">' +
         '<div class="welcome-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 18 L12 5 L19 18"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/></svg></div>' +
-        "<h3>Giao việc</h3>" +
-        "<p>Chỉ cần một ô chat. Gõ việc, rồi bấm Giao việc.</p></div>";
+        "<h3>What can we build today?</h3>" +
+        "<p>Your AI workspace. Your agents. Your company.</p></div>";
     }
 
     async function loadTemplates() {
@@ -1840,7 +1846,7 @@ Sales</textarea></div>
       try {
         const params = query ? ("?q=" + encodeURIComponent(query)) : "";
         const j = await (await fetch("/v1/agent/sessions" + params)).json();
-        const sessions = j.sessions || [];
+        const sessions = (j.sessions || []).filter((s) => s.channel !== "company-ceo");
         if (!sessions.length) {
           list.innerHTML = "<li class='empty-list'>No conversations yet.</li>";
           return;
