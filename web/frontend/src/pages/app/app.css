@@ -519,6 +519,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-composer select, .app-composer textarea { padding-top: 8px; padding-bottom: 8px; }
   .app-composer { padding-bottom: 8px; }
 }
+.app-connect-filters { display: flex; gap: 8px; margin: 12px 0 16px; }
+.app-connect-filters input, .app-connect-filters select {
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-bg);
+  color: var(--app-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+.app-connect-filters input { flex: 1; min-width: 0; }
+.app-connect-status { margin: 6px 0; font-weight: 650; }
+.app-connect-note, .app-connect-error { margin: 8px 0; }
+.app-connect-error { color: #9f1239; }
+.app-connect-activity { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; }
+.app-connect-activity li { display: grid; gap: 2px; font-size: 0.92rem; }
+.app-connect .app-card p { margin: 4px 0; }
+@media (max-width: 520px) {
+  .app-connect-filters { flex-direction: column; }
+}
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar { transition: none; }
 }

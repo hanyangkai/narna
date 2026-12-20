@@ -36,6 +36,7 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
+import { ConnectionsPane } from "./ConnectionsPane";
 import "./app.css";
 
 const KEY = "uap_api_key";
@@ -174,14 +175,14 @@ function AssistantBody({ text }: { text: string }) {
   );
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "settings" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" {
   if (pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/app/agents")) return "agents";
   if (pathname.startsWith("/app/companies/")) return "company";
   if (pathname.startsWith("/app/companies")) return "companies";
   if (pathname.startsWith("/app/workflows")) return "workflows";
   if (pathname.startsWith("/app/knowledge")) return "knowledge";
-  if (pathname.startsWith("/app/integrations")) return "integrations";
+  if (pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations")) return "connections";
   if (pathname.startsWith("/app/settings")) return "settings";
   return "chat";
 }
@@ -625,7 +626,7 @@ export default function AppWorkspace() {
           <NavLink to="/app/agents" onClick={() => setDrawer(false)} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
           <NavLink to="/app/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
           <NavLink to="/app/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
-          <NavLink to="/app/integrations" onClick={() => setDrawer(false)} title="Integrations" aria-label="Integrations"><NavGlyph name="integrations" /><span className="app-nav-label">Integrations</span></NavLink>
+          <NavLink to="/app/connections" onClick={() => setDrawer(false)} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
           <NavLink to="/app/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
           <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
@@ -641,7 +642,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
             <p className="app-kicker">NARNA</p>
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "integrations" ? "Integrations" : page === "settings" ? "Settings" : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
           </div>
           <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
         </header>
@@ -716,14 +717,7 @@ export default function AppWorkspace() {
 
         {page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
-        {page === "integrations" && (
-          <div className="app-panel"><div className="app-panel-inner">
-            <div className="app-settings-card">
-              <p className="app-muted">Channel connections stay in the shop workspace, where connection status is reported from the existing adapters.</p>
-              <p><Link to="/shop?tab=sc-integrations">Open integrations</Link></p>
-            </div>
-          </div></div>
-        )}
+        {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} />}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             <div className="app-settings-card">

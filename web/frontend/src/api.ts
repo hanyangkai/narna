@@ -1868,6 +1868,68 @@ export async function createCompanyObjective(
   return data.objective;
 }
 
+export type ConnectAccount = {
+  connectorId: string;
+  accountId: string;
+  accountLabel: string;
+  status: string;
+  access: string;
+  scopes: string[];
+  connectedAt?: string | null;
+  lastUsedAt?: string | null;
+  lastTestAt?: string | null;
+  lastError?: string;
+};
+
+export type ConnectConnector = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  implemented: boolean;
+  status: string;
+  permissions: string[];
+  actions: Array<{ id: string; tool: string; access: string; summary: string }>;
+  account?: ConnectAccount;
+};
+
+export type ConnectCatalog = {
+  oauthConfigured: boolean;
+  connectors: ConnectConnector[];
+  accounts: ConnectAccount[];
+};
+
+export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {
+  return osJson<ConnectCatalog>("/v1/connect/catalog", apiKey);
+}
+
+export async function authorizeConnector(
+  apiKey: string,
+  connectorId: string,
+  access: "read" | "read_write"
+): Promise<{ authorizeUrl: string; detail?: string }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/authorize`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ access }),
+  });
+}
+
+export async function testConnector(apiKey: string, connectorId: string): Promise<{ ok: boolean; error?: string; account?: ConnectAccount }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/test`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function disconnectConnector(apiKey: string, connectorId: string): Promise<{ ok: boolean; providerRevoked?: boolean; revokeError?: string }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/disconnect`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function fetchConnectActivity(apiKey: string): Promise<Array<{ at: string; event: string; connectorId?: string; action?: string; ok?: boolean; accountLabel?: string }>> {
+  const data = await osJson<{ events: Array<{ at: string; event: string; connectorId?: string; action?: string; ok?: boolean; accountLabel?: string }> }>(
+    "/v1/connect/activity",
+    apiKey
+  );
+  return data.events || [];
+}
+
 export async function delegateCompanyObjective(
   companyId: string,
   body: { objectiveId?: string; title?: string; detail?: string; runWorkforce?: boolean },

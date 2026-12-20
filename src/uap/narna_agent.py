@@ -522,6 +522,13 @@ class NarnaAgent:
                 tool_trace.append({"tool": name, "args": args, "result": out})
                 if name == "web_fetch" and out.get("ok"):
                     sources.append({"type": "url", "name": str(args.get("url") or "")})
+                if name in {"gmail_search", "gmail_read", "drive_search", "drive_read", "calendar_list"} and out.get("ok"):
+                    sources.append(
+                        {
+                            "type": "connector",
+                            "name": str(out.get("accountLabel") or out.get("connectorId") or name),
+                        }
+                    )
                 if name == "web_search" and out.get("ok"):
                     for h in (out.get("hits") or [])[:3]:
                         if h.get("url"):

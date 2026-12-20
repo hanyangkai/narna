@@ -166,9 +166,11 @@ app = FastAPI(title="NARNA Cloud API", version="0.2.0")
 app.include_router(mcp_router)
 from .agent_os_api import router as agent_os_router
 from .company_api import router as company_router
+from .connect_api import router as connect_router
 
 app.include_router(agent_os_router)
 app.include_router(company_router)
+app.include_router(connect_router)
 install_shop(app)
 from .shop.commerce.access import install_shop_access
 install_shop_access(app)
