@@ -119,5 +119,16 @@ class DesktopServerTests(unittest.TestCase):
             self.assertIn("Giao việc", page.text)
 
 
+class DesktopBridgeTests(unittest.TestCase):
+    def test_window_handle_is_not_a_public_js_api_attribute(self):
+        from uap.desktop_bridge import DesktopBridge
+
+        with tempfile.TemporaryDirectory() as td:
+            bridge = DesktopBridge(Path(td))
+            self.assertFalse(hasattr(bridge, "window"))
+            self.assertIsNone(bridge._window)
+            self.assertEqual(bridge.pick_file(), "")
+
+
 if __name__ == "__main__":
     unittest.main()
