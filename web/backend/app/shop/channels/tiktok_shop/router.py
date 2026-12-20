@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ....auth import get_org_from_api_key
+from ...access import get_shop_org
 from ....database import get_db
 from ....models import Organization
 from ... import security
@@ -188,21 +188,21 @@ def admin_sync(request: Request, db: Session = Depends(get_db)) -> dict[str, Any
 
 # --------------------------------------------------------------------------- owner
 @router.get("/shops/{shop_id}/status")
-def status(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def status(shop_id: int, org: Organization = Depends(get_shop_org),
            db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"mode": config.shop_mode(), "connections": [connection_dict(c) for c in connections_for_shop(db, shop)]}
 
 
 @router.post("/shops/{shop_id}/authorize")
-def authorize(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def authorize(shop_id: int, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return begin_authorization(db, shop)
 
 
 @router.delete("/shops/{shop_id}/connection")
-def delete_connection(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def delete_connection(shop_id: int, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = _require_active(db, shop)
@@ -211,7 +211,7 @@ def delete_connection(shop_id: int, org: Organization = Depends(get_org_from_api
 
 
 @router.post("/shops/{shop_id}/webhooks/subscribe")
-def subscribe(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def subscribe(shop_id: int, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conn = _require_active(db, shop)
@@ -219,21 +219,21 @@ def subscribe(shop_id: int, org: Organization = Depends(get_org_from_api_key),
 
 
 @router.post("/shops/{shop_id}/sync/orders")
-def sync_orders_now(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def sync_orders_now(shop_id: int, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return sync_orders(db, shop, _require_active(db, shop), get_client())
 
 
 @router.post("/shops/{shop_id}/sync/products")
-def sync_products_now(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def sync_products_now(shop_id: int, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return sync_products(db, shop, _require_active(db, shop), get_client())
 
 
 @router.get("/shops/{shop_id}/conversations")
-def list_conversations(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_conversations(shop_id: int, status: str | None = None, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel == CHANNEL)
@@ -244,7 +244,7 @@ def list_conversations(shop_id: int, status: str | None = None, org: Organizatio
 
 
 @router.get("/shops/{shop_id}/conversations/{cid}")
-def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conversation(db, shop, cid)
@@ -259,7 +259,7 @@ class TakeoverBody(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/conversations/{cid}")
-def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_org_from_api_key),
+def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conversation(db, shop, cid)
@@ -272,7 +272,7 @@ class ReplyBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/conversations/{cid}/reply")
-def reply(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_org_from_api_key),
+def reply(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_shop_org),
           db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conversation(db, shop, cid)

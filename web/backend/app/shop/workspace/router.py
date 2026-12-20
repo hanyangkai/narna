@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ...auth import get_org_from_api_key
+from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from .. import addons as addon_registry
@@ -57,6 +57,8 @@ class TaskBody(BaseModel):
     detail: str = Field(default="", max_length=4000)
     due_at: datetime | None = None
     assignee_id: int | None = None
+    project_id: int | None = None
+    assignee_agent_id: int | None = None
 
 
 class TaskPatch(BaseModel):
@@ -65,6 +67,8 @@ class TaskPatch(BaseModel):
     status: str | None = None
     due_at: datetime | None = None
     assignee_id: int | None = None
+    project_id: int | None = None
+    assignee_agent_id: int | None = None
 
 
 class AutomationBody(BaseModel):
@@ -86,7 +90,7 @@ def _members_map(db: Session, shop: Shop) -> dict[int, ShopMember]:
 
 
 @router.patch("/shops/{shop_id}")
-def patch_shop(shop_id: int, body: ShopPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_shop(shop_id: int, body: ShopPatch, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     shop.name = body.name.strip()
@@ -100,7 +104,7 @@ class SkuBody(BaseModel):
 
 
 @router.get("/shops/{shop_id}/product-skus")
-def get_skus(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_skus(shop_id: int, org: Organization = Depends(get_shop_org),
              db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     rows = db.query(ShopProductSku).filter(ShopProductSku.shop_id == shop.id).all()
@@ -108,7 +112,7 @@ def get_skus(shop_id: int, org: Organization = Depends(get_org_from_api_key),
 
 
 @router.put("/shops/{shop_id}/product-skus")
-def put_skus(shop_id: int, body: SkuBody, org: Organization = Depends(get_org_from_api_key),
+def put_skus(shop_id: int, body: SkuBody, org: Organization = Depends(get_shop_org),
              db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     db.query(ShopProductSku).filter(ShopProductSku.shop_id == shop.id).delete()
@@ -123,7 +127,7 @@ def put_skus(shop_id: int, body: SkuBody, org: Organization = Depends(get_org_fr
 
 
 @router.get("/shops/{shop_id}/activity")
-def get_activity(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_activity(shop_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     service.evaluate_due(db, shop)
@@ -131,7 +135,7 @@ def get_activity(shop_id: int, org: Organization = Depends(get_org_from_api_key)
 
 
 @router.get("/shops/{shop_id}/members")
-def list_members(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_members(shop_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     service.ensure_owner(db, shop, org)
@@ -139,12 +143,12 @@ def list_members(shop_id: int, org: Organization = Depends(get_org_from_api_key)
     return {
         "members": [service.member_dict(m) for m in rows],
         "permissions": service.PERMISSIONS,
-        "login_note": "Đăng nhập vẫn dùng tài khoản chủ shop. Vai trò lưu quyền dự kiến cho từng thành viên.",
+        "login_note": "Chủ shop đăng nhập bằng tài khoản hiện có. Thành viên đăng nhập bằng email và mật khẩu do chủ shop cấp.",
     }
 
 
 @router.post("/shops/{shop_id}/members")
-def create_member(shop_id: int, body: MemberBody, org: Organization = Depends(get_org_from_api_key),
+def create_member(shop_id: int, body: MemberBody, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     service.ensure_owner(db, shop, org)
@@ -163,7 +167,7 @@ def create_member(shop_id: int, body: MemberBody, org: Organization = Depends(ge
 
 
 @router.patch("/shops/{shop_id}/members/{member_id}")
-def patch_member(shop_id: int, member_id: int, body: MemberPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_member(shop_id: int, member_id: int, body: MemberPatch, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     row = db.get(ShopMember, member_id)
@@ -191,7 +195,7 @@ def patch_member(shop_id: int, member_id: int, body: MemberPatch, org: Organizat
 
 
 @router.delete("/shops/{shop_id}/members/{member_id}")
-def delete_member(shop_id: int, member_id: int, org: Organization = Depends(get_org_from_api_key),
+def delete_member(shop_id: int, member_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     row = db.get(ShopMember, member_id)
@@ -206,7 +210,7 @@ def delete_member(shop_id: int, member_id: int, org: Organization = Depends(get_
 
 
 @router.get("/shops/{shop_id}/tasks")
-def list_tasks(shop_id: int, status: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_tasks(shop_id: int, status: str | None = None, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopTask).filter(ShopTask.shop_id == shop.id)
@@ -218,16 +222,27 @@ def list_tasks(shop_id: int, status: str | None = None, org: Organization = Depe
 
 
 @router.post("/shops/{shop_id}/tasks")
-def create_task(shop_id: int, body: TaskBody, org: Organization = Depends(get_org_from_api_key),
+def create_task(shop_id: int, body: TaskBody, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if body.assignee_id is not None:
         member = db.get(ShopMember, body.assignee_id)
         if member is None or member.shop_id != shop.id:
             raise HTTPException(status_code=422, detail="assignee not found")
+    if body.project_id is not None:
+        from .models import ShopProject
+        project = db.get(ShopProject, body.project_id)
+        if project is None or project.shop_id != shop.id:
+            raise HTTPException(status_code=422, detail="project not found")
+    if body.assignee_agent_id is not None:
+        from .models import ShopCustomAgent
+        agent = db.get(ShopCustomAgent, body.assignee_agent_id)
+        if agent is None or agent.shop_id != shop.id:
+            raise HTTPException(status_code=422, detail="agent not found")
     row = ShopTask(
         shop_id=shop.id, title=body.title.strip(), detail=body.detail.strip(),
-        due_at=body.due_at, assignee_id=body.assignee_id, source="manual",
+        due_at=body.due_at, assignee_id=body.assignee_id, project_id=body.project_id,
+        assignee_agent_id=body.assignee_agent_id, source="manual",
     )
     db.add(row)
     db.commit()
@@ -236,7 +251,7 @@ def create_task(shop_id: int, body: TaskBody, org: Organization = Depends(get_or
 
 
 @router.patch("/shops/{shop_id}/tasks/{task_id}")
-def patch_task(shop_id: int, task_id: int, body: TaskPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_task(shop_id: int, task_id: int, body: TaskPatch, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     row = db.get(ShopTask, task_id)
@@ -261,12 +276,30 @@ def patch_task(shop_id: int, task_id: int, body: TaskPatch, org: Organization = 
             if member is None or member.shop_id != shop.id:
                 raise HTTPException(status_code=422, detail="assignee not found")
             row.assignee_id = body.assignee_id
+    if body.project_id is not None:
+        if body.project_id == 0:
+            row.project_id = None
+        else:
+            from .models import ShopProject
+            project = db.get(ShopProject, body.project_id)
+            if project is None or project.shop_id != shop.id:
+                raise HTTPException(status_code=422, detail="project not found")
+            row.project_id = body.project_id
+    if body.assignee_agent_id is not None:
+        if body.assignee_agent_id == 0:
+            row.assignee_agent_id = None
+        else:
+            from .models import ShopCustomAgent
+            agent = db.get(ShopCustomAgent, body.assignee_agent_id)
+            if agent is None or agent.shop_id != shop.id:
+                raise HTTPException(status_code=422, detail="agent not found")
+            row.assignee_agent_id = body.assignee_agent_id
     db.commit()
     return {"task": service.task_dict(row, _members_map(db, shop))}
 
 
 @router.get("/shops/{shop_id}/automations")
-def list_automations(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_automations(shop_id: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     service.evaluate_due(db, shop)
@@ -281,6 +314,7 @@ def list_automations(shop_id: int, org: Organization = Depends(get_org_from_api_
     return {
         "triggers": [{"key": k, "label": v} for k, v in service.TRIGGERS.items()],
         "actions": [{"key": k, "label": v} for k, v in service.ACTIONS.items()],
+        "conditions": [{"key": k, "label": v} for k, v in service.CONDITIONS.items()],
         "automations": [service.automation_dict(r) for r in rules],
         "runs": [
             {
@@ -298,7 +332,7 @@ def list_automations(shop_id: int, org: Organization = Depends(get_org_from_api_
 
 
 @router.post("/shops/{shop_id}/automations")
-def create_automation(shop_id: int, body: AutomationBody, org: Organization = Depends(get_org_from_api_key),
+def create_automation(shop_id: int, body: AutomationBody, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if body.trigger not in service.TRIGGERS:
@@ -318,7 +352,7 @@ def create_automation(shop_id: int, body: AutomationBody, org: Organization = De
 
 @router.patch("/shops/{shop_id}/automations/{automation_id}")
 def patch_automation(shop_id: int, automation_id: int, body: AutomationPatch,
-                     org: Organization = Depends(get_org_from_api_key),
+                     org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     row = db.get(ShopAutomation, automation_id)
@@ -335,21 +369,21 @@ def patch_automation(shop_id: int, automation_id: int, body: AutomationPatch,
 
 
 @router.get("/shops/{shop_id}/workforce")
-def get_workforce(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_workforce(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return service.workforce(db, shop)
 
 
 @router.get("/shops/{shop_id}/analytics/social")
-def get_social_analytics(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_social_analytics(shop_id: int, org: Organization = Depends(get_shop_org),
                          db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return service.social_analytics(db, shop)
 
 
 @router.get("/shops/{shop_id}/integrations/health")
-def get_health(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_health(shop_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     channels = []
