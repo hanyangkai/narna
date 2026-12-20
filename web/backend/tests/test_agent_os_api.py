@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 
 def test_tasks_knowledge_and_tenant_isolation(client):
     a = {"X-Narna-Device": "os-device-a"}
@@ -109,6 +111,7 @@ def test_background_ask_job(client):
         status = got.json()["job"]["status"]
         if status in {"done", "error", "cancelled"}:
             break
+        time.sleep(0.1)
     assert status == "done", got.text
 
 
