@@ -209,6 +209,7 @@ export default function AppWorkspace() {
   const [models, setModels] = useState<AgentModelChoice[]>([]);
   const [modelId, setModelId] = useState(() => localStorage.getItem(MODEL_KEY) || "");
   const [liveAvailable, setLiveAvailable] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
@@ -261,18 +262,34 @@ export default function AppWorkspace() {
       if (rows[0] && !companyChoice) setCompanyChoice(rows[0].companyId);
     }).catch((err) => { setCompanies([]); setError(errorText(err)); });
     listCompanyTemplates().then(setTemplates).catch(() => setTemplates([]));
-    fetchAgentModelCatalog(apiKey)
-      .then((catalog) => {
-        setModels(catalog.models);
-        setLiveAvailable(catalog.liveAvailable);
-        const saved = localStorage.getItem(MODEL_KEY) || "";
-        const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
-        if (next) {
-          setModelId(next.id);
-          localStorage.setItem(MODEL_KEY, next.id);
-        }
-      })
-      .catch((err) => setError(errorText(err)));
+    setCatalogStatus("loading");
+    setLiveAvailable(false);
+    const loadCatalog = (attempt: number) => {
+      fetchAgentModelCatalog(apiKey)
+        .then((catalog) => {
+          setModels(catalog.models);
+          setLiveAvailable(catalog.liveAvailable);
+          setCatalogStatus("ready");
+          setError((current) => (current === "No live model is configured for this account." ? null : current));
+          const saved = localStorage.getItem(MODEL_KEY) || "";
+          const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
+          if (next) {
+            setModelId(next.id);
+            localStorage.setItem(MODEL_KEY, next.id);
+          }
+        })
+        .catch((err) => {
+          if (attempt < 1) {
+            loadCatalog(attempt + 1);
+            return;
+          }
+          setModels([]);
+          setLiveAvailable(false);
+          setCatalogStatus("error");
+          setError(errorText(err));
+        });
+    };
+    loadCatalog(0);
   }, [apiKey]);
 
   useEffect(() => {
@@ -426,6 +443,8 @@ export default function AppWorkspace() {
   };
 
   const runAsk = async (message: string, skill?: string) => {
+    if (catalogStatus === "loading") return;
+    if (catalogStatus === "error") return;
     if (!liveAvailable || !selectedModel) {
       setError("No live model is configured for this account.");
       return;
@@ -665,6 +684,7 @@ export default function AppWorkspace() {
             modelId={selectedModel?.id || ""}
             setModelId={(id) => { setModelId(id); localStorage.setItem(MODEL_KEY, id); }}
             liveAvailable={liveAvailable}
+            catalogStatus={catalogStatus}
             mode={mode}
             setMode={setMode}
             skills={skills}
@@ -848,6 +868,7 @@ function ChatPane(props: {
   modelId: string;
   setModelId: (id: string) => void;
   liveAvailable: boolean;
+  catalogStatus: "loading" | "ready" | "error";
   mode: Mode;
   setMode: (mode: Mode) => void;
   skills: Skill[];
@@ -874,7 +895,7 @@ function ChatPane(props: {
     ? (props.selectedCompany?.name || "Select a company")
     : props.mode === "agent"
       ? (props.selectedSkill?.name || "Select an agent")
-      : (props.liveAvailable ? "Model ready" : "No live model");
+      : (props.liveAvailable ? "Model ready" : props.catalogStatus === "loading" ? "Loading models" : "No live model");
   return (
     <div className="app-chat">
       <div className="app-log" ref={props.logRef}>
@@ -936,7 +957,7 @@ function ChatPane(props: {
             <option value="company">AI Company</option>
           </select>
           <select value={props.modelId} onChange={(event) => props.setModelId(event.target.value)} aria-label="Model" disabled={!props.liveAvailable}>
-            {!props.liveAvailable && <option value="">No live model configured</option>}
+            {!props.liveAvailable && <option value="">{props.catalogStatus === "loading" ? "Loading models" : "No live model configured"}</option>}
             {props.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
           </select>
           {props.mode === "agent" && (
@@ -975,7 +996,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : "No live model is configured"}
+          placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : props.catalogStatus === "loading" ? "Loading models" : "No live model is configured"}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
