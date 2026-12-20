@@ -196,7 +196,7 @@ Completed in code, still behind mock mode unless `NANA_SHOP_MODE=live` and partn
 
 Tests: `web/backend/tests/test_shop_platform.py` plus the existing shop suite.
 
-Known limitations: Ask and Shop still call separate model providers. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed. Social channels still do not pull historical messages on sync.
+Known limitations at the P0 snapshot: Ask and Shop still called separate model providers, and social sync did not pull history. Later sections record the shared live router path and the official history pull. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed.
 
 ### Application shell
 
@@ -211,7 +211,7 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - Catalog listings and channel orders show the canonical record id when a sync has written one.
 - Approval decisions are written to Decision Memory when the core runtime imports.
 - Marketplace and TikTok Shop operator sync call the connector registry.
-- A saved desktop workspace URL opens on the next `--business` launch. The updater can download a release package and does not install it.
+- A saved desktop workspace URL opens on the next `--business` launch. The updater can download a release package and install it into a packaged install root. A source checkout keeps the downloaded package.
 - Signing scripts run only when release credentials are present. Live partner connections and signed desktop releases remain blocked without those credentials.
 
 ### Commerce scoring, social history, and shared model path
@@ -221,7 +221,7 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - In mock mode, Shop and Ask both stay on their mock policy. When `NANA_SHOP_MODE=live` and `UAP_ROUTER_PROVIDER` is a live provider, Shop calls that same `ModelRouter`.
 - Catalog shows a marketplace listing even when that SKU is not yet in shop knowledge. Cost stays empty.
 - Social and commerce workspace pages, shop overview, shop orders, and the assistant follow the Vietnamese/English switch.
-- Live partner pulls, signed desktop builds, and a live north-star run still need credentials. Tray and in-place desktop install are not implemented.
+- Live partner pulls, signed desktop builds, and a live north-star run still need credentials. The tray keeps the local server running after the window closes when pystray and Pillow are present. If that backend is missing, the tray status says unavailable and closing the window quits.
 
 ### Locale, catalog, and remaining bilingual pages
 
@@ -234,4 +234,13 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - Channels, customers, dashboard, content, knowledge, ads, billing, add-ons, shipping, skills, and workforce agent descriptions follow the Vietnamese/English switch. English skill screens show English default templates. Saving without an edit keeps the stored Vietnamese reply text. Customer messages still use the saved templates.
 - Sample dashboard figures stay labeled as simulated. Pending connectors stay unavailable.
 
-The locked cross-platform spec is not fully accepted. A live north-star run, signed desktop builds, updater install, and the desktop tray are still open.
+### Canonical reads, tray, and updater install
+
+- Commerce analytics and the channel order list read canonical order amounts and status when a canonical row exists. `shop_orders` remains the fallback.
+- Orders that only exist in `shop_orders` are backfilled into canonical rows with provenance `legacy_shop`. The stored body is the shop snapshot, because the original platform payload was not kept.
+- An unlinked canonical order appears in analytics and in the channel order list once, so the linked shop order is not counted twice.
+- Owner-edited knowledge price and stock stay authoritative. Missing cost, ads, and fees stay null. Profit is not filled in.
+- The desktop tray hides the window and leaves the local server running. Quit from the tray stops it. Server jobs already survive a closed browser.
+- `POST /v1/desktop/update/install` and `narna update install` replace files from a downloaded zip. Paths that escape the extract folder are rejected. The result sets `signed` to false.
+
+The locked cross-platform spec is not fully accepted. A live north-star run and signed desktop builds still need credentials and a release environment. Pending platforms stay unavailable until official API access exists.

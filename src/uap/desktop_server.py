@@ -426,6 +426,18 @@ load();
 
         return download_update(str(ws / "updates"))
 
+    @app.post("/v1/desktop/update/install")
+    def desktop_update_install() -> dict[str, Any]:
+        from uap.desktop_update import install_update
+
+        return install_update(str(ws / "updates"), relaunch=True)
+
+    @app.get("/v1/desktop/tray")
+    def desktop_tray() -> dict[str, Any]:
+        from uap.desktop_tray import tray_status
+
+        return tray_status()
+
     @app.get("/v1/agent/memory")
     def agent_memory_status() -> dict[str, Any]:
         from uap.agent_memory_fts import AgentMemoryFTS

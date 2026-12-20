@@ -14,14 +14,15 @@ from sqlalchemy.orm import Session
 
 from ..models import Shop, ShopOrder
 from ..orders import order_dict
-from .canonical import index_records
+from .canonical import backfill_legacy_orders, index_records
 from .catalog import catalog_products
 from .governance import request_approval
 from .models import CommerceListing
-from .util import iso, utcnow
+from .util import iso, loads, utcnow
 
 
 def list_orders(db: Session, shop: Shop, platform: str | None = None) -> list[dict[str, Any]]:
+    backfill_legacy_orders(db, shop)
     q = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.source != "playground")
     if platform:
         q = q.filter(ShopOrder.source == platform)
@@ -29,6 +30,7 @@ def list_orders(db: Session, shop: Shop, platform: str | None = None) -> list[di
     links = _order_links(db, shop, [o.id for o in rows])
     canonical = index_records(db, shop, "order")
     out = []
+    linked_external: set[str] = set()
     for o in rows:
         d = order_dict(o)
         d["platform"] = d.get("channel") or o.source
@@ -38,14 +40,56 @@ def list_orders(db: Session, shop: Shop, platform: str | None = None) -> list[di
         d["refund_status"] = "none"
         d["order_value"] = o.total_amount
         d["order_date"] = iso(o.created_at)
-        external_id = links.get(o.id)
-        record = canonical.get((d["platform"], external_id)) if external_id else None
-        if record is None and external_id:
-            record = next((row for (platform, ext), row in canonical.items() if ext == external_id), None)
+        external_id = links.get(o.id) or f"shop-{o.id}"
+        record = canonical.get((o.source, external_id)) or canonical.get((d["platform"], external_id))
+        if record is None:
+            record = next((row for (_platform, ext), row in canonical.items() if ext == external_id), None)
         d["external_id"] = external_id
         d["canonical_id"] = None if record is None else record.id
         d["sync_status"] = None if record is None else record.sync_status
+        if record is not None:
+            fields = loads(record.fields_json, {})
+            if fields.get("total_amount") is not None:
+                d["order_value"] = int(fields["total_amount"])
+            if fields.get("status"):
+                d["fulfillment_status"] = str(fields["status"])
+            if isinstance(fields.get("items"), list):
+                d["items"] = fields["items"]
         out.append(d)
+        if external_id:
+            linked_external.add(external_id)
+    for (_platform, external_id), record in canonical.items():
+        if external_id in linked_external:
+            continue
+        if platform and record.platform != platform:
+            continue
+        fields = loads(record.fields_json, {})
+        if fields.get("total_amount") is None and not fields.get("status"):
+            continue
+        out.append({
+            "id": f"canonical-{record.id}",
+            "customer_name": fields.get("customer_name") or "",
+            "phone": "",
+            "address": "",
+            "items": fields.get("items") if isinstance(fields.get("items"), list) else [],
+            "total_amount": int(fields["total_amount"]) if fields.get("total_amount") is not None else None,
+            "notes": "",
+            "status": str(fields.get("status") or ""),
+            "source": record.platform,
+            "channel": record.platform,
+            "conversation_id": None,
+            "created_at": iso(record.source_timestamp),
+            "platform": record.platform,
+            "order_number": external_id,
+            "payment_status": "unknown",
+            "fulfillment_status": str(fields.get("status") or ""),
+            "refund_status": "none",
+            "order_value": int(fields["total_amount"]) if fields.get("total_amount") is not None else None,
+            "order_date": iso(record.source_timestamp),
+            "external_id": external_id,
+            "canonical_id": record.id,
+            "sync_status": record.sync_status,
+        })
     return out
 
 

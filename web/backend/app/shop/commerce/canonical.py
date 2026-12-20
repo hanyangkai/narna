@@ -46,7 +46,8 @@ def store_payload(db: Session, shop: Shop, *, connector: str, entity_type: str, 
 
 def upsert_record(db: Session, shop: Shop, *, entity_type: str, platform: str, external_id: str,
                   channel_id: str, fields: dict[str, Any], payload_id: int | None,
-                  source_timestamp: datetime | None, permission_scope: str, sync_status: str = "synced") -> CanonicalRecord:
+                  source_timestamp: datetime | None, permission_scope: str, sync_status: str = "synced",
+                  provenance: str | None = None) -> CanonicalRecord:
     row = (db.query(CanonicalRecord)
            .filter(CanonicalRecord.shop_id == shop.id, CanonicalRecord.entity_type == entity_type,
                    CanonicalRecord.platform == platform, CanonicalRecord.external_id == external_id).first())
@@ -64,7 +65,7 @@ def upsert_record(db: Session, shop: Shop, *, entity_type: str, platform: str, e
     row.payload_id = payload_id
     row.source_timestamp = source_timestamp
     row.last_sync_at = now
-    row.provenance = f"{platform}:{payload_id or 'none'}"
+    row.provenance = provenance or f"{platform}:{payload_id or 'none'}"
     row.permission_scope = permission_scope
     row.sync_status = sync_status
     db.flush()
@@ -116,6 +117,59 @@ def safe_product(db: Session, shop_id: int, **kwargs: Any) -> None:
         record_product(db, shop, **kwargs)
     except Exception:  # noqa: BLE001
         logger.exception("canonical product write failed")
+
+
+def backfill_legacy_orders(db: Session, shop: Shop) -> int:
+    """Write canonical rows for shop orders that never received a platform payload.
+
+    Existing canonical rows are left unchanged. The stored body is the shop snapshot
+    and is marked `legacy_shop`, because the original platform payload was not kept.
+    """
+    import json
+
+    from ..models import ShopOrder
+    from .locale import shop_locale
+    from .orders_intel import _order_links
+
+    rows = (db.query(ShopOrder)
+            .filter(ShopOrder.shop_id == shop.id, ShopOrder.source != "playground").all())
+    if not rows:
+        return 0
+    links = _order_links(db, shop, [row.id for row in rows])
+    existing = index_records(db, shop, "order")
+    known_external = {external_id for (_platform, external_id) in existing}
+    currency = shop_locale(shop)["currency"]
+    written = 0
+    for order in rows:
+        external_id = links.get(order.id) or f"shop-{order.id}"
+        if external_id in known_external:
+            continue
+        try:
+            items = json.loads(order.items_json or "[]")
+        except json.JSONDecodeError:
+            items = []
+        fields = {
+            "status": order.status,
+            "total_amount": order.total_amount,
+            "currency": currency,
+            "items": items,
+            "customer_name": order.customer_name,
+        }
+        payload = store_payload(
+            db, shop, connector=order.source or "shop", entity_type="order", external_id=external_id,
+            body={"legacy_shop": True, "order_id": order.id, "fields": fields},
+            payload_kind="legacy_shop",
+        )
+        upsert_record(
+            db, shop, entity_type="order", platform=order.source or "shop", external_id=external_id,
+            channel_id="", fields=fields, payload_id=payload.id, source_timestamp=order.created_at,
+            permission_scope="orders.read", provenance="legacy_shop",
+        )
+        known_external.add(external_id)
+        written += 1
+    if written:
+        db.commit()
+    return written
 
 
 def index_records(db: Session, shop: Shop, entity_type: str) -> dict[tuple[str, str], CanonicalRecord]:

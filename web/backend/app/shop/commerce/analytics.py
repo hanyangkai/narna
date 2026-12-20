@@ -10,9 +10,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..models import Shop, ShopOrder
+from .canonical import backfill_legacy_orders, index_records
 from .catalog import catalog_products
 from .locale import shop_locale, zone_for
-from .util import iso
+from .orders_intel import _order_links
+from .util import iso, loads
 
 
 def local_today(shop: Shop) -> date:
@@ -27,9 +29,69 @@ def _local_date(shop: Shop, dt: datetime | None) -> date | None:
     return dt.astimezone(zone_for(shop)).date()
 
 
-def _orders(db: Session, shop: Shop) -> list[ShopOrder]:
-    return (db.query(ShopOrder)
+_CANCELED = {"canceled", "cancelled"}
+
+
+def _canceled(status: str | None) -> bool:
+    return (status or "").lower() in _CANCELED
+
+
+def _orders(db: Session, shop: Shop) -> list[dict[str, Any]]:
+    """Read canonical order fields when a sync wrote them. Fall back to shop_orders."""
+    backfill_legacy_orders(db, shop)
+    rows = (db.query(ShopOrder)
             .filter(ShopOrder.shop_id == shop.id, ShopOrder.source != "playground").all())
+    links = _order_links(db, shop, [row.id for row in rows])
+    canonical = index_records(db, shop, "order")
+    linked: set[str] = set()
+    facts: list[dict[str, Any]] = []
+    for row in rows:
+        try:
+            items = json.loads(row.items_json or "[]")
+        except json.JSONDecodeError:
+            items = []
+        fact = {
+            "source": row.source,
+            "status": row.status,
+            "total_amount": row.total_amount,
+            "created_at": row.created_at,
+            "items": items,
+            "from_canonical": False,
+        }
+        external_id = links.get(row.id) or f"shop-{row.id}"
+        record = None
+        if external_id:
+            linked.add(external_id)
+            record = canonical.get((row.source, external_id))
+            if record is None:
+                record = next((item for (_platform, ext), item in canonical.items() if ext == external_id), None)
+        if record is not None:
+            fields = loads(record.fields_json, {})
+            if fields.get("total_amount") is not None:
+                fact["total_amount"] = int(fields["total_amount"])
+            if fields.get("status"):
+                fact["status"] = str(fields["status"])
+            if isinstance(fields.get("items"), list):
+                fact["items"] = fields["items"]
+            if record.source_timestamp is not None:
+                fact["created_at"] = record.source_timestamp
+            fact["from_canonical"] = True
+        facts.append(fact)
+    for (_platform, external_id), record in canonical.items():
+        if external_id in linked:
+            continue
+        fields = loads(record.fields_json, {})
+        if fields.get("total_amount") is None:
+            continue
+        facts.append({
+            "source": record.platform,
+            "status": str(fields.get("status") or ""),
+            "total_amount": int(fields["total_amount"]),
+            "created_at": record.source_timestamp or record.last_sync_at,
+            "items": fields.get("items") if isinstance(fields.get("items"), list) else [],
+            "from_canonical": True,
+        })
+    return facts
 
 
 def executive(db: Session, shop: Shop, start: date | None = None, end: date | None = None,
@@ -39,16 +101,17 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
     products = {p["name"]: p for p in catalog_products(db, shop)}
     rows = []
     for o in _orders(db, shop):
-        d = _local_date(shop, o.created_at)
+        d = _local_date(shop, o["created_at"])
         if d is None or d < start or d > end:
             continue
-        if platform and o.source != platform and (o.source if o.source != "messenger" else "facebook") != platform:
+        source = o["source"]
+        if platform and source != platform and (source if source != "messenger" else "facebook") != platform:
             continue
         rows.append(o)
 
-    active = [o for o in rows if o.status != "canceled"]
-    canceled = [o for o in rows if o.status == "canceled"]
-    revenue = sum(o.total_amount for o in active)
+    active = [o for o in rows if not _canceled(o["status"])]
+    canceled = [o for o in rows if _canceled(o["status"])]
+    revenue = sum(o["total_amount"] for o in active)
     aov = round(revenue / len(active), 2) if active else None
 
     cogs = 0
@@ -58,16 +121,13 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
     trend: dict[str, int] = defaultdict(int)
 
     for o in active:
-        src = "facebook" if o.source == "messenger" else o.source
+        src = "facebook" if o["source"] == "messenger" else o["source"]
         by_platform[src]["orders"] += 1
-        by_platform[src]["revenue"] += o.total_amount
-        d = _local_date(shop, o.created_at)
+        by_platform[src]["revenue"] += o["total_amount"]
+        d = _local_date(shop, o["created_at"])
         if d:
-            trend[d.isoformat()] += o.total_amount
-        try:
-            items = json.loads(o.items_json or "[]")
-        except json.JSONDecodeError:
-            items = []
+            trend[d.isoformat()] += o["total_amount"]
+        items = o["items"]
         if product:
             items = [i for i in items if product.lower() in (i.get("name") or "").lower()]
         for it in items:
@@ -115,7 +175,7 @@ def executive(db: Session, shop: Shop, start: date | None = None, end: date | No
             "contribution_margin": "Cần giá vốn, phí sàn, ads và phí ship — chưa đủ dữ liệu thì để trống.",
             "roas": "Chỉ tính khi có chi phí ads và doanh thu được xác minh. Không dùng số nền tảng tự báo nếu chưa đối soát.",
         },
-        "sources": ["shop_orders", "shop_knowledge.products"],
+        "sources": ["shop_ci_canonical", "shop_orders", "shop_knowledge.products"],
         "freshness": {"orders": "live_db", "generated_at": iso(datetime.now(timezone.utc))},
         "sales_by_platform": dict(by_platform),
         "sales_by_product": dict(by_product),

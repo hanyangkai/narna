@@ -66,6 +66,9 @@ def run_desktop(
 
     ws = Path(workspace) if workspace else default_workspace()
     ws.mkdir(parents=True, exist_ok=True)
+    from .desktop_update import apply_pending_on_start
+
+    apply_pending_on_start(ws)
     if window and not daemon and getattr(sys, "frozen", False):
         _stop_legacy_builds()
         time.sleep(0.5)
@@ -186,10 +189,12 @@ def _show_error(title: str, message: str, *, offer_url: str | None = None) -> No
 def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path | None = None) -> int:
     """Serve the UI in a background thread and show it in a native app window.
 
-    Closing the window stops the server and quits the app. The packaged app
-    never falls back to the browser: if the native window cannot open, it shows
-    a native error dialog (with the WebView2 installer on Windows) and exits.
-    Only a source checkout run with --window falls back to the browser.
+    Closing the window hides it when the tray is running, so the local server
+    keeps working. Quit from the tray stops the server. If the tray backend is
+    missing, closing the window still quits. The packaged app never falls back
+    to the browser: if the native window cannot open, it shows a native error
+    dialog (with the WebView2 installer on Windows) and exits. Only a source
+    checkout run with --window falls back to the browser.
     """
     config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
@@ -213,6 +218,41 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
             js_api=bridge,
         )
         bridge.window = window
+        quitting = {"value": False}
+        tray = None
+        if not smoke and os.environ.get("NARNA_NO_TRAY") != "1":
+            from .desktop_tray import start_tray, tray_status
+
+            def _show() -> None:
+                try:
+                    window.show()
+                except Exception:
+                    pass
+
+            def _quit() -> None:
+                quitting["value"] = True
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+
+            tray = start_tray(on_show=_show, on_quit=_quit)
+            if tray is None:
+                print(f"NARNA tray unavailable: {tray_status().get('reason')}", file=sys.stderr)
+
+        def _on_closing() -> bool:
+            if tray is not None and tray.active and not quitting["value"]:
+                try:
+                    window.hide()
+                except Exception:
+                    return True
+                return False
+            return True
+
+        try:
+            window.events.closing += _on_closing
+        except Exception:
+            pass
 
         def _on_start() -> None:
             print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
@@ -225,6 +265,8 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
 
         gui = "edgechromium" if sys.platform.startswith("win") else None
         webview.start(_on_start, gui=gui, private_mode=False)
+        if tray is not None:
+            tray.stop()
     except Exception as exc:  # pragma: no cover - depends on the OS webview
         import traceback
 

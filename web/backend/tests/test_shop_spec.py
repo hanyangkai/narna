@@ -306,3 +306,81 @@ def test_owner_adds_member_and_member_can_sign_in(client, owner):
     assert login.json()["role"] == "operator"
     shops = client.get("/v1/shop/shops", headers={"Authorization": f"Bearer {login.json()['apiKey']}"})
     assert shops.status_code == 200, shops.text
+
+
+def test_analytics_and_orders_read_canonical_amounts(client, make_shop, db):
+    from datetime import datetime, timezone
+
+    from app.shop.channels.marketplace.models import ShopMpAccount, ShopMpOrderLink
+    from app.shop.commerce.models import CanonicalRecord
+    from app.shop.models import Shop, ShopOrder
+
+    shop = make_shop()
+    row = db.get(Shop, shop.id)
+    order = ShopOrder(
+        shop_id=shop.id, customer_name="Lan", phone="", address="",
+        items_json='[{"name":"Ao","qty":1,"unit_price":100000}]',
+        total_amount=100000, status="completed", source="shopee",
+    )
+    db.add(order)
+    db.flush()
+    account = ShopMpAccount(shop_id=shop.id, channel="shopee", external_shop_id="1", status="connected")
+    db.add(account)
+    db.flush()
+    db.add(ShopMpOrderLink(account_id=account.id, shop_id=shop.id, external_order_id="SN-CANON", order_id=order.id))
+    db.add(CanonicalRecord(
+        shop_id=shop.id, org_id=row.org_id, entity_type="order", platform="shopee",
+        external_id="SN-CANON",
+        fields_json='{"status":"completed","total_amount":250000,"currency":"VND","items":[{"name":"Ao","qty":1}]}',
+        provenance="shopee:test", sync_status="synced",
+        source_timestamp=datetime.now(timezone.utc),
+    ))
+    db.add(CanonicalRecord(
+        shop_id=shop.id, org_id=row.org_id, entity_type="order", platform="tiktok_shop",
+        external_id="TT-ONLY",
+        fields_json='{"status":"completed","total_amount":40000,"currency":"VND","items":[]}',
+        provenance="tiktok_shop:test", sync_status="synced",
+        source_timestamp=datetime.now(timezone.utc),
+    ))
+    db.commit()
+
+    analytics = shop.get("/commerce/analytics")
+    assert analytics.status_code == 200, analytics.text
+    body = analytics.json()
+    assert body["sales_by_platform"]["shopee"]["revenue"] == 250000
+    assert body["sales_by_platform"]["tiktok_shop"]["revenue"] == 40000
+    assert body["kpis"]["gross_profit"] is None
+    assert body["invented"] is False
+    assert "shop_ci_canonical" in body["sources"]
+
+    orders = shop.get("/commerce/orders")
+    assert orders.status_code == 200, orders.text
+    listed = orders.json()["orders"]
+    linked = [item for item in listed if item.get("external_id") == "SN-CANON"]
+    assert linked and linked[0]["order_value"] == 250000
+    only = [item for item in listed if item.get("external_id") == "TT-ONLY"]
+    assert only and only[0]["order_value"] == 40000
+    assert only[0]["canonical_id"]
+
+
+def test_legacy_orders_are_backfilled_without_overwriting_owner_amounts(client, make_shop, db):
+    from app.shop.commerce.models import CanonicalRecord
+    from app.shop.models import ShopOrder
+
+    shop = make_shop()
+    order = ShopOrder(
+        shop_id=shop.id, customer_name="Minh", phone="", address="",
+        items_json="[]", total_amount=88000, status="new", source="messenger",
+    )
+    db.add(order)
+    db.commit()
+    orders = shop.get("/commerce/orders")
+    assert orders.status_code == 200, orders.text
+    matched = [item for item in orders.json()["orders"] if item["id"] == order.id]
+    assert matched and matched[0]["canonical_id"]
+    assert matched[0]["order_value"] == 88000
+    db.expire_all()
+    legacy = (db.query(CanonicalRecord)
+              .filter(CanonicalRecord.shop_id == shop.id, CanonicalRecord.external_id == f"shop-{order.id}")
+              .one())
+    assert legacy.provenance == "legacy_shop"
