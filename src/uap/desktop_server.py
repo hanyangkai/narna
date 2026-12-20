@@ -612,6 +612,97 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             raise HTTPException(status_code=404, detail="job not found")
         return {"ok": True, "jobId": job_id, "deleted": True}
 
+    def _local_channels() -> dict[str, Any]:
+        status = gateway_status()
+        raw = status.get("channels") or {}
+        if isinstance(raw, dict) and isinstance(raw.get("channels"), dict):
+            raw = raw["channels"]
+        if isinstance(raw, dict):
+            return raw
+        return {}
+
+    def _cloud_link() -> tuple[str, str]:
+        from uap.cloud_client import default_cloud_url
+
+        cfg = load_config(ws)
+        key = str(cfg.get("cloudApiKey") or "").strip()
+        base = str(cfg.get("cloudApiUrl") or default_cloud_url()).strip()
+        return key, base
+
+    @app.get("/v1/desktop/social")
+    def desktop_social() -> dict[str, Any]:
+        from uap.cloud_client import cloud_get
+
+        key, base = _cloud_link()
+        out: dict[str, Any] = {
+            "ok": True,
+            "linked": bool(key),
+            "channels": _local_channels(),
+            "shops": [],
+            "pages": [],
+            "posts": [],
+            "conversations": [],
+            "comments": [],
+        }
+        if not key:
+            out["note"] = "Liên kết NARNA Cloud để mở Page, bài đăng và hộp thư của shop."
+            return out
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        if not isinstance(shops, dict) or shops.get("ok") is False:
+            out["ok"] = False
+            out["error"] = (shops.get("error") if isinstance(shops, dict) else None) or "Không đọc được shop trên Cloud."
+            return out
+        rows = shops.get("shops") or []
+        out["shops"] = rows
+        if not rows:
+            out["note"] = "Cloud chưa có shop. Tạo shop trên web rồi mở lại Mạng xã hội."
+            return out
+        shop_id = rows[0].get("id")
+        prefix = f"/v1/shop/shops/{shop_id}"
+        for field, path in (
+            ("pages", "/pages"),
+            ("posts", "/posts"),
+            ("conversations", "/conversations"),
+            ("comments", "/comments"),
+        ):
+            payload = cloud_get(path=prefix + path, api_key=key, base_url=base)
+            if isinstance(payload, list):
+                out[field] = payload
+                continue
+            if not isinstance(payload, dict) or payload.get("ok") is False:
+                out[field] = []
+                out["error"] = (payload.get("error") if isinstance(payload, dict) else None) or out.get("error")
+                continue
+            out[field] = payload.get(field) or []
+        out["shopId"] = shop_id
+        out["shopName"] = rows[0].get("name")
+        return out
+
+    @app.post("/v1/desktop/social/posts")
+    def desktop_social_post(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.cloud_client import cloud_get, cloud_post
+
+        key, base = _cloud_link()
+        if not key:
+            raise HTTPException(status_code=400, detail="Link NARNA Cloud API key in Cloud tab")
+        message = str(body.get("message") or "").strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="message is required")
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        rows = shops.get("shops") or []
+        if shops.get("ok") is False or not rows:
+            raise HTTPException(status_code=400, detail=str(shops.get("error") or "Chưa có shop trên Cloud."))
+        shop_id = rows[0].get("id")
+        created = cloud_post(
+            path=f"/v1/shop/shops/{shop_id}/posts",
+            api_key=key,
+            base_url=base,
+            body={"message": message},
+        )
+        if created.get("ok") is False:
+            raise HTTPException(status_code=int(created.get("status") or 502), detail=str(created.get("error") or "Không soạn được bài."))
+        return {"ok": True, **created}
+
     @app.get("/v1/gateway/status")
     def gateway_status() -> dict[str, Any]:
         if runtime is not None:

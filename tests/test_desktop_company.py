@@ -39,5 +39,43 @@ class DesktopCompanyTests(unittest.TestCase):
             self.assertEqual(len(delegated.json()["company"]["tasks"]), 5)
 
             page = client.get("/")
-            self.assertIn("AI Company", page.text)
-            self.assertIn("Hire Growth Company", page.text)
+            self.assertIn("Công ty AI", page.text)
+            self.assertIn("Thuê Growth Company", page.text)
+            self.assertIn("Agent phụ", page.text)
+            self.assertIn("Mạng xã hội", page.text)
+
+
+class DesktopUnifiedAppTests(unittest.TestCase):
+    def test_desktop_helpers_and_social_use_local_apis(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            client = TestClient(create_app(workspace=Path(td)))
+            templates = client.get("/v1/agent/templates")
+            self.assertEqual(templates.status_code, 200, templates.text)
+            self.assertGreater(templates.json()["count"], 0)
+
+            hired = client.post("/v1/agent/templates/executive-assistant/install")
+            self.assertEqual(hired.status_code, 200, hired.text)
+            skill_id = hired.json()["skill"]["skillId"]
+            asked = client.post("/v1/agent/ask", json={"message": "Soạn lịch họp ngắn", "skillId": skill_id})
+            self.assertEqual(asked.status_code, 200, asked.text)
+            self.assertTrue(asked.json().get("answer"))
+
+            social = client.get("/v1/desktop/social")
+            self.assertEqual(social.status_code, 200, social.text)
+            body = social.json()
+            self.assertFalse(body["linked"])
+            self.assertIn("channels", body)
+            self.assertEqual(body["posts"], [])
+
+            from unittest.mock import patch
+
+            with patch("uap.cloud_client.cloud_billing_status", return_value={"ok": True, "plan": "free"}), patch(
+                "uap.cloud_client.cloud_sync_status", return_value={"ok": True}
+            ):
+                linked = client.put(
+                    "/v1/desktop/cloud",
+                    json={"cloudApiKey": "uap_live_desktop_test", "cloudApiUrl": "http://127.0.0.1:8000"},
+                )
+            self.assertEqual(linked.status_code, 200, linked.text)
+            self.assertTrue(linked.json()["linked"])
+            self.assertEqual(linked.json()["cloudApiUrl"], "http://127.0.0.1:8000")

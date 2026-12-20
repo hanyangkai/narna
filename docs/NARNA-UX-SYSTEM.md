@@ -4,7 +4,7 @@
 
 ## Direction
 
-The NARNA web app is one workspace at `/shop`. It includes AI Company, the social platform, and specialist helper agents. The public marketing website does not carry product copy for these modules. Old `/companies` and `/company` links open the same app. Desktop keeps an AI Company tab. Existing Ask, Work, Studio, and Govern stay available.
+The NARNA web app is one workspace at `/shop`. It includes AI Company, the social platform, and specialist helper agents. The public marketing website does not carry product copy for these modules. Old `/companies` and `/company` links open the same app. Desktop uses the same three modules: Công ty AI, Agent phụ, and Mạng xã hội. iOS shop lists those modules from the same company, agent, and shop routes. Existing Ask, Work, Studio, and Govern stay available.
 
 Four levels of the same product:
 
@@ -32,6 +32,9 @@ Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings st
 
 - Ask keeps the redesigned light/dark shell. The default tab is Giao việc: one composer and a Giao việc button.
 - A conversation rail lists, searches, renames, deletes, and reopens local sessions. It stays closed until Lịch sử.
+- Công ty AI hires or builds a company, then opens the command center and AI CEO on the local company APIs.
+- Agent phụ installs a role template as a skill and assigns work with that skill id.
+- Mạng xã hội shows local chat channels, and Page, posts, inbox, and comments when Desktop is linked to Cloud.
 - Kinh doanh, Chuyên nghiệp, and Doanh nghiệp tabs call the local project, skill, trace, job, and policy APIs.
 - The last desktop session restores after reload.
 - First run can skip the key and open Giao việc. Studio can create a local workflow from the same schedule box.
