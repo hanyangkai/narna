@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-12-20T14:22:00+00:00",
+  "note": "The raw API runner pass flags are preserved. These corrections are the statuses used by the acceptance reports.",
+  "items": [
+    {
+      "testId": "T-AI-ASK",
+      "rawPassed": true,
+      "corrected": "Local Ask returned HTTP 200 with the no-model fallback. The prompt text contains the word pong, so the raw check treated the echo as a live answer."
+    },
+    {
+      "testId": "T-AGENT-EXECUTE",
+      "rawPassed": true,
+      "corrected": "Local agent execution returned the same no-model fallback."
+    },
+    {
+      "testId": "T-WF-RUN",
+      "rawPassed": true,
+      "corrected": "Local workflow status was done, and the step answer was the no-model fallback."
+    },
+    {
+      "testId": "T-SET-EXPORT-API",
+      "rawPassed": false,
+      "corrected": "Signed-in export returned HTTP 200 and a zip. The runner failed because it expected JSON."
+    },
+    {
+      "testId": "T-CONN-GMAIL-START",
+      "rawPassed": false,
+      "corrected": "Authorize returned 409 and named missing NARNA_GOOGLE_CLIENT_ID and NARNA_GOOGLE_CLIENT_SECRET. Connection was not started."
+    },
+    {
+      "testId": "T-AUTH-UNAUTH",
+      "rawPassed": false,
+      "corrected": "Unauthenticated GET /v1/agent/sessions returned 200. The same anonymous access pattern also served companies, skills, knowledge, workflows, and workspace export."
+    }
+  ]
+}

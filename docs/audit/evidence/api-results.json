@@ -1,0 +1,2272 @@
+{
+  "generatedAt": "2026-12-20T14:16:15.706017+00:00",
+  "base": "http://127.0.0.1:8040",
+  "passed": 50,
+  "failed": 4,
+  "total": 54,
+  "liveModelAvailable": false,
+  "results": [
+    {
+      "testId": "T-HEALTH",
+      "featureIds": [
+        "CORE-001"
+      ],
+      "name": "Health endpoint",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 339,
+        "body": {
+          "status": "ok",
+          "service": "narna-cloud",
+          "version": "0.3.1",
+          "api": "https://api.narna.org",
+          "mcp": "https://api.narna.org/mcp",
+          "checks": {
+            "api": "ok",
+            "db": "ok",
+            "redis": "not_configured"
+          },
+          "browser": {
+            "ready": true,
+            "enabled": false,
+            "engine": "playwright",
+            "chromium": "/home/ubuntu/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome"
+          },
+          "shellBackend": "local"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AUTH-UNAUTH",
+      "featureIds": [
+        "CORE-010"
+      ],
+      "name": "Sessions reject missing API key",
+      "passed": false,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 10,
+        "body": {
+          "ok": true,
+          "sessions": [],
+          "count": 0,
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AUTH-BADKEY",
+      "featureIds": [
+        "CORE-010"
+      ],
+      "name": "Invalid API key rejected",
+      "passed": true,
+      "detail": "status=401",
+      "evidence": {
+        "status": 401,
+        "ms": 3,
+        "body": {
+          "detail": "invalid API key"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AUTH-SIGNUP",
+      "featureIds": [
+        "SET-001",
+        "CORE-011"
+      ],
+      "name": "Signup returns an API key",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "orgId": 8,
+        "plan": "free"
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AUTH-ME",
+      "featureIds": [
+        "SET-001"
+      ],
+      "name": "Authenticated account profile",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 2,
+        "body": {
+          "ok": true,
+          "orgId": 8,
+          "email": "audit-a-1797776176@example.com",
+          "name": "Audit A",
+          "plan": "free",
+          "createdAt": "2026-12-20T14:16:16.117936",
+          "planExpiresAt": null,
+          "smtpConfigured": false,
+          "hasPassword": true
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AUTH-LOGIN",
+      "featureIds": [
+        "SET-001"
+      ],
+      "name": "Password login returns a key",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "hasKey": true
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CORE-CATALOG",
+      "featureIds": [
+        "CORE-020",
+        "CHAT-004"
+      ],
+      "name": "Model catalog for this account",
+      "passed": true,
+      "detail": "liveAvailable=False count=0",
+      "evidence": {
+        "status": 200,
+        "liveAvailable": false,
+        "models": []
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-CREATE",
+      "featureIds": [
+        "CHAT-001"
+      ],
+      "name": "Create conversation",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 5,
+        "body": {
+          "ok": true,
+          "session": {
+            "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+            "channel": "web",
+            "externalId": null,
+            "title": "Audit conversation",
+            "messages": [],
+            "createdAt": "2026-12-20T14:16:16.213178Z",
+            "updatedAt": "2026-12-20T14:16:16.213399Z"
+          },
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-APPEND",
+      "featureIds": [
+        "CHAT-002"
+      ],
+      "name": "Append message to conversation",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "ok": true,
+          "session": {
+            "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+            "channel": "web",
+            "externalId": null,
+            "title": "Audit conversation",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Audit persistence marker",
+                "meta": {},
+                "ts": "2026-12-20T14:16:16.218292Z"
+              }
+            ],
+            "createdAt": "2026-12-20T14:16:16.213178Z",
+            "updatedAt": "2026-12-20T14:16:16.218302Z"
+          },
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-SEARCH",
+      "featureIds": [
+        "CHAT-008"
+      ],
+      "name": "Search conversations",
+      "passed": true,
+      "detail": "status=200 found=True",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "ok": true,
+          "sessions": [
+            {
+              "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+              "title": "Audit conversation",
+              "channel": "web",
+              "createdAt": "2026-12-20T14:16:16.213178Z",
+              "updatedAt": "2026-12-20T14:16:16.218302Z",
+              "messageCount": 1,
+              "preview": "Audit persistence marker",
+              "archived": false,
+              "folder": ""
+            }
+          ],
+          "count": 1,
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-RENAME",
+      "featureIds": [
+        "CHAT-009"
+      ],
+      "name": "Rename conversation",
+      "passed": true,
+      "detail": "status=200 title=Audit renamed",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "ok": true,
+          "session": {
+            "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+            "channel": "web",
+            "externalId": null,
+            "title": "Audit renamed",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Audit persistence marker",
+                "meta": {},
+                "ts": "2026-12-20T14:16:16.218292Z"
+              }
+            ],
+            "createdAt": "2026-12-20T14:16:16.213178Z",
+            "updatedAt": "2026-12-20T14:16:16.227180Z"
+          },
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-ARCHIVE-API",
+      "featureIds": [
+        "CHAT-010"
+      ],
+      "name": "Archive conversation via API",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 3,
+        "body": {
+          "ok": true,
+          "session": {
+            "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+            "channel": "web",
+            "externalId": null,
+            "title": "Audit renamed",
+            "messages": [
+              {
+                "role": "user",
+                "content": "Audit persistence marker",
+                "meta": {},
+                "ts": "2026-12-20T14:16:16.218292Z"
+              }
+            ],
+            "createdAt": "2026-12-20T14:16:16.213178Z",
+            "updatedAt": "2026-12-20T14:16:16.231301Z",
+            "archived": true
+          },
+          "standard": "NGS-0029"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-ARCHIVE-HIDDEN",
+      "featureIds": [
+        "CHAT-010"
+      ],
+      "name": "Archived conversation leaves default list",
+      "passed": true,
+      "detail": "visible=False",
+      "evidence": {
+        "status": 200,
+        "visible": false
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-SESSION-ISOLATION",
+      "featureIds": [
+        "SEC-001",
+        "CHAT-012"
+      ],
+      "name": "Other account cannot read conversation",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 4,
+        "body": {
+          "detail": "session not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CHAT-DELETE",
+      "featureIds": [
+        "CHAT-011"
+      ],
+      "name": "Delete conversation",
+      "passed": true,
+      "detail": "delete=200 get=404 restore=200",
+      "evidence": {
+        "delete": {
+          "status": 200,
+          "ms": 4,
+          "body": {
+            "ok": true,
+            "sessionId": "sess_effd40a1ba5c487da05f2d11c7b5ae69",
+            "standard": "NGS-0029"
+          },
+          "location": null
+        },
+        "get": {
+          "status": 404,
+          "ms": 4,
+          "body": {
+            "detail": "session not found"
+          },
+          "location": null
+        }
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-VALIDATE",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Agent create rejects empty name",
+      "passed": true,
+      "detail": "status=400",
+      "evidence": {
+        "status": 400,
+        "ms": 3,
+        "body": {
+          "detail": "name and body are required"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-CREATE",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Create agent skill",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "ok": true,
+          "skill": {
+            "skillId": "skill_ea4172b5b2ab4b7181951e71ed52857b",
+            "slug": "audit-agent",
+            "name": "Audit agent",
+            "body": "Reply briefly and do not call external tools.",
+            "tags": [
+              "agent-builder"
+            ],
+            "uses": 0,
+            "createdAt": "2026-12-20T14:16:16.260351Z",
+            "updatedAt": "2026-12-20T14:16:16.260362Z",
+            "improveNote": null,
+            "standard": "NGS-0029-skills"
+          },
+          "standard": "NGS-0029-skills"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-LIST",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Created agent appears in list",
+      "passed": true,
+      "detail": "count=1",
+      "evidence": {
+        "status": 200,
+        "count": 1
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-AGENT-ISOLATION",
+      "featureIds": [
+        "SEC-001",
+        "AGENT-003"
+      ],
+      "name": "Other account cannot delete agent",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 3,
+        "body": {
+          "detail": "skill not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-READ",
+      "featureIds": [
+        "AGENT-002"
+      ],
+      "name": "Read agent instructions",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "bytes": 225
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-TEMPLATES",
+      "featureIds": [
+        "AGENT-004"
+      ],
+      "name": "List agent templates",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "count": 31
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-CREATE",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Create custom AI company",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 6,
+        "body": {
+          "ok": true,
+          "company": {
+            "companyId": "co_d3d28a137b5f4a0da1cd9bd2ff026752",
+            "name": "Audit Co",
+            "about": "Functional audit",
+            "industry": "",
+            "templateId": "custom",
+            "templateVersion": "1.0.0",
+            "custom": true,
+            "status": "deployed",
+            "ceo": {
+              "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+              "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+              "roleTemplateId": "ceo-assistant",
+              "name": "AI CEO"
+            },
+            "departments": [
+              {
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "key": "dept-1",
+                "name": "Marketing",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              },
+              {
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "key": "dept-2",
+                "name": "Sales",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              }
+            ],
+            "assignments": [
+              {
+                "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+                "role": "AI CEO",
+                "roleTemplateId": "ceo-assistant",
+                "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+                "departmentId": null,
+                "reportsTo": null
+              },
+              {
+                "assignmentId": "asg_787f322200c44314afa91f3fe0cd8084",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "assignmentId": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "reportingLines": [
+              {
+                "from": "asg_787f322200c44314afa91f3fe0cd8084",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "from": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "kpis": [
+              {
+                "kpiId": "open-work",
+                "name": "Open work tracked",
+                "target": "Tasks stay visible",
+                "goalId": "goal_d9a84349458344a19b59a8de75b79042"
+              }
+            ],
+            "objectives": [],
+            "delegations": [],
+            "requiredConnectors": [],
+            "optionalConnectors": [],
+            "approvalPolicies": [
+              "Consequential actions require human approval"
+            ],
+            "disclaimer": null,
+            "createdAt": "2026-12-20T14:16:16.278709Z",
+            "updatedAt": "2026-12-20T14:16:16.278716Z",
+            "tasks": [],
+            "workforceRuns": [],
+            "pendingApprovals": [],
+            "costs": {
+              "count": 0,
+              "promptTokens": 0,
+              "completionTokens": 0,
+              "estimatedUsd": 0,
+              "actualUsd": null,
+              "actualAvailable": false,
+              "recent": []
+            },
+            "openTaskCount": 0,
+            "pendingApprovalCount": 0
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-DEPTS",
+      "featureIds": [
+        "COMPANY-004"
+      ],
+      "name": "Custom departments are stored",
+      "passed": true,
+      "detail": "departments=2 roles=['Operations Manager', None, 'Operations Manager', None]",
+      "evidence": {
+        "departments": [
+          {
+            "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+            "key": "dept-1",
+            "name": "Marketing",
+            "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+            "agentIds": [
+              "skill_c1c912b3302d48fcb149a822e56350e2"
+            ],
+            "responsibilities": [
+              "Own this department's assigned work"
+            ],
+            "agents": [
+              {
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "name": "Operations Manager"
+              }
+            ]
+          },
+          {
+            "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+            "key": "dept-2",
+            "name": "Sales",
+            "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+            "agentIds": [
+              "skill_c1c912b3302d48fcb149a822e56350e2"
+            ],
+            "responsibilities": [
+              "Own this department's assigned work"
+            ],
+            "agents": [
+              {
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "name": "Operations Manager"
+              }
+            ]
+          }
+        ]
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-EDIT-API",
+      "featureIds": [
+        "COMPANY-002"
+      ],
+      "name": "Rename company via API",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "ok": true,
+          "company": {
+            "companyId": "co_d3d28a137b5f4a0da1cd9bd2ff026752",
+            "name": "Audit Co Renamed",
+            "about": "Functional audit",
+            "industry": "",
+            "templateId": "custom",
+            "templateVersion": "1.0.0",
+            "custom": true,
+            "status": "deployed",
+            "ceo": {
+              "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+              "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+              "roleTemplateId": "ceo-assistant",
+              "name": "AI CEO"
+            },
+            "departments": [
+              {
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "key": "dept-1",
+                "name": "Marketing",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              },
+              {
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "key": "dept-2",
+                "name": "Sales",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              }
+            ],
+            "assignments": [
+              {
+                "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+                "role": "AI CEO",
+                "roleTemplateId": "ceo-assistant",
+                "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+                "departmentId": null,
+                "reportsTo": null
+              },
+              {
+                "assignmentId": "asg_787f322200c44314afa91f3fe0cd8084",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "assignmentId": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "reportingLines": [
+              {
+                "from": "asg_787f322200c44314afa91f3fe0cd8084",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "from": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "kpis": [
+              {
+                "kpiId": "open-work",
+                "name": "Open work tracked",
+                "target": "Tasks stay visible",
+                "goalId": "goal_d9a84349458344a19b59a8de75b79042"
+              }
+            ],
+            "objectives": [],
+            "delegations": [],
+            "requiredConnectors": [],
+            "optionalConnectors": [],
+            "approvalPolicies": [
+              "Consequential actions require human approval"
+            ],
+            "disclaimer": null,
+            "createdAt": "2026-12-20T14:16:16.278709Z",
+            "updatedAt": "2026-12-20T14:16:16.283654Z",
+            "tasks": [],
+            "workforceRuns": [],
+            "pendingApprovals": [],
+            "costs": {
+              "count": 0,
+              "promptTokens": 0,
+              "completionTokens": 0,
+              "estimatedUsd": 0,
+              "actualUsd": null,
+              "actualAvailable": false,
+              "recent": []
+            },
+            "openTaskCount": 0,
+            "pendingApprovalCount": 0
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-OBJECTIVE",
+      "featureIds": [
+        "COMPANY-006"
+      ],
+      "name": "Add company objective",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 3,
+        "body": {
+          "ok": true,
+          "objective": {
+            "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+            "title": "Audit objective",
+            "detail": "Check delegation records",
+            "status": "open",
+            "createdAt": "2026-12-20T14:16:16.288195Z"
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-DELEGATE",
+      "featureIds": [
+        "COMPANY-007"
+      ],
+      "name": "Delegate objective to departments",
+      "passed": true,
+      "detail": "status=200 tasks=2",
+      "evidence": {
+        "status": 200,
+        "ms": 7,
+        "body": {
+          "ok": true,
+          "objective": {
+            "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+            "title": "Audit objective",
+            "detail": "Check delegation records",
+            "status": "open",
+            "createdAt": "2026-12-20T14:16:16.288195Z"
+          },
+          "delegation": {
+            "delegationId": "dlg_f4e3e455e3a14d7ba46787c79fb0d3ae",
+            "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+            "taskIds": [
+              "task_6b012cf6c8a5499c8ba3d37f44f5d7ea",
+              "task_b80b04d8ee614760ad2586c42416bc1a"
+            ],
+            "workforceRunId": "wfrun_f9965c7297654910962340174fd851e8",
+            "status": "delegated",
+            "createdAt": "2026-12-20T14:16:16.294412Z"
+          },
+          "company": {
+            "companyId": "co_d3d28a137b5f4a0da1cd9bd2ff026752",
+            "name": "Audit Co Renamed",
+            "about": "Functional audit",
+            "industry": "",
+            "templateId": "custom",
+            "templateVersion": "1.0.0",
+            "custom": true,
+            "status": "deployed",
+            "ceo": {
+              "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+              "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+              "roleTemplateId": "ceo-assistant",
+              "name": "AI CEO"
+            },
+            "departments": [
+              {
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "key": "dept-1",
+                "name": "Marketing",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              },
+              {
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "key": "dept-2",
+                "name": "Sales",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              }
+            ],
+            "assignments": [
+              {
+                "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+                "role": "AI CEO",
+                "roleTemplateId": "ceo-assistant",
+                "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+                "departmentId": null,
+                "reportsTo": null
+              },
+              {
+                "assignmentId": "asg_787f322200c44314afa91f3fe0cd8084",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "assignmentId": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "reportingLines": [
+              {
+                "from": "asg_787f322200c44314afa91f3fe0cd8084",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "from": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "kpis": [
+              {
+                "kpiId": "open-work",
+                "name": "Open work tracked",
+                "target": "Tasks stay visible",
+                "goalId": "goal_d9a84349458344a19b59a8de75b79042"
+              }
+            ],
+            "objectives": [
+              {
+                "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+                "title": "Audit objective",
+                "detail": "Check delegation records",
+                "status": "delegated",
+                "createdAt": "2026-12-20T14:16:16.288195Z"
+              }
+            ],
+            "delegations": [
+              {
+                "delegationId": "dlg_f4e3e455e3a14d7ba46787c79fb0d3ae",
+                "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+                "taskIds": [
+                  "task_6b012cf6c8a5499c8ba3d37f44f5d7ea",
+                  "task_b80b04d8ee614760ad2586c42416bc1a"
+                ],
+                "workforceRunId": "wfrun_f9965c7297654910962340174fd851e8",
+                "status": "delegated",
+                "createdAt": "2026-12-20T14:16:16.294412Z"
+              }
+            ],
+            "requiredConnectors": [],
+            "optionalConnectors": [],
+            "approvalPolicies": [
+              "Consequential actions require human approval"
+            ],
+            "disclaimer": null,
+            "createdAt": "2026-12-20T14:16:16.278709Z",
+            "updatedAt": "2026-12-20T14:16:16.294424Z",
+            "tasks": [
+              {
+                "taskId": "task_b80b04d8ee614760ad2586c42416bc1a",
+                "title": "Sales: Audit objective",
+                "detail": "Company Audit Co Renamed \u00b7 objective obj_fb9ac3772e0c4bd4afb08810103b0dcb\nCheck delegation records\nPrepare work, cite evidence, and wait for approval before external actions.",
+                "status": "open",
+                "projectId": null,
+                "sessionId": null,
+                "assignee": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "priority": "normal",
+                "dueAt": null,
+                "dependsOn": [],
+                "comments": [],
+                "attachments": [],
+                "createdAt": "2026-12-20T14:16:16.293370Z",
+                "updatedAt": "2026-12-20T14:16:16.293379Z"
+              },
+              {
+                "taskId": "task_6b012cf6c8a5499c8ba3d37f44f5d7ea",
+                "title": "Marketing: Audit objective",
+                "detail": "Company Audit Co Renamed \u00b7 objective obj_fb9ac3772e0c4bd4afb08810103b0dcb\nCheck delegation records\nPrepare work, cite evidence, and wait for approval before external actions.",
+                "status": "open",
+                "projectId": null,
+                "sessionId": null,
+                "assignee": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "priority": "normal",
+                "dueAt": null,
+                "dependsOn": [],
+                "comments": [],
+                "attachments": [],
+                "createdAt": "2026-12-20T14:16:16.293188Z",
+                "updatedAt": "2026-12-20T14:16:16.293211Z"
+              }
+            ],
+            "workforceRuns": [
+              {
+                "runId": "wfrun_f9965c7297654910962340174fd851e8",
+                "status": "running",
+                "stage": "started",
+                "completedRoles": [],
+                "turnsUsed": 0,
+                "updatedAt": "2026-12-20T14:16:16.294253Z"
+              },
+              {
+                "runId": "wfrun_f9965c7297654910962340174fd851e8",
+                "objective": "Audit objective",
+                "status": "running",
+                "plan": [],
+                "outputs": [],
+                "reportArtifactId": null,
+                "timeoutSec": 180,
+                "budgetTurns": 12,
+                "turnsUsed": 0,
+                "loopDetected": false,
+                "parallel": true,
+                "progress": [
+                  {
+                    "at": "2026-12-20T14:16:16.294248Z",
+                    "text": "\u0110ang l\u1eadp k\u1ebf ho\u1ea1ch"
+                  }
+                ],
+                "createdAt": "2026-12-20T14:16:16.293549Z",
+                "updatedAt": "2026-12-20T14:16:16.294253Z",
+                "startedAt": "2026-12-20T14:16:16.294237Z"
+              }
+            ],
+            "pendingApprovals": [],
+            "costs": {
+              "count": 0,
+              "promptTokens": 0,
+              "completionTokens": 0,
+              "estimatedUsd": 0,
+              "actualUsd": null,
+              "actualAvailable": false,
+              "recent": []
+            },
+            "openTaskCount": 2,
+            "pendingApprovalCount": 0
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-PERSIST",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Company persists on reread",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 5,
+        "body": {
+          "ok": true,
+          "company": {
+            "companyId": "co_d3d28a137b5f4a0da1cd9bd2ff026752",
+            "name": "Audit Co Renamed",
+            "about": "Functional audit",
+            "industry": "",
+            "templateId": "custom",
+            "templateVersion": "1.0.0",
+            "custom": true,
+            "status": "deployed",
+            "ceo": {
+              "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+              "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+              "roleTemplateId": "ceo-assistant",
+              "name": "AI CEO"
+            },
+            "departments": [
+              {
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "key": "dept-1",
+                "name": "Marketing",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              },
+              {
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "key": "dept-2",
+                "name": "Sales",
+                "headSkillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "agentIds": [
+                  "skill_c1c912b3302d48fcb149a822e56350e2"
+                ],
+                "responsibilities": [
+                  "Own this department's assigned work"
+                ],
+                "agents": [
+                  {
+                    "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                    "name": "Operations Manager"
+                  }
+                ]
+              }
+            ],
+            "assignments": [
+              {
+                "assignmentId": "asg_af1ad4c02d0c41d3a480da136a0b499e",
+                "role": "AI CEO",
+                "roleTemplateId": "ceo-assistant",
+                "skillId": "skill_b9dde5f45b09420d9dffdf01a269b34a",
+                "departmentId": null,
+                "reportsTo": null
+              },
+              {
+                "assignmentId": "asg_787f322200c44314afa91f3fe0cd8084",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_f49c15da4bcf45879a6ac6fa4350e1c5",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "assignmentId": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "role": "Operations Manager",
+                "roleTemplateId": "operations-manager",
+                "skillId": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "departmentId": "dept_d10cbae7a5784b86a802adcd6c1de9db",
+                "reportsTo": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "reportingLines": [
+              {
+                "from": "asg_787f322200c44314afa91f3fe0cd8084",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              },
+              {
+                "from": "asg_974e4d79595e49ebbcd533c7e33101a0",
+                "to": "asg_af1ad4c02d0c41d3a480da136a0b499e"
+              }
+            ],
+            "kpis": [
+              {
+                "kpiId": "open-work",
+                "name": "Open work tracked",
+                "target": "Tasks stay visible",
+                "goalId": "goal_d9a84349458344a19b59a8de75b79042"
+              }
+            ],
+            "objectives": [
+              {
+                "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+                "title": "Audit objective",
+                "detail": "Check delegation records",
+                "status": "delegated",
+                "createdAt": "2026-12-20T14:16:16.288195Z"
+              }
+            ],
+            "delegations": [
+              {
+                "delegationId": "dlg_f4e3e455e3a14d7ba46787c79fb0d3ae",
+                "objectiveId": "obj_fb9ac3772e0c4bd4afb08810103b0dcb",
+                "taskIds": [
+                  "task_6b012cf6c8a5499c8ba3d37f44f5d7ea",
+                  "task_b80b04d8ee614760ad2586c42416bc1a"
+                ],
+                "workforceRunId": "wfrun_f9965c7297654910962340174fd851e8",
+                "status": "delegated",
+                "createdAt": "2026-12-20T14:16:16.294412Z"
+              }
+            ],
+            "requiredConnectors": [],
+            "optionalConnectors": [],
+            "approvalPolicies": [
+              "Consequential actions require human approval"
+            ],
+            "disclaimer": null,
+            "createdAt": "2026-12-20T14:16:16.278709Z",
+            "updatedAt": "2026-12-20T14:16:16.294424Z",
+            "tasks": [
+              {
+                "taskId": "task_b80b04d8ee614760ad2586c42416bc1a",
+                "title": "Sales: Audit objective",
+                "detail": "Company Audit Co Renamed \u00b7 objective obj_fb9ac3772e0c4bd4afb08810103b0dcb\nCheck delegation records\nPrepare work, cite evidence, and wait for approval before external actions.",
+                "status": "open",
+                "projectId": null,
+                "sessionId": null,
+                "assignee": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "priority": "normal",
+                "dueAt": null,
+                "dependsOn": [],
+                "comments": [],
+                "attachments": [],
+                "createdAt": "2026-12-20T14:16:16.293370Z",
+                "updatedAt": "2026-12-20T14:16:16.293379Z"
+              },
+              {
+                "taskId": "task_6b012cf6c8a5499c8ba3d37f44f5d7ea",
+                "title": "Marketing: Audit objective",
+                "detail": "Company Audit Co Renamed \u00b7 objective obj_fb9ac3772e0c4bd4afb08810103b0dcb\nCheck delegation records\nPrepare work, cite evidence, and wait for approval before external actions.",
+                "status": "open",
+                "projectId": null,
+                "sessionId": null,
+                "assignee": "skill_c1c912b3302d48fcb149a822e56350e2",
+                "priority": "normal",
+                "dueAt": null,
+                "dependsOn": [],
+                "comments": [],
+                "attachments": [],
+                "createdAt": "2026-12-20T14:16:16.293188Z",
+                "updatedAt": "2026-12-20T14:16:16.293211Z"
+              }
+            ],
+            "workforceRuns": [
+              {
+                "runId": "wfrun_f9965c7297654910962340174fd851e8",
+                "status": "done",
+                "stage": "done",
+                "completedRoles": [
+                  "research",
+                  "strategy",
+                  "finance",
+                  "marketing",
+                  "verifier",
+                  "reporter"
+                ],
+                "turnsUsed": 7,
+                "updatedAt": "2026-12-20T14:16:16.391969Z"
+              },
+              {
+                "runId": "wfrun_f9965c7297654910962340174fd851e8",
+                "objective": "Audit objective",
+                "status": "done",
+                "plan": [
+                  {
+                    "role": "research",
+                    "title": "Research Agent",
+                    "instruction": "Research the objective. List facts, sources still missing, and assumptions.",
+                    "skillId": null,
+                    "taskId": "task_5d49ceb233cd4f59938e82f8d0f7e189"
+                  },
+                  {
+                    "role": "strategy",
+                    "title": "Strategy Agent",
+                    "instruction": "Turn the research into options, tradeoffs, and a recommended path.",
+                    "skillId": null,
+                    "taskId": "task_50c62d4d1fb14856a03ba546e21c37eb"
+                  },
+                  {
+                    "role": "finance",
+                    "title": "Finance Agent",
+                    "instruction": "Check cost, budget pressure, and what cannot be known yet.",
+                    "skillId": null,
+                    "taskId": "task_6f1b5d0b8a264ed5ba69a10c52f8c44f"
+                  },
+                  {
+                    "role": "marketing",
+                    "title": "Marketing Agent",
+                    "instruction": "Identify the customer, message, and the next campaign action.",
+                    "skillId": null,
+                    "taskId": "task_6ff7146bcf7242a5af0ea571b5ae3311"
+                  }
+                ],
+                "outputs": [
+                  {
+                    "role": "research",
+                    "title": "Research Agent",
+                    "taskId": "task_5d49ceb233cd4f59938e82f8d0f7e189",
+                    "sessionId": "sess_790e225ed7aa478b936eacefb14790fb",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Research Agent. Objective: Audit objective Research the objective. List facts, sources still missing, and assumptions. Shared context: No specialist output yet. Return a concrete work product, not a plan to start later."
+                  },
+                  {
+                    "role": "strategy",
+                    "title": "Strategy Agent",
+                    "taskId": "task_50c62d4d1fb14856a03ba546e21c37eb",
+                    "sessionId": "sess_09becf88ecde45bf8a602d46bad49d0b",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Strategy Agent. Objective: Audit objective Turn the research into options, tradeoffs, and a recommended path. Shared context: Research Agent: Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the "
+                  },
+                  {
+                    "role": "finance",
+                    "title": "Finance Agent",
+                    "taskId": "task_6f1b5d0b8a264ed5ba69a10c52f8c44f",
+                    "sessionId": "sess_8159e465c9ab4bfbae406604da51fcd1",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Finance Agent. Objective: Audit objective Check cost, budget pressure, and what cannot be known yet. Shared context: Research Agent: Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Research "
+                  },
+                  {
+                    "role": "marketing",
+                    "title": "Marketing Agent",
+                    "taskId": "task_6ff7146bcf7242a5af0ea571b5ae3311",
+                    "sessionId": "sess_15b4555c1f654dc6be694243719560d0",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Marketing Agent. Objective: Audit objective Identify the customer, message, and the next campaign action. Shared context: Research Agent: Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Rese"
+                  },
+                  {
+                    "role": "verifier",
+                    "title": "Verification Agent",
+                    "sessionId": "sess_67b58db5824b4472b2584ba764806ad3",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Verify these specialist outputs. List unsupported claims, missing evidence, and the finished report. ## Research Agent Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Research Agent. Objective: Audit ob"
+                  },
+                  {
+                    "role": "reporter",
+                    "title": "Reporting Agent",
+                    "sessionId": "sess_a9fb53bcd5b04d909862f46660eaf0c3",
+                    "dqs": 61,
+                    "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Write the finished report from the verified findings. Keep assumptions separate. # Audit objective ## Research Agent Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: You are the Research Agent. Objective: Audit obje"
+                  }
+                ],
+                "reportArtifactId": "art_04bf567a094b4921a3be3027d85e4e7f",
+                "timeoutSec": 180,
+                "budgetTurns": 12,
+                "turnsUsed": 7,
+                "loopDetected": false,
+                "parallel": true,
+                "progress": [
+                  {
+                    "at": "2026-12-20T14:16:16.294248Z",
+                    "text": "\u0110ang l\u1eadp k\u1ebf ho\u1ea1ch"
+                  },
+                  {
+                    "at": "2026-12-20T14:16:16.314466Z",
+                    "text": "\u0110ang nghi\u00ean c\u1ee9u"
+                  },
+                  {
+                    "at": "2026-12-20T14:16:16.326462Z",
+                    "text": "\u0110ang giao vi\u1ec7c cho c\u00e1c chuy\u00ean gia"
+                  },
+                  {
+                    "at": "2026-12-20T14:16:16.372943Z",
+                    "text": "\u0110ang ki\u1ec3m tra b\u1eb1ng ch\u1ee9ng"
+                  },
+                  {
+                    "at": "2026-12-20T14:16:16.382336Z",
+                    "text": "\u0110ang vi\u1ebft b\u00e1o c\u00e1o"
+                  },
+                  {
+                    "at": "2026-12-20T14:16:16.391626Z",
+                    "text": "\u0110\u00e3 xong"
+                  }
+                ],
+                "createdAt": "2026-12-20T14:16:16.293549Z",
+                "updatedAt": "2026-12-20T14:16:16.391969Z",
+                "startedAt": "2026-12-20T14:16:16.294237Z",
+                "checkpoint": {
+                  "runId": "wfrun_f9965c7297654910962340174fd851e8",
+                  "status": "done",
+                  "stage": "done",
+                  "completedRoles": [
+                    "research",
+                    "strategy",
+                    "finance",
+                    "marketing",
+                    "verifier",
+                    "reporter"
+                  ],
+                  "turnsUsed": 7,
+                  "updatedAt": "2026-12-20T14:16:16.391635Z"
+                },
+                "planner": {
+                  "sessionId": "sess_f0f99a7390ce4dfba5d30afbeec31d62",
+                  "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Plan this objective and list assumptions. Do not claim the work is finished. Audit objective"
+                }
+              }
+            ],
+            "pendingApprovals": [],
+            "costs": {
+              "count": 0,
+              "promptTokens": 0,
+              "completionTokens": 0,
+              "estimatedUsd": 0,
+              "actualUsd": null,
+              "actualAvailable": false,
+              "recent": []
+            },
+            "openTaskCount": 2,
+            "pendingApprovalCount": 0
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-COMPANY-ISOLATION",
+      "featureIds": [
+        "SEC-001",
+        "COMPANY-001"
+      ],
+      "name": "Other account cannot read company",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 2,
+        "body": {
+          "detail": "company not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-DELETE",
+      "featureIds": [
+        "COMPANY-003"
+      ],
+      "name": "Delete company endpoint",
+      "passed": false,
+      "detail": "status=405",
+      "evidence": {
+        "status": 405,
+        "ms": 2,
+        "body": {
+          "detail": "Method Not Allowed"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-TEMPLATES",
+      "featureIds": [
+        "COMPANY-005"
+      ],
+      "name": "List company templates",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "count": 3
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-WF-VALIDATE",
+      "featureIds": [
+        "WORKFLOW-001"
+      ],
+      "name": "Workflow create rejects empty input",
+      "passed": true,
+      "detail": "status=400",
+      "evidence": {
+        "status": 400,
+        "ms": 2,
+        "body": {
+          "detail": "name is required"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-WF-CREATE",
+      "featureIds": [
+        "WORKFLOW-001"
+      ],
+      "name": "Create workflow",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 2,
+        "body": {
+          "ok": true,
+          "workflow": {
+            "workflowId": "wf_38988562fe604407af067f6275b5a022",
+            "name": "Audit workflow",
+            "steps": [
+              {
+                "nodeId": "step_1",
+                "stepId": "step_1",
+                "type": "action",
+                "title": "Step 1",
+                "prompt": "Reply with the word ready.",
+                "schedule": null,
+                "contains": null,
+                "event": null,
+                "timezone": null,
+                "next": null,
+                "otherwise": null
+              }
+            ],
+            "nodes": [
+              {
+                "nodeId": "step_1",
+                "stepId": "step_1",
+                "type": "action",
+                "title": "Step 1",
+                "prompt": "Reply with the word ready.",
+                "schedule": null,
+                "contains": null,
+                "event": null,
+                "timezone": null,
+                "next": null,
+                "otherwise": null
+              }
+            ],
+            "edges": [],
+            "status": "idle",
+            "runs": [],
+            "createdAt": "2026-12-20T14:16:18.314662Z",
+            "updatedAt": "2026-12-20T14:16:18.314676Z"
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-WF-RUN",
+      "featureIds": [
+        "WORKFLOW-006"
+      ],
+      "name": "Run workflow on server",
+      "passed": true,
+      "detail": "status=200 wfStatus=done liveOutput=True",
+      "evidence": {
+        "status": 200,
+        "workflowStatus": "done",
+        "outputs": [
+          {
+            "stepId": "step_1",
+            "title": "Step 1",
+            "type": "action",
+            "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.",
+            "sessionId": "sess_40c01c5d1f7a48f2870a5352927e7cd6",
+            "dqs": 61
+          }
+        ],
+        "liveOutput": true
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-WF-ISOLATION",
+      "featureIds": [
+        "SEC-001",
+        "WORKFLOW-006"
+      ],
+      "name": "Other account cannot run workflow",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 5,
+        "body": {
+          "detail": "workflow not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-KNOW-INGEST",
+      "featureIds": [
+        "KNOWLEDGE-001"
+      ],
+      "name": "Save knowledge document",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 3,
+        "body": {
+          "ok": true,
+          "document": {
+            "docId": "doc_c95cc557248141fd81b4d64e2784ea68",
+            "title": "Audit handbook",
+            "ciphertext": null,
+            "encrypted": false,
+            "embeddingMode": "local-hash",
+            "contentHash": "3224d4378da25b290d7a1d562efd671b30a5ce77408edb2fcfc6274f39468206",
+            "version": 1,
+            "visibility": "tenant",
+            "owner": "org_8",
+            "departmentId": null,
+            "source": null,
+            "createdAt": "2026-12-20T14:16:18.336418Z",
+            "updatedAt": "2026-12-20T14:16:18.336439Z"
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-KNOW-SEARCH",
+      "featureIds": [
+        "KNOWLEDGE-006"
+      ],
+      "name": "Search knowledge",
+      "passed": true,
+      "detail": "status=200 hits=1 mode=local-hash",
+      "evidence": {
+        "status": 200,
+        "ms": 2,
+        "body": {
+          "ok": true,
+          "documents": [
+            {
+              "docId": "doc_c95cc557248141fd81b4d64e2784ea68",
+              "title": "Audit handbook",
+              "visibility": "tenant",
+              "snippet": "The audit marker phrase is cobalt lantern.",
+              "score": 4.435,
+              "rerankScore": 6.735,
+              "version": 1,
+              "updatedAt": "2026-12-20T14:16:18.336439Z",
+              "source": null,
+              "embeddingMode": "local-hash"
+            }
+          ],
+          "count": 1,
+          "embeddingMode": "local-hash"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-KNOW-ISOLATION",
+      "featureIds": [
+        "SEC-001",
+        "KNOWLEDGE-009"
+      ],
+      "name": "Other account cannot delete document",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 2,
+        "body": {
+          "detail": "document not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-KNOW-DELETE",
+      "featureIds": [
+        "KNOWLEDGE-009"
+      ],
+      "name": "Delete knowledge document",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 2,
+        "body": {
+          "ok": true,
+          "docId": "doc_c95cc557248141fd81b4d64e2784ea68"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-KNOW-VALIDATE",
+      "featureIds": [
+        "KNOWLEDGE-001"
+      ],
+      "name": "Knowledge ingest rejects empty document",
+      "passed": true,
+      "detail": "status=400",
+      "evidence": {
+        "status": 400,
+        "ms": 3,
+        "body": {
+          "detail": "title and text are required"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CONN-CATALOG",
+      "featureIds": [
+        "CONNECTION-001"
+      ],
+      "name": "Connection catalog loads",
+      "passed": true,
+      "detail": "count=21 connected=[]",
+      "evidence": {
+        "status": 200,
+        "connectors": [
+          {
+            "id": "gmail",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "drive",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "calendar",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "docs",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "sheets",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "outlook",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "onedrive",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "microsoft_calendar",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "teams",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "excel",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "sharepoint",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "slack",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "notion",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "linear",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "asana",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "hubspot",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "salesforce",
+            "status": "needs_operator_credentials",
+            "implemented": true
+          },
+          {
+            "id": "trello",
+            "status": "disconnected",
+            "implemented": true
+          },
+          {
+            "id": "shopify",
+            "status": "disconnected",
+            "implemented": true
+          },
+          {
+            "id": "woocommerce",
+            "status": "disconnected",
+            "implemented": true
+          },
+          {
+            "id": "meta",
+            "status": "managed_in_shop",
+            "implemented": true
+          }
+        ]
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CONN-GMAIL-START",
+      "featureIds": [
+        "CONNECTION-002"
+      ],
+      "name": "Start Gmail OAuth",
+      "passed": false,
+      "detail": "status=409",
+      "evidence": {
+        "status": 409,
+        "ms": 3,
+        "body": {
+          "detail": {
+            "ok": false,
+            "ready": false,
+            "connectorId": "gmail",
+            "missing": [
+              "NARNA_GOOGLE_CLIENT_ID",
+              "NARNA_GOOGLE_CLIENT_SECRET"
+            ],
+            "redirectUri": "http://127.0.0.1:8040/v1/connect/oauth/callback",
+            "detail": "Google OAuth client credentials are not configured. Connection was not started."
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CONN-OAUTH-STATE",
+      "featureIds": [
+        "SEC-006",
+        "CONNECTION-002"
+      ],
+      "name": "OAuth callback rejects unknown state",
+      "passed": true,
+      "detail": "status=400 location=None",
+      "evidence": {
+        "status": 400,
+        "ms": 1,
+        "body": "<p>K\u1ebft n\u1ed1i ch\u01b0a ho\u00e0n t\u1ea5t.</p>",
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CONN-GMAIL-TEST",
+      "featureIds": [
+        "CONNECTION-003"
+      ],
+      "name": "Gmail test without a connected account",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 2,
+        "body": {
+          "ok": false,
+          "code": "not_connected",
+          "error": "Connect the account before testing it."
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-CONN-SHOPIFY-BAD",
+      "featureIds": [
+        "CONNECTION-010"
+      ],
+      "name": "Invalid Shopify credential is not marked connected",
+      "passed": true,
+      "detail": "status=409",
+      "evidence": {
+        "status": 409,
+        "ms": 114,
+        "body": {
+          "detail": "Shopify shop could not be verified"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SHOP-LIST",
+      "featureIds": [
+        "SHOP-001"
+      ],
+      "name": "List shops for new account",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 3,
+        "body": {
+          "shops": []
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SHOP-CREATE",
+      "featureIds": [
+        "SHOP-001"
+      ],
+      "name": "Create shop record",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 6,
+        "body": {
+          "shop": {
+            "id": 2,
+            "name": "Audit shop",
+            "preset": "custom",
+            "plan": "free",
+            "effective_plan": "free",
+            "plan_expires_at": null,
+            "plan_name": "Free",
+            "language": "vi",
+            "currency": "VND",
+            "timezone": "Asia/Ho_Chi_Minh"
+          },
+          "created": true
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SET-BILLING",
+      "featureIds": [
+        "SETTINGS-008"
+      ],
+      "name": "Billing status",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 4,
+        "body": {
+          "plan": "free",
+          "periodStartAt": "2026-12-20T14:16:16.117931",
+          "eventsInPeriod": 0,
+          "eventsLimit": 10000,
+          "guInPeriod": 0,
+          "guLimit": 10000,
+          "billingMode": "mock",
+          "cryptoMode": "mock",
+          "mockPlanAllowed": true,
+          "planExpiresAt": null,
+          "adqaChecksInPeriod": 0,
+          "adqaSoftCap": 50,
+          "adqaHardCap": 100,
+          "agentTurnsInPeriod": 0,
+          "agentTurnsHardCap": null,
+          "agentTurnsSoftCap": null,
+          "seatCount": 1,
+          "byoLlmAllowed": true,
+          "email": "audit-a-1797776176@example.com",
+          "orgName": "Audit A",
+          "isPro": false,
+          "features": {
+            "plan": "free",
+            "isPro": false,
+            "displayName": "Free",
+            "cloudSync": false,
+            "recurringJobs": false,
+            "qualityMode": false,
+            "criticalMode": false,
+            "hostedChannels": false,
+            "decisionReplayCloud": false,
+            "privateSkillPublish": false,
+            "traceRetentionDays": 7,
+            "syncPushLimit": 0,
+            "upgradeUrl": "https://narna.org/checkout"
+          }
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SET-MEMBERS-API",
+      "featureIds": [
+        "SETTINGS-003"
+      ],
+      "name": "Members API",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "ms": 3,
+        "body": {
+          "ok": true,
+          "principal": "org_8",
+          "actor": {
+            "principal": "org_8",
+            "name": "org_8",
+            "role": "owner",
+            "status": "active",
+            "createdAt": "2026-12-20T14:16:16.222331Z",
+            "updatedAt": "2026-12-20T14:16:16.222340Z"
+          },
+          "members": [
+            {
+              "principal": "org_8",
+              "name": "org_8",
+              "role": "owner",
+              "status": "active",
+              "createdAt": "2026-12-20T14:16:16.222331Z",
+              "updatedAt": "2026-12-20T14:16:16.222340Z"
+            }
+          ],
+          "permissions": [
+            "agent.control",
+            "approval.decide",
+            "audit.read",
+            "cost.read",
+            "knowledge.write",
+            "member.manage",
+            "policy.write",
+            "workspace.read",
+            "workspace.write"
+          ]
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SET-EXPORT-API",
+      "featureIds": [
+        "SETTINGS-013"
+      ],
+      "name": "Workspace export API",
+      "passed": false,
+      "detail": "status=0",
+      "evidence": {
+        "status": 0,
+        "keys": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-SEC-AUDIT-LOG",
+      "featureIds": [
+        "SEC-011"
+      ],
+      "name": "Audit log readable by owner",
+      "passed": true,
+      "detail": "status=200 events=9",
+      "evidence": {
+        "status": 200,
+        "count": 9,
+        "sampleKinds": [
+          "company.deployed",
+          "company.updated",
+          "company.objective",
+          "company.delegated",
+          "workforce.completed",
+          "workflow.created",
+          "knowledge.ingested",
+          "knowledge.deleted"
+        ]
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AI-ASK",
+      "featureIds": [
+        "CORE-030",
+        "CHAT-003"
+      ],
+      "name": "Ask runtime returns a model answer",
+      "passed": true,
+      "detail": "status=200 liveAnswer=True answer=Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with exactly the word pong.",
+      "evidence": {
+        "status": 200,
+        "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with exactly the word pong.",
+        "keys": [
+          "answer",
+          "dqs",
+          "guardian",
+          "decisionId",
+          "traceId",
+          "modelsUsed",
+          "sources",
+          "usage",
+          "latencyMs",
+          "contextTrimmed",
+          "responseFormat",
+          "thinkingRequested",
+          "thinkingApplied",
+          "modelCapabilities",
+          "structured",
+          "structuredValid",
+          "sessionId",
+          "skillId",
+          "turnId",
+          "cancelled",
+          "adqa",
+          "challenge",
+          "toolsUsed",
+          "skillSaved",
+          "hubPublished",
+          "channel",
+          "mode",
+          "recommendedMode",
+          "recommendedReason",
+          "verdict"
+        ],
+        "modelsUsed": []
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AI-STREAM-HTTP",
+      "featureIds": [
+        "CHAT-003"
+      ],
+      "name": "Streaming endpoint accepts a request",
+      "passed": true,
+      "detail": "status=0",
+      "evidence": {
+        "status": 0,
+        "bodyType": "str",
+        "preview": "Expecting value: line 1 column 1 (char 0)"
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-AGENT-EXECUTE",
+      "featureIds": [
+        "AGENT-010"
+      ],
+      "name": "Execute agent with skill id",
+      "passed": true,
+      "detail": "status=200 answer=Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with exactly the word pong.",
+      "evidence": {
+        "status": 200,
+        "answer": "Ch\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with exactly the word pong."
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    },
+    {
+      "testId": "T-COMPANY-MISSING",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Missing company returns 404",
+      "passed": true,
+      "detail": "status=404",
+      "evidence": {
+        "status": 404,
+        "ms": 2,
+        "body": {
+          "detail": "company not found"
+        },
+        "location": null
+      },
+      "environment": "http://127.0.0.1:8040",
+      "timestamp": "2026-12-20T14:16:15.706017+00:00"
+    }
+  ]
+}

@@ -1,0 +1,261 @@
+{
+  "generatedAt": "2026-12-20T14:16:15.782512+00:00",
+  "passed": 13,
+  "failed": 2,
+  "total": 15,
+  "liveModelAvailable": true,
+  "results": [
+    {
+      "testId": "P-HEALTH",
+      "featureIds": [
+        "CORE-001"
+      ],
+      "name": "Production API health",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "service": "narna-cloud",
+          "version": "0.3.1",
+          "api": "https://api.narna.org",
+          "mcp": "https://api.narna.org/mcp",
+          "checks": {
+            "api": "ok",
+            "db": "ok",
+            "redis": "ok"
+          },
+          "browser": {
+            "ready": true,
+            "enabled": true,
+            "engine": "playwright",
+            "chromium": "/root/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome"
+          },
+          "shellBackend": "docker"
+        }
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-AUTH",
+      "featureIds": [
+        "CORE-010"
+      ],
+      "name": "Production sessions require auth",
+      "passed": false,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "sessions": [],
+          "count": 0,
+          "standard": "NGS-0029"
+        }
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-SIGNUP",
+      "featureIds": [
+        "SET-001"
+      ],
+      "name": "Production signup",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "orgId": 65
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-CATALOG",
+      "featureIds": [
+        "CORE-020",
+        "CHAT-004"
+      ],
+      "name": "Production model catalog",
+      "passed": true,
+      "detail": "liveAvailable=True count=2",
+      "evidence": {
+        "liveAvailable": true,
+        "models": [
+          {
+            "id": "hosted:gemini:gemini-3.5-flash-lite",
+            "provider": "gemini",
+            "source": "hosted"
+          },
+          {
+            "id": "hosted:openrouter:openrouter/free",
+            "provider": "openrouter",
+            "source": "hosted"
+          }
+        ]
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-ASK",
+      "featureIds": [
+        "CHAT-003",
+        "CORE-030"
+      ],
+      "name": "Production ask returns a live answer",
+      "passed": true,
+      "detail": "status=200 answer=pong",
+      "evidence": {
+        "status": 200,
+        "answer": "pong"
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-COMPANIES-API",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Production companies API",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-CONNECT-API",
+      "featureIds": [
+        "CONNECTION-001"
+      ],
+      "name": "Production connect catalog",
+      "passed": true,
+      "detail": "status=200",
+      "evidence": {
+        "status": 200,
+        "count": 21
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-GMAIL-START",
+      "featureIds": [
+        "CONNECTION-002"
+      ],
+      "name": "Production Gmail authorize start",
+      "passed": true,
+      "detail": "status=409",
+      "evidence": {
+        "status": 409,
+        "body": {
+          "detail": {
+            "ok": false,
+            "ready": false,
+            "connectorId": "gmail",
+            "missing": [
+              "NARNA_GOOGLE_CLIENT_ID",
+              "NARNA_GOOGLE_CLIENT_SECRET"
+            ],
+            "redirectUri": "http://api.narna.org/v1/connect/oauth/callback",
+            "detail": "Google OAuth client credentials are not configured. Connection was not started."
+          }
+        }
+      },
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-LOGIN",
+      "featureIds": [
+        "SET-001"
+      ],
+      "name": "Production /app login screen",
+      "passed": true,
+      "detail": "NARNA\n\nSign in to the AI Workspace\nEmail\nPassword\nSign in\nCreate account\nOr paste an access key\nUse access key",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_login.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-SHELL",
+      "featureIds": [
+        "CHAT-001"
+      ],
+      "name": "Production signed-in workspace",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSettings\nShop workspace\nuap_live\u2026\nSign out\n\nNARNA\n\nNew chat\nContext\n\nNARNA\n\nWhat should we work on?\n\nChat with a configured model, assign an agent, or delegate to an AI Company.\n\nCompare two options and recommend one\nTurn this idea into a short checklist\nExplain a ri",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_shell.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-SHOP-LABEL",
+      "featureIds": [
+        "SHOP-001"
+      ],
+      "name": "Production workspace label",
+      "passed": false,
+      "detail": "shopWorkspace=True; socialBusiness=False",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_shell.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-AGENTS",
+      "featureIds": [
+        "CORE-001"
+      ],
+      "name": "Production /app/agents",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSettings\nShop workspace\nuap_live\u2026\nSign out\n\nNARNA\n\nAgents\nContext\n\nNo agents are installed in this workspac",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_agents.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-AI-COMPANIES",
+      "featureIds": [
+        "CORE-001"
+      ],
+      "name": "Production /app/companies",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSettings\nShop workspace\nuap_live\u2026\nSign out\n\nNARNA\n\nAI Companies\nContext\nMy AI Companies\n\nNo company has bee",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_companies.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-CONNECTIONS",
+      "featureIds": [
+        "CORE-001"
+      ],
+      "name": "Production /app/connections",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSettings\nShop workspace\nuap_live\u2026\nSign out\n\nNARNA\n\nConnections\nContext\n\nConnect an account once. Chat, agen",
+      "evidence": "/opt/cursor/artifacts/audit/prod_app_connections.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    },
+    {
+      "testId": "P-UI-SEND",
+      "featureIds": [
+        "CHAT-002",
+        "CHAT-003"
+      ],
+      "name": "Production chat send",
+      "passed": true,
+      "detail": "sendDisabled=False; text=\u2630\nNARNA\nNew chat\nSearch conversations\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nReply with exactly the word pong.\npong\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSettings\nShop workspace\nuap_live\u2026\nSign out\n\nNARNA\n\nReply with exactly the word pong.\nContext\n\nYou\n\nReply with exactly the wo",
+      "evidence": "/opt/cursor/artifacts/audit/prod_chat_send.png",
+      "environment": "https://narna.org",
+      "timestamp": "2026-12-20T14:16:15.782512+00:00"
+    }
+  ]
+}

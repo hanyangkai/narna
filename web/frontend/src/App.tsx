@@ -33,6 +33,7 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
+const QualityCenter = lazy(() => import("./pages/QualityCenter"));
 const FacebookShopVi = lazy(() =>
   import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
 );
@@ -93,7 +94,7 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 
 export default function App() {
   const { pathname } = useLocation();
-  const appShell = pathname === "/app" || pathname.startsWith("/app/");
+  const appShell = pathname === "/app" || pathname.startsWith("/app/") || pathname === "/admin/quality";
   const marketingChrome = !appShell;
   return (
     <>
@@ -116,6 +117,7 @@ export default function App() {
             <Route path="/app/integrations" element={<AppWorkspace />} />
             <Route path="/app/connections" element={<AppWorkspace />} />
             <Route path="/app/settings" element={<AppWorkspace />} />
+            <Route path="/admin/quality" element={<QualityCenter />} />
             <Route path="/facebook-shop" element={<FacebookShopVi />} />
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/business" element={<BusinessVi />} />

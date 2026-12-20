@@ -1,0 +1,71 @@
+{
+  "localCompanyId": "co_d3d28a137b5f4a0da1cd9bd2ff026752",
+  "localDelegateStatus": 200,
+  "localRunId": "wfrun_3ebfd4b95b394b14b14ac4a8b3c0641c",
+  "localWorkforce": {
+    "statusCode": 200,
+    "runStatus": "done",
+    "preview": "{\"ok\": true, \"run\": {\"runId\": \"wfrun_3ebfd4b95b394b14b14ac4a8b3c0641c\", \"objective\": \"Write a one sentence company report\", \"status\": \"done\", \"plan\": [{\"role\": \"research\", \"title\": \"Research Agent\", \"instruction\": \"Research the objective. List facts, sources still missing, and assumptions.\", \"skillId\": null, \"taskId\": \"task_4f8753aac57e41f288b17f73f914b9c0\"}, {\"role\": \"strategy\", \"title\": \"Strategy Agent\", \"instruction\": \"Turn the research into options, tradeoffs, and a recommended path.\", \"skillId\": null, \"taskId\": \"task_45c3732e59ea4965ab52490ec027e086\"}, {\"role\": \"finance\", \"title\": \"Finance Agent\", \"instruction\": \"Check cost, budget pressure, and what cannot be known yet.\", \"skillId\": nu"
+  },
+  "localUpload": {
+    "status": 200,
+    "preview": "{\"ok\": true, \"document\": {\"docId\": \"doc_92dee3bd6d8142ec895682f955c2b539\", \"title\": \"audit.txt\", \"ciphertext\": null, \"encrypted\": false, \"embeddingMode\": \"local-hash\", \"contentHash\": \"b3fae568b20b4df0d43f9e0daebf617027855d3c7d8aff50510dc6e0e9b53cd3\", \"version\": 1, \"visibility\": \"tenant\", \"owner\": \"org_8\", \"departmentId\": null, \"source\": \"audit.txt\", \"createdAt\": \"2026-12-20T14:21:13.654731Z\", \"upd"
+  },
+  "prodSkillCreate": 200,
+  "prodAgentAsk": {
+    "status": 200,
+    "answer": "pong",
+    "modelsUsed": []
+  },
+  "prodCompanyCreate": 200,
+  "prodDelegate": {
+    "status": 200,
+    "tasks": 2,
+    "runId": "wfrun_557db2dfecb1405fae488bc4ce2bc738"
+  },
+  "prodWorkforcePreview": "{\"statusCode\": 200, \"body\": {\"ok\": true, \"run\": {\"runId\": \"wfrun_557db2dfecb1405fae488bc4ce2bc738\", \"objective\": \"Reply with exactly the word pong.\", \"status\": \"done\", \"plan\": [{\"role\": \"research\", \"title\": \"Research Agent\", \"instruction\": \"Research the objective. List facts, sources still missing, and assumptions.\", \"skillId\": null, \"taskId\": \"task_cb83b8ed8fc14455b898b619d85daac3\"}, {\"role\": \"strategy\", \"title\": \"Strategy Agent\", \"instruction\": \"Turn the research into options, tradeoffs, and a recommended path.\", \"skillId\": null, \"taskId\": \"task_731a6585359d4a3f93a5416e1d584790\"}, {\"role\": \"finance\", \"title\": \"Finance Agent\", \"instruction\": \"Check cost, budget pressure, and what cannot be known yet.\", \"skillId\": null, \"taskId\": \"task_a5fc262d1a2a49219f88ff126d999c91\"}, {\"role\": \"marketing\", \"title\": \"Marketing Agent\", \"instruction\": \"Identify the customer, message, and the next campaign action.\", \"skillId\": null, \"taskId\": \"task_6ce18c37da8b48b48da6448f413ef0de\"}], \"outputs\": [{\"role\": \"research\", \"title\": \"Research Agent\", \"taskId\": \"task_cb83b8ed8fc14455b898b619d85daac3\", \"sessionId\": \"sess_57f8e97f56a147d2b19d9a8f04ec024b\", \"dqs\": 61, \"answer\": \"**Objective Analysis & Research",
+  "prodCompanyTasks": [
+    {
+      "title": "Sales: Reply with exactly the word pong.",
+      "status": "open"
+    },
+    {
+      "title": "Marketing: Reply with exactly the word pong.",
+      "status": "open"
+    }
+  ],
+  "prodCompanyRuns": [
+    {
+      "status": "done",
+      "summary": ""
+    },
+    {
+      "status": "done",
+      "summary": ""
+    }
+  ],
+  "prodWorkflowCreate": 200,
+  "prodWorkflowRun": {
+    "status": 200,
+    "workflowStatus": "done",
+    "answers": [
+      "pong"
+    ]
+  },
+  "prodKnowledge": 200,
+  "prodKnowledgeSearch": {
+    "status": 200,
+    "count": 1,
+    "mode": "local-hash"
+  },
+  "prodKnowledgeAsk": {
+    "status": 200,
+    "answer": "amber compass",
+    "sources": [
+      {
+        "type": "knowledge",
+        "name": "Prod handbook"
+      }
+    ]
+  }
+}
