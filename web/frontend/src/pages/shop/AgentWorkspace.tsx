@@ -89,7 +89,7 @@ export function AgentHome({
   const next = [
     !connected ? { label: "Kết nối kênh bán hàng đầu tiên", tab: "channels" } : null,
     custom.length === 0 && role !== "staff" ? { label: "Tạo agent từ một kỹ năng có sẵn", tab: "templates" } : null,
-    openTasks.length === 0 ? { label: "Giao việc đầu tiên", tab: "tasks" } : null,
+    openTasks.length === 0 ? { label: "Giao việc đầu tiên", tab: "tasks" } : { label: "Điều phối việc đã giao cho agent", tab: "command" },
     pending.length > 0 ? { label: `${pending.length} bài đang chờ duyệt`, tab: "approvals" } : null,
     overview.needs_human > 0 ? { label: `${overview.needs_human} hội thoại cần người`, tab: "inbox" } : null,
     { label: "Mở không gian kinh doanh", tab: "overview" },
@@ -108,6 +108,7 @@ export function AgentHome({
             <button type="button" className="btn btn-primary" onClick={() => goto("templates")}>Tạo agent</button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => goto("tasks")}>Giao việc</button>
+          <button type="button" className="btn btn-secondary" onClick={() => goto("command")}>Điều phối</button>
         </div>
       </section>
 
@@ -117,7 +118,7 @@ export function AgentHome({
           <strong>{enabledAgents}</strong>
           <span className="shop-muted">Agent chuyên môn đang có trong workspace</span>
         </button>
-        <button type="button" className="shop-command-card" onClick={() => goto("tasks")}>
+        <button type="button" className="shop-command-card" onClick={() => goto("command")}>
           <span className="shop-kicker">Đội ngũ AI</span>
           <strong>{assigned.length}</strong>
           <span className="shop-muted">Việc đang mở đã giao cho agent</span>
@@ -321,6 +322,16 @@ export function AgentDetailPage({
     () => (role === "staff" ? Promise.resolve(null) : api<{ skills: SkillRow[] }>(`/shops/${shop.id}/skills`)),
     [shop.id, role],
   );
+  const knowledge = useAsync(() => api<{ knowledge: { products?: unknown[]; faq?: unknown[] } }>(`/shops/${shop.id}/knowledge`), [shop.id]);
+  const health = useAsync(
+    () => (role === "staff" ? Promise.resolve(null) : api<{ channels: { title: string; status: string }[]; marketplaces: { title: string; status: string }[] }>(`/shops/${shop.id}/integrations/health`)),
+    [shop.id, role],
+  );
+  const memory = useAsync(
+    () => (role === "staff" ? Promise.resolve(null) : api<{ documents: unknown[]; decisions: unknown[] }>(`/shops/${shop.id}/memory`)),
+    [shop.id, role],
+  );
+  const session = useAsync(() => api<{ role: string; permissions: Record<string, string[]>; require_post_approval: boolean }>(`/shops/${shop.id}/session`), [shop.id]);
   const [error, setError] = useState<string | null>(null);
 
   const customId = agentRef.startsWith("custom:") ? Number(agentRef.slice(7)) : null;
@@ -383,6 +394,32 @@ export function AgentDetailPage({
           <li><span>Mô hình</span><span>Dùng bộ chạy kỹ năng của shop. Không có cấu hình mô hình riêng cho từng agent.</span></li>
         </ul>
         {custom?.instructions && <p className="shop-muted">{custom.instructions}</p>}
+      </Card>
+      <Card title="Quyền, kiến thức và kết nối">
+        <p className="shop-muted">Agent dùng kiến thức shop và kênh đã kết nối qua kỹ năng đang gắn. Quyền là quyền của người đang đăng nhập, không có bộ quyền riêng cho từng agent.</p>
+        <ul className="shop-list">
+          <li><span>Vai trò hiện tại</span><span>{session.data?.role || role || "owner"}</span></li>
+          <li><span>Quyền vai trò</span><span>{(session.data?.permissions[session.data.role] || []).join(", ") || "Đang tải"}</span></li>
+          <li><span>Duyệt bài trước khi đăng</span><span>{session.data?.require_post_approval ? "Bắt buộc" : "Không bắt buộc"}</span></li>
+          <li><span>Kiến thức shop</span><span>{knowledge.data ? `${knowledge.data.knowledge.products?.length ?? 0} sản phẩm · ${knowledge.data.knowledge.faq?.length ?? 0} FAQ` : "Đang tải"}</span></li>
+          {role !== "staff" && <li><span>Bộ nhớ workspace</span><span>{memory.data ? `${memory.data.documents.length} tài liệu · ${memory.data.decisions.length} quyết định` : "Đang tải"}</span></li>}
+        </ul>
+        <div className="shop-pagehead-actions">
+          <button type="button" className="shop-link" onClick={() => goto("knowledge")}>Mở kiến thức</button>
+          {role !== "staff" && <button type="button" className="shop-link" onClick={() => goto("memory")}>Mở quyết định</button>}
+          {role !== "staff" && <button type="button" className="shop-link" onClick={() => goto("health")}>Mở kết nối</button>}
+        </div>
+        {role === "staff" && <p className="shop-muted">Nhân viên không xem bảng sức khỏe kết nối.</p>}
+        {role !== "staff" && (
+          <ul className="shop-list">
+            {(health.data?.channels ?? []).concat(health.data?.marketplaces ?? []).map((item) => (
+              <li key={item.title}>
+                <span>{item.title}</span>
+                <Badge tone={item.status === "connected" || item.status === "enabled" ? "ok" : "muted"}>{item.status === "connected" || item.status === "enabled" ? "Đã kết nối" : item.status === "attention" ? "Cần kiểm tra" : "Chưa kết nối"}</Badge>
+              </li>
+            ))}
+          </ul>
+        )}
       </Card>
       <Card title="Kỹ năng và công cụ">
         <ul className="shop-list">

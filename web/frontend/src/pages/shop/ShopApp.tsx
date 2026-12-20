@@ -47,6 +47,7 @@ import {
   StoresPage,
 } from "./RemainingPages";
 import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
+import { CommandPage } from "./CommandPage";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -481,7 +482,7 @@ export default function ShopApp() {
   const visibleModules = MODULES.map((mod) => ({
     ...mod,
     pages: mod.pages.filter((item) => {
-      if (role === "staff") return ["home", "agents", "tasks", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
+      if (role === "staff") return ["home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
       if (role === "manager") return item.id !== "billing" && item.id !== "security";
       return true;
     }),
@@ -665,6 +666,7 @@ function ShopPage({
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
   if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
   if (page === "tasks") return <TasksPage shop={shop} role={role} goto={goto} />;
+  if (page === "command") return <CommandPage shop={shop} role={role} goto={goto} />;
   if (page === "projects") return <ProjectsPage shop={shop} />;
   if (page === "documents") return <DocumentsPage shop={shop} />;
   if (page === "team" || page === "members") return <TeamPage shop={shop} />;

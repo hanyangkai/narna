@@ -122,7 +122,7 @@ Primary modules and pages:
 
 | Module | Pages (`tab`) |
 |---|---|
-| Không gian AI | `home`, `agents`, `templates`, `skills`, `tasks`, `automations`, `runs`, `agent` |
+| Không gian AI | `home`, `agents`, `templates`, `skills`, `tasks`, `command`, `automations`, `runs`, `agent` |
 | Vận hành kinh doanh | `overview`, `ops`, `projects`, `documents`, `team`, social pages, commerce pages |
 | Phân tích | `business` (legacy id kept), `sales`, `marketing`, `finance`, `memory`, knowledge pages |
 | Nền tảng | `health`, `channels`, `addons`, `workspace`, `members`, `billing`, `approvals`, `security` |
@@ -162,6 +162,6 @@ cd web/backend && python -m pytest tests/test_shop_application_shell.py tests/te
 cd web/frontend && npm test && npm run build
 ```
 
-Manual: sign in at `/shop`, confirm Agent Home opens first, open an agent, assign a task, open the business workspace at `/shop?tab=overview`, open the assistant dock, and open an old link such as `/shop?tab=orders` and `/shop?tab=content`.
+Manual: sign in at `/shop`, confirm Agent Home opens first, open an agent, assign a task with a due time, open Điều phối and assign one mission to the selected agents, open the business workspace at `/shop?tab=overview`, open the assistant dock, and open an old link such as `/shop?tab=orders` and `/shop?tab=content`.
 
-Agent Home reads existing `/agents`, `/tasks`, `/activity`, `/workforce`, `/skills`, and `/approvals`. Task status stays `open` or `done`. Approvals are the existing post-approval queue. It does not invent a marketplace, fabricated metrics, or a supervisor that splits one request across several agents. A shop-defined agent still runs one existing skill. Desktop remains the local bot window; this landing change is the seller web workspace. The three levels on Agent Home — agent, đội ngũ AI, and kinh doanh — are navigation into those existing surfaces.
+Agent Home reads existing `/agents`, `/tasks`, `/activity`, `/workforce`, `/skills`, and `/approvals`. Task status stays `open` or `done`. A due time already stored by the task API is shown, and an open task past that time is labeled overdue. Điều phối lets the signed-in owner or manager assign the same mission to selected shop agents; each agent still runs its own skill. Approvals are the existing post-approval queue. Agent detail shows the current role, shop knowledge counts, workspace memory counts, and connection health from existing APIs. It does not invent a marketplace, fabricated metrics, per-agent model settings, or a supervisor that splits one request across several agents. Desktop remains the local bot window. The iOS shop companion still opens Tổng quan because that client has no agents or tasks screens. This landing change is the seller web workspace.

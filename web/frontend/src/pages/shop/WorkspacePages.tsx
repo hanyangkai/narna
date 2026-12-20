@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, channelLabel, fmtTime, vnd, type ChannelInfo, type Knowledge, type Overview, type Product, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Field, Notice, useAsync } from "./ui";
+import { taskIsOverdue, taskStatusLabel, toTaskDueAt } from "./taskState";
 import type { Dashboard } from "./crmApi";
 
 type Goto = (tab: string) => void;
@@ -19,8 +20,9 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
   const [detail, setDetail] = useState("");
+  const [due, setDue] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
-  const [filter, setFilter] = useState<"all" | "unassigned" | "agent">("all");
+  const [filter, setFilter] = useState<"all" | "unassigned" | "agent" | "overdue">("all");
   const [error, setError] = useState<string | null>(null);
   const [runNote, setRunNote] = useState<string | null>(null);
 
@@ -35,10 +37,12 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
           assignee_id: assignee ? Number(assignee) : null,
           assignee_agent_id: agentId ? Number(agentId) : null,
           project_id: projectId ? Number(projectId) : null,
+          due_at: toTaskDueAt(due),
         },
       });
       setTitle("");
       setDetail("");
+      setDue("");
       tasks.reload();
     } catch (e) {
       setError(errMsg(e));
@@ -62,6 +66,7 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
         <div className="shop-form-row">
           <input aria-label="Tên việc" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Việc cần làm" />
           <input aria-label="Mô tả việc" value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Mô tả việc" />
+          <input aria-label="Hạn việc" type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
           <select aria-label="Người phụ trách" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
             <option value="">Chưa giao</option>
             {members.data?.members.map((m) => (
@@ -103,6 +108,7 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
             <button type="button" className={`btn btn-secondary ${filter === "all" ? "shop-filter-on" : ""}`} onClick={() => setFilter("all")}>Tất cả</button>
             <button type="button" className={`btn btn-secondary ${filter === "unassigned" ? "shop-filter-on" : ""}`} onClick={() => setFilter("unassigned")}>Chưa giao agent</button>
             <button type="button" className={`btn btn-secondary ${filter === "agent" ? "shop-filter-on" : ""}`} onClick={() => setFilter("agent")}>Đã giao agent</button>
+            <button type="button" className={`btn btn-secondary ${filter === "overdue" ? "shop-filter-on" : ""}`} onClick={() => setFilter("overdue")}>Quá hạn</button>
           </div>
         }
       >
@@ -111,7 +117,7 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
         {runNote && <Notice kind="ok">{runNote}</Notice>}
         {(tasks.data?.tasks.filter((task) => task.status !== "done").length ?? 0) === 0 && <p className="shop-muted">Chưa có việc đang mở.</p>}
         <ul className="shop-list">
-          {tasks.data?.tasks.filter((task) => task.status !== "done" && (filter === "all" || (filter === "agent" ? Boolean(task.assignee_agent_id) : !task.assignee_agent_id))).map((task) => (
+          {tasks.data?.tasks.filter((task) => task.status !== "done" && (filter === "all" || (filter === "overdue" ? taskIsOverdue(task.status, task.due_at) : filter === "agent" ? Boolean(task.assignee_agent_id) : !task.assignee_agent_id))).map((task) => (
             <li key={task.id}>
               <span>
                 <button type="button" className="shop-link" onClick={() => setSelected(task.id)}>{task.title}</button>
@@ -119,7 +125,7 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
                 {task.detail && <div className="shop-muted">{task.detail}</div>}
               </span>
               <span className="shop-post-actions">
-                <Badge tone={task.status === "done" ? "ok" : "warn"}>{task.status === "done" ? "Xong" : "Đang mở"}</Badge>
+                <Badge tone={task.status === "done" ? "ok" : "warn"}>{taskStatusLabel(task.status, task.due_at)}</Badge>
                 <button type="button" className="btn btn-secondary" onClick={() => setStatus(task.id, task.status === "done" ? "open" : "done")}>
                   {task.status === "done" ? "Mở lại" : "Xong"}
                 </button>
@@ -163,7 +169,8 @@ export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: stri
             <p><strong>{task.title}</strong></p>
             <p className="shop-muted">{task.detail || "Không có mô tả."}</p>
             <ul className="shop-list">
-              <li><span>Trạng thái</span><span>{task.status === "done" ? "Xong" : "Đang mở"}</span></li>
+              <li><span>Trạng thái</span><span>{taskStatusLabel(task.status, task.due_at)}</span></li>
+              <li><span>Hạn</span><span>{task.due_at ? fmtTime(task.due_at) : "Không đặt hạn"}</span></li>
               <li><span>Người phụ trách</span><span>{task.assignee_name || "Chưa giao"}</span></li>
               <li><span>Agent</span><span>{task.assignee_agent_id ? agents.data?.agents.find((agent) => agent.id === task.assignee_agent_id)?.name || "Đã giao agent" : "Chưa giao agent"}</span></li>
             </ul>

@@ -10,6 +10,7 @@ export type PageId =
   | "overview"
   | "ops"
   | "tasks"
+  | "command"
   | "team"
   | "projects"
   | "documents"
@@ -100,6 +101,7 @@ export const MODULES: NavModule[] = [
       { id: "templates", label: "Mẫu agent", summary: "Kỹ năng Nana đang có, dùng làm mẫu khi tạo agent." },
       { id: "skills", label: "Kỹ năng", summary: "Bật kỹ năng bán hàng và chăm sóc, chỉnh mẫu câu." },
       { id: "tasks", label: "Công việc", summary: "Việc nội bộ, người hoặc agent phụ trách, và hạn xử lý." },
+      { id: "command", label: "Điều phối", summary: "Giao một nhiệm vụ cho các agent đã chọn và theo dõi việc đội ngũ." },
       { id: "automations", label: "Luồng việc", summary: "Sự kiện, điều kiện, lịch chạy và hành động của shop." },
       { id: "runs", label: "Nhật ký", summary: "Lần chạy kỹ năng, câu trả lời bot và hoạt động workspace." },
     ],

@@ -73,6 +73,7 @@ describe("shop application navigation", () => {
       "templates",
       "skills",
       "tasks",
+      "command",
       "automations",
       "runs",
     ]);
@@ -86,6 +87,8 @@ describe("shop application navigation", () => {
     expect(moduleFor("calendar")).toBe("social");
     expect(moduleFor("runs")).toBe("home");
     expect(moduleFor("skills")).toBe("home");
+    expect(moduleFor("command")).toBe("home");
+    expect(resolvePage("command")).toBe("command");
     expect(moduleFor("health")).toBe("integrations");
     expect(moduleFor("members")).toBe("settings");
     expect(moduleFor("projects")).toBe("business");
