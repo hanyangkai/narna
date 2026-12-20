@@ -200,4 +200,16 @@ Known limitations: Ask and Shop still call separate model providers. Pending con
 
 ### Application shell
 
-The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar. The desktop Python window still loads the local agent UI. It does not yet share the shop workspace login.
+The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar.
+
+### Shared workspace, jobs, and roles
+
+- `narna desktop --business --window` opens the business workspace launcher. The saved web URL uses the same shop login and data. Local agent mode stays at `/`.
+- Commerce jobs are stored in `shop_ci_jobs`. A server worker claims queued jobs. Closing the browser does not remove a queued row.
+- Owners can add admin, operator, and viewer members. A viewer can read and receives 403 on writes. Disabling a member invalidates that member's keys.
+- Settings includes the approval center, audit log, server jobs, and data export. Exports do not include channel tokens.
+- Catalog listings and channel orders show the canonical record id when a sync has written one.
+- Approval decisions are written to Decision Memory when the core runtime imports.
+- Marketplace and TikTok Shop operator sync call the connector registry.
+- A saved desktop workspace URL opens on the next `--business` launch. The updater can download a release package and does not install it.
+- Signing scripts run only when release credentials are present. Live partner connections and signed desktop releases remain blocked without those credentials.

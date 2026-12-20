@@ -73,6 +73,19 @@ def run_desktop(
     runtime = DesktopRuntime(ws, gateway=gateway)
     app = create_app(workspace=ws, runtime=runtime)
     url = f"http://{host}:{listen_port}/"
+    from .narna_config import load_narna_config
+    cfg = load_narna_config(ws)
+    mode = (os.environ.get("NARNA_DESKTOP_MODE") or str(cfg.get("desktopMode") or "agent")).strip()
+    if mode == "workspace":
+        saved = str(cfg.get("workspaceUrl") or os.environ.get("NARNA_WORKSPACE_URL") or "").strip()
+        if saved.startswith("https://") or saved.startswith("http://127.0.0.1") or saved.startswith("http://localhost"):
+            url = saved
+        else:
+            url = f"http://{host}:{listen_port}/business"
+        if os.environ.get("NARNA_DESKTOP_MODE") == "workspace":
+            cfg["desktopMode"] = "workspace"
+            from .narna_config import save_narna_config
+            save_narna_config(cfg, ws)
 
     runtime.start()
     if daemon:
@@ -90,7 +103,7 @@ def run_desktop(
 
     if window and not daemon:
         try:
-            return _run_in_window(uvicorn, app, host, listen_port, url)
+            return _run_in_window(uvicorn, app, host, listen_port, url, ws)
         finally:
             runtime.stop()
 
@@ -170,7 +183,7 @@ def _show_error(title: str, message: str, *, offer_url: str | None = None) -> No
         pass
 
 
-def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
+def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path | None = None) -> int:
     """Serve the UI in a background thread and show it in a native app window.
 
     Closing the window stops the server and quits the app. The packaged app
@@ -188,14 +201,18 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
     frozen = bool(getattr(sys, "frozen", False))
     try:
         import webview  # pywebview
+        from .desktop_bridge import DesktopBridge
 
+        bridge = DesktopBridge(workspace or (Path.home() / ".narna"))
         window = webview.create_window(
             "NARNA",
             url,
             width=1280,
             height=840,
             min_size=(900, 600),
+            js_api=bridge,
         )
+        bridge.window = window
 
         def _on_start() -> None:
             print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
@@ -255,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--gateway", action="store_true", help="Start social gateway thread (needs tokens in ~/.narna/gateway.json)")
     p.add_argument("--daemon", action="store_true", help="Run in background (no browser open, writes ~/.narna/desktop.pid)")
     p.add_argument("--setup-browser", action="store_true", help="Install Playwright + Chromium then exit")
+    p.add_argument("--business", action="store_true", help="Open the shared business workspace launcher")
     p.add_argument(
         "--window",
         action=argparse.BooleanOptionalAction,
@@ -262,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Show the UI in its own app window (default for the packaged app; needs pywebview)",
     )
     args = p.parse_args(argv)
+    if args.business:
+        os.environ["NARNA_DESKTOP_MODE"] = "workspace"
     return run_desktop(
         host=args.host,
         port=args.port,

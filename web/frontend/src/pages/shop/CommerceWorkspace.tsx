@@ -427,10 +427,10 @@ function ProductsPane({ shop }: { shop: ShopSummary }) {
         <p className="shop-muted">SKU lấy từ kiến thức shop. Listing sàn được đối chiếu, không tạo trùng một cách mù quáng.</p>
         <div className="shop-table-wrap">
           <table className="shop-table">
-            <thead><tr><th>SKU</th><th>Tên</th><th>Giá</th><th>Tồn</th></tr></thead>
+            <thead><tr><th>SKU</th><th>Tên</th><th>Giá</th><th>Tồn</th><th>Hồ sơ chung</th></tr></thead>
             <tbody>
               {(data.data?.products || []).map((p: any) => (
-                <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{vnd(p.price)}</td><td>{p.stock ?? "—"}</td></tr>
+                <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{vnd(p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
               ))}
             </tbody>
           </table>
@@ -451,10 +451,10 @@ function OrdersPane({ shop }: { shop: ShopSummary }) {
       <Card title="Đơn đa kênh">
         <div className="shop-table-wrap">
           <table className="shop-table">
-            <thead><tr><th>Đơn</th><th>Kênh</th><th>Khách</th><th>Giá trị</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Đơn</th><th>Kênh</th><th>Khách</th><th>Giá trị</th><th>Trạng thái</th><th>Hồ sơ chung</th></tr></thead>
             <tbody>
               {(data.data?.orders || []).map((o: any) => (
-                <tr key={o.id}><td>#{o.order_number}</td><td>{o.platform}</td><td>{o.customer_name}</td><td>{vnd(o.order_value)}</td><td>{o.fulfillment_status}</td></tr>
+                <tr key={o.id}><td>#{o.order_number}</td><td>{o.platform}</td><td>{o.customer_name}</td><td>{vnd(o.order_value)}</td><td>{o.fulfillment_status}</td><td>{o.canonical_id ?? "—"}</td></tr>
               ))}
             </tbody>
           </table>
@@ -539,12 +539,19 @@ function AnalyticsPane({ shop }: { shop: ShopSummary }) {
 
 function AgentsPane({ shop }: { shop: ShopSummary }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/agents`), [shop.id]);
+  const tasks = useAsync(() => api<{ tasks: { id: number; agent_key: string; status: string; attempts: number; last_error: string }[] }>(`/shops/${shop.id}/commerce/workforce`), [shop.id]);
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (key: string) => {
     setBusy(key);
     try {
-      await api(`/shops/${shop.id}/commerce/agents/${key}/run`, { method: "POST", json: { command: "Kiểm tra shop" } });
+      const queued = await api<{ job: { id: number } }>(`/shops/${shop.id}/commerce/jobs`, { method: "POST", json: { kind: "agent", agent_key: key, command: "Kiểm tra shop" } });
+      for (let i = 0; i < 20; i += 1) {
+        const got = await api<{ job: { status: string } }>(`/shops/${shop.id}/commerce/jobs/${queued.job.id}`);
+        if (got.job.status === "done" || got.job.status === "failed") break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
       data.reload();
+      tasks.reload();
     } finally { setBusy(null); }
   };
   return (
@@ -558,6 +565,22 @@ function AgentsPane({ shop }: { shop: ShopSummary }) {
           </article>
         ))}
       </div>
+      <Card title="Lịch sử việc">
+        <ul className="shop-list">
+          {(tasks.data?.tasks || []).map((task) => (
+            <li key={task.id}>
+              <span>{task.agent_key} · {task.status} · lần {task.attempts}</span>
+              <span className="shop-muted">{task.last_error || "—"}</span>
+              {(task.status === "failed" || task.status === "blocked") && (
+                <button type="button" className="shop-link" onClick={async () => {
+                  await api(`/shops/${shop.id}/commerce/workforce/${task.id}/retry`, { method: "POST", json: {} });
+                  tasks.reload();
+                }}>Chạy lại</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
       <Card title="Lần chạy gần đây">
         <ul className="shop-list">
           {(data.data?.runs || []).map((r: any) => (

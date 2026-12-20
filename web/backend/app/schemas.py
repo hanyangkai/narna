@@ -104,6 +104,7 @@ class LoginResponse(BaseModel):
     plan: str
     name: str = ""
     orgId: int | None = None
+    role: str = "owner"
     message: str = "Signed in."
 
 

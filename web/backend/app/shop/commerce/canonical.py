@@ -118,6 +118,15 @@ def safe_product(db: Session, shop_id: int, **kwargs: Any) -> None:
         logger.exception("canonical product write failed")
 
 
+def index_records(db: Session, shop: Shop, entity_type: str) -> dict[tuple[str, str], CanonicalRecord]:
+    rows = (
+        db.query(CanonicalRecord)
+        .filter(CanonicalRecord.shop_id == shop.id, CanonicalRecord.entity_type == entity_type)
+        .all()
+    )
+    return {(row.platform, row.external_id): row for row in rows}
+
+
 def list_records(db: Session, shop: Shop, entity_type: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
     q = db.query(CanonicalRecord).filter(CanonicalRecord.shop_id == shop.id)
     if entity_type:

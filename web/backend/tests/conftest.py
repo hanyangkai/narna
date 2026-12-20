@@ -12,6 +12,7 @@ from pathlib import Path
 
 _TMP = tempfile.mkdtemp(prefix="nana-shop-test-")
 os.environ["UAP_DATABASE_URL"] = f"sqlite:///{_TMP}/shop_test.db"
+os.environ["NARNA_DISABLE_JOB_WORKER"] = "1"
 os.environ["UAP_RATE_LIMIT_PER_MIN"] = "1000000"
 os.environ["UAP_TENANT_ROOT"] = _TMP
 os.environ.update({

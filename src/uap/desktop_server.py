@@ -362,11 +362,69 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             os.environ["UAP_BROWSER_ENABLED"] = "1"
         return out
 
+    @app.get("/v1/desktop/workspace")
+    def get_workspace_target() -> dict[str, Any]:
+        cfg = load_config(ws)
+        url = str(cfg.get("workspaceUrl") or os.environ.get("NARNA_WORKSPACE_URL") or "").strip()
+        return {
+            "ok": True,
+            "mode": str(cfg.get("desktopMode") or "agent"),
+            "workspaceUrl": url,
+            "agentUrl": "/",
+        }
+
+    @app.put("/v1/desktop/workspace")
+    def put_workspace_target(body: dict[str, Any]) -> dict[str, Any]:
+        cfg = load_config(ws)
+        mode = str(body.get("mode") or cfg.get("desktopMode") or "agent").strip()
+        if mode not in ("agent", "workspace"):
+            raise HTTPException(status_code=400, detail="mode must be agent or workspace")
+        url = str(body.get("workspaceUrl") or "").strip()
+        if url and not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+            raise HTTPException(status_code=400, detail="workspace URL must be https, or local http")
+        cfg["desktopMode"] = mode
+        cfg["workspaceUrl"] = url
+        save_config(ws, cfg)
+        return get_workspace_target()
+
+    @app.get("/business")
+    def business_launcher() -> HTMLResponse:
+        return HTMLResponse("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>NARNA Business</title>
+<style>
+body{font-family:sans-serif;background:#f4f7fa;color:#0f172a;margin:40px auto;max-width:560px}
+label,input,button{display:block;width:100%;margin:8px 0;font:inherit}
+input,button{padding:10px;border-radius:8px;border:1px solid #cbd5e1}
+button{background:#0e4a5c;color:#fff;border:0;cursor:pointer}
+a{color:#0e4a5c}
+</style></head><body>
+<h1>NARNA</h1>
+<p>Open the same business workspace used by the web app. The local agent stays available for offline Ask.</p>
+<label>Workspace URL <input id="url" placeholder="https://narna.org/shop"></label>
+<button id="save" type="button">Save and open workspace</button>
+<p><a href="/">Open local agent</a></p>
+<script>
+async function load(){const r=await fetch('/v1/desktop/workspace');const j=await r.json();document.getElementById('url').value=j.workspaceUrl||'';if(j.mode==='workspace'&&j.workspaceUrl){location.replace(j.workspaceUrl);}}
+document.getElementById('save').onclick=async()=>{
+  const workspaceUrl=document.getElementById('url').value.trim();
+  const r=await fetch('/v1/desktop/workspace',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'workspace',workspaceUrl})});
+  if(!r.ok){alert('Could not save the workspace URL');return;}
+  if(workspaceUrl) location.href=workspaceUrl;
+};
+load();
+</script></body></html>""")
+
     @app.get("/v1/desktop/update")
     def desktop_update() -> dict[str, Any]:
         from uap.desktop_update import check_update
 
         return check_update()
+
+    @app.post("/v1/desktop/update/download")
+    def desktop_update_download() -> dict[str, Any]:
+        from uap.desktop_update import download_update
+
+        return download_update(str(ws / "updates"))
 
     @app.get("/v1/agent/memory")
     def agent_memory_status() -> dict[str, Any]:
@@ -485,7 +543,11 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
     def index() -> HTMLResponse:
         html = assets / "index.html"
         if html.is_file():
-            return HTMLResponse(html.read_text(encoding="utf-8"))
+            banner = (
+                '<p style="margin:0;padding:10px 16px;background:#e6f7fa;font:14px sans-serif">'
+                '<a href="/business">Open business workspace</a> · local agent stays on this page</p>'
+            )
+            return HTMLResponse(banner + html.read_text(encoding="utf-8"))
         return HTMLResponse("<h1>NARNA Desktop</h1><p>UI missing.</p>")
 
     @app.get("/ask")

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Shop, ShopOrder
 from ..orders import order_dict
+from .canonical import index_records
 from .catalog import catalog_products
 from .governance import request_approval
 from .models import CommerceListing
@@ -25,6 +26,8 @@ def list_orders(db: Session, shop: Shop, platform: str | None = None) -> list[di
     if platform:
         q = q.filter(ShopOrder.source == platform)
     rows = q.order_by(ShopOrder.id.desc()).limit(200).all()
+    links = _order_links(db, shop, [o.id for o in rows])
+    canonical = index_records(db, shop, "order")
     out = []
     for o in rows:
         d = order_dict(o)
@@ -35,8 +38,40 @@ def list_orders(db: Session, shop: Shop, platform: str | None = None) -> list[di
         d["refund_status"] = "none"
         d["order_value"] = o.total_amount
         d["order_date"] = iso(o.created_at)
+        external_id = links.get(o.id)
+        record = canonical.get((d["platform"], external_id)) if external_id else None
+        if record is None and external_id:
+            record = next((row for (platform, ext), row in canonical.items() if ext == external_id), None)
+        d["external_id"] = external_id
+        d["canonical_id"] = None if record is None else record.id
+        d["sync_status"] = None if record is None else record.sync_status
         out.append(d)
     return out
+
+
+def _order_links(db: Session, shop: Shop, order_ids: list[int]) -> dict[int, str]:
+    if not order_ids:
+        return {}
+    found: dict[int, str] = {}
+    try:
+        from ..channels.marketplace.models import ShopMpOrderLink
+        for row in db.query(ShopMpOrderLink).filter(
+            ShopMpOrderLink.shop_id == shop.id, ShopMpOrderLink.order_id.in_(order_ids),
+        ):
+            found[row.order_id] = row.external_order_id
+    except Exception:  # noqa: BLE001 — marketplace tables may be absent in a partial install
+        pass
+    try:
+        from ..channels.tiktok_shop.models import TikTokConnection, TikTokOrderLink
+        connection_ids = [row.id for row in db.query(TikTokConnection.id).filter(TikTokConnection.shop_id == shop.id)]
+        if connection_ids:
+            for row in db.query(TikTokOrderLink).filter(
+                TikTokOrderLink.connection_id.in_(connection_ids), TikTokOrderLink.order_id.in_(order_ids),
+            ):
+                found[row.order_id] = row.external_order_id
+    except Exception:  # noqa: BLE001
+        pass
+    return found
 
 
 def exceptions(db: Session, shop: Shop) -> list[dict[str, Any]]:

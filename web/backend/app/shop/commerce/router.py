@@ -11,13 +11,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from ...auth import get_org_from_api_key
+from ...auth import api_key_record, get_org_from_api_key
 from ...database import get_db
-from ...models import Organization
+from ...models import Organization, OrgMember
 from ..models import Shop
 from . import (
     agents, analytics, campaigns, canonical, catalog, command, content, gateway, governance, inbox,
-    locale, northstar, orders_intel, overview, registry, sync, tenants, workforce,
+    jobs, locale, members, northstar, orders_intel, overview, registry, sync, tenants, workforce,
 )
 from .sdk import ConnectorError, ConnectorUnavailable
 
@@ -140,10 +140,120 @@ def put_locale(shop_id: int, body: LocaleIn, org: Organization = Depends(get_org
     return saved
 
 
+@router.get("/shops/{shop_id}/commerce/export")
+def export_shop(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    from ..models import ShopOrder
+    from .models import CanonicalRecord, CommerceJob
+
+    return {
+        "shop": {
+            "id": shop.id, "name": shop.name, "language": shop.language,
+            "currency": shop.currency, "timezone": shop.timezone,
+        },
+        "locale": locale.shop_locale(shop),
+        "counts": {
+            "orders": db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id).count(),
+            "canonical": db.query(CanonicalRecord).filter(CanonicalRecord.shop_id == shop.id).count(),
+            "jobs": db.query(CommerceJob).filter(CommerceJob.shop_id == shop.id).count(),
+        },
+        "downloads": {
+            "orders_csv": f"/v1/shop/shops/{shop.id}/orders.csv",
+            "customers_csv": f"/v1/shop/shops/{shop.id}/crm/export/customers.csv",
+            "orders_crm_csv": f"/v1/shop/shops/{shop.id}/crm/export/orders.csv",
+        },
+        "secrets_included": False,
+    }
+
+
 @router.get("/shops/{shop_id}/commerce/canonical")
 def get_canonical(shop_id: int, entity_type: str | None = None, org: Organization = Depends(get_org_from_api_key),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     return {"records": canonical.list_records(db, _shop(db, org, shop_id), entity_type)}
+
+
+class JobIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=32)
+    connector: str = ""
+    resource: str = "all"
+    agent_key: str = ""
+    command: str = ""
+    brief: str = ""
+
+
+class MemberIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=8, max_length=64)
+    role: str = Field(default="viewer", max_length=16)
+
+
+@router.get("/session")
+def get_session(request: Request, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    record = api_key_record(request.headers.get("authorization"), db)
+    role = (record.role if record and record.role else "owner")
+    email = org.email
+    if record is not None and record.member_id:
+        member = db.get(OrgMember, record.member_id)
+        if member is not None:
+            email = member.email
+            role = member.role
+    return {
+        "role": role,
+        "email": email,
+        "org_id": org.id,
+        "can_write": role in members.WRITE_ROLES,
+        "can_admin": role in members.ADMIN_ROLES,
+    }
+
+
+@router.get("/members")
+def get_members(org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"members": members.list_members(db, org)}
+
+
+@router.post("/members")
+def post_member(body: MemberIn, org: Organization = Depends(get_org_from_api_key),
+                db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = members.add_member(db, org, email=body.email, password=body.password, role=body.role)
+    return {"member": members.member_dict(row)}
+
+
+@router.delete("/members/{member_id}")
+def delete_member(member_id: int, org: Organization = Depends(get_org_from_api_key),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = members.deactivate_member(db, org, member_id)
+    return {"member": members.member_dict(row)}
+
+
+@router.post("/shops/{shop_id}/commerce/jobs")
+def post_job(shop_id: int, body: JobIn, org: Organization = Depends(get_org_from_api_key),
+             db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    try:
+        row = jobs.enqueue(db, shop, body.kind, {
+            "connector": body.connector, "resource": body.resource, "agent_key": body.agent_key,
+            "command": body.command, "brief": body.brief,
+        })
+    except ValueError:
+        raise HTTPException(status_code=400, detail="unknown job")
+    return {"job": jobs.job_dict(row)}
+
+
+@router.get("/shops/{shop_id}/commerce/jobs")
+def get_jobs(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+             db: Session = Depends(get_db)) -> dict[str, Any]:
+    return {"jobs": jobs.list_jobs(db, _shop(db, org, shop_id))}
+
+
+@router.get("/shops/{shop_id}/commerce/jobs/{job_id}")
+def get_job(shop_id: int, job_id: int, org: Organization = Depends(get_org_from_api_key),
+            db: Session = Depends(get_db)) -> dict[str, Any]:
+    row = jobs.get_job(db, _shop(db, org, shop_id), job_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    return {"job": jobs.job_dict(row)}
 
 
 @router.post("/shops/{shop_id}/commerce/north-star")

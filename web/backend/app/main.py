@@ -165,6 +165,8 @@ configure_logging()
 app = FastAPI(title="NARNA Cloud API", version="0.2.0")
 app.include_router(mcp_router)
 install_shop(app)
+from .shop.commerce.access import install_shop_access
+install_shop_access(app)
 install_tiktok_shop(app)
 
 app.add_middleware(
@@ -232,6 +234,8 @@ def on_startup() -> None:
     _seed_demo_registry_agent()
     start_background_bot()
     start_jobs_ticker()
+    from .shop.commerce.jobs import start_worker
+    start_worker()
 
 
 @app.post("/v1/agent/jobs/tick-all")

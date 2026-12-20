@@ -15,6 +15,8 @@ KNOWN_KEYS = (
     "model",
     "shellBackend",
     "browserEnabled",
+    "desktopMode",
+    "workspaceUrl",
 )
 
 

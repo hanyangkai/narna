@@ -50,3 +50,30 @@ def score_action(action: str, *, shop_id: int, evidence: list[str]) -> dict[str,
         "decision": decision,
         "dqs": (adqa or {}).get("dqs") if isinstance(adqa, dict) else result.get("dqs") if isinstance(result, dict) else None,
     }
+
+
+def remember_decision(*, org_id: int, shop_id: int, action: str, approved: bool, note: str) -> dict[str, Any]:
+    """Write the approval outcome to Decision Memory when the core runtime is importable."""
+    import os
+
+    try:
+        _ensure_uap()
+        from uap.decision_memory import DecisionMemory
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Decision Memory bridge unavailable: %s", exc)
+        return {"available": False, "reason": "decision_memory_unavailable"}
+    workspace = (os.environ.get("UAP_TENANT_ROOT") or os.environ.get("NARNA_HOME") or "").strip()
+    if not workspace:
+        workspace = str(Path.home() / ".narna")
+    try:
+        row = DecisionMemory(workspace, tenant_id=str(org_id)).record(
+            action=action,
+            context={"shopId": shop_id, "surface": "commerce", "note": note},
+            reasoning=["commerce approval"],
+            provider="narna-commerce",
+            decision="approved" if approved else "rejected",
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Decision Memory bridge failed")
+        return {"available": False, "reason": str(exc)[:200]}
+    return {"available": True, "decisionId": row.get("decisionId")}

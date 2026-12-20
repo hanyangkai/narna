@@ -1,0 +1,144 @@
+"""Roles, durable jobs, and member login for the shared workspace."""
+
+from __future__ import annotations
+
+import hashlib
+
+from app.models import ApiKey, OrgMember
+from app.passwords import hash_password
+from app.shop.commerce.jobs import run_once
+from app.shop.commerce.models import CommerceJob
+
+
+def test_viewer_cannot_queue_a_job(client, make_shop, db, owner):
+    shop = make_shop()
+    member = OrgMember(
+        org_id=owner["org_id"], email="viewer@example.com",
+        password_hash=hash_password("ViewerPass1"), role="viewer", status="active",
+    )
+    db.add(member)
+    db.flush()
+    key = "uap_live_viewer_test_key_000000000099"
+    db.add(ApiKey(org_id=owner["org_id"], key_prefix=key[:16], key_hash=hashlib.sha256(key.encode()).hexdigest(),
+                  member_id=member.id, role="viewer"))
+    db.commit()
+    headers = {"Authorization": f"Bearer {key}"}
+    readable = client.get(f"/v1/shop/shops/{shop.id}/commerce/jobs", headers=headers)
+    assert readable.status_code == 200, readable.text
+    blocked = client.post(
+        f"/v1/shop/shops/{shop.id}/commerce/jobs",
+        headers=headers,
+        json={"kind": "sync", "connector": "facebook"},
+    )
+    assert blocked.status_code == 403
+
+
+def test_queued_sync_survives_until_the_worker_runs(client, make_shop, db):
+    shop = make_shop()
+    queued = shop.post("/commerce/jobs", {"kind": "north_star", "brief": "30 ngay"})
+    assert queued.status_code == 200, queued.text
+    job_id = queued.json()["job"]["id"]
+    assert queued.json()["job"]["status"] == "queued"
+    row = db.get(CommerceJob, job_id)
+    assert row is not None and row.status == "queued"
+    assert run_once() is True
+    db.expire_all()
+    done = shop.get(f"/commerce/jobs/{job_id}")
+    assert done.status_code == 200, done.text
+    assert done.json()["job"]["status"] == "done"
+    assert done.json()["job"]["result"]
+
+
+def test_disabled_member_key_stops_working(client, owner, db):
+    created = client.post(
+        "/v1/shop/members",
+        headers=owner["headers"],
+        json={"email": "gone@example.com", "password": "ViewerPass1", "role": "viewer"},
+    )
+    assert created.status_code == 200, created.text
+    login = client.post("/v1/auth/login", json={"email": "gone@example.com", "password": "ViewerPass1"})
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['apiKey']}"}
+    assert client.get("/v1/shop/session", headers=headers).json()["role"] == "viewer"
+    disabled = client.delete(f"/v1/shop/members/{created.json()['member']['id']}", headers=owner["headers"])
+    assert disabled.status_code == 200, disabled.text
+    blocked = client.get("/v1/shop/shops", headers=headers)
+    assert blocked.status_code == 401
+
+
+def test_catalog_and_orders_include_canonical_ids(client, make_shop, db):
+    from app.shop.commerce.models import CanonicalRecord, CommerceListing
+    from app.shop.models import Shop, ShopOrder
+
+    from app.shop.knowledge import load_knowledge, save_knowledge
+
+    shop = make_shop()
+    row = db.get(Shop, shop.id)
+    knowledge = load_knowledge(db, shop.id)
+    knowledge["products"] = [{"name": "Áo thun", "aliases": ["ao-thun"], "price": 100000, "stock": 3}]
+    save_knowledge(db, shop.id, knowledge)
+    db.add(CommerceListing(
+        shop_id=shop.id, sku="ao-thun", platform="shopee", external_id="sku-1",
+        name="Áo thun", price=100000, stock=3,
+    ))
+    db.add(CanonicalRecord(
+        shop_id=shop.id, org_id=row.org_id, entity_type="product", platform="shopee",
+        external_id="sku-1", fields_json="{}", provenance="test", sync_status="synced",
+    ))
+    order = ShopOrder(shop_id=shop.id, customer_name="Khách", phone="", address="", items_json="[]",
+                      total_amount=100000, status="new", source="shopee")
+    db.add(order)
+    db.flush()
+    from app.shop.channels.marketplace.models import ShopMpAccount, ShopMpOrderLink
+    account = ShopMpAccount(shop_id=shop.id, channel="shopee", external_shop_id="1", status="connected")
+    db.add(account)
+    db.flush()
+    db.add(ShopMpOrderLink(account_id=account.id, shop_id=shop.id, external_order_id="SN1", order_id=order.id))
+    db.add(CanonicalRecord(
+        shop_id=shop.id, org_id=row.org_id, entity_type="order", platform="shopee",
+        external_id="SN1", fields_json="{}", provenance="test", sync_status="synced",
+    ))
+    db.commit()
+    products = shop.get("/commerce/products")
+    assert products.status_code == 200, products.text
+    listing_ids = [
+        listing.get("canonical_id")
+        for product in products.json()["products"]
+        for listing in product.get("listings") or []
+        if listing.get("external_id") == "sku-1"
+    ]
+    assert listing_ids and listing_ids[0]
+    orders = shop.get("/commerce/orders")
+    assert orders.status_code == 200, orders.text
+    matched = [item for item in orders.json()["orders"] if item["id"] == order.id]
+    assert matched and matched[0]["canonical_id"]
+    assert matched[0]["external_id"] == "SN1"
+    exported = shop.get("/commerce/export")
+    assert exported.status_code == 200, exported.text
+    assert exported.json()["secrets_included"] is False
+    assert exported.json()["counts"]["canonical"] >= 1
+
+
+def test_first_shop_create_can_reuse_the_existing_shop(client, owner):
+    first = client.post("/v1/shop/shops", headers=owner["headers"], json={"name": "Shop Một", "reuse_if_any": True})
+    assert first.status_code == 200, first.text
+    second = client.post("/v1/shop/shops", headers=owner["headers"], json={"name": "Shop Một", "reuse_if_any": True})
+    assert second.status_code == 200, second.text
+    assert second.json()["created"] is False
+    assert second.json()["shop"]["id"] == first.json()["shop"]["id"]
+    listed = client.get("/v1/shop/shops", headers=owner["headers"])
+    assert len(listed.json()["shops"]) == 1
+
+
+def test_owner_adds_member_and_member_can_sign_in(client, owner):
+    created = client.post(
+        "/v1/shop/members",
+        headers=owner["headers"],
+        json={"email": "ops@example.com", "password": "Operator1", "role": "operator"},
+    )
+    assert created.status_code == 200, created.text
+    login = client.post("/v1/auth/login", json={"email": "ops@example.com", "password": "Operator1"})
+    assert login.status_code == 200, login.text
+    assert login.json()["role"] == "operator"
+    shops = client.get("/v1/shop/shops", headers={"Authorization": f"Bearer {login.json()['apiKey']}"})
+    assert shops.status_code == 200, shops.text

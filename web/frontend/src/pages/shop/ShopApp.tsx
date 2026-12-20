@@ -18,6 +18,8 @@ import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
+import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopBridge";
+import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TAB_EN: Record<string, string> = {
@@ -28,7 +30,8 @@ const TAB_EN: Record<string, string> = {
   "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
   "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
   "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
-  "sc-integrations": "Integrations",
+  "sc-integrations": "Integrations", members: "Team", audit: "Audit log", jobs: "Server jobs",
+  approvals: "Approvals", data: "Data controls",
 };
 
 const PAGE_VI: Record<string, string> = {
@@ -39,7 +42,8 @@ const PAGE_VI: Record<string, string> = {
   "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
   "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
   "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
-  "sc-integrations": "Tích hợp",
+  "sc-integrations": "Tích hợp", members: "Thành viên", audit: "Nhật ký", jobs: "Việc máy chủ",
+  approvals: "Duyệt", data: "Dữ liệu",
 };
 
 type Section = { id: string; vi: string; en: string; icon: string; home: string; pages: string[] };
@@ -54,7 +58,7 @@ const SECTIONS: Section[] = [
   { id: "analytics", vi: "Phân tích", en: "Analytics", icon: "💹", home: "sc-analytics", pages: ["sc-analytics"] },
   { id: "knowledge", vi: "Tri thức & bộ nhớ", en: "Knowledge & Memory", icon: "📚", home: "knowledge", pages: ["knowledge"] },
   { id: "integrations", vi: "Tích hợp", en: "Integrations", icon: "🔌", home: "sc-integrations", pages: ["sc-integrations"] },
-  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing"] },
+  { id: "settings", vi: "Cài đặt", en: "Settings", icon: "⚙️", home: "billing", pages: ["billing", "members", "approvals", "audit", "jobs", "data"] },
 ];
 
 const MOBILE_PRIMARY = ["overview", "social", "commerce", "workforce"];
@@ -65,7 +69,8 @@ function sectionFor(tab: string): Section {
 
 type LoginMode = "signup" | "login" | "magic" | "key";
 
-function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void; error?: string | null }) {
+function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: string) => void; error?: string | null; lang: "vi" | "en"; onLang: (lang: "vi" | "en") => void }) {
+  const en = lang === "en";
   const [mode, setMode] = useState<LoginMode>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -87,7 +92,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     try {
       const pw = password.trim() ? password : undefined;
       if (pw && (pw.length < 8 || pw.length > 64)) {
-        setErr("Mật khẩu phải từ 8 đến 64 ký tự.");
+        setErr(en ? "Password must be 8 to 64 characters." : "Mật khẩu phải từ 8 đến 64 ký tự.");
         return;
       }
       const out = await signupAccount(email.trim(), shopName.trim() || undefined, "shop", pw);
@@ -97,7 +102,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
       const msg = errMsg(e);
       if (/đã có tài khoản|already registered/i.test(msg)) {
         setMode("login");
-        setErr("Email này đã có tài khoản. Đăng nhập bằng mật khẩu hoặc gửi link đăng nhập.");
+        setErr(en ? "This email already has an account. Sign in with a password or an email link." : "Email này đã có tài khoản. Đăng nhập bằng mật khẩu hoặc gửi link đăng nhập.");
       } else {
         setErr(msg);
       }
@@ -116,7 +121,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
     } catch (e) {
       const msg = errMsg(e);
       if (/invalid email or password/i.test(msg)) {
-        setErr("Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
+        setErr(en ? "Email or password is incorrect. Try again, or use an email link or access key." : "Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
       } else {
         setErr(msg);
       }
@@ -147,101 +152,102 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
         <span className="shop-logo" aria-hidden>N</span>
         <div>
           <strong>NARNA</strong>
-          <small>Quản trị và vận hành doanh nghiệp</small>
+          <small>{lang === "en" ? "Business operations" : "Quản trị và vận hành doanh nghiệp"}</small>
         </div>
       </div>
       <Card>
-        <div className="shop-auth-tabs" role="tablist" aria-label="Đăng ký hoặc đăng nhập">
+        <button type="button" className="btn btn-ghost" onClick={() => onLang(en ? "vi" : "en")}>{en ? "VI" : "EN"}</button>
+        <div className="shop-auth-tabs" role="tablist" aria-label={en ? "Create account or sign in" : "Đăng ký hoặc đăng nhập"}>
           <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "on" : ""} onClick={() => switchTo("signup")}>
-            Tạo tài khoản
+            {lang === "en" ? "Create account" : "Tạo tài khoản"}
           </button>
           <button type="button" role="tab" aria-selected={mode !== "signup"} className={mode !== "signup" ? "on" : ""} onClick={() => switchTo("login")}>
-            Đăng nhập
+            {lang === "en" ? "Sign in" : "Đăng nhập"}
           </button>
         </div>
 
-        {error && mode !== "signup" && <Notice kind="error">Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.</Notice>}
+        {error && mode !== "signup" && <Notice kind="error">{en ? "Your session expired. Sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."}</Notice>}
         {err && <Notice kind="error">{err}</Notice>}
 
         {mode === "signup" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onSignup(); }}>
-            <p className="shop-muted">Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần.</p>
+            <p className="shop-muted">{en ? "Free plan: 300 AI messages a month, no card required." : "Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Tên shop</span>
-              <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder="Ví dụ: Thời trang Mây" />
+              <span className="shop-field-label">{en ? "Shop name" : "Tên shop"}</span>
+              <input value={shopName} onChange={(e) => setShopName(e.target.value)} placeholder={en ? "Example: May Fashion" : "Ví dụ: Thời trang Mây"} />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Mật khẩu <span className="shop-field-hint">(tuỳ chọn, 8–64 ký tự)</span></span>
+              <span className="shop-field-label">{en ? "Password" : "Mật khẩu"} <span className="shop-field-hint">{en ? "(optional, 8–64 characters)" : "(tuỳ chọn, 8–64 ký tự)"}</span></span>
               <input
                 type="password"
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Để trống nếu chỉ dùng link email"
+                placeholder={en ? "Leave blank to use an email link" : "Để trống nếu chỉ dùng link email"}
               />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
-              {busy ? "Đang tạo…" : "Tạo tài khoản và bắt đầu"}
+              {busy ? (en ? "Creating…" : "Đang tạo…") : (en ? "Create account and start" : "Tạo tài khoản và bắt đầu")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              Bấm tạo tài khoản là bạn đồng ý với <Link to="/terms">Điều khoản</Link> và <Link to="/privacy">Chính sách quyền riêng tư</Link>.
+              {en ? "Creating an account means you agree to the " : "Bấm tạo tài khoản là bạn đồng ý với "}<Link to="/terms">{en ? "Terms" : "Điều khoản"}</Link>{en ? " and " : " và "}<Link to="/privacy">{en ? "Privacy Policy" : "Chính sách quyền riêng tư"}</Link>.
             </p>
           </form>
         )}
 
         {mode === "login" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && passwordOk && !busy) onPasswordLogin(); }}>
-            <p className="shop-muted">Đăng nhập bằng email và mật khẩu.</p>
+            <p className="shop-muted">{en ? "Sign in with email and password." : "Đăng nhập bằng email và mật khẩu."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <label className="shop-field">
-              <span className="shop-field-label">Mật khẩu</span>
+              <span className="shop-field-label">{en ? "Password" : "Mật khẩu"}</span>
               <input
                 type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mật khẩu của bạn"
+                placeholder={en ? "Your password" : "Mật khẩu của bạn"}
               />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail || !passwordOk}>
-              {busy ? "Đang đăng nhập…" : "Đăng nhập"}
+              {busy ? (en ? "Signing in…" : "Đang đăng nhập…") : (en ? "Sign in" : "Đăng nhập")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>Gửi link đăng nhập qua email</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>{en ? "Email me a sign-in link" : "Gửi link đăng nhập qua email"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Đăng nhập bằng mã truy cập</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Sign in with an access key" : "Đăng nhập bằng mã truy cập"}</button>
             </p>
           </form>
         )}
 
         {mode === "magic" && !sent && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onMagicLink(); }}>
-            <p className="shop-muted">Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu.</p>
+            <p className="shop-muted">{en ? "Enter the email you registered. NARNA sends a sign-in link. No password needed." : "Nhập email bạn đã đăng ký. Nana gửi link đăng nhập vào email, không cần mật khẩu."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={busy || !validEmail}>
-              {busy ? "Đang gửi…" : "Gửi link đăng nhập"}
+              {busy ? (en ? "Sending…" : "Đang gửi…") : (en ? "Send sign-in link" : "Gửi link đăng nhập")}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>Mã truy cập</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Access key" : "Mã truy cập"}</button>
             </p>
           </form>
         )}
 
         {mode === "magic" && sent && (
           <Notice kind="ok">
-            Đã gửi link đăng nhập tới <strong>{email.trim()}</strong>. Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org.
+            {en ? "A sign-in link was sent to " : "Đã gửi link đăng nhập tới "}<strong>{email.trim()}</strong>{en ? ". Open the email and use the link within 1 hour. If it is missing, check Spam or write to ed@narna.org." : ". Mở email và bấm «Đăng nhập Nana» (link dùng trong 1 giờ). Không thấy thư? Kiểm tra mục Spam hoặc viết cho ed@narna.org."}
           </Notice>
         )}
 
@@ -257,20 +263,20 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
             }}
           >
             <label className="shop-field">
-              <span className="shop-field-label">Mã truy cập (API key)</span>
+              <span className="shop-field-label">{en ? "Access key" : "Mã truy cập (API key)"}</span>
               <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} placeholder="uap_live_…" />
             </label>
             <button className="btn btn-primary shop-auth-submit" type="submit" disabled={!key.trim()}>
-              Vào Nana
+              {en ? "Open NARNA" : "Vào Nana"}
             </button>
             <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>← Đăng nhập bằng mật khẩu</button>
+              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
             </p>
           </form>
         )}
       </Card>
       <p className="shop-muted shop-auth-help">
-        Cần hỗ trợ? Viết cho <a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">Nana làm được gì?</Link>
+        {en ? "Need help? Write to " : "Cần hỗ trợ? Viết cho "}<a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">{en ? "What can NARNA do?" : "Nana làm được gì?"}</Link>
       </p>
     </div>
   );
@@ -289,7 +295,7 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
     setBusy(true);
     setError(null);
     try {
-      const body = choice === "custom" ? { name } : { preset: choice };
+      const body = choice === "custom" ? { name, reuse_if_any: Boolean(initialName && !hasShops) } : { preset: choice, reuse_if_any: Boolean(initialName && !hasShops) };
       const out = await api<{ shop: ShopSummary }>("/shops", { method: "POST", json: body });
       onCreated(out.shop.id);
     } catch (e) {
@@ -301,8 +307,10 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 
   // Seller typed the shop name at signup: create the shop right away, no extra screen.
   useEffect(() => {
-    if (initialName && !hasShops && !autoStarted.current) {
+    const guard = `narna_autocreate_${initialName || ""}`;
+    if (initialName && !hasShops && !autoStarted.current && !sessionStorage.getItem(guard)) {
       autoStarted.current = true;
+      sessionStorage.setItem(guard, "1");
       create();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -371,11 +379,29 @@ export default function ShopApp() {
     document.title = "NARNA — Business workspace";
   }, []);
 
+  useEffect(() => {
+    if (key) return;
+    restoreDesktopKey(KEY_STORAGE).then((saved) => {
+      if (saved) {
+        localStorage.setItem(KEY_STORAGE, saved);
+        setKey(saved);
+      }
+    });
+  }, [key]);
+
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
+  const session = useAsync(() => (key ? api<{ role: string; can_write: boolean; can_admin: boolean }>("/session") : Promise.resolve(null)), [key]);
+  const canWrite = session.data?.can_write !== false;
+  const canAdmin = session.data?.can_admin !== false;
   const list = shops.data?.shops ?? [];
   const current = list.find((s) => s.id === shopId) ?? list[0] ?? null;
   const overview = useAsync(() => (current ? api<Overview>(`/shops/${current.id}`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
+
+  useEffect(() => {
+    const waiting = (overview.data?.needs_human ?? 0) + (overview.data?.new_orders ?? 0);
+    if (waiting > 0) notifyDesktop("NARNA", lang === "en" ? `${waiting} items need attention` : `${waiting} việc cần xử lý`);
+  }, [overview.data?.needs_human, overview.data?.new_orders, lang]);
 
   const goto = (t: string) => {
     const next = new URLSearchParams();
@@ -406,11 +432,17 @@ export default function ShopApp() {
   if (!key || (shops.error && !shops.data)) {
     return (
       <Login
+        lang={lang}
         onKey={(k, name) => {
           setPendingName(name);
+          rememberDesktopKey(KEY_STORAGE, k);
           setKey(k);
         }}
         error={key ? shops.error : null}
+        onLang={(next) => {
+          localStorage.setItem("narna_lang", next);
+          setLang(next);
+        }}
       />
     );
   }
@@ -491,6 +523,7 @@ export default function ShopApp() {
             className="btn btn-ghost"
             onClick={() => {
               localStorage.removeItem(KEY_STORAGE);
+              rememberDesktopKey(KEY_STORAGE, "");
               setKey("");
             }}
           >
@@ -547,6 +580,9 @@ export default function ShopApp() {
             </div>
           )}
           {overview.error && <Notice kind="error">{overview.error}</Notice>}
+          {session.data && !session.data.can_write && (
+            <Notice kind="info">{lang === "en" ? "This account can read the workspace and cannot change shop data." : "Tài khoản này chỉ xem, không sửa dữ liệu shop."}</Notice>
+          )}
           {current && ov && (
             <>
               {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
@@ -562,6 +598,11 @@ export default function ShopApp() {
               {tab === "knowledge" && <KnowledgeTab shop={current} />}
               {tab === "addons" && <AddonsTab shop={current} />}
               {tab === "billing" && <BillingTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
+              {tab === "members" && <MembersPane lang={lang} canAdmin={canAdmin} />}
+              {tab === "approvals" && <ApprovalsPane shop={current} lang={lang} canAdmin={canAdmin} />}
+              {tab === "audit" && <AuditPane shop={current} lang={lang} />}
+              {tab === "jobs" && <JobsPane shop={current} lang={lang} canWrite={canWrite} />}
+              {tab === "data" && <DataPane shop={current} lang={lang} />}
               {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} />}
             </>
           )}

@@ -1,4 +1,4 @@
-"""Check GitHub Releases for newer NARNA versions (no auto-install)."""
+"""Check GitHub Releases and download an update package. The running app is not replaced."""
 
 from __future__ import annotations
 
@@ -72,4 +72,74 @@ def check_update(
         "url": html,
         "assets": assets,
         "publishedAt": data.get("published_at"),
+    }
+
+
+def _asset_for_platform(assets: list[dict[str, Any]], platform: str) -> dict[str, Any] | None:
+    names = []
+    if platform.startswith("win"):
+        names = ("windows", "win", ".exe")
+    elif platform == "darwin":
+        names = ("macos", "darwin", "mac")
+    else:
+        names = ("linux",)
+    for asset in assets:
+        label = str(asset.get("name") or "").lower()
+        if any(token in label for token in names) and asset.get("url"):
+            return asset
+    return None
+
+
+def download_update(
+    dest_dir: str,
+    *,
+    current: str | None = None,
+    repo: str = "hanyangkai/narna",
+    platform: str | None = None,
+) -> dict[str, Any]:
+    """Download the platform package into dest_dir. Does not install or restart."""
+    import sys
+    from pathlib import Path
+
+    info = check_update(current=current, repo=repo)
+    if not info.get("ok"):
+        return info
+    if not info.get("updateAvailable"):
+        info["downloaded"] = False
+        info["installed"] = False
+        return info
+    asset = _asset_for_platform(list(info.get("assets") or []), platform or sys.platform)
+    if asset is None:
+        return {
+            "ok": False,
+            "current": info.get("current"),
+            "latest": info.get("latest"),
+            "error": "no package for this platform",
+            "downloaded": False,
+            "installed": False,
+            "url": info.get("url"),
+        }
+    folder = Path(dest_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = Path(str(asset.get("name") or "narna-update.bin")).name
+    target = folder / name
+    req = urllib.request.Request(
+        str(asset["url"]),
+        headers={"User-Agent": "narna-agent-update-download"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            target.write_bytes(resp.read())
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200], "downloaded": False, "installed": False}
+    return {
+        "ok": True,
+        "current": info.get("current"),
+        "latest": info.get("latest"),
+        "downloaded": True,
+        "installed": False,
+        "path": str(target),
+        "asset": name,
+        "note": "The package is saved locally. Install it after the app is closed. This check does not replace the running app.",
     }

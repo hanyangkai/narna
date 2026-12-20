@@ -140,6 +140,18 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE shops {clause}"))
 
+    if "api_keys" in tables:
+        cols = {c["name"] for c in insp.get_columns("api_keys")}
+        alterations = []
+        if "member_id" not in cols:
+            alterations.append("ADD COLUMN member_id INTEGER")
+        if "role" not in cols:
+            alterations.append("ADD COLUMN role VARCHAR(16) DEFAULT 'owner'")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE api_keys {clause}"))
+
 
 def init_db() -> None:
     from . import models  # noqa: F401

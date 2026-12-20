@@ -15,6 +15,7 @@ from ..knowledge import load_knowledge, save_knowledge
 from ..models import Shop
 from ..textutil import normalize
 from .governance import audit, request_approval
+from .canonical import index_records
 from .models import CommerceInventoryEvent, CommerceListing
 from .util import iso, slug_sku, utcnow
 
@@ -36,14 +37,20 @@ def catalog_products(db: Session, shop: Shop) -> list[dict[str, Any]]:
     by_sku: dict[str, list[CommerceListing]] = {}
     for row in listings:
         by_sku.setdefault(row.sku, []).append(row)
+    canonical = index_records(db, shop, "product")
     out = []
     for p in knowledge.get("products") or []:
         sku = slug_sku(p.get("name") or "", p.get("aliases") or [])
         stock = _stock_int(p.get("stock"))
-        mapped = [{
-            "platform": r.platform, "external_id": r.external_id, "name": r.name,
-            "price": r.price, "stock": r.stock, "synced_at": iso(r.synced_at),
-        } for r in by_sku.get(sku, [])]
+        mapped = []
+        for r in by_sku.get(sku, []):
+            record = canonical.get((r.platform, r.external_id))
+            mapped.append({
+                "platform": r.platform, "external_id": r.external_id, "name": r.name,
+                "price": r.price, "stock": r.stock, "synced_at": iso(r.synced_at),
+                "canonical_id": None if record is None else record.id,
+                "sync_status": None if record is None else record.sync_status,
+            })
         out.append({
             "sku": sku, "name": p.get("name"), "price": p.get("price"), "old_price": p.get("old_price"),
             "cost": p.get("cost"), "stock": stock, "unit": p.get("unit") or "", "note": p.get("note") or "",

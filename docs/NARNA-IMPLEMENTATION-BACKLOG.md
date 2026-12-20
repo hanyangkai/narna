@@ -17,12 +17,12 @@ Effort below is scope, not a calendar estimate.
 | 1 | Application shell with the ten business sections, section sub-navigation, and old `tab` links still opening the same pages | Current shop UI | Implemented in the shop shell. Orders, inbox, and integrations stay on their existing pages. |
 | 2 | Responsive shell: sidebar on desktop, compact navigation on tablet, bottom navigation on mobile | Shell | Implemented for the shop shell. |
 | 3 | Contextual assistant panel that keeps the current module open | Shell | Implemented. `tab=assistant` opens the panel over Overview. |
-| 4 | Desktop window loads the shared workspace after cloud login | Shell and shared auth | The same shop data is visible. Local agent mode stays available for offline Ask. |
-| 5 | Connector contract used by every business module | Existing registry | A new platform does not add calls inside catalog or inbox. |
-| 6 | Live north-star workflow on official APIs | Partner credentials | Facebook or Instagram, content, TikTok or Shopee, orders, analytics. Mock mode does not count. |
-| 7 | Server-side worker for sync and agent tasks | Queue choice | Closing the browser does not cancel a started sync. |
-| 8 | Member roles and audit | Organization model | A second user can be limited without sharing the owner key. |
-| 9 | Desktop signing, notarization, and updater | Release credentials | A signed Windows and macOS build can update. Current builds are unsigned or ad-hoc signed. |
+| 4 | Desktop window loads the shared workspace after cloud login | Shell and shared auth | `--business` opens the workspace launcher. Local agent mode stays available. The same shop API key is stored in the desktop secrets folder when the window bridge is present. |
+| 5 | Connector contract used by every business module | Existing registry | Marketplace and TikTok Shop operator sync now call the connector registry. Catalog and inbox still read stored shop data. |
+| 6 | Live north-star workflow on official APIs | Partner credentials | Still blocked until partner credentials exist. Mock mode does not count. |
+| 7 | Server-side worker for sync and agent tasks | Queue choice | Jobs are stored in `shop_ci_jobs` and claimed by a server worker. Tests disable the background thread and call the worker directly. |
+| 8 | Member roles and audit | Organization model | Owner can add admin, operator, or viewer. Viewer writes return 403. A disabled member key stops working. Settings lists approvals, audit, jobs, and data export. |
+| 9 | Desktop signing, notarization, and updater | Release credentials | Build scripts sign only when release credentials are present. The updater can download a release package and does not replace the running app or claim a signed install. |
 
 ## Not started by renaming folders
 
