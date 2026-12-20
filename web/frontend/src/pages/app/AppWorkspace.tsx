@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   appendAgentSessionMessage,
   askNarna,
@@ -47,7 +47,8 @@ const MAX_FILE_BYTES = 200_000;
 const TEXT_EXT = /\.(txt|md|csv|json|ya?ml)$/i;
 
 type Mode = "chat" | "agent" | "company";
-type ChatItem = { role: "user" | "assistant"; text: string; meta?: AgentAskResponse };
+type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: string; status?: string };
+type ChatItem = { role: "user" | "assistant"; text: string; meta?: ChatMeta };
 type Skill = { skillId: string; name: string; tags?: string[] };
 
 const STARTERS = [
@@ -61,8 +62,116 @@ function storedKey(): string {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error);
+  const raw = error instanceof Error ? error.message : String(error);
+  if (raw.includes("rate_limited") || raw.includes("Quá nhiều yêu cầu")) {
+    return "Too many requests. Wait a moment and try again.";
+  }
+  try {
+    const parsed = JSON.parse(raw) as { detail?: unknown; error?: unknown };
+    if (parsed.error === "rate_limited") return "Too many requests. Wait a moment and try again.";
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
+    if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error;
+  } catch {
+    return raw;
+  }
+  return raw;
+}
+
+function readableSkill(markdown: string): string {
+  return markdown.replace(/^---[\s\S]*?---\s*/, "").trim();
+}
+
+function visibleTags(tags?: string[]): string[] {
+  const labels: string[] = [];
+  for (const tag of tags || []) {
+    if (tag === "agent-template" || tag.startsWith("template:")) continue;
+    const label = tag.replace(/[-_]/g, " ");
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+function skillSummary(markdown: string, name = ""): string {
+  let text = readableSkill(markdown)
+    .replace(/^#+\s*/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (name) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`^(?:${escaped}\\s*)+`, "i"), "").trim();
+  }
+  if (text.length <= 180) return text;
+  const cut = text.slice(0, 180);
+  const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(" "));
+  return `${(stop > 80 ? cut.slice(0, stop) : cut).trim()}…`;
+}
+
+function presentReply(text: string): string {
+  return text.replace(/([^\n#])[ \t]*#{1,3}[ \t]+/g, "$1\n\n");
+}
+
+const TRIAL_NOTE = "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử.";
+
+function historyPreview(preview?: string): string {
+  const text = (preview || "").trim();
+  const ended = text.match(/^Workforce run wfrun_[a-z0-9]+ ended with status (\w+)/i);
+  if (ended) return `Company run ${ended[1]}`;
+  if (/^Workforce run wfrun_/i.test(text)) return "Company run";
+  if (text.startsWith("The company accepted the objective")) return "Company accepted the objective";
+  return text;
+}
+
+function TrialReply({ text }: { text: string }) {
+  const source = presentReply(text);
+  if (!source.includes(TRIAL_NOTE)) return <AskMarkdown source={source} />;
+  const [lead, rest = ""] = source.split(TRIAL_NOTE);
+  const body = rest.replace(/^\s*Việc đã nhận:\s*/i, "").trim();
+  return (
+    <div className="app-trial">
+      {lead.trim() ? <AskMarkdown source={lead.trim()} /> : null}
+      <p className="app-trial-note">Trial reply. {TRIAL_NOTE}</p>
+      {body ? <AskMarkdown source={body} /> : null}
+    </div>
+  );
+}
+
+function NavGlyph({ name }: { name: "companies" | "agents" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
+  const paths: Record<typeof name, string> = {
+    companies: "M4 20V9l8-5 8 5v11M9 20v-6h6v6",
+    agents: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 19c.8-2.6 2.9-4 5.5-4s4.7 1.4 5.5 4",
+    workflows: "M5 5h6v6H5V5Zm8 8h6v6h-6v-6ZM11 8h3v4",
+    knowledge: "M7 4h8l3 3v13H7V4Zm8 0v3h3",
+    integrations: "M9 8a3 3 0 0 1 0 6H7a3 3 0 0 1 0-6h2Zm6 2a3 3 0 0 1 0 6h-2a3 3 0 0 1 0-6h2Zm-5 2h4",
+    settings: "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6ZM12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18",
+    shop: "M6 9h12l-1 10H7L6 9Zm2.2 0V7.5a3.8 3.8 0 0 1 7.6 0V9",
+    signout: "M9 5H6v14h3M11 12h8m-3-3 3 3-3 3",
+  };
+  return (
+    <svg className="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function AssistantBody({ text }: { text: string }) {
+  const blocks = presentReply(text).split(/\n{2,}/).map((block) => block.trim()).filter(Boolean);
+  const roleLine = /^([A-Z][A-Za-z0-9 /-]{1,48}):\s+([\s\S]+)$/;
+  const structured = blocks.length > 1 && blocks.some((block) => roleLine.test(block));
+  if (!structured) return <TrialReply text={text} />;
+  return (
+    <div className="app-reply-stack">
+      {blocks.map((block, index) => {
+        const match = block.match(roleLine);
+        if (!match) return <TrialReply key={index} text={block} />;
+        return (
+          <section key={index} className="app-reply-block">
+            <h3>{match[1]}</h3>
+            <TrialReply text={match[2]} />
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "settings" {
@@ -114,10 +223,13 @@ export default function AppWorkspace() {
   const [runStatus, setRunStatus] = useState("");
   const [runProgress, setRunProgress] = useState<string[]>([]);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [skillMarkdown, setSkillMarkdown] = useState("");
   const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string }>>([]);
   const [memories, setMemories] = useState<Array<{ memoryId: string; text: string }>>([]);
   const [activeSessionId, setActiveSessionId] = useState(conversationId || "");
+  const recoveredRuns = useRef(new Set<string>());
   const abortRef = useRef<AbortController | null>(null);
   const turnRef = useRef<string>("");
   const logRef = useRef<HTMLDivElement>(null);
@@ -125,6 +237,7 @@ export default function AppWorkspace() {
   const selectedModel = models.find((model) => model.id === modelId) || models[0];
   const selectedSkill = skills.find((skill) => skill.skillId === (agentId || skillId));
   const selectedCompany = companies.find((company) => company.companyId === (companyId || companyChoice));
+  const openSession = sessions.find((session) => session.sessionId === conversationId);
 
   useEffect(() => {
     document.documentElement.dataset.appTheme = theme;
@@ -141,11 +254,11 @@ export default function AppWorkspace() {
   useEffect(() => {
     if (!apiKey) return;
     refreshSessions();
-    listAgentSkills(apiKey).then(setSkills).catch(() => setSkills([]));
+    listAgentSkills(apiKey).then(setSkills).catch((err) => { setSkills([]); setError(errorText(err)); });
     listCompanies(apiKey).then((rows) => {
       setCompanies(rows);
       if (rows[0] && !companyChoice) setCompanyChoice(rows[0].companyId);
-    }).catch(() => setCompanies([]));
+    }).catch((err) => { setCompanies([]); setError(errorText(err)); });
     listCompanyTemplates().then(setTemplates).catch(() => setTemplates([]));
     fetchAgentModelCatalog(apiKey)
       .then((catalog) => {
@@ -187,7 +300,7 @@ export default function AppWorkspace() {
           .map((message) => ({
             role: message.role === "user" ? "user" : "assistant",
             text: message.content || "",
-            meta: message.meta as AgentAskResponse | undefined,
+            meta: message.meta as ChatMeta | undefined,
           })));
         const companyMessage = (session.messages || []).some((message) => (message.meta as { mode?: string } | undefined)?.mode === "company");
         if (companyMessage && !companyId) setMode("company");
@@ -212,6 +325,31 @@ export default function AppWorkspace() {
   }, [apiKey, agentId]);
 
   useEffect(() => {
+    const sessionId = conversationId || "";
+    const last = items[items.length - 1];
+    const runId = last?.meta?.runId;
+    if (!apiKey || !sessionId || busy || loadingSession || last?.role !== "assistant" || !runId || last.meta?.status) return;
+    if (recoveredRuns.current.has(runId) || items.some((item) => item.text.includes(`Workforce run ${runId} ended with status`))) return;
+    recoveredRuns.current.add(runId);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const run = await pollRun(runId);
+        if (cancelled || !run) return;
+        const summary = companySummary(runId, run);
+        setItems((prev) => prev.some((item) => item.text === summary) ? prev : [...prev, { role: "assistant", text: summary, meta: { ...last.meta, answer: summary, dqs: null, guardian: null, decisionId: "", sessionId, modelsUsed: [], sources: [], status: run.status } }]);
+        await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: last.meta?.companyId, runId, status: run.status } }, apiKey);
+        refreshSessions();
+      } catch (err) {
+        if (!cancelled) setError(errorText(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiKey, conversationId, items, busy, loadingSession]);
+
+  useEffect(() => {
     if (!apiKey || !contextOpen) return;
     listArtifacts(apiKey).then(setArtifacts).catch(() => setArtifacts([]));
     listScopedMemory(apiKey).then((rows) => setMemories(rows.slice(0, 8))).catch(() => setMemories([]));
@@ -220,6 +358,22 @@ export default function AppWorkspace() {
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [items, streamText, status]);
+
+  useEffect(() => {
+    if (!menuId && !dialog) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuId(null);
+      setDialog(null);
+    };
+    const onPointer = () => setMenuId(null);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("click", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("click", onPointer);
+    };
+  }, [menuId, dialog]);
 
   useEffect(() => {
     if (agentId) {
@@ -329,6 +483,18 @@ export default function AppWorkspace() {
     return null;
   };
 
+  const companySummary = (runId: string, run: Awaited<ReturnType<typeof fetchWorkforce>> | null) => {
+    const lines = (run?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
+    const trial = lines.some((line) => line.includes("Chưa kết nối mô hình trực tiếp"));
+    return run
+      ? [
+          `Workforce run ${runId} ended with status ${run.status}.`,
+          trial ? "No live model was configured, so the runtime returned trial replies." : "",
+          ...lines,
+        ].filter(Boolean).join("\n\n")
+      : `Workforce run ${runId} is still running.`;
+  };
+
   const runCompany = async (message: string) => {
     const company = selectedCompany;
     if (!company) {
@@ -363,15 +529,7 @@ export default function AppWorkspace() {
         const run = await pollRun(runId);
         const latest = await fetchCompany(company.companyId, apiKey);
         setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
-        const lines = (run?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
-        const trial = lines.some((line) => line.includes("Chưa kết nối mô hình trực tiếp"));
-        const summary = run
-          ? [
-              `Workforce run ${runId} ended with status ${run.status}.`,
-              trial ? "No live model was configured, so the runtime returned trial replies." : "",
-              ...lines,
-            ].filter(Boolean).join("\n\n")
-          : `Workforce run ${runId} is still running.`;
+        const summary = companySummary(runId, run);
         setItems((prev) => [...prev, { role: "assistant", text: summary }]);
         await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: company.companyId, runId, status: run?.status } }, apiKey);
       }
@@ -432,7 +590,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon" onClick={() => { setCollapsed((value) => { localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1"); return !value; }); }} aria-label="Toggle sidebar">☰</button>
           <Link to="/app" className="app-wordmark">NARNA</Link>
         </div>
-        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/app"); setDrawer(false); }}>New chat</button>
+        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/app"); setDrawer(false); }} aria-label="New chat"><span className="app-new-short">+</span><span className="app-new-label">New chat</span></button>
         <label className="app-search">
           <span className="sr-only">Search conversations</span>
           <input value={query} onChange={(event) => { setQuery(event.target.value); refreshSessions(event.target.value); }} placeholder="Search conversations" />
@@ -443,23 +601,18 @@ export default function AppWorkspace() {
             <div key={session.sessionId} className={`app-history-row ${conversationId === session.sessionId ? "active" : ""}`}>
               <button type="button" onClick={() => { navigate(`/app/chat/${session.sessionId}`); setDrawer(false); }}>
                 <strong>{session.title || "Untitled"}</strong>
-                <span>{session.preview || ""}</span>
+                <span>{historyPreview(session.preview)}</span>
               </button>
-              <button type="button" className="app-icon" aria-label="Conversation actions" onClick={() => setMenuId(menuId === session.sessionId ? null : session.sessionId)}>•••</button>
+              <button type="button" className="app-more" aria-label="Conversation actions" aria-expanded={menuId === session.sessionId} onClick={(event) => { event.stopPropagation(); setMenuId(menuId === session.sessionId ? null : session.sessionId); }}>•••</button>
               {menuId === session.sessionId && (
-                <div className="app-menu">
+                <div className="app-menu" onClick={(event) => event.stopPropagation()}>
                   <button type="button" onClick={() => {
-                    const title = window.prompt("Rename conversation", session.title || "");
-                    if (!title?.trim()) return;
-                    void renameAgentSession(session.sessionId, title.trim(), apiKey).then(() => refreshSessions()).catch((err) => setError(errorText(err)));
+                    setRenameValue(session.title || "");
+                    setDialog({ kind: "rename", sessionId: session.sessionId, title: session.title || "" });
                     setMenuId(null);
                   }}>Rename</button>
                   <button type="button" onClick={() => {
-                    if (!window.confirm("Delete this conversation?")) return;
-                    void deleteAgentSession(session.sessionId, apiKey).then(() => {
-                      refreshSessions();
-                      if (conversationId === session.sessionId) navigate("/app");
-                    }).catch((err) => setError(errorText(err)));
+                    setDialog({ kind: "delete", sessionId: session.sessionId, title: session.title || "this conversation" });
                     setMenuId(null);
                   }}>Delete</button>
                 </div>
@@ -468,31 +621,32 @@ export default function AppWorkspace() {
           ))}
         </nav>
         <nav className="app-links" aria-label="Workspace">
-          <Link to="/app/companies" onClick={() => setDrawer(false)}>AI Companies</Link>
-          <Link to="/app/agents" onClick={() => setDrawer(false)}>My Agents</Link>
-          <Link to="/app/workflows" onClick={() => setDrawer(false)}>Workflows</Link>
-          <Link to="/app/knowledge" onClick={() => setDrawer(false)}>Knowledge / Files</Link>
-          <Link to="/app/integrations" onClick={() => setDrawer(false)}>Integrations</Link>
-          <Link to="/app/settings" onClick={() => setDrawer(false)}>Settings</Link>
-          <Link to="/shop">Shop workspace</Link>
+          <NavLink to="/app/companies" onClick={() => setDrawer(false)} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
+          <NavLink to="/app/agents" onClick={() => setDrawer(false)} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
+          <NavLink to="/app/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
+          <NavLink to="/app/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
+          <NavLink to="/app/integrations" onClick={() => setDrawer(false)} title="Integrations" aria-label="Integrations"><NavGlyph name="integrations" /><span className="app-nav-label">Integrations</span></NavLink>
+          <NavLink to="/app/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
+          <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
         <div className="app-account">
           <span>{apiKey.slice(0, 8)}…</span>
-          <button type="button" onClick={() => { localStorage.removeItem(KEY); setApiKey(""); }}>Sign out</button>
+          <button type="button" aria-label="Sign out" title="Sign out" onClick={() => { localStorage.removeItem(KEY); setApiKey(""); }}><NavGlyph name="signout" /><span className="app-nav-label">Sign out</span></button>
         </div>
       </aside>
+      {drawer && <button type="button" className="app-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
 
       <section className="app-main">
         <header className="app-top">
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
-            <p className="app-kicker">AI Workspace</p>
-            <h1>{page === "chat" ? "Chat" : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "integrations" ? "Integrations" : page === "settings" ? "Settings" : page}</h1>
+            <p className="app-kicker">NARNA</p>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "integrations" ? "Integrations" : page === "settings" ? "Settings" : page}</h1>
           </div>
-          <button type="button" onClick={() => setContextOpen((value) => !value)}>{contextOpen ? "Hide context" : "Context"}</button>
+          <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
         </header>
 
-        {error && <div className="app-error" role="alert">{error}<button type="button" onClick={() => lastUser && (mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined))}>Retry</button></div>}
+        {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
 
         {page === "chat" || page === "agent" || page === "company" ? (
           <ChatPane
@@ -532,20 +686,19 @@ export default function AppWorkspace() {
         ) : null}
 
         {page === "agents" && (
-          <div className="app-panel">
-            <h2>My Agents</h2>
+          <div className="app-panel"><div className="app-panel-inner">
             {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
             <ul className="app-cards">
               {skills.map((skill) => (
                 <li key={skill.skillId}>
-                  <Link to={`/app/agents/${skill.skillId}`}>
+                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
                     <strong>{skill.name}</strong>
-                    <span>{(skill.tags || []).join(" · ") || "No tags recorded"}</span>
+                    <span className="app-badge">{visibleTags(skill.tags).join(" · ") || "Workspace agent"}</span>
                   </Link>
                 </li>
               ))}
             </ul>
-          </div>
+          </div></div>
         )}
 
         {page === "companies" && (
@@ -564,31 +717,34 @@ export default function AppWorkspace() {
         {page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
         {page === "integrations" && (
-          <div className="app-panel">
-            <h2>Integrations</h2>
-            <p>Channel connections stay in the shop workspace, where connection status is reported from the existing adapters.</p>
-            <Link to="/shop?tab=sc-integrations">Open integrations</Link>
-          </div>
+          <div className="app-panel"><div className="app-panel-inner">
+            <div className="app-settings-card">
+              <p className="app-muted">Channel connections stay in the shop workspace, where connection status is reported from the existing adapters.</p>
+              <p><Link to="/shop?tab=sc-integrations">Open integrations</Link></p>
+            </div>
+          </div></div>
         )}
         {page === "settings" && (
-          <div className="app-panel">
-            <label className="app-setting">
-              Theme
-              <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
-            </label>
-            <p><Link to="/settings/models">Model provider settings</Link></p>
-            <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>
-          </div>
+          <div className="app-panel"><div className="app-panel-inner">
+            <div className="app-settings-card">
+              <label className="app-setting">
+                Theme
+                <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <p><Link to="/settings/models">Model provider settings</Link></p>
+              <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>
+            </div>
+          </div></div>
         )}
       </section>
 
       {contextOpen && (
         <aside className="app-context">
           <h2>Context</h2>
-          <p><strong>Mode</strong> {mode}</p>
+          <p><strong>Mode</strong> {mode === "company" ? "AI Company" : mode === "agent" ? "Agent" : "AI Chat"}</p>
           <p><strong>Model</strong> {selectedModel ? selectedModel.label : "No live model"}</p>
           {selectedSkill && <p><strong>Agent</strong> {selectedSkill.name}</p>}
           {selectedCompany && <p><strong>Company</strong> {selectedCompany.name}</p>}
@@ -602,6 +758,34 @@ export default function AppWorkspace() {
           {memories.length === 0 && <p className="app-muted">No scoped memory recorded.</p>}
           <ul>{memories.map((row) => <li key={row.memoryId}>{row.text}</li>)}</ul>
         </aside>
+      )}
+      {dialog && (
+        <div className="app-dialog-backdrop" role="presentation" onClick={() => setDialog(null)}>
+          <div className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" onClick={(event) => event.stopPropagation()}>
+            <h2 id="app-dialog-title">{dialog.kind === "rename" ? "Rename conversation" : "Delete conversation"}</h2>
+            {dialog.kind === "rename" ? (
+              <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} aria-label="Conversation title" />
+            ) : (
+              <p>Delete “{dialog.title}”? This cannot be undone.</p>
+            )}
+            <div className="app-dialog-actions">
+              <button type="button" onClick={() => setDialog(null)}>Cancel</button>
+              <button type="button" className="app-primary" onClick={() => {
+                if (dialog.kind === "rename") {
+                  const title = renameValue.trim();
+                  if (!title) return;
+                  void renameAgentSession(dialog.sessionId, title, apiKey).then(() => refreshSessions()).catch((err) => setError(errorText(err)));
+                } else {
+                  void deleteAgentSession(dialog.sessionId, apiKey).then(() => {
+                    refreshSessions();
+                    if (conversationId === dialog.sessionId) navigate("/app");
+                  }).catch((err) => setError(errorText(err)));
+                }
+                setDialog(null);
+              }}>{dialog.kind === "rename" ? "Save" : "Delete"}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -690,6 +874,13 @@ function ChatPane(props: {
   starters: string[];
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const modeLabel = props.mode === "company" ? "AI Company" : props.mode === "agent" ? "Agent" : "AI Chat";
+  const targetLabel = props.mode === "company"
+    ? (props.selectedCompany?.name || "Select a company")
+    : props.mode === "agent"
+      ? (props.selectedSkill?.name || "Select an agent")
+      : (props.liveAvailable ? "Model ready" : "No live model");
   return (
     <div className="app-chat">
       <div className="app-log" ref={props.logRef}>
@@ -697,18 +888,21 @@ function ChatPane(props: {
         {empty && (
           <div className="app-welcome">
             <p className="app-kicker">NARNA</p>
-            <h2>What should we work on?</h2>
-            <p>Chat with a configured model, assign an agent, or delegate to an AI Company.</p>
-            <div className="app-starters">
-              {props.starters.map((starter) => (
-                <button key={starter} type="button" onClick={() => props.setInput(starter)}>{starter}</button>
-              ))}
-            </div>
+            <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should we work on?"}</h2>
+            <p>{props.page === "agent" ? "The task runs through the existing Ask runtime with this agent." : props.page === "company" ? "The company records the objective and reports only the workforce states it returns." : "Chat with a configured model, assign an agent, or delegate to an AI Company."}</p>
+            {props.page === "chat" && (
+              <div className="app-starters">
+                {props.starters.map((starter) => (
+                  <button key={starter} type="button" onClick={() => props.setInput(starter)}>{starter}</button>
+                ))}
+              </div>
+            )}
           </div>
         )}
         {props.items.map((item, index) => (
           <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
-            <AskMarkdown source={item.text} />
+            <p className="app-msg-role">{item.role === "user" ? "You" : "NARNA"}</p>
+            <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
             {item.role === "assistant" && (
               <div className="app-msg-actions">
                 <button type="button" onClick={() => props.onCopy(item.text)}>Copy</button>
@@ -717,10 +911,15 @@ function ChatPane(props: {
             )}
           </article>
         ))}
-        {props.streamText && <article className="app-msg assistant"><AskMarkdown source={props.streamText} /></article>}
-        {props.status && <p className="app-muted">{props.status}</p>}
+        {props.streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(props.streamText)} /></div></article>}
+        {props.status && <p className="app-status">{props.status}</p>}
       </div>
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
+        <div className={`app-composer-box ${toolsOpen ? "tools-open" : ""}`}>
+        <button type="button" className="app-tools-toggle" aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>
+          <span>{modeLabel} · {targetLabel}</span>
+          <span className="app-tools-action">{toolsOpen ? "Hide" : "Change"}</span>
+        </button>
         <div className="app-composer-tools">
           <select value={props.mode} onChange={(event) => props.setMode(event.target.value as Mode)} aria-label="Execution mode">
             <option value="chat">AI Chat</option>
@@ -746,12 +945,12 @@ function ChatPane(props: {
         </div>
         {props.selectedSkill && props.mode === "agent" && (
           <div className="app-agent-card">
-            <p className="app-muted">Agent {props.selectedSkill.name}. Tags: {(props.selectedSkill.tags || []).join(", ") || "none recorded"}. The task runs through the existing Ask runtime with this skill.</p>
-            {props.skillMarkdown && <pre>{props.skillMarkdown.slice(0, 1200)}</pre>}
+            <p className="app-muted">{visibleTags(props.selectedSkill.tags).join(" · ") || "Workspace agent"}</p>
+            {props.skillMarkdown && <p>{skillSummary(props.skillMarkdown, props.selectedSkill.name)}</p>}
           </div>
         )}
         {props.selectedCompany && props.mode === "company" && (
-          <p className="app-muted">AI Company {props.selectedCompany.name}. Progress shows only states returned by the company runtime.</p>
+          <p className="app-muted">Delegating to {props.selectedCompany.name}. Progress shows only states returned by the company runtime.</p>
         )}
         {props.files.length > 0 && (
           <ul className="app-files">
@@ -762,9 +961,13 @@ function ChatPane(props: {
         )}
         <textarea
           value={props.input}
-          onChange={(event) => props.setInput(event.target.value)}
+          onChange={(event) => {
+            props.setInput(event.target.value);
+            event.currentTarget.style.height = "auto";
+            event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
+          }}
           placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : "No live model is configured"}
-          rows={3}
+          rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -777,7 +980,8 @@ function ChatPane(props: {
             Attach
             <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
-          {props.busy ? <button type="button" onClick={props.onStop}>Stop</button> : <button type="submit" disabled={props.mode !== "company" && !props.liveAvailable}>Send</button>}
+          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>Stop</button> : <button type="submit" className="app-send" disabled={props.mode !== "company" && !props.liveAvailable}>Send</button>}
+        </div>
         </div>
       </form>
     </div>
@@ -792,15 +996,15 @@ function CompaniesPane({ companies, templates, onOpen, onDeploy }: {
 }) {
   const [error, setError] = useState<string | null>(null);
   return (
-    <div className="app-panel">
+    <div className="app-panel"><div className="app-panel-inner">
       <h2>My AI Companies</h2>
       {companies.length === 0 && <p className="app-muted">No company has been created in this workspace.</p>}
       <ul className="app-cards">
         {companies.map((company) => (
           <li key={company.companyId}>
-            <button type="button" onClick={() => onOpen(company.companyId)}>
+            <button type="button" className="app-card-open" onClick={() => onOpen(company.companyId)}>
               <strong>{company.name}</strong>
-              <span>{company.industry || company.status || "Open workspace"}</span>
+              <span>{company.industry ? company.industry.replace(/\b\w/g, (letter) => letter.toUpperCase()) : company.status || "Open workspace"}</span>
             </button>
           </li>
         ))}
@@ -812,13 +1016,13 @@ function CompaniesPane({ companies, templates, onOpen, onDeploy }: {
           <li key={template.templateId}>
             <strong>{template.name}</strong>
             <span>{template.summary}</span>
-            <button type="button" disabled={!template.deployable} onClick={() => {
+            <button type="button" className="app-card-action" disabled={!template.deployable} onClick={() => {
               void onDeploy(template.templateId, template.name).catch((err) => setError(errorText(err)));
             }}>{template.deployable ? "Create AI Company" : template.blockedReason || "Unavailable"}</button>
           </li>
         ))}
       </ul>
-    </div>
+    </div></div>
   );
 }
 
@@ -826,23 +1030,29 @@ function WorkflowsPane({ apiKey }: { apiKey: string }) {
   const [rows, setRows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    listWorkflows(apiKey).then(setRows).catch((err) => setError(errorText(err)));
+    listWorkflows(apiKey).then(setRows).catch((err) => {
+      setError(errorText(err));
+    });
   }, [apiKey]);
   return (
-    <div className="app-panel">
-      <h2>Workflows</h2>
+    <div className="app-panel"><div className="app-panel-inner">
       {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && <p className="app-muted">No workflows yet.</p>}
+      {rows.length === 0 && !error && (
+        <div className="app-empty-panel">
+          <h2>No workflows yet</h2>
+          <p className="app-muted">Saved workflows appear here and can be run from this page.</p>
+        </div>
+      )}
       <ul className="app-cards">
         {rows.map((row) => (
           <li key={row.workflowId}>
             <strong>{row.name}</strong>
             <span>{row.status || "saved"}</span>
-            <button type="button" onClick={() => void runWorkflow(row.workflowId, apiKey).catch((err) => setError(errorText(err)))}>Run</button>
+            <button type="button" className="app-card-action" onClick={() => void runWorkflow(row.workflowId, apiKey).catch((err) => setError(errorText(err)))}>Run</button>
           </li>
         ))}
       </ul>
-    </div>
+    </div></div>
   );
 }
 
@@ -850,13 +1060,20 @@ function KnowledgePane({ apiKey }: { apiKey: string }) {
   const [rows, setRows] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    listKnowledgeDocs(apiKey).then(setRows).catch((err) => setError(errorText(err)));
+    listKnowledgeDocs(apiKey).then(setRows).catch((err) => {
+      setError(errorText(err));
+    });
   }, [apiKey]);
   return (
-    <div className="app-panel">
-      <h2>Knowledge / Files</h2>
+    <div className="app-panel"><div className="app-panel-inner">
       {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && <p className="app-muted">No knowledge documents yet. Text attachments from chat are stored here when the upload succeeds.</p>}
+      {rows.length === 0 && !error && (
+        <div className="app-empty-panel">
+          <h2>No files yet</h2>
+          <p className="app-muted">Text attachments from chat are stored here when the upload succeeds.</p>
+        </div>
+      )}
+      {rows.length > 0 && <h2>Files</h2>}
       <ul className="app-cards">
         {rows.map((row) => (
           <li key={row.docId}>
@@ -865,6 +1082,6 @@ function KnowledgePane({ apiKey }: { apiKey: string }) {
           </li>
         ))}
       </ul>
-    </div>
+    </div></div>
   );
 }
