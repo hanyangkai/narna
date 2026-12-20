@@ -1,0 +1,365 @@
+"""Company instances, objectives, and delegations. Templates stay immutable."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .agent_departments import DepartmentStore
+from .agent_skills import SkillStore
+from .agent_tasks import TaskStore
+from .agent_templates import get_template, install_template
+from .company_templates import get_company_template
+from .ids import new_id
+from .org_profile import OrgProfileStore
+from .workspace_ops import GoalStore
+
+_CO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class CompanyStore:
+    def __init__(self, workspace: str | Path | None = None) -> None:
+        self.workspace = Path(workspace) if workspace else Path.cwd()
+        self.root = self.workspace / ".uap" / "companies"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, company_id: str) -> Path:
+        if not _CO_ID_RE.fullmatch(str(company_id or "")):
+            raise ValueError("invalid company id")
+        return self.root / f"{company_id}.json"
+
+    def _write(self, row: dict[str, Any]) -> None:
+        row["updatedAt"] = _now()
+        self._path(str(row["companyId"])).write_text(
+            json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def get(self, company_id: str) -> dict[str, Any] | None:
+        try:
+            path = self._path(company_id)
+        except ValueError:
+            return None
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def list_companies(self) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for path in self.root.glob("*.json"):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(row, dict) and row.get("companyId"):
+                rows.append(row)
+        rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+        return rows
+
+    def deploy_from_template(
+        self,
+        template_id: str,
+        *,
+        name: str = "",
+        about: str = "",
+        industry: str = "",
+        principal: str | None = None,
+    ) -> dict[str, Any]:
+        template = get_company_template(template_id)
+        if template is None:
+            raise KeyError(template_id)
+        if not template.get("deployable"):
+            raise ValueError(str(template.get("blockedReason") or "template is not deployable yet"))
+        return self._provision(
+            template=template,
+            name=name or str(template["name"]),
+            about=about or str(template.get("purpose") or ""),
+            industry=industry or str(template.get("industry") or ""),
+            principal=principal,
+            custom=False,
+        )
+
+    def deploy_custom(
+        self,
+        *,
+        name: str,
+        industry: str = "",
+        about: str = "",
+        department_names: list[str] | None = None,
+        principal: str | None = None,
+    ) -> dict[str, Any]:
+        cleaned = " ".join(str(name or "").split())[:120]
+        if not cleaned:
+            raise ValueError("name is required")
+        names = [str(item).strip() for item in (department_names or []) if str(item).strip()][:8]
+        if not names:
+            names = ["Operations"]
+        template = {
+            "templateId": "custom",
+            "version": "1.0.0",
+            "name": cleaned,
+            "industry": industry,
+            "purpose": about,
+            "ceoRoleTemplateId": "ceo-assistant",
+            "departments": [
+                {
+                    "key": f"dept-{idx}",
+                    "name": dept,
+                    "headRoleTemplateId": "operations-manager",
+                    "roleTemplateIds": ["operations-manager"],
+                    "responsibilities": ["Own this department's assigned work"],
+                }
+                for idx, dept in enumerate(names, 1)
+            ],
+            "kpis": [{"kpiId": "open-work", "name": "Open work tracked", "target": "Tasks stay visible"}],
+            "requiredConnectors": [],
+            "optionalConnectors": [],
+            "approvalPolicies": ["Consequential actions require human approval"],
+        }
+        return self._provision(
+            template=template,
+            name=cleaned,
+            about=about,
+            industry=industry,
+            principal=principal,
+            custom=True,
+        )
+
+    def _provision(
+        self,
+        *,
+        template: dict[str, Any],
+        name: str,
+        about: str,
+        industry: str,
+        principal: str | None,
+        custom: bool,
+    ) -> dict[str, Any]:
+        departments = DepartmentStore(self.workspace)
+        members = [principal] if principal else []
+        ceo_install = install_template(self.workspace, str(template["ceoRoleTemplateId"]))
+        ceo_skill = ceo_install["skill"]
+        dept_rows: list[dict[str, Any]] = []
+        assignments: list[dict[str, Any]] = []
+        reporting: list[dict[str, Any]] = []
+
+        ceo_assignment = {
+            "assignmentId": new_id("asg"),
+            "role": "AI CEO",
+            "roleTemplateId": template["ceoRoleTemplateId"],
+            "skillId": ceo_skill.get("skillId"),
+            "departmentId": None,
+            "reportsTo": None,
+        }
+        assignments.append(ceo_assignment)
+
+        for spec in template.get("departments") or []:
+            dept = departments.create(name=str(spec.get("name") or "Department"), members=members)
+            skill_ids: list[str] = []
+            head_skill_id = None
+            for role_id in spec.get("roleTemplateIds") or []:
+                if get_template(str(role_id)) is None:
+                    continue
+                installed = install_template(self.workspace, str(role_id))
+                skill = installed["skill"]
+                skill_id = str(skill.get("skillId") or "")
+                if skill_id:
+                    skill_ids.append(skill_id)
+                assignment = {
+                    "assignmentId": new_id("asg"),
+                    "role": skill.get("name") or role_id,
+                    "roleTemplateId": role_id,
+                    "skillId": skill_id,
+                    "departmentId": dept["departmentId"],
+                    "reportsTo": ceo_assignment["assignmentId"],
+                }
+                assignments.append(assignment)
+                reporting.append(
+                    {
+                        "from": assignment["assignmentId"],
+                        "to": ceo_assignment["assignmentId"],
+                    }
+                )
+                if role_id == spec.get("headRoleTemplateId"):
+                    head_skill_id = skill_id
+            departments.update(dept["departmentId"], agent_ids=skill_ids)
+            dept_rows.append(
+                {
+                    "departmentId": dept["departmentId"],
+                    "key": spec.get("key"),
+                    "name": dept["name"],
+                    "headSkillId": head_skill_id,
+                    "agentIds": skill_ids,
+                    "responsibilities": list(spec.get("responsibilities") or []),
+                }
+            )
+
+        goals = GoalStore(self.workspace)
+        kpi_rows = []
+        for kpi in template.get("kpis") or []:
+            goal = goals.add(
+                title=str(kpi.get("name") or "KPI"),
+                target=str(kpi.get("target") or ""),
+                kpi=str(kpi.get("kpiId") or ""),
+            )
+            kpi_rows.append({**kpi, "goalId": goal.get("goalId")})
+
+        profile = OrgProfileStore(self.workspace)
+        current = profile.get()
+        if not str(current.get("name") or "").strip():
+            profile.save(name=name, industry=industry, about=about, timezone_name=str(current.get("timezone") or "UTC"))
+
+        company_id = new_id("co")
+        row = {
+            "companyId": company_id,
+            "name": " ".join(str(name).split())[:120],
+            "about": str(about or "").strip()[:800],
+            "industry": " ".join(str(industry or "").split())[:80],
+            "templateId": template.get("templateId"),
+            "templateVersion": template.get("version"),
+            "custom": custom,
+            "status": "deployed",
+            "ceo": {
+                "assignmentId": ceo_assignment["assignmentId"],
+                "skillId": ceo_skill.get("skillId"),
+                "roleTemplateId": template["ceoRoleTemplateId"],
+                "name": "AI CEO",
+            },
+            "departments": dept_rows,
+            "assignments": assignments,
+            "reportingLines": reporting,
+            "kpis": kpi_rows,
+            "objectives": [],
+            "delegations": [],
+            "requiredConnectors": list(template.get("requiredConnectors") or []),
+            "optionalConnectors": list(template.get("optionalConnectors") or []),
+            "approvalPolicies": list(template.get("approvalPolicies") or []),
+            "disclaimer": template.get("disclaimer"),
+            "createdAt": _now(),
+            "updatedAt": _now(),
+        }
+        self._write(row)
+        return row
+
+    def update_context(
+        self,
+        company_id: str,
+        *,
+        name: str | None = None,
+        about: str | None = None,
+        industry: str | None = None,
+    ) -> dict[str, Any] | None:
+        row = self.get(company_id)
+        if not row:
+            return None
+        if name is not None:
+            cleaned = " ".join(str(name).split())[:120]
+            if not cleaned:
+                raise ValueError("name is required")
+            row["name"] = cleaned
+        if about is not None:
+            row["about"] = str(about).strip()[:800]
+        if industry is not None:
+            row["industry"] = " ".join(str(industry).split())[:80]
+        self._write(row)
+        return row
+
+    def add_objective(self, company_id: str, *, title: str, detail: str = "") -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        cleaned = " ".join(str(title or "").split())[:240]
+        if not cleaned:
+            raise ValueError("title is required")
+        objective = {
+            "objectiveId": new_id("obj"),
+            "title": cleaned,
+            "detail": str(detail or "").strip()[:2000],
+            "status": "open",
+            "createdAt": _now(),
+        }
+        row.setdefault("objectives", []).insert(0, objective)
+        self._write(row)
+        return objective
+
+    def record_delegation(
+        self,
+        company_id: str,
+        *,
+        objective_id: str,
+        task_ids: list[str],
+        workforce_run_id: str | None,
+    ) -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        objective = next((item for item in row.get("objectives") or [] if item.get("objectiveId") == objective_id), None)
+        if objective is None:
+            raise ValueError("objective not found")
+        delegation = {
+            "delegationId": new_id("dlg"),
+            "objectiveId": objective_id,
+            "taskIds": task_ids,
+            "workforceRunId": workforce_run_id,
+            "status": "delegated",
+            "createdAt": _now(),
+        }
+        objective["status"] = "delegated"
+        row.setdefault("delegations", []).insert(0, delegation)
+        self._write(row)
+        return delegation
+
+    def snapshot(self, company_id: str) -> dict[str, Any] | None:
+        row = self.get(company_id)
+        if not row:
+            return None
+        from .approval_store import ApprovalStore
+        from .cost_ledger import CostLedger
+        from .workforce import WorkforceStore
+
+        departments = {item["departmentId"]: item for item in DepartmentStore(self.workspace).list_departments()}
+        skills = {str(item.get("skillId")): item for item in SkillStore(self.workspace).list_skills()}
+        tasks = TaskStore(self.workspace).list_tasks()
+        company_task_ids = {
+            task_id
+            for delegation in row.get("delegations") or []
+            for task_id in (delegation.get("taskIds") or [])
+        }
+        company_tasks = [task for task in tasks if task.get("taskId") in company_task_ids]
+        run_ids = {item.get("workforceRunId") for item in row.get("delegations") or [] if item.get("workforceRunId")}
+        runs = [run for run in WorkforceStore(self.workspace).list_runs() if run.get("runId") in run_ids]
+        live_departments = []
+        for dept in row.get("departments") or []:
+            stored = departments.get(str(dept.get("departmentId"))) or {}
+            live_departments.append(
+                {
+                    **dept,
+                    "name": stored.get("name") or dept.get("name"),
+                    "agentIds": stored.get("agentIds") or dept.get("agentIds") or [],
+                    "agents": [
+                        {
+                            "skillId": skill_id,
+                            "name": (skills.get(skill_id) or {}).get("name") or skill_id,
+                        }
+                        for skill_id in (stored.get("agentIds") or dept.get("agentIds") or [])
+                    ],
+                }
+            )
+        approvals = ApprovalStore(self.workspace).list_approvals(status="pending")
+        costs = CostLedger(self.workspace).summary()
+        return {
+            **row,
+            "departments": live_departments,
+            "tasks": company_tasks,
+            "workforceRuns": runs,
+            "pendingApprovals": approvals[:12],
+            "costs": costs,
+            "openTaskCount": len([task for task in company_tasks if task.get("status") != "done"]),
+            "pendingApprovalCount": len(approvals),
+        }

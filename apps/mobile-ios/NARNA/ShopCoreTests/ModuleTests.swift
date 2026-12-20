@@ -4,7 +4,7 @@ import XCTest
 final class ModuleCatalogTests: XCTestCase {
     func testStaffSeesOnlyTheWebStaffModules() {
         let ids = ShopModuleCatalog.visible(role: "staff").map(\.id)
-        XCTAssertEqual(ids, ["comments", "inventory", "customers", "fulfillment"])
+        XCTAssertEqual(ids, ["inbox", "comments", "inventory", "customers", "fulfillment"])
     }
 
     func testManagerDoesNotSeeSecurity() {
@@ -12,6 +12,26 @@ final class ModuleCatalogTests: XCTestCase {
         XCTAssertFalse(ids.contains("security"))
         XCTAssertTrue(ids.contains("approvals"))
         XCTAssertTrue(ids.contains("skills"))
+        XCTAssertTrue(ids.contains("company"))
+        XCTAssertTrue(ids.contains("helpers"))
+        XCTAssertTrue(ids.contains("social"))
+    }
+
+    func testCompanyAndHelperPagesRenderLiveFields() throws {
+        let company = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+        {"templates":[{"templateId":"ai-growth-company","name":"AI Growth Company","deployable":true,"summary":"Năm phòng ban"}]}
+        """#.utf8))
+        let companyRows = ShopModuleRender.sections(page: "company", payload: company).flatMap(\.rows)
+        XCTAssertEqual(companyRows.first?.id, "ai-growth-company")
+        XCTAssertEqual(companyRows.first?.title, "AI Growth Company")
+        XCTAssertEqual(companyRows.first?.badge, "deployable")
+
+        let helpers = try JSONDecoder().decode(JSONValue.self, from: Data(#"""
+        {"templates":[{"templateId":"executive-assistant","name":"Executive Assistant","summary":"Draft agendas","category":"Business"}]}
+        """#.utf8))
+        let helperRows = ShopModuleRender.sections(page: "helpers", payload: helpers).flatMap(\.rows)
+        XCTAssertEqual(helperRows.first?.title, "Executive Assistant")
+        XCTAssertEqual(helperRows.first?.detail, "Draft agendas")
     }
 
     func testFinanceAndHealthUseLiveFieldNames() throws {
@@ -94,5 +114,43 @@ final class ModuleViewModelTests: XCTestCase {
         XCTAssertEqual(vm.memoryLine, "1 tài liệu · 1 quyết định")
         XCTAssertEqual(vm.healthRows.first?.badge, "Chưa kết nối")
         XCTAssertNil(vm.errorMessage)
+    }
+
+    func testCompanyPageLoadsTemplatesAndDeploys() async {
+        let h = Harness()
+        h.transport.route("GET", "\(shopPrefix)/session", fixture: "workspace_session")
+        h.transport.route("GET", "/v1/company-templates", json: #"{"ok":true,"templates":[{"templateId":"ai-growth-company","name":"AI Growth Company","deployable":true,"summary":"Năm phòng ban"}]}"#)
+        h.transport.route("POST", "/v1/companies", json: #"{"ok":true,"company":{"companyId":"co_1","name":"AI Growth Company"}}"#)
+
+        let page = ShopModuleCatalog.pages.first { $0.id == "company" }!
+        let vm = ShopModuleViewModel(client: h.client, shopId: 1, page: page)
+        await vm.load()
+        XCTAssertEqual(vm.sections.first?.rows.first?.title, "AI Growth Company")
+        await vm.deployCompany(templateId: "ai-growth-company")
+        let body = h.transport.bodyJSON(h.transport.requests("POST", "/v1/companies")[0])
+        XCTAssertEqual(body["templateId"] as? String, "ai-growth-company")
+    }
+
+    func testHelperPageHiresAndAssignsWithSkill() async {
+        let h = Harness()
+        h.transport.route("GET", "\(shopPrefix)/session", fixture: "workspace_session")
+        h.transport.route("GET", "/v1/agent/templates", json: #"{"ok":true,"templates":[{"templateId":"executive-assistant","name":"Executive Assistant","summary":"Draft agendas","category":"Business"}]}"#)
+        h.transport.route("GET", "/v1/agent/skills", json: #"{"ok":true,"skills":[]}"#)
+        h.transport.route("POST", "/v1/agent/templates/executive-assistant/install", json: #"{"ok":true,"created":true,"skill":{"skillId":"sk_1","name":"Executive Assistant"}}"#)
+        h.transport.route("POST", "\(shopPrefix)/tasks", json: #"{"ok":true,"task":{"id":1}}"#)
+        h.transport.route("POST", "/v1/agent/ask", json: #"{"ok":true,"answer":"Lịch họp đã soạn."}"#)
+
+        let page = ShopModuleCatalog.pages.first { $0.id == "helpers" }!
+        let vm = ShopModuleViewModel(client: h.client, shopId: 1, page: page)
+        await vm.load()
+        XCTAssertEqual(vm.sections.first { $0.id == "templates" }?.rows.first?.title, "Executive Assistant")
+        await vm.hireHelper(templateId: "executive-assistant")
+        XCTAssertEqual(h.transport.requests("POST", "/v1/agent/templates/executive-assistant/install").count, 1)
+
+        vm.draft = "Soạn lịch họp"
+        await vm.createFromDraft()
+        let ask = h.transport.bodyJSON(h.transport.requests("POST", "/v1/agent/ask")[0])
+        XCTAssertEqual(ask["skillId"] as? String, "sk_1")
+        XCTAssertEqual(vm.note, "Lịch họp đã soạn.")
     }
 }

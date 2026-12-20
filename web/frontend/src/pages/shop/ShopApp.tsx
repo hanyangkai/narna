@@ -49,6 +49,17 @@ import {
 } from "./RemainingPages";
 import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
 import { CommandPage } from "./CommandPage";
+import {
+  CompanyBuildPage,
+  CompanyCeoPage,
+  CompanyCommandPage,
+  CompanyHirePage,
+  CompanyInspectPage,
+  CompanyMinePage,
+  CompanyOrgPage,
+} from "./CompanyPages";
+import { HelperAgentsPage } from "./HelperAgentsPage";
+import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -428,13 +439,13 @@ export default function ShopApp() {
   const session = useAsync(() => (current ? api<{ role: string }>(`/shops/${current.id}/session`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
-  const goto = (t: string) => {
+  const goto = (t: string, extra?: Record<string, string>) => {
     const next = resolvePage(t);
     if (next === "assistant") {
       setAssistantOpen(true);
       return;
     }
-    const nextParams: Record<string, string> = { tab: next };
+    const nextParams: Record<string, string> = { tab: next, ...(extra || {}) };
     if (params.get("mau") === "1") nextParams.mau = "1";
     setParams(nextParams);
   };
@@ -483,7 +494,7 @@ export default function ShopApp() {
   const visibleModules = MODULES.map((mod) => ({
     ...mod,
     pages: mod.pages.filter((item) => {
-      if (role === "staff") return ["home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment", "sc-inbox", "sc-orders", "sc-inventory", "sc-customers"].includes(item.id);
+      if (role === "staff") return ["chat", "home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment", "sc-inbox", "sc-orders", "sc-inventory", "sc-customers"].includes(item.id);
       if (role === "manager") return item.id !== "billing" && item.id !== "security";
       return true;
     }),
@@ -495,7 +506,7 @@ export default function ShopApp() {
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana</strong>
-            <small>Không gian agent</small>
+            <small>AI Workspace</small>
           </div>
         </div>
         <div className="shop-topbar-right">
@@ -570,7 +581,13 @@ export default function ShopApp() {
                   type="button"
                   aria-current={page === item.id ? "page" : undefined}
                   className={`shop-nav-item ${page === item.id ? "active" : ""}`}
-                  onClick={() => goto(item.id)}
+                  onClick={() => {
+                    if (item.id === "chat") {
+                      sessionStorage.setItem("narna_new_chat", "1");
+                      window.dispatchEvent(new Event("narna-new-chat"));
+                    }
+                    goto(item.id);
+                  }}
                 >
                   <span>{item.label}</span>
                   {(item.id === "inbox" || item.id === "sc-inbox") && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
@@ -586,8 +603,8 @@ export default function ShopApp() {
           </div>
         </nav>
 
-        <main className="shop-main">
-          {page !== "assistant" && (
+        <main className={page === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
+          {page !== "assistant" && page !== "chat" && (
             <header className="shop-pagehead">
               <div>
                 <p className="shop-kicker">{meta.module.label}</p>
@@ -608,7 +625,8 @@ export default function ShopApp() {
             </header>
           )}
           {overview.error && <Notice kind="error">{overview.error}</Notice>}
-          {current && ov && (
+          {current && page === "chat" && <WorkspaceChat goto={goto} />}
+          {current && page !== "chat" && ov && (
             <ShopPage
               page={page}
               section={section}
@@ -621,7 +639,7 @@ export default function ShopApp() {
               openAgent={openAgent}
             />
           )}
-          {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
+          {page !== "chat" && !ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
         </main>
       </div>
 
@@ -653,7 +671,7 @@ function ShopPage({
   section: ReturnType<typeof contentSection>;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   role?: string;
   agentRef: string;
@@ -663,6 +681,14 @@ function ShopPage({
   if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
   if (page === "home") return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
+  if (page === "company") return <CompanyHirePage goto={goto} />;
+  if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
+  if (page === "company_build") return <CompanyBuildPage goto={goto} />;
+  if (page === "company_mine") return <CompanyMinePage goto={goto} />;
+  if (page === "company_command") return <CompanyCommandPage goto={goto} />;
+  if (page === "company_org") return <CompanyOrgPage goto={goto} />;
+  if (page === "company_ceo") return <CompanyCeoPage goto={goto} />;
+  if (page === "helpers") return <HelperAgentsPage shop={shop} goto={goto} />;
   if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
   if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;

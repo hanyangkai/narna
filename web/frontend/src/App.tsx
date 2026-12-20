@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
@@ -57,14 +57,32 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
+function ShopTabRedirect({ tab }: { tab: string }) {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams();
+  next.set("tab", tab);
+  const id = params.get("id");
+  if (id) next.set("id", id);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
+function CompanyInspectRedirect() {
+  const { templateId } = useParams();
+  const next = new URLSearchParams();
+  next.set("tab", "company_inspect");
+  if (templateId) next.set("template", templateId);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
   const { pathname } = useLocation();
   const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
+  const marketingChrome = !shopShell;
   return (
     <>
-      {!shopShell && <Nav />}
+      {marketingChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
@@ -80,6 +98,13 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
+            <Route path="/companies" element={<ShopTabRedirect tab="company" />} />
+            <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
+            <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
+            <Route path="/companies/:templateId" element={<CompanyInspectRedirect />} />
+            <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
+            <Route path="/company/org" element={<ShopTabRedirect tab="company_org" />} />
+            <Route path="/company/ceo" element={<ShopTabRedirect tab="company_ceo" />} />
             <Route path="/work" element={<Work />} />
             <Route path="/studio" element={<Studio />} />
             <Route path="/govern" element={<Govern />} />
@@ -113,7 +138,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
-      {!shopShell && <Footer />}
+      {marketingChrome && <Footer />}
     </>
   );
 }
