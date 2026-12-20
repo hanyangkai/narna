@@ -14,6 +14,10 @@ Related documents:
 - [Agent workforce](./NARNA-AGENT-WORKFORCE.md)
 - [UX design system](./NARNA-UX-DESIGN-SYSTEM.md)
 - [Global readiness](./NARNA-GLOBAL-READINESS.md)
+- [Repository audit](./NARNA-REPOSITORY-AUDIT.md)
+- [Existing architecture](./NARNA-EXISTING-ARCHITECTURE.md)
+- [Target architecture](./NARNA-TARGET-ARCHITECTURE.md)
+- [Implementation backlog](./NARNA-IMPLEMENTATION-BACKLOG.md)
 
 Status vocabulary:
 
@@ -193,6 +197,12 @@ Completed in code, still behind mock mode unless `NANA_SHOP_MODE=live` and partn
 Tests: `web/backend/tests/test_shop_platform.py` plus the existing shop suite.
 
 Known limitations: Ask and Shop still call separate model providers. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed. Social channels still do not pull historical messages on sync.
+
+### Application shell
+
+The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar. The desktop Python window still loads the local agent UI. It does not yet share the shop workspace login.
+
+A visit with no tab opens the chat workspace. AI Company and helper agents stay reachable in that same shell.
 
 ## 8. Hybrid AI Company status from main
 

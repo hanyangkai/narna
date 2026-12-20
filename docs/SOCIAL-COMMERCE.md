@@ -1,6 +1,6 @@
 # Social Commerce Intelligence
 
-P0 architecture status and the later foundation work are in [`NARNA-IMPLEMENTATION-STATUS.md`](./NARNA-IMPLEMENTATION-STATUS.md). This file remains the description of the Shop commerce layer. Canonical records live in `shop_ci_canonical` and `shop_ci_payloads`.
+P0 architecture status and the later foundation work are in [`NARNA-IMPLEMENTATION-STATUS.md`](./NARNA-IMPLEMENTATION-STATUS.md). The cross-platform target map is in [`NARNA-TARGET-ARCHITECTURE.md`](./NARNA-TARGET-ARCHITECTURE.md). This file remains the description of the Shop commerce layer. Canonical records live in `shop_ci_canonical` and `shop_ci_payloads`. The shop shell now opens these pages from Business, Social and Content, Commerce, AI Workforce, Analytics, Knowledge, and Integrations.
 
 NARNA / Nana Shop is extended into one workspace for social accounts, content, inbox, stores, orders, inventory and profit. The new layer **wraps** the existing channel adapters, marketplace connectors, CRM, ads drafts and shipping modules. It does not create a second shop system.
 

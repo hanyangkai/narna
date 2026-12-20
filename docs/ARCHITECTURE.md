@@ -1,6 +1,6 @@
 # NARNA Architecture — Decision Intelligence OS
 
-The 2027 platform map, including Shop and Social Commerce, is in [`NARNA-GLOBAL-ARCHITECTURE.md`](./NARNA-GLOBAL-ARCHITECTURE.md). This file remains the Decision OS overview.
+The 2027 platform map, including Shop and Social Commerce, is in [`NARNA-GLOBAL-ARCHITECTURE.md`](./NARNA-GLOBAL-ARCHITECTURE.md). The cross-platform audit is in [`NARNA-REPOSITORY-AUDIT.md`](./NARNA-REPOSITORY-AUDIT.md), [`NARNA-EXISTING-ARCHITECTURE.md`](./NARNA-EXISTING-ARCHITECTURE.md), [`NARNA-TARGET-ARCHITECTURE.md`](./NARNA-TARGET-ARCHITECTURE.md), and [`NARNA-IMPLEMENTATION-BACKLOG.md`](./NARNA-IMPLEMENTATION-BACKLOG.md). This file remains the Decision OS overview.
 
 **Status:** Normative overview  
 **Date:** 2026-07-31  
