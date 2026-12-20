@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync } from "./ui";
 
@@ -298,24 +298,39 @@ function Comments({ shop }: { shop: ShopSummary }) {
   );
 }
 
-export default function ContentTab({ shop, overview, reloadOverview }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void }) {
-  const [sub, setSub] = useState<"posts" | "inbox" | "comments">("inbox");
+export default function ContentTab({
+  shop,
+  overview,
+  reloadOverview,
+  section = "all",
+}: {
+  shop: ShopSummary;
+  overview: Overview;
+  reloadOverview: () => void;
+  section?: "posts" | "inbox" | "comments" | "all";
+}) {
+  const [sub, setSub] = useState<"posts" | "inbox" | "comments">(section === "all" ? "inbox" : section);
+  useEffect(() => {
+    if (section !== "all") setSub(section);
+  }, [section]);
   return (
     <div className="shop-stack">
       <PageConnect shop={shop} overview={overview} onDone={reloadOverview} />
-      <div className="shop-subtabs" role="tablist">
-        {(
-          [
-            ["inbox", "Hộp thư"],
-            ["comments", "Bình luận"],
-            ["posts", "Bài đăng"],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={sub === k} type="button" className={`shop-subtab ${sub === k ? "active" : ""}`} onClick={() => setSub(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {section === "all" && (
+        <div className="shop-subtabs" role="tablist">
+          {(
+            [
+              ["inbox", "Hộp thư"],
+              ["comments", "Bình luận"],
+              ["posts", "Bài đăng"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={sub === k} type="button" className={`shop-subtab ${sub === k ? "active" : ""}`} onClick={() => setSub(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {sub === "posts" && <Posts shop={shop} />}
       {sub === "inbox" && <Inbox shop={shop} />}
       {sub === "comments" && <Comments shop={shop} />}

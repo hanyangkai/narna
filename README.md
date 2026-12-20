@@ -11,6 +11,7 @@
 [![Model](https://img.shields.io/badge/docs-AGENT--BOT--MODEL-111)](./docs/AGENT-BOT-MODEL.md)
 
 **Canonical product model:** [`docs/AGENT-BOT-MODEL.md`](./docs/AGENT-BOT-MODEL.md)  
+**Seller workspace architecture:** [`docs/APPLICATION-ARCHITECTURE.md`](./docs/APPLICATION-ARCHITECTURE.md)  
 **Standalone AI project** — not part of 99X. See [`docs/ABOUT.md`](./docs/ABOUT.md).
 
 ---

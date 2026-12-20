@@ -33,7 +33,7 @@ web/backend/app/shop/
   seed.py              idempotent seeding CLI
   shipping/            GHN / GHTK waybills, address normalization, tracking — see [SHIPPING.md](SHIPPING.md)
   skills/              Nana agent skills (sales + customer care): triggers, steps, tools, Vietnamese templates
-web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop), incl. ChannelsTab (connection cards)
+web/frontend/src/pages/shop/   Vietnamese-first workspace UI (/shop). Application shell and module nav: [APPLICATION-ARCHITECTURE.md](APPLICATION-ARCHITECTURE.md)
 web/frontend/src/pages/DataDeletion.tsx   /data-deletion legal page
 web/backend/tests/             pytest suite (mock mode)
 ```
@@ -270,5 +270,5 @@ store build while keeping the web upgrade available.
 ```bash
 pip install -e ".[dev,cloud]" -r web/backend/requirements.txt pytest
 cd web/backend && python -m pytest tests -q      # mock mode, no network (Facebook + Instagram + Zalo + Threads)
-cd web/frontend && npm ci && npm run build        # tsc -b + vite build
+cd web/frontend && npm ci && npm test && npm run build        # nav tests, then tsc -b + vite build
 ```
