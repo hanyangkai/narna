@@ -1770,7 +1770,7 @@ def policy_evaluate(
     try:
         from uap.policy import PolicyEngine
 
-        resolved = _resolve_ask_org(request=request, org=org, db=db)
+        resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
         engine = PolicyEngine(tenant_workspace(resolved.id))
         decision = engine.evaluate(
             policy_ref=policy_ref,
@@ -1818,7 +1818,7 @@ def decision_evaluate(
     try:
         from uap.decision import DecisionEngine
 
-        resolved = _resolve_ask_org(request=request, org=org, db=db)
+        resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
         engine = DecisionEngine(tenant_workspace(resolved.id))
         result = engine.evaluate(
             action=action,
@@ -1948,7 +1948,7 @@ def decision_traces_list(
     """List recent Decision Traces (NGS-0030)."""
     from uap.decision_trace import DecisionTraceStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
     rows = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).list_traces(
         limit=limit
@@ -1965,7 +1965,7 @@ def decision_trace_get(
 ) -> dict[str, Any]:
     from uap.decision_trace import DecisionTraceStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
     row = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).get(trace_id)
     if not row:
@@ -1986,7 +1986,7 @@ def decision_replay(
     trace_id = str(body.get("traceId") or body.get("trace_id") or "").strip()
     if not trace_id:
         raise HTTPException(status_code=400, detail="traceId required")
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     agent = NarnaAgent(
         workspace=tenant_workspace(resolved.id),
@@ -2008,13 +2008,46 @@ def decision_replay(
     return out
 
 
-def _anon_org_name(request: Request) -> str:
-    import hashlib
+_WORKSPACE_ROLES = {"owner", "admin", "member", "viewer"}
 
-    ip = (request.client.host if request.client else "0.0.0.0") or "0.0.0.0"
-    device = (request.headers.get("x-narna-device") or "").strip()
-    raw = f"{ip}:{device}"
-    return "anon_" + hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+def _authentication_required() -> HTTPException:
+    return HTTPException(status_code=401, detail="authentication required")
+
+
+def _credential_record(request: Request, db: Session):
+    from .auth import api_key_record
+
+    return api_key_record(request.headers.get("authorization"), db)
+
+
+def _principal_for_record(record) -> str:
+    if record.member_id:
+        return f"member:{int(record.member_id)}"
+    return f"owner:{int(record.org_id)}"
+
+
+def _home_role(record, db: Session) -> str:
+    from .models import OrgMember
+
+    if not record.member_id:
+        role = str(record.role or "owner")
+    else:
+        member = db.get(OrgMember, record.member_id)
+        if member is None or member.status != "active" or int(member.org_id) != int(record.org_id):
+            raise _authentication_required()
+        role = str(member.role or record.role or "viewer")
+    return role if role in _WORKSPACE_ROLES else "viewer"
+
+
+def _workspace_principal(request: Request, resolved: Organization) -> str:
+    principal = str(getattr(request.state, "narna_principal", "") or "").strip()
+    return principal or tenant_id_for_org(resolved.id)
+
+
+def _workspace_role(request: Request) -> str:
+    role = str(getattr(request.state, "narna_role", "") or "").strip()
+    return role if role in _WORKSPACE_ROLES else "viewer"
 
 
 def _resolve_ask_org(
@@ -2023,27 +2056,65 @@ def _resolve_ask_org(
     org: Organization | None,
     db: Session,
 ) -> Organization:
-    if org is not None:
-        return org
-    device = (request.headers.get("x-narna-device") or "").strip()
-    if device:
-        from uap.member_bindings import MemberBindingStore
+    """Resolve the workspace from the authenticated account credential.
 
-        from .tenants import cloud_data_root
+    IP addresses, X-Narna-Device, and other client-supplied identity headers
+    are ignored. A missing or invalid credential is rejected.
+    """
+    from uap.member_bindings import MemberBindingStore
+    from uap.org_members import MemberStore
 
-        bound = MemberBindingStore(cloud_data_root()).org_for(device)
-        if bound:
-            row = db.query(Organization).filter(Organization.id == bound).first()
-            if row is not None:
-                return row
-    name = _anon_org_name(request)
-    row = db.query(Organization).filter(Organization.name == name).first()
-    if row is None:
-        row = Organization(name=name, plan="free")
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-    return row
+    from .tenants import cloud_data_root
+
+    if org is None:
+        raise _authentication_required()
+    record = _credential_record(request, db)
+    if record is None or int(record.org_id) != int(org.id):
+        raise _authentication_required()
+
+    principal = _principal_for_record(record)
+    home_role = _home_role(record, db)
+    bindings = MemberBindingStore(cloud_data_root())
+    bindings.remember_home(principal, org.id)
+    active_id = bindings.org_for(principal) or org.id
+    resolved = org
+    role = home_role
+    if int(active_id) != int(org.id):
+        target = db.query(Organization).filter(Organization.id == int(active_id)).first()
+        member_row = None
+        if target is not None:
+            member_row = MemberStore(tenant_workspace(target.id)).get(principal)
+        if target is None or member_row is None or member_row.get("status") != "active":
+            bindings.activate(principal, org.id)
+        else:
+            resolved = target
+            role = str(member_row.get("role") or "viewer")
+            if role not in _WORKSPACE_ROLES:
+                role = "viewer"
+
+    if int(resolved.id) == int(org.id):
+        store = MemberStore(tenant_workspace(resolved.id))
+        if store.get(principal) is None:
+            store.add(principal, role=role, name=principal)
+
+    request.state.narna_principal = principal
+    request.state.narna_role = role
+    request.state.narna_home_org_id = int(org.id)
+    return resolved
+
+
+def _authorize_workspace(
+    request: Request,
+    org: Organization | None,
+    db: Session,
+    permission: str,
+) -> Organization:
+    from uap.org_members import ROLE_PERMISSIONS
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    if permission not in ROLE_PERMISSIONS.get(_workspace_role(request), set()):
+        raise HTTPException(status_code=403, detail="not authorized")
+    return resolved
 
 
 def _tenant_ws(
@@ -2051,7 +2122,8 @@ def _tenant_ws(
     org: Organization | None,
     db: Session,
 ):
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    permission = "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write"
+    resolved = _authorize_workspace(request, org, db, permission)
     return tenant_workspace(resolved.id)
 
 
@@ -2061,20 +2133,7 @@ def _require_agent_permission(
     db: Session,
     permission: str,
 ) -> Organization:
-    from uap.org_members import MemberStore
-
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
-    principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
-    auth = (request.headers.get("authorization") or "").strip()
-    credential = bool(org is not None and auth)
-    store = MemberStore(tenant_workspace(resolved.id))
-    try:
-        store.ensure_actor(principal, org_credential=credential)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if not store.can(principal, permission, org_credential=credential):
-        raise HTTPException(status_code=403, detail=f"missing permission {permission}")
-    return resolved
+    return _authorize_workspace(request, org, db, permission)
 
 
 def _ask_model_override(body: Any) -> dict[str, Any] | None:
@@ -2165,7 +2224,7 @@ def router_complete(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """NGS-0028 — Model Router chat completion."""
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     enforce_plan_limit(org=resolved, projected_agent_turns=1)
     router = _router_for_org(resolved)
     try:
@@ -2215,7 +2274,7 @@ def agent_ask(
     override = _ask_model_override(body)
 
     ws = tenant_workspace(resolved.id)
-    principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
+    principal = _workspace_principal(request, resolved)
     router = _router_for_org(resolved, override=override)
     agent = NarnaAgent(
         workspace=ws,
@@ -2286,7 +2345,7 @@ def agent_skill_hub_list(
 ) -> dict[str, Any]:
     from uap.skill_hub import SkillHub
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     skills = SkillHub(tenant_workspace(resolved.id)).list_public()
     return {"ok": True, "skills": skills, "count": len(skills), "standard": "NGS-0029-skill-hub"}
 
@@ -2300,7 +2359,7 @@ def agent_skill_hub_publish(
 ) -> dict[str, Any]:
     from uap.skill_hub import SkillHub
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     try:
         row = SkillHub(tenant_workspace(resolved.id)).publish(
             name=body.name,
@@ -2323,7 +2382,7 @@ def agent_skill_hub_install(
     from uap.agent_skills import SkillStore
     from uap.skill_hub import SkillHub
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
     try:
         installed = SkillHub(ws).install_to_store(body.skillId, skills=SkillStore(ws))
@@ -2342,7 +2401,7 @@ def agent_skill_hub_sync(
     """Pull public skill index from URL (UAP_SKILL_HUB_INDEX_URL or body.url). Not Nous."""
     from uap.skill_hub import SkillHub
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     url = (body.url if body else None) or None
     out = SkillHub(tenant_workspace(resolved.id)).sync_from_url(url)
     if not out.get("ok"):
@@ -2362,7 +2421,7 @@ def agent_skill_hub_export_zip(
     from fastapi.responses import Response
     from uap.skill_hub import SkillHub
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     hub = SkillHub(tenant_workspace(resolved.id))
     result = hub.export_zip()
     data = _Path(str(result["path"])).read_bytes()
@@ -2384,7 +2443,7 @@ def agent_skill_export_markdown(
     from uap.agent_skills import SkillStore
     from uap.skill_md import skill_to_markdown
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     skill = SkillStore(tenant_workspace(resolved.id)).get(skill_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
@@ -2402,7 +2461,7 @@ def agent_skill_import_markdown(
     from uap.agent_skills import SkillStore
     from uap.skill_md import markdown_to_skill
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     parsed = markdown_to_skill(body.markdown)
     row = SkillStore(tenant_workspace(resolved.id)).save(
         name=str(parsed.get("name") or "imported"),
@@ -3517,7 +3576,7 @@ def agent_ask_stream(
                     channel="web",
                     use_tools=True,
                     mode=str(body.mode or "cheap"),
-                    principal=(request.headers.get("x-narna-device") or "").strip() or None,
+                    principal=_workspace_principal(request, resolved),
                     on_token=_on_token,
                     turn_id=turn_id,
                     skill_id=body.skillId,
@@ -3545,7 +3604,7 @@ def agent_ask_stream(
         from uap.audit_chain import AuditChain
         from uap.cost_ledger import record_ask_cost
 
-        principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
+        principal = _workspace_principal(request, resolved)
         record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
         AuditChain(ws).append(
             kind="ask.completed",
@@ -3636,7 +3695,7 @@ def agent_jobs_tick(
     """Run due jobs (call from cron / health worker)."""
     from uap.narna_agent import NarnaAgent
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     agent = NarnaAgent(
         workspace=tenant_workspace(resolved.id),
         tenant_id=tenant_id_for_org(resolved.id),
@@ -3671,7 +3730,7 @@ def agent_outcome(
 ) -> dict[str, Any]:
     from uap.narna_agent import NarnaAgent
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
     agent = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(resolved.id))
     try:

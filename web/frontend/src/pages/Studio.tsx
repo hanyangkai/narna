@@ -509,10 +509,10 @@ export default function Studio() {
                     .then((row) => {
                       if (artifact.kind === "diagram" || artifact.kind === "dashboard") {
                         const base = import.meta.env.VITE_API_URL || "";
-                        const device = localStorage.getItem("narna_device_id") || "";
+                        const key = apiKey();
                         const format = artifact.kind === "diagram" ? "diagram" : "dashboard";
                         return fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=${format}`, {
-                          headers: { "X-Narna-Device": device },
+                          headers: key ? { Authorization: `Bearer ${key}` } : {},
                         }).then(async (res) => {
                           if (!res.ok) throw new Error(await res.text());
                           setPreview(await res.text());
@@ -545,9 +545,9 @@ export default function Studio() {
                 className="btn btn-secondary"
                 onClick={() => {
                   const base = import.meta.env.VITE_API_URL || "";
-                  const device = localStorage.getItem("narna_device_id") || "";
+                  const key = apiKey();
                       void fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=docx`, {
-                    headers: { "X-Narna-Device": device },
+                    headers: key ? { Authorization: `Bearer ${key}` } : {},
                   })
                     .then(async (res) => {
                       if (!res.ok) throw new Error(await res.text());
@@ -569,9 +569,9 @@ export default function Studio() {
                 className="btn btn-secondary"
                 onClick={() => {
                   const base = import.meta.env.VITE_API_URL || "";
-                  const device = localStorage.getItem("narna_device_id") || "";
+                  const key = apiKey();
                   void fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=pdf`, {
-                    headers: { "X-Narna-Device": device },
+                    headers: key ? { Authorization: `Bearer ${key}` } : {},
                   })
                     .then(async (res) => {
                       if (!res.ok) throw new Error(await res.text());
