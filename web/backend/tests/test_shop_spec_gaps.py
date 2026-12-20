@@ -36,6 +36,15 @@ def test_inventory_ledger_updates_knowledge_stock(make_shop):
     assert "sku" not in again
 
 
+def test_task_keeps_due_date(make_shop):
+    shop = make_shop("huyenco")
+    created = shop.post("/tasks", {"title": "Gọi khách", "detail": "Hỏi size", "due_at": "2030-01-02T09:00:00"})
+    assert created.status_code == 200, created.text
+    assert created.json()["task"]["due_at"].startswith("2030-01-02")
+    listed = shop.get("/tasks").json()["tasks"]
+    assert any(task["title"] == "Gọi khách" and task["due_at"] for task in listed)
+
+
 def test_custom_agent_runs_existing_skill(make_shop):
     shop = make_shop("huyenco")
     created = shop.post("/agents", {"name": "Tư vấn ca tối", "skill_key": "consult_close", "instructions": "Trả lời giá"})
