@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .ids import new_id
+from .workspace_crypto import open_text, seal_text
 
 CATEGORIES = (
     "user",
@@ -37,7 +38,18 @@ class ScopedMemoryStore:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except Exception:
             return []
-        return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
+        rows = []
+        for row in data if isinstance(data, list) else []:
+            if not isinstance(row, dict):
+                continue
+            if row.get("encrypted"):
+                try:
+                    row = dict(row)
+                    row["text"] = open_text(row)
+                except ValueError:
+                    continue
+            rows.append(row)
+        return rows
 
     def _write(self, rows: list[dict[str, Any]]) -> None:
         self.path.write_text(json.dumps(rows[-400:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -61,20 +73,32 @@ class ScopedMemoryStore:
         vis = str(visibility or "private").strip().lower()
         if vis not in {"private", "tenant"}:
             raise ValueError("visibility must be private or tenant")
+        sealed = seal_text(body[:4000])
         row = {
             "memoryId": new_id("mem"),
             "category": kind,
-            "text": body[:4000],
+            "text": "" if sealed.get("encrypted") else body[:4000],
+            "ciphertext": sealed.get("ciphertext"),
+            "encrypted": bool(sealed.get("encrypted")),
             "principal": principal,
             "visibility": vis,
             "projectId": project_id or None,
             "agentId": agent_id or None,
             "createdAt": _now(),
         }
-        rows = self._read()
+        rows = []
+        if self.path.exists():
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                rows = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+            except Exception:
+                rows = []
         rows.append(row)
         self._write(rows)
-        return row
+        opened = dict(row)
+        if opened.get("encrypted"):
+            opened["text"] = body[:4000]
+        return opened
 
     def visible(self, *, principal: str, category: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
         needle = (query or "").strip().lower()

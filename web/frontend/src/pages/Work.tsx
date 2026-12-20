@@ -3,8 +3,11 @@ import { Link, useNavigate } from "react-router-dom";
 import ExperienceNav from "../components/ExperienceNav";
 import {
   createAgentProject,
+  attachAgentTask,
   commentAgentTask,
   createAgentTask,
+  createGoal,
+  saveCommandLayout,
   createDepartment,
   fetchCommandCenter,
   ingestKnowledgeDoc,
@@ -60,8 +63,18 @@ export default function Work() {
   const [docVisibility, setDocVisibility] = useState("tenant");
   const [docDepartment, setDocDepartment] = useState("");
   const [objective, setObjective] = useState("");
-  const [command, setCommand] = useState<{ openTasks: Array<{ taskId: string; title: string }>; alerts: Array<{ text: string }> } | null>(null);
+  const [command, setCommand] = useState<{
+    openTasks: Array<{ taskId: string; title: string }>;
+    alerts: Array<{ text: string }>;
+    layout?: { widgets?: string[] };
+    goals?: Array<{ goalId: string; title: string; kpi?: string }>;
+    notifications?: Array<{ notificationId: string; text: string }>;
+  } | null>(null);
   const [workforceNote, setWorkforceNote] = useState<string | null>(null);
+  const [goalTitle, setGoalTitle] = useState("");
+  const [goalKpi, setGoalKpi] = useState("");
+  const [dependsOn, setDependsOn] = useState("");
+  const [attachDoc, setAttachDoc] = useState<Record<string, string>>({});
 
   const reload = () => {
     const key = apiKey();
@@ -134,8 +147,49 @@ export default function Work() {
       {error && <p className="error">{error}</p>}
       {workforceNote && <p className="muted">{workforceNote}</p>}
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="command">
         <h2>Trung tâm điều hành</h2>
+        <div className="workspace-form">
+          {["alerts", "tasks", "approvals", "goals", "notifications"].map((widget) => (
+            <label key={widget}>
+              <input
+                type="checkbox"
+                checked={(command?.layout?.widgets || ["alerts", "tasks", "approvals", "goals", "notifications"]).includes(widget)}
+                onChange={(e) => {
+                  const current = command?.layout?.widgets || ["alerts", "tasks", "approvals", "goals", "notifications"];
+                  const next = e.target.checked ? [...current, widget] : current.filter((item) => item !== widget);
+                  void saveCommandLayout(next.length ? next : ["alerts"], apiKey()).then(reload);
+                }}
+              />
+              {widget}
+            </label>
+          ))}
+        </div>
+        {(command?.goals || []).map((goal) => (
+          <p key={goal.goalId}>{goal.title}{goal.kpi ? ` · ${goal.kpi}` : ""}</p>
+        ))}
+        {(command?.notifications || []).slice(0, 5).map((note) => (
+          <p key={note.notificationId}>{note.text}</p>
+        ))}
+        <div className="workspace-form">
+          <input value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Mục tiêu" aria-label="Mục tiêu" />
+          <input value={goalKpi} onChange={(e) => setGoalKpi(e.target.value)} placeholder="KPI" aria-label="KPI" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void createGoal({ title: goalTitle, kpi: goalKpi }, apiKey())
+                .then(() => {
+                  setGoalTitle("");
+                  setGoalKpi("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu mục tiêu
+          </button>
+        </div>
         {(command?.alerts || []).length === 0 ? (
           <p className="muted">Không có cảnh báo từ việc, duyệt, hoặc workflow đang lưu.</p>
         ) : (
@@ -196,7 +250,7 @@ export default function Work() {
         </div>
       </section>
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="projects">
         <h2>Dự án</h2>
         <div className="workspace-form">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên dự án" aria-label="Tên dự án" />
@@ -235,7 +289,7 @@ export default function Work() {
         )}
       </section>
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="tasks">
         <h2>Việc</h2>
         <div className="workspace-form">
           <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Tên việc" aria-label="Tên việc" />
@@ -245,13 +299,15 @@ export default function Work() {
             <option value="high">Cao</option>
           </select>
           <input value={taskDue} onChange={(e) => setTaskDue(e.target.value)} placeholder="Hạn, ví dụ 2026-12-31" aria-label="Hạn việc" />
+          <input value={dependsOn} onChange={(e) => setDependsOn(e.target.value)} placeholder="Phụ thuộc mã việc" aria-label="Phụ thuộc việc" />
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              void createAgentTask({ title: taskTitle, priority: taskPriority, dueAt: taskDue || undefined }, apiKey())
+              void createAgentTask({ title: taskTitle, priority: taskPriority, dueAt: taskDue || undefined, dependsOn: dependsOn ? [dependsOn] : undefined }, apiKey())
                 .then(() => {
                   setTaskTitle("");
+                  setDependsOn("");
                   reload();
                 })
                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -267,7 +323,24 @@ export default function Work() {
             {tasks.map((task) => (
               <li key={task.taskId}>
                 <strong>{task.title}</strong>
-                <span>{task.status} · {task.priority || "normal"}{task.dueAt ? ` · hạn ${task.dueAt}` : ""}</span>
+                <span>{task.status} · {task.priority || "normal"}{task.dueAt ? ` · hạn ${task.dueAt}` : ""}{(task.dependsOn || []).length ? ` · phụ thuộc ${(task.dependsOn || []).join(", ")}` : ""}</span>
+                <input
+                  value={attachDoc[task.taskId] || ""}
+                  onChange={(e) => setAttachDoc((prev) => ({ ...prev, [task.taskId]: e.target.value }))}
+                  placeholder="Mã tài liệu"
+                  aria-label={`Đính kèm ${task.title}`}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    void attachAgentTask(task.taskId, attachDoc[task.taskId] || "", apiKey())
+                      .then(reload)
+                      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                  }}
+                >
+                  Đính kèm
+                </button>
                 <input
                   value={commentDraft[task.taskId] || ""}
                   onChange={(e) => setCommentDraft((prev) => ({ ...prev, [task.taskId]: e.target.value }))}
@@ -337,7 +410,7 @@ export default function Work() {
       </section>
 
       <section className="workspace-section">
-        <h2>Tài liệu</h2>
+        <h2 id="knowledge">Tài liệu</h2>
         <div className="workspace-form workspace-form-stack">
           <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder="Tìm tài liệu" aria-label="Tìm tài liệu" />
           <input value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://..." aria-label="Địa chỉ tài liệu" />

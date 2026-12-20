@@ -9,6 +9,8 @@ import {
   evaluatePolicy,
   fetchAgentControl,
   fetchAudit,
+  applyRetention,
+  backupWorkspace,
   fetchCosts,
   fetchEvaluations,
   fetchMembers,
@@ -41,6 +43,8 @@ export default function Govern() {
   const [inviteToken, setInviteToken] = useState("");
   const [joinToken, setJoinToken] = useState("");
   const [costs, setCosts] = useState<{ count: number; estimatedUsd: number; actualAvailable: boolean } | null>(null);
+  const [opsNote, setOpsNote] = useState<string | null>(null);
+  const [retentionDays, setRetentionDays] = useState("30");
 
   const reload = () => {
     const key = apiKey();
@@ -271,6 +275,36 @@ export default function Govern() {
           </button>
         </div>
         {decision && <p>Kết quả: {decision}</p>}
+      </section>
+
+      <section className="workspace-section" id="activity">
+        <h2>Sao lưu và hạn lưu</h2>
+        <div className="workspace-form">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void backupWorkspace(apiKey())
+                .then((result) => setOpsNote(`Đã sao lưu ${result.file}`))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Sao lưu
+          </button>
+          <input value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} aria-label="Số ngày lưu" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void applyRetention(Number(retentionDays) || 30, apiKey())
+                .then((result) => setOpsNote(`Đã áp dụng hạn ${result.retention.days} ngày, xóa ${result.retention.removed} tệp.`))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Áp dụng hạn lưu
+          </button>
+        </div>
+        {opsNote && <p className="muted">{opsNote}</p>}
       </section>
 
       <section className="workspace-section">

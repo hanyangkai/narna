@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -33,6 +35,7 @@ class WorkforceStore:
         self.workspace = Path(workspace) if workspace else Path.cwd()
         self.root = self.workspace / ".uap" / "workforce"
         self.root.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
 
     def _path(self, run_id: str) -> Path:
         if not _RUN_ID_RE.fullmatch(str(run_id or "")):
@@ -66,7 +69,13 @@ class WorkforceStore:
         rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return rows
 
-    def create(self, objective: str) -> dict[str, Any]:
+    def create(
+        self,
+        objective: str,
+        *,
+        timeout_sec: int = 180,
+        budget_turns: int = 12,
+    ) -> dict[str, Any]:
         text = " ".join(str(objective or "").split())
         if not text:
             raise ValueError("objective is required")
@@ -77,6 +86,11 @@ class WorkforceStore:
             "plan": [],
             "outputs": [],
             "reportArtifactId": None,
+            "timeoutSec": max(15, min(int(timeout_sec or 180), 900)),
+            "budgetTurns": max(3, min(int(budget_turns or 12), 40)),
+            "turnsUsed": 0,
+            "loopDetected": False,
+            "parallel": True,
             "createdAt": _now(),
             "updatedAt": _now(),
         }
@@ -105,12 +119,15 @@ class WorkforceStore:
         if row.get("status") == "cancelled":
             return row
         row["status"] = "running"
+        row["startedAt"] = row.get("startedAt") or _now()
         skills = SkillStore(self.workspace).list_skills()
         if row.get("plan") and row.get("outputs"):
             return self._continue(row, ask_fn=ask_fn)
+        self._guard(row)
         planner = ask_fn(
             f"Plan this objective and list assumptions. Do not claim the work is finished.\n{row['objective']}"
         )
+        row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
         row["planner"] = {
             "sessionId": planner.get("sessionId"),
             "answer": str(planner.get("answer") or "")[:2000],
@@ -136,40 +153,28 @@ class WorkforceStore:
         self._write(row)
         outputs: list[dict[str, Any]] = []
         try:
-            for step in plan:
-                current = self.get(run_id) or row
-                if current.get("status") == "cancelled":
-                    return current
-                prior = "\n\n".join(f"{item['title']}: {item['answer']}" for item in outputs)
-                prompt = (
-                    f"You are the {step['title']}. Objective: {row['objective']}\n"
-                    f"{step['instruction']}\n"
-                    f"Shared context:\n{prior or 'No specialist output yet.'}\n"
-                    "Return a concrete work product, not a plan to start later."
-                )
-                try:
-                    result = ask_fn(prompt)
-                except Exception:
-                    result = ask_fn(prompt)
-                answer = str(result.get("answer") or "")
-                outputs.append(
-                    {
-                        "role": step["role"],
-                        "title": step["title"],
-                        "taskId": step["taskId"],
-                        "sessionId": result.get("sessionId"),
-                        "dqs": result.get("dqs"),
-                        "answer": answer[:4000],
-                    }
-                )
-                TaskStore(self.workspace).update(step["taskId"], status="done")
-                row["outputs"] = outputs
-                self._write(row)
+            research = plan[0]
+            outputs.append(self._specialist(row, research, "", ask_fn))
+            row["outputs"] = list(outputs)
+            self._write(row)
+            prior = f"{outputs[0]['title']}: {outputs[0]['answer']}"
+            rest = plan[1:]
+            with ThreadPoolExecutor(max_workers=max(1, len(rest))) as pool:
+                futures = [pool.submit(self._specialist, row, step, prior, ask_fn) for step in rest]
+                for future in futures:
+                    outputs.append(future.result())
+            answers = [str(item.get("answer") or "") for item in outputs]
+            if len(answers) != len(set(answers)) and any(len(item) > 40 for item in answers):
+                row["loopDetected"] = True
+            row["outputs"] = outputs
+            self._write(row)
+            self._guard(row)
             review_prompt = (
                 "Verify these specialist outputs. List unsupported claims, missing evidence, and the finished report.\n"
                 + "\n\n".join(f"## {item['title']}\n{item['answer']}" for item in outputs)
             )
             review = ask_fn(review_prompt)
+            row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
             report = (
                 f"# {row['objective']}\n\n"
                 + "\n\n".join(f"## {item['title']}\n{item['answer']}" for item in outputs)
@@ -199,11 +204,64 @@ class WorkforceStore:
             )
             return row
         except Exception as exc:
+            current = self.get(run_id) or row
+            if current.get("status") == "cancelled" or "cancelled" in str(exc):
+                current["status"] = "cancelled"
+                current["outputs"] = outputs
+                self._write(current)
+                return current
             row["status"] = "error"
             row["error"] = str(exc)[:500]
             row["outputs"] = outputs
             self._write(row)
             raise
+
+    def _guard(self, row: dict[str, Any]) -> None:
+        current = self.get(str(row.get("runId") or "")) or row
+        if current.get("status") == "cancelled":
+            raise RuntimeError("workforce run cancelled")
+        started = str(row.get("startedAt") or current.get("startedAt") or "")
+        if started:
+            try:
+                when = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                elapsed = (datetime.now(timezone.utc) - when).total_seconds()
+            except Exception:
+                elapsed = 0
+            if elapsed > int(row.get("timeoutSec") or 180):
+                raise TimeoutError("workforce run timed out")
+        if int(row.get("turnsUsed") or 0) >= int(row.get("budgetTurns") or 12):
+            raise RuntimeError("workforce budget exhausted")
+
+    def _specialist(
+        self,
+        row: dict[str, Any],
+        step: dict[str, Any],
+        prior: str,
+        ask_fn: Callable[[str], dict[str, Any]],
+    ) -> dict[str, Any]:
+        self._guard(row)
+        prompt = (
+            f"You are the {step['title']}. Objective: {row['objective']}\n"
+            f"{step['instruction']}\n"
+            f"Shared context:\n{prior or 'No specialist output yet.'}\n"
+            "Return a concrete work product, not a plan to start later."
+        )
+        try:
+            result = ask_fn(prompt)
+        except Exception:
+            result = ask_fn(prompt)
+        with self._lock:
+            row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
+            if step.get("taskId"):
+                TaskStore(self.workspace).update(str(step["taskId"]), status="done")
+        return {
+            "role": step["role"],
+            "title": step["title"],
+            "taskId": step.get("taskId"),
+            "sessionId": result.get("sessionId"),
+            "dqs": result.get("dqs"),
+            "answer": str(result.get("answer") or "")[:4000],
+        }
 
     def resume(self, run_id: str, *, ask_fn: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
         row = self.get(run_id)

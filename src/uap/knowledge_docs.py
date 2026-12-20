@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .ids import new_id
+from .workspace_crypto import open_text, seal_text
 
 _DOC_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _VISIBILITY = {"tenant", "private", "department"}
@@ -101,11 +102,14 @@ class KnowledgeDocStore:
             with (history / f"{doc_id}.jsonl").open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps({k: v for k, v in previous.items() if k != "vector"}, ensure_ascii=False) + "\n")
         stored = body[:50000]
+        sealed = seal_text(stored)
         row = {
             "docId": doc_id,
             "title": cleaned_title,
-            "text": stored,
-            "chunks": _chunks(stored),
+            "text": sealed.get("text") or "",
+            "ciphertext": sealed.get("ciphertext"),
+            "encrypted": bool(sealed.get("encrypted")),
+            "chunks": [] if sealed.get("encrypted") else _chunks(stored),
             "vector": _vector(f"{cleaned_title} {stored}"),
             "contentHash": digest,
             "version": version,
@@ -119,7 +123,7 @@ class KnowledgeDocStore:
         self._path(row["docId"]).write_text(
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        return row
+        return self._opened(row)
 
     def get(self, doc_id: str) -> dict[str, Any] | None:
         try:
@@ -128,7 +132,13 @@ class KnowledgeDocStore:
             return None
         if not path.exists():
             return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        return self._opened(json.loads(path.read_text(encoding="utf-8")))
+
+    def _opened(self, row: dict[str, Any]) -> dict[str, Any]:
+        if row.get("encrypted"):
+            row = dict(row)
+            row["text"] = open_text(row)
+        return row
 
     def list_docs(self) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
@@ -138,7 +148,10 @@ class KnowledgeDocStore:
             except Exception:
                 continue
             if isinstance(row, dict) and row.get("docId"):
-                rows.append(row)
+                try:
+                    rows.append(self._opened(row))
+                except ValueError:
+                    continue
         rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return rows
 
@@ -189,7 +202,18 @@ class KnowledgeDocStore:
             if needle and keyword == 0 and semantic < 0.18:
                 continue
             title_boost = 1.5 if needle and needle & _tokens(str(row.get("title") or "")) else 0.0
-            score = keyword + semantic + title_boost
+            phrase = " ".join(str(query or "").lower().split())
+            phrase_boost = 1.2 if phrase and phrase in hay_text.lower() else 0.0
+            freshness = 0.0
+            updated = str(row.get("updatedAt") or "")
+            if updated:
+                try:
+                    when = datetime.fromisoformat(updated.replace("Z", "+00:00"))
+                    age_days = max(0.0, (datetime.now(timezone.utc) - when).total_seconds() / 86400)
+                    freshness = max(0.0, 0.4 - min(age_days, 40) / 100)
+                except Exception:
+                    freshness = 0.0
+            score = keyword + semantic + title_boost + phrase_boost + freshness
             snippet = " ".join(str(row.get("text") or "").split())[:280]
             hits.append(
                 (

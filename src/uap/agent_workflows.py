@@ -107,7 +107,30 @@ class WorkflowStore:
             "updatedAt": _now(),
         }
         self._write(row)
+        self._schedule(row)
         return row
+
+    def _schedule(self, row: dict[str, Any]) -> None:
+        from .agent_jobs import AgentJobStore
+        from .workspace_ops import NotificationStore, schedule_minutes
+
+        trigger = next((node for node in (row.get("nodes") or []) if node.get("type") == "trigger"), None)
+        minutes = schedule_minutes((trigger or {}).get("schedule") or (trigger or {}).get("prompt"))
+        if not minutes:
+            return
+        job = AgentJobStore(self.workspace).create(
+            prompt=f"workflow:{row['workflowId']}",
+            every_minutes=minutes,
+            channel="workflow",
+        )
+        row["scheduleJobId"] = job["jobId"]
+        row["scheduleMinutes"] = minutes
+        self._write(row)
+        NotificationStore(self.workspace).add(
+            kind="workflow.scheduled",
+            text=f"{row.get('name')} chạy mỗi {minutes} phút",
+            ref=str(row.get("workflowId")),
+        )
 
     def update_graph(
         self,
@@ -219,7 +242,10 @@ class WorkflowStore:
                         }
                     )
                     continue
-                result = ask_fn(str(step.get("prompt") or ""))
+                try:
+                    result = ask_fn(str(step.get("prompt") or ""))
+                except Exception:
+                    result = ask_fn(str(step.get("prompt") or ""))
                 previous = str(result.get("answer") or "")
                 outputs.append(
                     {
@@ -252,6 +278,13 @@ class WorkflowStore:
         }
         row["runs"] = list(row.get("runs") or [])[-19:] + [run]
         self._write(row)
+        from .workspace_ops import NotificationStore
+
+        NotificationStore(self.workspace).add(
+            kind="workflow.error" if row.get("status") == "error" else "workflow.done",
+            text=f"{row.get('name')} {row.get('status')}",
+            ref=str(row.get("workflowId")),
+        )
         return row
 
     def resume(
@@ -314,7 +347,10 @@ class WorkflowStore:
                         }
                     )
                     continue
-                result = ask_fn(str(step.get("prompt") or ""))
+                try:
+                    result = ask_fn(str(step.get("prompt") or ""))
+                except Exception:
+                    result = ask_fn(str(step.get("prompt") or ""))
                 previous = str(result.get("answer") or "")
                 outputs.append(
                     {

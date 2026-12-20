@@ -43,6 +43,12 @@ CATALOG = [
     {"id": "whatsapp", "name": "WhatsApp", "kind": "channel"},
     {"id": "email", "name": "Email", "kind": "channel"},
     {"id": "mcp", "name": "MCP", "kind": "protocol"},
+    {"id": "gmail", "name": "Gmail", "kind": "oauth"},
+    {"id": "drive", "name": "Google Drive", "kind": "oauth"},
+    {"id": "calendar", "name": "Google Calendar", "kind": "oauth"},
+    {"id": "github", "name": "GitHub", "kind": "oauth"},
+    {"id": "notion", "name": "Notion", "kind": "oauth"},
+    {"id": "slack-oauth", "name": "Slack OAuth", "kind": "oauth"},
 ]
 
 
@@ -84,6 +90,12 @@ def marketplace_status(
         "whatsapp": _has("WHATSAPP_TOKEN", "UAP_WHATSAPP_TOKEN", "NANA_WHATSAPP_TOKEN"),
         "email": _has("UAP_SMTP_PASSWORD", "SMTP_PASSWORD", "UAP_EMAIL_API_KEY"),
         "mcp": True,
+        "gmail": _has("GMAIL_REFRESH_TOKEN", "UAP_GMAIL_REFRESH_TOKEN"),
+        "drive": _has("GOOGLE_DRIVE_REFRESH_TOKEN", "UAP_DRIVE_REFRESH_TOKEN"),
+        "calendar": _has("GOOGLE_CALENDAR_REFRESH_TOKEN"),
+        "github": _has("GITHUB_TOKEN", "UAP_GITHUB_TOKEN"),
+        "notion": _has("NOTION_TOKEN", "UAP_NOTION_TOKEN"),
+        "slack-oauth": _has("SLACK_BOT_TOKEN", "UAP_SLACK_BOT_TOKEN"),
     }
     connectors = []
     for item in CATALOG:

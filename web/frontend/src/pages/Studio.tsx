@@ -8,9 +8,11 @@ import {
   draftAgent,
   draftWorkflow,
   duplicateAgent,
+  connectIntegration,
   fetchMarketplace,
   listAgentJobs,
   listAgentSkills,
+  fetchArtifact,
   listArtifacts,
   listWorkflows,
   runWorkflow,
@@ -41,6 +43,12 @@ export default function Studio() {
   const [description, setDescription] = useState("");
   const [draftName, setDraftName] = useState("");
   const [draftInstructions, setDraftInstructions] = useState("");
+  const [draftSpec, setDraftSpec] = useState<Record<string, unknown> | null>(null);
+  const [draftTools, setDraftTools] = useState("");
+  const [draftModel, setDraftModel] = useState("");
+  const [draftMetrics, setDraftMetrics] = useState("");
+  const [preview, setPreview] = useState("");
+  const [nodeSchedule, setNodeSchedule] = useState("");
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     { type: "trigger", title: "Khi chạy", prompt: "manual" },
     { type: "action", title: "Làm việc", prompt: "" },
@@ -70,8 +78,14 @@ export default function Studio() {
         {
           description: description || body || name,
           spec: {
+            ...(draftSpec || {}),
             name: draftName || name,
             instructions: draftInstructions || body || description,
+            tools: draftTools ? draftTools.split(",").map((item) => item.trim()).filter(Boolean) : draftSpec?.tools,
+            model: draftModel || draftSpec?.model || "workspace-default",
+            successMetrics: draftMetrics
+              ? draftMetrics.split(",").map((item) => item.trim()).filter(Boolean)
+              : draftSpec?.successMetrics,
             permissionScope: ["workspace.read", "workspace.write"],
           },
         },
@@ -124,7 +138,7 @@ export default function Studio() {
       {error && <p className="error">{error}</p>}
       {notice && <p className="muted">{notice}</p>}
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="agents">
         <h2>Agent Builder</h2>
         <div className="workspace-form workspace-form-stack">
           <textarea
@@ -140,8 +154,12 @@ export default function Studio() {
             onClick={() => {
               void draftAgent(description, apiKey())
                 .then((spec) => {
+                  setDraftSpec(spec);
                   setDraftName(String(spec.name || ""));
                   setDraftInstructions(String(spec.instructions || ""));
+                  setDraftTools(Array.isArray(spec.tools) ? spec.tools.join(", ") : "");
+                  setDraftModel(String(spec.model || ""));
+                  setDraftMetrics(Array.isArray(spec.successMetrics) ? spec.successMetrics.join(", ") : "");
                   setNotice("Đã tạo bản nháp. Sửa rồi lưu.");
                 })
                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -157,6 +175,9 @@ export default function Studio() {
             aria-label="Hướng dẫn agent"
             rows={5}
           />
+          <input value={draftTools} onChange={(e) => setDraftTools(e.target.value)} placeholder="Công cụ, cách nhau bởi dấu phẩy" aria-label="Công cụ agent" />
+          <input value={draftModel} onChange={(e) => setDraftModel(e.target.value)} placeholder="Model" aria-label="Model agent" />
+          <input value={draftMetrics} onChange={(e) => setDraftMetrics(e.target.value)} placeholder="Tiêu chí đánh giá" aria-label="Tiêu chí đánh giá" />
           <button type="button" className="btn btn-primary" onClick={() => void saveAgent()}>
             Lưu agent
           </button>
@@ -198,8 +219,9 @@ export default function Studio() {
         )}
       </section>
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="workflows">
         <h2>Workflow theo bước</h2>
+        <input value={nodeSchedule} onChange={(e) => setNodeSchedule(e.target.value)} placeholder="Lịch bước kích hoạt, ví dụ every monday" aria-label="Lịch workflow" />
         <div className="workspace-form workspace-form-stack">
           <input value={workflowName} onChange={(e) => setWorkflowName(e.target.value)} placeholder="Tên workflow" aria-label="Tên workflow" />
           <button
@@ -270,7 +292,12 @@ export default function Studio() {
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              void createWorkflow({ name: workflowName, nodes }, apiKey())
+              void createWorkflow({
+                name: workflowName,
+                nodes: nodes.map((node, index) =>
+                  index === 0 && node.type === "trigger" ? { ...node, schedule: nodeSchedule || node.schedule, prompt: nodeSchedule || node.prompt } : node
+                ),
+              }, apiKey())
                 .then(() => {
                   setWorkflowName("");
                   reload();
@@ -314,8 +341,9 @@ export default function Studio() {
         </ul>
       </section>
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="artifacts">
         <h2>Artifact</h2>
+        {preview && <pre className="ask-context">{preview}</pre>}
         <div className="workspace-form workspace-form-stack">
           <input value={artifactTitle} onChange={(e) => setArtifactTitle(e.target.value)} placeholder="Tên artifact" aria-label="Tên artifact" />
           <textarea value={artifactText} onChange={(e) => setArtifactText(e.target.value)} placeholder="Nội dung" aria-label="Nội dung artifact" rows={4} />
@@ -339,6 +367,17 @@ export default function Studio() {
           {artifacts.map((artifact) => (
             <li key={artifact.artifactId}>
               <span>{artifact.title}</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  void fetchArtifact(artifact.artifactId, apiKey())
+                    .then((row) => setPreview(row.text || ""))
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                Xem trước
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -392,15 +431,29 @@ export default function Studio() {
         </ul>
       </section>
 
-      <section className="workspace-section">
+      <section className="workspace-section" id="integrations">
         <h2>Kết nối</h2>
-        <p className="muted">Chỉ hiện kết nối đã có thông tin đăng nhập. MCP local luôn sẵn sàng.</p>
+        <p className="muted">Kết nối chỉ sẵn sàng khi đã có thông tin đăng nhập. OAuth cần client id của nhà cung cấp.</p>
         <ul className="workspace-list">
-          {connectors
-            .filter((connector) => connector.ready)
-            .map((connector) => (
+          {connectors.map((connector) => (
               <li key={connector.id}>
                 {connector.name} · {connector.status}
+                {!connector.ready && connector.id !== "mcp" && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void connectIntegration(connector.id, apiKey())
+                        .then((result) => {
+                          if (result.authorizeUrl) window.open(result.authorizeUrl, "_blank", "noopener");
+                          setNotice(result.detail || (result.missing || []).join(", ") || "Chưa kết nối");
+                        })
+                        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    Kết nối
+                  </button>
+                )}
               </li>
             ))}
         </ul>

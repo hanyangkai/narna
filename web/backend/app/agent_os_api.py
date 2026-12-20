@@ -1055,6 +1055,8 @@ def command_center(
         "costs": CostLedger(ws).summary(),
         "alerts": alerts,
         "layout": layout,
+        "goals": __import__("uap.workspace_ops", fromlist=["GoalStore"]).GoalStore(ws).list_goals(),
+        "notifications": __import__("uap.workspace_ops", fromlist=["NotificationStore"]).NotificationStore(ws).list_notifications(),
     }
 
 
@@ -1097,10 +1099,13 @@ def workforce_start(
         row = store.create(str(body.get("objective") or ""))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    agent = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(resolved.id), router=_router_for_org(resolved))
-
     def _ask(prompt: str) -> dict[str, Any]:
-        return agent.ask(prompt, channel="workforce", capture_skill=False, principal=principal)
+        worker = NarnaAgent(
+            workspace=ws,
+            tenant_id=tenant_id_for_org(resolved.id),
+            router=_router_for_org(resolved),
+        )
+        return worker.ask(prompt, channel="workforce", capture_skill=False, principal=principal)
 
     try:
         done = store.run(row["runId"], ask_fn=_ask)
@@ -1260,4 +1265,207 @@ def memory_write(
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "memory.saved", {"memoryId": row["memoryId"], "principal": principal, "category": row["category"]})
     return {"ok": True, "memory": row}
+
+
+@router.post("/v1/agent/ask/turns/{turn_id}/cancel")
+def ask_turn_cancel(
+    turn_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.ask_cancel import TurnCancelStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = TurnCancelStore(ws).request(turn_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _audit(ws, "ask.cancelled", {"turnId": turn_id, "principal": principal})
+    return {"ok": True, "turn": row}
+
+
+@router.post("/v1/agent/workforce/{run_id}/cancel")
+def workforce_cancel(
+    run_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workforce import WorkforceStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    row = WorkforceStore(ws).cancel(run_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="workforce run not found")
+    _audit(ws, "workforce.cancelled", {"runId": run_id, "principal": principal})
+    return {"ok": True, "run": row}
+
+
+@router.post("/v1/agent/tasks/{task_id}/attachments")
+def task_attach(
+    task_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_tasks import TaskStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    row = TaskStore(ws).attach(task_id, doc_id=str(body.get("docId") or ""))
+    if not row:
+        raise HTTPException(status_code=404, detail="task not found")
+    _audit(ws, "task.attached", {"taskId": task_id, "principal": principal})
+    return {"ok": True, "task": row}
+
+
+@router.get("/v1/agent/goals")
+def goals_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import GoalStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    rows = GoalStore(ws).list_goals()
+    return {"ok": True, "goals": rows, "count": len(rows)}
+
+
+@router.post("/v1/agent/goals")
+def goals_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import GoalStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = GoalStore(ws).add(
+            title=str(body.get("title") or ""),
+            target=str(body.get("target") or ""),
+            kpi=str(body.get("kpi") or ""),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _audit(ws, "goal.created", {"goalId": row["goalId"], "principal": principal})
+    return {"ok": True, "goal": row}
+
+
+@router.get("/v1/agent/notifications")
+def notifications_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import NotificationStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    rows = NotificationStore(ws).list_notifications()
+    return {"ok": True, "notifications": rows, "count": len(rows)}
+
+
+@router.post("/v1/agent/model-recommend")
+def model_recommend(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import recommend_model
+
+    _require(request, org, db, "workspace.read")
+    return {"ok": True, **recommend_model(str(body.get("message") or ""))}
+
+
+@router.post("/v1/agent/backup")
+def workspace_backup(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import backup_workspace
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    path = backup_workspace(ws)
+    _audit(ws, "workspace.backup", {"principal": principal, "file": path.name})
+    return {"ok": True, "file": path.name}
+
+
+@router.post("/v1/agent/retention")
+def workspace_retention(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import apply_retention
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    policy = apply_retention(ws, days=int(body.get("days") or 30))
+    _audit(ws, "workspace.retention", {"principal": principal, "days": policy["days"]})
+    return {"ok": True, "retention": policy}
+
+
+@router.get("/v1/agent/integrations/{connector_id}/connect")
+def integration_connect(
+    connector_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    import os
+
+    _require(request, org, db, "workspace.read")
+    env_names = {
+        "gmail": ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET"),
+        "drive": ("GOOGLE_DRIVE_CLIENT_ID", "GOOGLE_DRIVE_CLIENT_SECRET"),
+        "calendar": ("GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET"),
+        "github": ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"),
+        "notion": ("NOTION_CLIENT_ID", "NOTION_CLIENT_SECRET"),
+        "slack-oauth": ("SLACK_CLIENT_ID", "SLACK_CLIENT_SECRET"),
+    }
+    needed = env_names.get(connector_id)
+    if not needed:
+        raise HTTPException(status_code=404, detail="connector not found")
+    missing = [name for name in needed if not (os.environ.get(name) or "").strip()]
+    if missing:
+        return {
+            "ok": False,
+            "ready": False,
+            "connectorId": connector_id,
+            "missing": missing,
+            "detail": "OAuth client credentials are not configured",
+        }
+    client_id = os.environ[needed[0]]
+    redirect = (os.environ.get("UAP_OAUTH_REDIRECT") or "").strip()
+    if not redirect:
+        return {
+            "ok": False,
+            "ready": False,
+            "connectorId": connector_id,
+            "missing": ["UAP_OAUTH_REDIRECT"],
+            "detail": "OAuth redirect URL is not configured",
+        }
+    authorize = {
+        "gmail": "https://accounts.google.com/o/oauth2/v2/auth",
+        "drive": "https://accounts.google.com/o/oauth2/v2/auth",
+        "calendar": "https://accounts.google.com/o/oauth2/v2/auth",
+        "github": "https://github.com/login/oauth/authorize",
+        "notion": "https://api.notion.com/v1/oauth/authorize",
+        "slack-oauth": "https://slack.com/oauth/v2/authorize",
+    }[connector_id]
+    from urllib.parse import urlencode
+
+    query = urlencode({"client_id": client_id, "redirect_uri": redirect, "response_type": "code", "state": connector_id})
+    return {
+        "ok": True,
+        "ready": False,
+        "connectorId": connector_id,
+        "authorizeUrl": f"{authorize}?{query}",
+        "detail": "Connector stays unready until the provider refresh token is stored",
+    }
 

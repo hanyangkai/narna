@@ -42,14 +42,25 @@ Verified against source, not only older docs.
 - Gemini and Anthropic model-router providers.
 - Entitlement prices can be overridden with `UAP_PLAN_<PLAN>_USD`.
 
+### Shipped after the remaining-spec pass
+
+- Ask shows sources, token counts, model and mode controls, voice input when the browser supports it, and a context panel. Stop requests a server cancel for that turn.
+- Ask retrieves permissioned scoped memory and marks retrieved files as untrusted data.
+- Agent Builder saves tools, model, and success metrics with the draft.
+- Workforce runs research first, then strategy, finance, and marketing together, with timeout, turn budget, loop detection, and cancel.
+- Command center layout, goals, and KPI are editable. Tasks accept dependencies and document attachments.
+- A workflow trigger with a weekly or daily schedule creates a recurring job. Failed Ask steps retry once. Workflow results write notifications.
+- Artifact preview, multi-section PPTX, and SVG charts are available.
+- Optional workspace encryption applies when `UAP_WORKSPACE_KEY` is set. Backup and retention are available to members who can manage the organization.
+- Navigation keeps the four experience levels and adds section links, pins, and persona onboarding.
+
 ### Still not claimed
 
 - This VM has no live Gemini, OpenRouter, or Anthropic key, so hosted model answers were not proven here.
-- Knowledge search combines permissioned keyword overlap with a local hashed vector. Image text uses Tesseract when that program is installed. This is not a hosted neural embedding service.
-- The marketplace lists connectors and readiness. It does not complete OAuth for Gmail, Drive, Slack, or CRM products that are not already connected.
-- Artifact export writes Markdown, HTML, CSV, PDF, DOCX, XLSX, and PPTX. The Office files carry the artifact text. They are not designed slide decks.
-- The four experience levels stay the primary navigation. A separate pinned sidebar was not added on top of that later product shape.
-- Decision Memory remains the outcome record. Scoped memory stores user, organization, project, agent, conversation, decision, and procedural notes with private or tenant visibility.
+- Knowledge search combines permissioned keyword overlap with a local hashed vector, phrase match, and freshness. Image text uses Tesseract when that program is installed. This is not a hosted neural embedding service.
+- OAuth connect returns a provider authorize URL only when the client id, secret, and redirect are configured. The connector stays unready until a refresh token is stored. This VM has none of those credentials.
+- PPTX export splits the artifact into slides of text. It is not a designed slide deck.
+- Decision Memory remains the outcome record. Helpful and not-helpful feedback is also stored as decision memory.
 
 ## Capability matrix
 

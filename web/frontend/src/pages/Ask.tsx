@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   askNarna,
+  cancelAskTurn,
   branchAgentSession,
   decideApproval,
   deleteAgentSession,
@@ -63,8 +64,9 @@ export default function Ask() {
   const [installHint, setInstallHint] = useState(false);
   const [llmProvider] = useState(() => localStorage.getItem("narna_llm_provider") || "openrouter");
   const [llmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
-  const [llmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
-  const [askMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
+  const [llmModel, setLlmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
+  const [askMode, setAskMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
+  const turnRef = useRef<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
   const [streamText, setStreamText] = useState("");
@@ -202,6 +204,9 @@ export default function Ask() {
         ...askOptions(),
         signal: controller.signal,
         onStatus: (phase) => setStatus(statusLabel(phase)),
+        onTurn: (turnId) => {
+          turnRef.current = turnId;
+        },
         onToken: (text) => setStreamText((prev) => prev + text),
       });
       rememberSession(resp.sessionId);
@@ -215,7 +220,7 @@ export default function Ask() {
       refreshSessions();
     } catch (e) {
       if (controller.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
-        setError("Stopped. The server may still finish this turn.");
+        setError("Đã dừng lượt này.");
       } else {
         const text = e instanceof Error ? e.message : String(e);
         setError(text);
@@ -501,6 +506,19 @@ export default function Ask() {
                     {item.meta.traceId && (
                       <span className="ask-tools mono">Trace: {item.meta.traceId}</span>
                     )}
+                    {!!item.meta.sources?.length && (
+                      <span className="ask-tools">
+                        Nguồn: {item.meta.sources.map((source) => source.name).filter(Boolean).join(", ")}
+                      </span>
+                    )}
+                    {item.meta.usage && (
+                      <span className="ask-tools">
+                        Token: {item.meta.usage.promptTokens ?? 0} vào · {item.meta.usage.completionTokens ?? 0} ra
+                      </span>
+                    )}
+                    {item.meta.recommendedReason && (
+                      <span className="ask-tools">{item.meta.recommendedReason}</span>
+                    )}
                     {!!item.meta.toolsUsed?.length && (
                       <span className="ask-tools">
                         Tools: {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
@@ -614,6 +632,38 @@ export default function Ask() {
               }}
             />
             <div className="ask-actions">
+              <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Chế độ">
+                <option value="cheap">Nhanh</option>
+                <option value="quality">Chất lượng</option>
+                <option value="critical">Kiểm tra kỹ</option>
+              </select>
+              <input
+                value={llmModel}
+                onChange={(e) => setLlmModel(e.target.value)}
+                placeholder="Model"
+                aria-label="Model"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).webkitSpeechRecognition
+                    || (window as unknown as { SpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).SpeechRecognition;
+                  if (!Speech) {
+                    setError("Trình duyệt này chưa hỗ trợ nhập bằng giọng nói.");
+                    return;
+                  }
+                  const recognition = new Speech();
+                  recognition.lang = "vi-VN";
+                  recognition.onresult = (event) => {
+                    const said = event.results[0]?.[0]?.transcript || "";
+                    if (said) setInput((prev) => `${prev} ${said}`.trim());
+                  };
+                  recognition.start();
+                }}
+              >
+                Nói
+              </button>
               <label className="btn btn-secondary ask-attach">
                 Đính kèm
                 <input
@@ -628,7 +678,11 @@ export default function Ask() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => abortRef.current?.abort()}
+                  onClick={() => {
+                    const turnId = turnRef.current;
+                    if (turnId) void cancelAskTurn(turnId, apiKey()).catch(() => undefined);
+                    abortRef.current?.abort();
+                  }}
                 >
                   Dừng
                 </button>
@@ -639,6 +693,15 @@ export default function Ask() {
               )}
             </div>
           </div>
+          <aside className="ask-context" aria-label="Ngữ cảnh">
+            <strong>Ngữ cảnh lượt gần nhất</strong>
+            <p>
+              {(items.filter((item) => item.role === "assistant").slice(-1)[0]?.meta?.sources || [])
+                .map((source: { name: string }) => source.name)
+                .filter(Boolean)
+                .join(", ") || "Chưa có nguồn."}
+            </p>
+          </aside>
         </div>
       </div>
     </div>

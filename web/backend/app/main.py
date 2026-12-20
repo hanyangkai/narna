@@ -3414,7 +3414,10 @@ def agent_ask_stream(
         import queue
         import threading
 
-        yield f"event: status\ndata: {_json.dumps({'phase': 'start'})}\n\n"
+        from uap.ids import new_id
+
+        turn_id = new_id("turn")
+        yield f"event: status\ndata: {_json.dumps({'phase': 'start', 'turnId': turn_id})}\n\n"
         from uap.narna_agent import NarnaAgent
 
         router = _router_for_org(resolved, override=override)
@@ -3441,6 +3444,7 @@ def agent_ask_stream(
                     mode=str(body.mode or "cheap"),
                     principal=(request.headers.get("x-narna-device") or "").strip() or None,
                     on_token=_on_token,
+                    turn_id=turn_id,
                 )
                 events.put(("result", out))
             except Exception as e:

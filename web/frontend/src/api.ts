@@ -460,6 +460,10 @@ export type AgentAskResponse = {
   verdict?: string;
   modelsUsed: string[];
   sources: Array<{ type: string; name: string }>;
+  usage?: { promptTokens?: number; completionTokens?: number };
+  turnId?: string;
+  recommendedMode?: string;
+  recommendedReason?: string;
   sessionId: string;
   plan?: string;
   agentTurnsInPeriod?: number;
@@ -508,6 +512,7 @@ export async function askNarna(
     mode?: string;
     signal?: AbortSignal;
     onStatus?: (phase: string) => void;
+    onTurn?: (turnId: string) => void;
     onToken?: (text: string) => void;
   }
 ): Promise<AgentAskResponse> {
@@ -564,8 +569,9 @@ export async function askNarna(
             }
             if (event === "status" && data) {
               try {
-                const status = JSON.parse(data) as { phase?: string };
+                const status = JSON.parse(data) as { phase?: string; turnId?: string };
                 if (status.phase) opts?.onStatus?.(status.phase);
+                if (status.turnId) opts?.onTurn?.(status.turnId);
               } catch {
                 // ignore malformed status frames
               }
@@ -1054,6 +1060,8 @@ export type AgentTask = {
   priority?: string;
   dueAt?: string | null;
   comments?: Array<{ author: string; text: string }>;
+  dependsOn?: string[];
+  attachments?: string[];
 };
 
 export async function listAgentTasks(apiKey?: string): Promise<AgentTask[]> {
@@ -1062,7 +1070,7 @@ export async function listAgentTasks(apiKey?: string): Promise<AgentTask[]> {
 }
 
 export async function createAgentTask(
-  body: { title: string; detail?: string; priority?: string; dueAt?: string },
+  body: { title: string; detail?: string; priority?: string; dueAt?: string; dependsOn?: string[] },
   apiKey?: string
 ): Promise<AgentTask> {
   const data = await osJson<{ task: AgentTask }>("/v1/agent/tasks", apiKey, {
@@ -1261,8 +1269,58 @@ export async function fetchCommandCenter(apiKey?: string): Promise<{
   openTasks: Array<{ taskId: string; title: string; status: string }>;
   alerts: Array<{ kind: string; text: string }>;
   costs: { estimatedUsd: number; count: number };
+  layout?: { widgets?: string[] };
+  goals?: Array<{ goalId: string; title: string; target?: string; kpi?: string }>;
+  notifications?: Array<{ notificationId: string; text: string }>;
 }> {
   return osJson("/v1/agent/command-center", apiKey);
+}
+
+export async function saveCommandLayout(widgets: string[], apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/command-center", apiKey, { method: "PUT", body: JSON.stringify({ widgets }) });
+}
+
+export async function createGoal(body: { title: string; target?: string; kpi?: string }, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/goals", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function cancelWorkforce(runId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/workforce/${encodeURIComponent(runId)}/cancel`, apiKey, { method: "POST" });
+}
+
+export async function cancelAskTurn(turnId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/ask/turns/${encodeURIComponent(turnId)}/cancel`, apiKey, { method: "POST" });
+}
+
+export async function attachAgentTask(taskId: string, docId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/tasks/${encodeURIComponent(taskId)}/attachments`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ docId }),
+  });
+}
+
+export async function fetchArtifact(artifactId: string, apiKey?: string): Promise<{ artifactId: string; title: string; text: string }> {
+  const data = await osJson<{ artifact: { artifactId: string; title: string; text: string } }>(
+    `/v1/agent/artifacts/${encodeURIComponent(artifactId)}`,
+    apiKey
+  );
+  return data.artifact;
+}
+
+export async function backupWorkspace(apiKey?: string): Promise<{ file: string }> {
+  return osJson("/v1/agent/backup", apiKey, { method: "POST" });
+}
+
+export async function applyRetention(days: number, apiKey?: string): Promise<{ retention: { days: number; removed: number } }> {
+  return osJson("/v1/agent/retention", apiKey, { method: "POST", body: JSON.stringify({ days }) });
+}
+
+export async function recommendAskModel(message: string, apiKey?: string): Promise<{ mode: string; reason: string }> {
+  return osJson("/v1/agent/model-recommend", apiKey, { method: "POST", body: JSON.stringify({ message }) });
+}
+
+export async function connectIntegration(connectorId: string, apiKey?: string): Promise<{ ready: boolean; detail?: string; authorizeUrl?: string; missing?: string[] }> {
+  return osJson(`/v1/agent/integrations/${encodeURIComponent(connectorId)}/connect`, apiKey);
 }
 
 export async function runWorkforce(objective: string, apiKey?: string): Promise<{ runId: string; status: string; reportArtifactId?: string }> {

@@ -32,9 +32,10 @@ class AskJobStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["jobId"])).write_text(
-            json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        path = self._path(str(row["jobId"]))
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(path)
 
     def get(self, job_id: str) -> dict[str, Any] | None:
         try:
@@ -43,7 +44,10 @@ class AskJobStore:
             return None
         if not path.exists():
             return None
-        return json.loads(path.read_text(encoding="utf-8"))
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
 
     def list_jobs(self, *, limit: int = 30) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []

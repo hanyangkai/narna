@@ -499,10 +499,8 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
             row = store.create(str(body.get("objective") or ""))
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
-        agent = make_agent(ws)
-
         def _ask(prompt: str) -> dict[str, Any]:
-            return agent.ask(prompt, channel="workforce", capture_skill=False, principal="desktop")
+            return make_agent(ws).ask(prompt, channel="workforce", capture_skill=False, principal="desktop")
 
         try:
             done = store.run(row["runId"], ask_fn=_ask)

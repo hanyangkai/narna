@@ -77,7 +77,40 @@ def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str
         return _xlsx(title, text), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"{title}.xlsx"
     if kind == "pptx":
         return _pptx(title, text), "application/vnd.openxmlformats-officedocument.presentationml.presentation", f"{title}.pptx"
-    raise ValueError("format must be md, html, csv, pdf, docx, xlsx, or pptx")
+    if kind in {"svg", "chart"}:
+        return chart_svg(title, text), "image/svg+xml", f"{title}.svg"
+    raise ValueError("format must be md, html, csv, pdf, docx, xlsx, pptx, or svg")
+
+
+def chart_svg(title: str, text: str) -> bytes:
+    values: list[tuple[str, float]] = []
+    for line in str(text or "").splitlines():
+        parts = [part.strip() for part in line.replace(":", ",").split(",") if part.strip()]
+        if len(parts) < 2:
+            continue
+        try:
+            values.append((parts[0][:24], float(parts[-1])))
+        except ValueError:
+            continue
+    if not values:
+        values = [("nội dung", float(max(1, len(str(text or "").split()))))]
+    peak = max(value for _label, value in values) or 1.0
+    bars = []
+    for index, (label, value) in enumerate(values[:8]):
+        height = int(140 * (value / peak))
+        x = 40 + index * 50
+        y = 180 - height
+        bars.append(
+            f'<rect x="{x}" y="{y}" width="32" height="{height}" fill="#1d4e89"/>'
+            f'<text x="{x}" y="198" font-size="10">{html.escape(label)}</text>'
+        )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="220">'
+        f'<text x="16" y="24" font-size="16">{html.escape(title)}</text>'
+        + "".join(bars)
+        + "</svg>"
+    )
+    return svg.encode("utf-8")
 
 
 def _zip(files: dict[str, str]) -> bytes:
@@ -168,9 +201,8 @@ def _xlsx(title: str, text: str) -> bytes:
     )
 
 
-def _pptx(title: str, text: str) -> bytes:
-    body = escape(" ".join(str(text or "").split())[:500])
-    slide = (
+def _slide_xml(title: str, body: str) -> str:
+    return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
         'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
@@ -180,38 +212,54 @@ def _pptx(title: str, text: str) -> bytes:
         "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Title\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
         "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>"
         f"<a:p><a:r><a:t>{escape(title)}</a:t></a:r></a:p>"
-        f"<a:p><a:r><a:t>{body}</a:t></a:r></a:p>"
+        f"<a:p><a:r><a:t>{escape(body)}</a:t></a:r></a:p>"
         "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
     )
-    return _zip(
-        {
-            "[Content_Types].xml": (
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                '<Default Extension="xml" ContentType="application/xml"/>'
-                '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
-                '<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
-                "</Types>"
-            ),
-            "_rels/.rels": (
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'
-                "</Relationships>"
-            ),
-            "ppt/presentation.xml": (
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
-                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                '<p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'
-            ),
-            "ppt/_rels/presentation.xml.rels": (
-                '<?xml version="1.0" encoding="UTF-8"?>'
-                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>'
-                "</Relationships>"
-            ),
-            "ppt/slides/slide1.xml": slide,
-        }
-    )
+
+
+def _pptx(title: str, text: str) -> bytes:
+    chunks = [part.strip() for part in str(text or "").split("\n\n") if part.strip()] or [str(text or "")]
+    slides = chunks[:8]
+    files = {
+        "[Content_Types].xml": (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+            + "".join(
+                f'<Override PartName="/ppt/slides/slide{index}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+                for index in range(1, len(slides) + 1)
+            )
+            + "</Types>"
+        ),
+        "_rels/.rels": (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>'
+            "</Relationships>"
+        ),
+        "ppt/presentation.xml": (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            "<p:sldIdLst>"
+            + "".join(
+                f'<p:sldId id="{255 + index}" r:id="rId{index}"/>' for index in range(1, len(slides) + 1)
+            )
+            + "</p:sldIdLst></p:presentation>"
+        ),
+        "ppt/_rels/presentation.xml.rels": (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + "".join(
+                f'<Relationship Id="rId{index}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{index}.xml"/>'
+                for index in range(1, len(slides) + 1)
+            )
+            + "</Relationships>"
+        ),
+    }
+    for index, chunk in enumerate(slides, start=1):
+        heading = title if index == 1 else f"{title} ({index})"
+        files[f"ppt/slides/slide{index}.xml"] = _slide_xml(heading, " ".join(chunk.split())[:500])
+    return _zip(files)
