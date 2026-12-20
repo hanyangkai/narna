@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
+import CompanyAppShell from "./components/CompanyAppShell";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
@@ -73,9 +74,11 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 export default function App() {
   const { pathname } = useLocation();
   const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
+  const companyApp = pathname === "/companies" || pathname.startsWith("/companies/") || pathname === "/company" || pathname.startsWith("/company/");
+  const marketingChrome = !shopShell && !companyApp;
   return (
     <>
-      {!shopShell && <Nav />}
+      {marketingChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
@@ -91,13 +94,62 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
-            <Route path="/companies" element={<CompaniesHome />} />
-            <Route path="/companies/mine" element={<MyCompanies />} />
-            <Route path="/companies/build" element={<CompanyBuild />} />
-            <Route path="/companies/:templateId" element={<CompanyInspect />} />
-            <Route path="/company" element={<CompanyCommandCenter />} />
-            <Route path="/company/org" element={<CompanyOrganization />} />
-            <Route path="/company/ceo" element={<CompanyCeo />} />
+            <Route
+              path="/companies"
+              element={
+                <CompanyAppShell>
+                  <CompaniesHome />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/companies/mine"
+              element={
+                <CompanyAppShell>
+                  <MyCompanies />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/companies/build"
+              element={
+                <CompanyAppShell>
+                  <CompanyBuild />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/companies/:templateId"
+              element={
+                <CompanyAppShell>
+                  <CompanyInspect />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/company"
+              element={
+                <CompanyAppShell>
+                  <CompanyCommandCenter />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/company/org"
+              element={
+                <CompanyAppShell>
+                  <CompanyOrganization />
+                </CompanyAppShell>
+              }
+            />
+            <Route
+              path="/company/ceo"
+              element={
+                <CompanyAppShell>
+                  <CompanyCeo />
+                </CompanyAppShell>
+              }
+            />
             <Route path="/work" element={<Work />} />
             <Route path="/studio" element={<Studio />} />
             <Route path="/govern" element={<Govern />} />
@@ -131,7 +183,7 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
-      {!shopShell && <Footer />}
+      {marketingChrome && <Footer />}
     </>
   );
 }

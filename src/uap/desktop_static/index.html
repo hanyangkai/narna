@@ -1047,6 +1047,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3.5V6.5z"/></svg>
           Giao việc
         </button>
+        <button type="button" data-tab="company">AI Company</button>
         <button type="button" data-tab="work">Kinh doanh</button>
         <button type="button" data-tab="studio">Chuyên nghiệp</button>
         <button type="button" data-tab="govern">Doanh nghiệp</button>
@@ -1150,6 +1151,47 @@
               </div>
             </div>
           </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-company">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>AI Company</h3>
+                <p class="card-desc" id="companyNote">Chưa tải công ty.</p>
+                <div class="template-row" id="companyActions">
+                  <button type="button" class="btn btn-primary" id="companyHire">Hire Growth Company</button>
+                  <button type="button" class="btn btn-ghost" id="companyBuildOpen">Build company</button>
+                  <button type="button" class="btn btn-ghost" id="companyOpenCommand">Command Center</button>
+                </div>
+              </div>
+              <div class="card" id="companyDiscoverCard">
+                <h3>Templates</h3>
+                <ul class="list" id="companyTemplateList"><li class="empty-list">Chưa có template.</li></ul>
+              </div>
+              <div class="card" id="companyBuildCard" hidden>
+                <h3>Build company</h3>
+                <div class="field"><label for="companyBuildName">Tên công ty</label><input id="companyBuildName" /></div>
+                <div class="field"><label for="companyBuildDepts">Phòng ban, mỗi dòng một phòng</label><textarea id="companyBuildDepts" rows="4">Research
+Marketing
+Sales</textarea></div>
+                <button type="button" class="btn btn-primary" id="companyBuildSave">Deploy custom company</button>
+              </div>
+              <div class="card" id="companyCommandCard" hidden>
+                <h3 id="companyCommandTitle">Command Center</h3>
+                <p class="card-desc" id="companyCommandMeta"></p>
+                <ul class="list" id="companyDeptList"><li class="empty-list">Chưa có phòng ban.</li></ul>
+                <ul class="list" id="companyTaskList"><li class="empty-list">Chưa có việc.</li></ul>
+              </div>
+              <div class="card" id="companyCeoCard" hidden>
+                <h3>AI CEO</h3>
+                <div class="field"><label for="companyObjective">Mục tiêu</label><input id="companyObjective" value="Build a 90-day growth plan" /></div>
+                <div class="field"><label for="companyConstraints">Ràng buộc</label><textarea id="companyConstraints" rows="3">Research, draft, and report. Do not publish or spend.</textarea></div>
+                <button type="button" class="btn btn-primary" id="companyDelegate">Ask AI CEO to plan and delegate</button>
+                <p class="card-desc" id="companyCeoNote"></p>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1556,6 +1598,7 @@
 
     const TITLES = {
       chat: "Giao việc",
+      company: "AI Company",
       work: "Kinh doanh",
       studio: "Chuyên nghiệp",
       govern: "Doanh nghiệp",
@@ -1867,6 +1910,7 @@
       });
       document.getElementById("tabTitle").textContent = TITLES[name] || name;
       if (name === "tools") { loadTools(); loadSkills(); }
+      if (name === "company") loadCompany();
       if (name === "work") loadWork();
       if (name === "studio") loadStudio();
       if (name === "govern") loadGovern();
@@ -2674,6 +2718,157 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ syncAuto: e.target.checked }),
       });
+    };
+
+    let companyState = { companyId: null };
+
+    function showCompanyPane(name) {
+      document.getElementById("companyDiscoverCard").hidden = name !== "discover";
+      document.getElementById("companyBuildCard").hidden = name !== "build";
+      document.getElementById("companyCommandCard").hidden = name !== "command";
+      document.getElementById("companyCeoCard").hidden = name !== "ceo" && name !== "command";
+    }
+
+    async function loadCompany() {
+      const note = document.getElementById("companyNote");
+      try {
+        const templates = await (await fetch("/v1/company-templates")).json();
+        const companies = await (await fetch("/v1/companies")).json();
+        const rows = companies.companies || [];
+        renderList(
+          "companyTemplateList",
+          (templates.templates || []).map((row) =>
+            "<li>" + escapeHtml(row.name) + " · " + (row.deployable ? "deployable" : "preview") +
+            (row.deployable
+              ? ' <button type="button" class="btn btn-ghost btn-sm" data-deploy-company="' + escapeHtml(row.templateId) + '">Deploy</button>'
+              : "") +
+            "</li>"
+          ),
+          "Chưa có template."
+        );
+        document.querySelectorAll("[data-deploy-company]").forEach((btn) => {
+          btn.onclick = async () => {
+            const deployed = await fetch("/v1/companies", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ templateId: btn.getAttribute("data-deploy-company") }),
+            });
+            const body = await deployed.json();
+            if (!deployed.ok) {
+              note.textContent = body.detail || "Không deploy được.";
+              return;
+            }
+            companyState.companyId = body.company.companyId;
+            await openCompanyCommand();
+          };
+        });
+        if (rows[0]) {
+          companyState.companyId = companyState.companyId || rows[0].companyId;
+          note.textContent = rows.length + " công ty trên máy này.";
+          await openCompanyCommand();
+        } else {
+          note.textContent = "Chưa có công ty. Hire hoặc Build để bắt đầu.";
+          showCompanyPane("discover");
+        }
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    }
+
+    async function openCompanyCommand() {
+      if (!companyState.companyId) {
+        showCompanyPane("discover");
+        return;
+      }
+      const res = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId));
+      const body = await res.json();
+      if (!res.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không mở được công ty.";
+        return;
+      }
+      const company = body.company;
+      document.getElementById("companyNote").textContent = company.name + " đang chạy trên máy này.";
+      document.getElementById("companyCommandTitle").textContent = company.name;
+      document.getElementById("companyCommandMeta").textContent =
+        (company.departments || []).length + " phòng ban · " +
+        (company.openTaskCount || 0) + " việc đang mở · " +
+        (company.pendingApprovalCount || 0) + " chờ duyệt";
+      renderList(
+        "companyDeptList",
+        (company.departments || []).map((dept) =>
+          "<li>" + escapeHtml(dept.name) + " · " + ((dept.agents || []).map((agent) => agent.name).join(", ") || "no roles") + "</li>"
+        ),
+        "Chưa có phòng ban."
+      );
+      renderList(
+        "companyTaskList",
+        (company.tasks || []).map((task) => "<li>" + escapeHtml(task.title) + " · " + escapeHtml(task.status || "") + "</li>"),
+        "Chưa có việc."
+      );
+      showCompanyPane("command");
+    }
+
+    document.getElementById("companyHire").onclick = async () => {
+      const deployed = await fetch("/v1/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: "ai-growth-company" }),
+      });
+      const body = await deployed.json();
+      if (!deployed.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không deploy được.";
+        return;
+      }
+      companyState.companyId = body.company.companyId;
+      await openCompanyCommand();
+    };
+    document.getElementById("companyBuildOpen").onclick = () => showCompanyPane("build");
+    document.getElementById("companyOpenCommand").onclick = () => openCompanyCommand();
+    document.getElementById("companyBuildSave").onclick = async () => {
+      const name = document.getElementById("companyBuildName").value.trim();
+      const departments = document.getElementById("companyBuildDepts").value.split("\n").map((line) => line.trim()).filter(Boolean);
+      const deployed = await fetch("/v1/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, departments }),
+      });
+      const body = await deployed.json();
+      if (!deployed.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không tạo được công ty.";
+        return;
+      }
+      companyState.companyId = body.company.companyId;
+      await openCompanyCommand();
+    };
+    document.getElementById("companyDelegate").onclick = async () => {
+      if (!companyState.companyId) return;
+      const note = document.getElementById("companyCeoNote");
+      note.textContent = "Đang giao việc…";
+      const created = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId) + "/objectives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("companyObjective").value,
+          detail: document.getElementById("companyConstraints").value,
+        }),
+      });
+      const objective = await created.json();
+      if (!created.ok) {
+        note.textContent = objective.detail || "Không tạo được mục tiêu.";
+        return;
+      }
+      const delegated = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId) + "/delegate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectiveId: objective.objective.objectiveId, runWorkforce: true }),
+      });
+      const body = await delegated.json();
+      if (!delegated.ok) {
+        note.textContent = body.detail || "Không giao được việc.";
+        return;
+      }
+      note.textContent = "Đã tạo " + ((body.company && body.company.tasks) || []).length + " việc phòng ban.";
+      await openCompanyCommand();
     };
 
     /* —— Boot —— */

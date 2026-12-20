@@ -111,7 +111,16 @@ export default function ExperienceNav() {
       )}
       <nav className="experience-nav" aria-label="Không gian làm việc">
         {LEVELS.map((level) => (
-          <Link key={level.to} to={level.to} className={pathname === level.to ? "active" : ""}>
+          <Link
+            key={level.to}
+            to={level.to}
+            className={
+              pathname === level.to ||
+              (level.to === "/companies" && (pathname.startsWith("/companies") || pathname.startsWith("/company")))
+                ? "active"
+                : ""
+            }
+          >
             {level.label}
           </Link>
         ))}

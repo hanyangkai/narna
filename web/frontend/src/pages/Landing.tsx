@@ -109,47 +109,6 @@ export default function Landing() {
 
   return (
     <>
-      <section className="company-landing" aria-labelledby="land-company-title">
-        <div className="layout-wide">
-          <p className="company-kicker">NARNA · AI Company Platform</p>
-          <p className="company-start-kicker">YOUR AI BUSINESS STARTS HERE</p>
-          <h1 id="land-company-title">Build, hire, and operate your AI-powered company.</h1>
-          <p>
-            Hire a ready-made AI team, launch a company, or create your own organization. Existing Ask, Work,
-            Studio, Govern, and Shop workspaces stay available. AI is not a legal entity and does not replace you.
-          </p>
-          <div className="company-hero-actions">
-            <Link className="btn btn-primary" to="/companies">
-              Explore companies
-            </Link>
-            <Link className="btn btn-secondary" to="/companies/build">
-              Build my company
-            </Link>
-            <Link className="btn btn-secondary" to="/company">
-              Command Center
-            </Link>
-          </div>
-          <div className="company-paths company-paths-landing">
-            <article className="company-path">
-              <p className="company-kicker">Hire AI Company</p>
-              <h2>AI Growth Company</h2>
-              <p>Research · Marketing · Content · Sales · Analytics. This is the first deployable company.</p>
-              <Link className="btn btn-secondary" to="/companies/ai-growth-company">
-                Inspect organization
-              </Link>
-            </article>
-            <article className="company-path">
-              <p className="company-kicker">Build AI Company</p>
-              <h2>Create a custom organization</h2>
-              <p>Choose departments and operate them in the same Command Center, with the same approvals.</p>
-              <Link className="btn btn-secondary" to="/companies/build">
-                Build my company
-              </Link>
-            </article>
-          </div>
-        </div>
-      </section>
-
       {/* Nana Shop first: most visitors are shop owners, not developers. */}
       <section className="hero hero-navy land-hero land-shop-hero fx-hero" aria-labelledby="land-shop-title">
         <ParticleNetwork className="fx-hero-particles" />

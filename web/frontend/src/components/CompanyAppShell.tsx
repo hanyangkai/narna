@@ -6,6 +6,7 @@ const GROUPS = [
     links: [
       { to: "/companies", label: "Discover" },
       { to: "/companies/mine", label: "My companies" },
+      { to: "/companies/build", label: "Build company" },
       { to: "/company", label: "Command Center", exact: true },
       { to: "/company/org", label: "Organization" },
     ],
@@ -14,7 +15,6 @@ const GROUPS = [
     label: "Workforce",
     links: [
       { to: "/company/ceo", label: "AI CEO" },
-      { to: "/company/org", label: "Departments" },
       { to: "/studio", label: "Agents" },
     ],
   },
@@ -27,11 +27,11 @@ const GROUPS = [
     ],
   },
   {
-    label: "Business",
+    label: "Workspace",
     links: [
-      { to: "/shop", label: "Commerce / social" },
-      { to: "/work", label: "Workspace" },
-      { to: "/ask", label: "Ask" },
+      { to: "/ask", label: "Giao việc" },
+      { to: "/work", label: "Kinh doanh" },
+      { to: "/shop", label: "Shop" },
     ],
   },
 ] as const;
@@ -42,17 +42,22 @@ function isActive(pathname: string, to: string, exact?: boolean) {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-export default function CompanyNav() {
+export default function CompanyAppShell({ children }: { children: React.ReactNode }) {
   const { pathname, search } = useLocation();
   const companyId = new URLSearchParams(search).get("id");
   const withCompany = (to: string) =>
     companyId && to.startsWith("/company") ? `${to}?id=${encodeURIComponent(companyId)}` : to;
+
   return (
-    <nav className="company-nav" aria-label="AI Company">
-      {GROUPS.map((group) => (
-        <div key={group.label} className="company-nav-group">
-          <span>{group.label}</span>
-          <div>
+    <div className="company-app">
+      <aside className="company-app-sidebar" aria-label="AI Company app">
+        <Link to="/ask" className="company-app-brand">
+          NARNA
+        </Link>
+        <p className="company-app-product">AI Company</p>
+        {GROUPS.map((group) => (
+          <div key={group.label} className="company-app-group">
+            <span>{group.label}</span>
             {group.links.map((link) => (
               <Link
                 key={`${group.label}-${link.to}-${link.label}`}
@@ -63,8 +68,9 @@ export default function CompanyNav() {
               </Link>
             ))}
           </div>
-        </div>
-      ))}
-    </nav>
+        ))}
+      </aside>
+      <div className="company-app-main">{children}</div>
+    </div>
   );
 }

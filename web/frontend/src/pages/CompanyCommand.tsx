@@ -9,7 +9,6 @@ import {
   updateCompany,
   type CompanySnapshot,
 } from "../api";
-import CompanyNav from "../components/CompanyNav";
 
 function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
@@ -90,7 +89,6 @@ export function CompanyCommandCenter() {
   if (!company) {
     return (
       <div className="company-page">
-        <CompanyNav />
         <header className="company-hero">
           <p className="company-kicker">Company Command Center</p>
           <h1>Operate a company from here</h1>
@@ -107,7 +105,6 @@ export function CompanyCommandCenter() {
 
   return (
     <div className="company-page company-page-wide">
-      <CompanyNav />
       <CompanyPicker companies={companies} companyId={company.companyId} />
       <header className="company-hero">
         <p className="company-kicker">Company Command Center</p>
@@ -276,14 +273,12 @@ export function CompanyOrganization() {
   if (!company) {
     return (
       <div className="company-page">
-        <CompanyNav />
         <p>{error || "No company deployed."}</p>
       </div>
     );
   }
   return (
     <div className="company-page company-page-wide">
-      <CompanyNav />
       <CompanyPicker companies={companies} companyId={company.companyId} />
       <header className="company-hero">
         <p className="company-kicker">Organization</p>
@@ -340,7 +335,6 @@ export function CompanyCeo() {
   if (!company) {
     return (
       <div className="company-page">
-        <CompanyNav />
         <p>{error || "No company deployed."}</p>
       </div>
     );
@@ -366,7 +360,6 @@ export function CompanyCeo() {
 
   return (
     <div className="company-page company-page-wide">
-      <CompanyNav />
       <CompanyPicker companies={companies} companyId={company.companyId} />
       <header className="company-hero">
         <p className="company-kicker">AI CEO workspace</p>

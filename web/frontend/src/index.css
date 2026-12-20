@@ -4909,10 +4909,76 @@ table.data-table th {
   }
 }
 
+.company-app {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100vh;
+  background: #f8fafc;
+}
+
+.company-app-sidebar {
+  border-right: 1px solid var(--border);
+  background: #fff;
+  padding: 1.1rem 0.9rem 2rem;
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+}
+
+.company-app-brand {
+  color: var(--navy);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.company-app-product {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.company-app-group {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.company-app-group > span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.company-app-group a {
+  color: var(--navy);
+  border-radius: 8px;
+  padding: 0.35rem 0.55rem;
+}
+
+.company-app-group a.active {
+  background: var(--navy);
+  color: #fff;
+}
+
+.company-app-main {
+  min-width: 0;
+}
+
 .company-page {
   max-width: 1120px;
   margin: 0 auto;
   padding: 1.5rem 1rem 3rem;
+}
+
+@media (max-width: 860px) {
+  .company-app {
+    grid-template-columns: 1fr;
+  }
+
+  .company-app-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
 }
 
 .company-page-wide {

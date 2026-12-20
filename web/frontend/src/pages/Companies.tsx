@@ -8,7 +8,6 @@ import {
   type CompanySnapshot,
   type CompanyTemplate,
 } from "../api";
-import CompanyNav from "../components/CompanyNav";
 
 function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
@@ -78,16 +77,8 @@ export function CompaniesHome() {
 
   return (
     <div className="company-page">
-      <CompanyNav />
       <header className="company-hero company-hero-start">
-        <p className="company-kicker">NARNA · AI Company Platform</p>
-        <p className="company-start-kicker">YOUR AI BUSINESS STARTS HERE</p>
         <h1>What do you want your AI company to do?</h1>
-        <p>
-          Marketing, sales, e-commerce, research, business operations. Hire a ready-made AI team, launch a
-          company, or create your own organization. NARNA runs the work under your permissions. AI is not a
-          legal entity and does not replace you.
-        </p>
         <div className="company-hero-actions">
           <a className="btn btn-primary" href="#discover">
             Explore companies
@@ -180,7 +171,6 @@ export function CompanyInspect() {
   if (!template) {
     return (
       <div className="company-page">
-        <CompanyNav />
         <p>{error || "Loading template…"}</p>
       </div>
     );
@@ -190,7 +180,6 @@ export function CompanyInspect() {
 
   return (
     <div className="company-page">
-      <CompanyNav />
       <header className="company-hero">
         <p className="company-kicker">
           {template.deployable ? "Hire this company" : "Catalog preview"} · {template.version}
@@ -318,7 +307,6 @@ export function MyCompanies() {
   }, []);
   return (
     <div className="company-page">
-      <CompanyNav />
       <header className="company-hero">
         <p className="company-kicker">My companies</p>
         <h1>Companies you can operate</h1>
@@ -382,7 +370,6 @@ export function CompanyBuild() {
 
   return (
     <div className="company-page">
-      <CompanyNav />
       <header className="company-hero">
         <p className="company-kicker">Build my company</p>
         <h1>Create a custom AI organization</h1>

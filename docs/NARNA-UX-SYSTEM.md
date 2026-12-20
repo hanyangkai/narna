@@ -4,7 +4,7 @@
 
 ## Direction
 
-Hybrid AI Company sits beside the four existing levels. New users can start at `/companies` to hire or build a company, then operate it in `/company`. The landing page opens with Hire AI Company and Build My Company. Existing Ask, Work, Studio, and Govern stay available and are not auto-migrated.
+Hybrid AI Company sits inside the application, beside the four existing levels. The public marketing website does not carry AI Company product copy. Web app users open `/companies` from the workspace to hire or build a company, then operate it in `/company`. Desktop has an AI Company tab on the local app. Existing Ask, Work, Studio, and Govern stay available and are not auto-migrated.
 
 Four levels of the same product:
 
