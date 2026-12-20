@@ -2,11 +2,20 @@
  *
  * Canonical `tab` values keep every existing deep link working
  * (`/shop?tab=orders`, `/shop?tab=business`, …). An omitted tab opens
- * Agent Home. Chat (`assistant`) stays reachable and is not the landing page.
+ * the chat workspace. Agent Home and shop chat (`assistant`) stay reachable.
  */
 
 export type PageId =
+  | "chat"
   | "home"
+  | "company"
+  | "company_mine"
+  | "company_build"
+  | "company_inspect"
+  | "company_command"
+  | "company_org"
+  | "company_ceo"
+  | "helpers"
   | "overview"
   | "ops"
   | "tasks"
@@ -71,6 +80,8 @@ export type PageId =
 
 export type ModuleId =
   | "home"
+  | "company"
+  | "helpers"
   | "business"
   | "social"
   | "commerce"
@@ -95,7 +106,7 @@ export type NavModule = {
   pages: NavPage[];
 };
 
-export const DEFAULT_PAGE: PageId = "home";
+export const DEFAULT_PAGE: PageId = "chat";
 
 /** Older or marketing aliases that must keep resolving. */
 export const TAB_ALIASES: Record<string, PageId> = {
@@ -112,6 +123,7 @@ export const MODULES: NavModule[] = [
     label: "Không gian AI",
     section: "primary",
     pages: [
+      { id: "chat", label: "Chat mới", summary: "Không gian làm việc với AI. Chat, giao agent, hoặc giao cho AI Company." },
       { id: "home", label: "Trang chủ agent", summary: "Đội ngũ AI, việc đang mở và việc cần người duyệt." },
       { id: "agents", label: "Agent của tôi", summary: "Agent sẵn có và agent shop tự tạo, gắn với kỹ năng đang có." },
       { id: "templates", label: "Mẫu agent", summary: "Kỹ năng Nana đang có, dùng làm mẫu khi tạo agent." },
@@ -125,21 +137,30 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    id: "business",
-    label: "Vận hành",
-    section: "operations",
+    id: "company",
+    label: "Công ty AI",
+    section: "primary",
     pages: [
-      { id: "overview", label: "Không gian kinh doanh", summary: "Hạn mức, đơn hôm nay và việc cần người xử lý." },
-      { id: "ops", label: "Việc cần làm", summary: "Nhắc việc CRM, việc nội bộ và lối tắt vận hành." },
-      { id: "projects", label: "Dự án", summary: "Dự án nội bộ và việc gắn với từng dự án." },
-      { id: "documents", label: "Tài liệu", summary: "Quy trình, ghi chú và quyết định vận hành." },
-      { id: "team", label: "Đội ngũ", summary: "Thành viên workspace và vai trò." },
+      { id: "company", label: "Thuê công ty", summary: "Chọn công ty AI có sẵn hoặc tự dựng tổ chức." },
+      { id: "company_mine", label: "Công ty của tôi", summary: "Các công ty đã triển khai trong workspace này." },
+      { id: "company_build", label: "Dựng công ty", summary: "Tạo công ty riêng với các phòng ban bạn chọn." },
+      { id: "company_command", label: "Trung tâm điều hành", summary: "Phòng ban, việc đang mở, duyệt và chi phí thật của workspace." },
+      { id: "company_org", label: "Sơ đồ tổ chức", summary: "AI CEO, phòng ban và vai trò đang chạy." },
+      { id: "company_ceo", label: "AI CEO", summary: "Giao mục tiêu cho AI CEO, tạo việc phòng ban và chạy đội ngũ." },
+    ],
+  },
+  {
+    id: "helpers",
+    label: "Agent phụ",
+    section: "primary",
+    pages: [
+      { id: "helpers", label: "Agent chuyên môn", summary: "Thuê agent phụ theo vai trò, rồi giao việc ngay trong app." },
     ],
   },
   {
     id: "social",
     label: "Mạng xã hội",
-    section: "operations",
+    section: "primary",
     pages: [
       { id: "accounts", label: "Tài khoản", summary: "Page và kênh mạng xã hội đã kết nối." },
       { id: "social", label: "Nội dung", summary: "Soạn, lên lịch và đăng bài lên Page đã kết nối." },
@@ -154,6 +175,18 @@ export const MODULES: NavModule[] = [
       { id: "sc-accounts", label: "Tài khoản MXH", summary: "Kết nối mạng xã hội chính thức và trạng thái từng kênh." },
       { id: "sc-listening", label: "Lắng nghe MXH", summary: "Tín hiệu lắng nghe đã lưu, không bịa số liệu." },
       { id: "sc-campaigns", label: "Chiến dịch", summary: "Chiến dịch nội dung và quảng cáo của shop." },
+    ],
+  },
+  {
+    id: "business",
+    label: "Vận hành",
+    section: "operations",
+    pages: [
+      { id: "overview", label: "Không gian kinh doanh", summary: "Hạn mức, đơn hôm nay và việc cần người xử lý." },
+      { id: "ops", label: "Việc cần làm", summary: "Nhắc việc CRM, việc nội bộ và lối tắt vận hành." },
+      { id: "projects", label: "Dự án", summary: "Dự án nội bộ và việc gắn với từng dự án." },
+      { id: "documents", label: "Tài liệu", summary: "Quy trình, ghi chú và quyết định vận hành." },
+      { id: "team", label: "Đội ngũ", summary: "Thành viên workspace và vai trò." },
     ],
   },
   {
@@ -237,6 +270,10 @@ const PAGE_INDEX: Record<PageId, { module: NavModule; page: NavPage }> = (() => 
   index.content = {
     module: MODULES.find((m) => m.id === "social")!,
     page: { id: "content", label: "Page & Nội dung", summary: "Kết nối Page, hộp thư, bình luận và bài đăng." },
+  };
+  index.company_inspect = {
+    module: MODULES.find((m) => m.id === "company")!,
+    page: { id: "company_inspect", label: "Chi tiết công ty", summary: "Phòng ban, vai trò và điều kiện triển khai của mẫu công ty." },
   };
   index.assistant = {
     module: ai,
