@@ -196,13 +196,61 @@ Completed in code, still behind mock mode unless `NANA_SHOP_MODE=live` and partn
 
 Tests: `web/backend/tests/test_shop_platform.py` plus the existing shop suite.
 
-Known limitations: Ask and Shop still call separate model providers. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed. Social channels still do not pull historical messages on sync.
+Known limitations at the P0 snapshot: Ask and Shop still called separate model providers, and social sync did not pull history. Later sections record the shared live router path and the official history pull. Pending connectors remain unavailable. A live north-star run on partner APIs has not been performed.
 
 ### Application shell
 
-The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar. The desktop Python window still loads the local agent UI. It does not yet share the shop workspace login.
+The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar. A visit with no tab opens the chat workspace. AI Company and helper agents stay reachable in that same shell.
 
-A visit with no tab opens the chat workspace. AI Company and helper agents stay reachable in that same shell.
+### Shared workspace, jobs, and roles
+
+- `narna desktop --business --window` opens the business workspace launcher. The saved web URL uses the same shop login and data. Local agent mode stays at `/`.
+- Commerce jobs are stored in `shop_ci_jobs`. A server worker claims queued jobs. Closing the browser does not remove a queued row.
+- Owners can add admin, operator, and viewer members. A viewer can read and receives 403 on writes. Disabling a member invalidates that member's keys.
+- Settings includes the approval center, audit log, server jobs, and data export. Exports do not include channel tokens.
+- Catalog listings and channel orders show the canonical record id when a sync has written one.
+- Approval decisions are written to Decision Memory when the core runtime imports.
+- Marketplace and TikTok Shop operator sync call the connector registry.
+- A saved desktop workspace URL opens on the next `--business` launch. The updater can download a release package and install it into a packaged install root. A source checkout keeps the downloaded package.
+- Signing scripts run only when release credentials are present. Live partner connections and signed desktop releases remain blocked without those credentials.
+
+### Commerce scoring, social history, and shared model path
+
+- Commerce approvals and workforce runs score ADQA against the default decision package. The previous `narna-commerce` provider had no package, so the score was recorded as unavailable.
+- Connected Facebook, Instagram, and Zalo accounts pull recent official history into the inbox. The pull stores messages and does not send a reply. Threads sync uses the existing reply poll.
+- In mock mode, Shop and Ask both stay on their mock policy. When `NANA_SHOP_MODE=live` and `UAP_ROUTER_PROVIDER` is a live provider, Shop calls that same `ModelRouter`.
+- Catalog shows a marketplace listing even when that SKU is not yet in shop knowledge. Cost stays empty.
+- Social and commerce workspace pages, shop overview, shop orders, and the assistant follow the Vietnamese/English switch.
+- Live partner pulls, signed desktop builds, and a live north-star run still need credentials. The tray keeps the local server running after the window closes when pystray and Pillow are present. If that backend is missing, the tray status says unavailable and closing the window quits.
+
+### Locale, catalog, and remaining bilingual pages
+
+- Overview recommendations follow `?lang=en` or the shop language.
+- Mock content drafts are labeled `generation: template`. A live Shop model rewrite runs only when shop mode is live and a non-mock provider exists. If the model call fails, the template stays.
+- Content drafts requested with `lang=en` use English template copy. The saved shop language stays the default until the owner changes it.
+- Catalog rows can come from a canonical product when that SKU is not in shop knowledge. Owner-edited knowledge price and stock stay authoritative for knowledge SKUs. Cost stays empty.
+- Workforce runs record cost with a null amount. Mock runs record `model_calls: 0` and `reason: router_mock`. A live model call records `model_calls: 1` and `reason: priced_usage_unavailable` because usage is not priced.
+- CRM day boundaries, the owner assistant's today, and the dashboard date range use the shop timezone. Dashboard payloads include the shop currency and timezone. Money formatting keeps the existing VND form and uses `Intl` for other currencies. Plan prices stay VND because shop billing is VietQR.
+- Channels, customers, dashboard, content, knowledge, ads, billing, add-ons, shipping, skills, and workforce agent descriptions follow the Vietnamese/English switch. English skill screens show English default templates. Saving without an edit keeps the stored Vietnamese reply text. Customer messages still use the saved templates.
+- Sample dashboard figures stay labeled as simulated. Pending connectors stay unavailable.
+
+### Canonical reads, tray, and updater install
+
+- Commerce analytics and the channel order list read canonical order amounts and status when a canonical row exists. `shop_orders` remains the fallback.
+- Orders that only exist in `shop_orders` are backfilled into canonical rows with provenance `legacy_shop`. The stored body is the shop snapshot, because the original platform payload was not kept.
+- An unlinked canonical order appears in analytics and in the channel order list once, so the linked shop order is not counted twice.
+- Owner-edited knowledge price and stock stay authoritative. Missing cost, ads, and fees stay null. Profit is not filled in.
+- The desktop tray hides the window and leaves the local server running. Quit from the tray stops it. Server jobs already survive a closed browser.
+- `POST /v1/desktop/update/install` and `narna update install` replace files from a downloaded zip. Paths that escape the extract folder are rejected. The result sets `signed` to false.
+
+### Content, inbox, agent evidence, and schema revisions
+
+- Content drafts and the shared inbox write canonical rows. Existing drafts, conversations, and comments are backfilled from the shop tables. Playground conversations stay out.
+- Business screens read the canonical fields when a row exists and fall back to the shop tables.
+- A commerce agent run records the canonical record ids it could see. The model still only adds a note when the router is live. Cost stays null until usage is priced.
+- Startup records schema revision `2026-12-20-canonical-content-inbox` in `schema_revisions`. `create_all` and the existing additive alters stay in place.
+
+The locked cross-platform spec is not fully accepted. A live north-star run and signed desktop builds still need credentials and a release environment. Pending platforms stay unavailable until official API access exists. Profit stays null until cost data exists.
 
 ## 8. Hybrid AI Company status from main
 

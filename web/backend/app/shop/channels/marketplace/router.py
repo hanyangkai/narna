@@ -114,16 +114,26 @@ class ProductSync(BaseModel):
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/sync/orders")
 def sync_orders(shop_id: int, channel: str, account_id: int, body: OrderSync | None = None,
                 org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
-    _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
-    counts = service.sync_orders(db, acc, adapter, days=(body or OrderSync()).days)
+    shop, _, acc = _ctx(db, org, shop_id, channel, account_id)
+    from ...commerce import registry
+    synced = registry.get(channel).sync(
+        db, shop, "orders", days=(body or OrderSync()).days, account_id=acc.id,
+    )
+    counts = next(item["orders"] for item in synced["results"] if item["account_id"] == acc.id)
+    db.refresh(acc)
     return {"orders": counts, "account": service.account_dict(acc)}
 
 
 @router.post("/shops/{shop_id}/marketplaces/{channel}/accounts/{account_id}/sync/products")
 def sync_products(shop_id: int, channel: str, account_id: int, body: ProductSync | None = None,
                   org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
-    _, adapter, acc = _ctx(db, org, shop_id, channel, account_id)
-    counts = service.sync_products(db, acc, adapter, overwrite_prices=(body or ProductSync()).overwrite_prices)
+    shop, _, acc = _ctx(db, org, shop_id, channel, account_id)
+    from ...commerce import registry
+    synced = registry.get(channel).sync(
+        db, shop, "products", overwrite_prices=(body or ProductSync()).overwrite_prices, account_id=acc.id,
+    )
+    counts = next(item["products"] for item in synced["results"] if item["account_id"] == acc.id)
+    db.refresh(acc)
     return {"products": counts, "account": service.account_dict(acc)}
 
 

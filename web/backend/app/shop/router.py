@@ -248,6 +248,7 @@ def data_deletion_status(code: str, db: Session = Depends(get_db)) -> dict[str, 
 class ShopCreate(BaseModel):
     name: str = Field("", max_length=255)
     preset: str | None = None
+    reuse_if_any: bool = False
 
 
 @router.get("/shops")
@@ -266,6 +267,10 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     from .presets import PRESETS
 
+    if body.reuse_if_any:
+        existing = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).first()
+        if existing is not None:
+            return {"shop": shop_dict(existing), "created": False}
     if body.preset:
         if body.preset not in PRESETS:
             raise HTTPException(status_code=404, detail="unknown preset")

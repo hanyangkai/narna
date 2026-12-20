@@ -153,7 +153,7 @@ class Connector(ABC):
     def discover_accounts(self, db: Session, shop: Shop) -> list[dict[str, Any]]:
         return self.health(db, shop).accounts
 
-    def sync(self, db: Session, shop: Shop, resource: str = "all") -> dict[str, Any]:
+    def sync(self, db: Session, shop: Shop, resource: str = "all", **kwargs: Any) -> dict[str, Any]:
         raise ConnectorUnavailable(self.key, "sync",
                                    f"{self.title} chưa đồng bộ được vì kết nối chưa sẵn sàng.", PENDING)
 

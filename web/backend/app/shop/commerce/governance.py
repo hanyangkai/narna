@@ -75,6 +75,8 @@ def decide(db: Session, shop: Shop, approval_id: int, approve: bool, note: str =
     row.decided_at = datetime.now(timezone.utc)
     audit(db, shop, "approval_decision", f"approval:{row.id}",
           {"approved": approve, "kind": row.kind}, actor)
+    from .governance_bridge import remember_decision
+    remember_decision(org_id=shop.org_id, shop_id=shop.id, action=row.kind, approved=approve, note=note)
     return row
 
 

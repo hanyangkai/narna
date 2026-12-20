@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from ..models import Shop, ShopComment, ShopConversation, ShopMessage, ShopOrder
 from ..textutil import normalize
-from .util import iso
+from .canonical import backfill_legacy_interactions, index_records
+from .util import iso, loads
 
 INTENT_RULES = (
     ("purchase", ("mua", "dat", "chot", "lay", "order", "gia bao nhieu")),
@@ -42,6 +43,8 @@ def classify_text(text: str) -> dict[str, str]:
 
 
 def unified_inbox(db: Session, shop: Shop) -> dict[str, Any]:
+    backfill_legacy_interactions(db, shop)
+    canonical = index_records(db, shop, "interaction")
     convs = (db.query(ShopConversation)
              .filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground")
              .order_by(ShopConversation.last_message_at.desc()).limit(100).all())
@@ -51,24 +54,34 @@ def unified_inbox(db: Session, shop: Shop) -> dict[str, Any]:
         last = (db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id)
                 .order_by(ShopMessage.id.desc()).first())
         text = last.text if last else ""
-        labels = classify_text(text)
-        waiting = c.status in ("open", "needs_human") and (last is None or last.role == "customer")
+        record = canonical.get((c.channel or "messenger", f"conv-{c.id}"))
+        fields = loads(record.fields_json, {}) if record is not None else {}
+        preview = fields.get("preview") if fields.get("preview") else text
+        status = fields.get("status") or c.status
+        labels = classify_text(preview)
+        waiting = status in ("open", "needs_human") and (last is None or last.role == "customer")
         if waiting:
             unanswered += 1
         items.append({
-            "id": c.id, "kind": "conversation", "platform": c.channel, "customer": c.customer_name or c.psid,
-            "preview": text, "status": c.status, "assigned_human": c.status == "needs_human",
+            "id": c.id, "kind": "conversation", "platform": c.channel, "customer": fields.get("customer") or c.customer_name or c.psid,
+            "preview": preview, "status": status, "assigned_human": status == "needs_human",
             "assigned_agent": None if c.bot_paused else "customer_support",
             "bot_paused": c.bot_paused, **labels, "last_message_at": iso(c.last_message_at),
+            "canonical_id": None if record is None else record.id,
         })
     comments = (db.query(ShopComment).filter(ShopComment.shop_id == shop.id)
                 .order_by(ShopComment.id.desc()).limit(50).all())
     comment_items = []
     for cm in comments:
-        labels = classify_text(cm.message)
+        record = canonical.get(("facebook", f"comment-{cm.id}"))
+        fields = loads(record.fields_json, {}) if record is not None else {}
+        labels = classify_text(fields.get("preview") or cm.message)
         comment_items.append({
-            "id": cm.id, "kind": "comment", "platform": "facebook", "customer": cm.from_name,
-            "preview": cm.message, "status": cm.status, **labels, "created_at": iso(cm.created_at),
+            "id": cm.id, "kind": "comment", "platform": "facebook",
+            "customer": fields.get("customer") or cm.from_name,
+            "preview": fields.get("preview") or cm.message,
+            "status": fields.get("status") or cm.status, **labels, "created_at": iso(cm.created_at),
+            "canonical_id": None if record is None else record.id,
         })
     marketplace_chats = _marketplace_chats(db, shop)
     return {

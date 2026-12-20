@@ -13,7 +13,8 @@ from ..plans import aware, effective_plan, plan_spec
 from . import metrics as m
 from .customers import load_ctx
 from .models import CrmReminder
-from .records import TZ_NAME, VN_TZ, load_conv_recs, load_msg_recs, to_local
+from ..commerce.locale import shop_locale
+from .records import active_tz, active_tz_name, load_conv_recs, load_msg_recs, to_local, use_shop_timezone
 
 SCHEMA_VERSION = 1
 MAX_RANGE_DAYS = 400
@@ -35,7 +36,7 @@ def resolve_range(start: date | None, end: date | None, now: datetime | None = N
 
 
 def _utc(d: date, end_of_day: bool = False) -> datetime:
-    t = datetime.combine(d + timedelta(days=1 if end_of_day else 0), time.min, tzinfo=VN_TZ)
+    t = datetime.combine(d + timedelta(days=1 if end_of_day else 0), time.min, tzinfo=active_tz())
     return t.astimezone(timezone.utc)
 
 
@@ -50,6 +51,7 @@ def _kpis(orders, convs, msgs, start: date, end: date) -> dict[str, Any]:
 def build_dashboard(db: Session, shop: Shop, start: date, end: date, granularity: str = "day",
                     now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    use_shop_timezone(shop)
     if granularity not in m.GRANULARITIES:
         raise ValueError("granularity must be day, week or month")
     pstart, pend = m.previous_range(start, end)
@@ -83,7 +85,7 @@ def build_dashboard(db: Session, shop: Shop, start: date, end: date, granularity
 
     return {
         "schema_version": SCHEMA_VERSION, "shop_id": shop.id, "generated_at": now.isoformat(),
-        "mode": config.shop_mode(), "currency": "VND", "timezone": TZ_NAME,
+        "mode": config.shop_mode(), "currency": shop_locale(shop)["currency"], "timezone": active_tz_name(),
         "range": {"from": start.isoformat(), "to": end.isoformat(), "days": (end - start).days + 1,
                   "granularity": granularity, "previous": {"from": pstart.isoformat(), "to": pend.isoformat()}},
         "is_empty": not orders and not convs,

@@ -202,12 +202,21 @@ def _primary() -> LLMProvider | None:
 def build_provider() -> LLMProvider:
     """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set.
 
-    Never silently prefers mock when a Gemini free key is configured in live mode.
+    When the shared Ask router is configured for a live provider, Shop uses that same
+    router. Mock mode keeps the shop mock, because shop replies need structured JSON.
+    In live mode, a Gemini free key is used when no other shop provider is configured.
     """
+    import os
+
     from .mock import MockProvider
 
     if not config.is_live():
         return MockProvider()
+    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if router not in ("", "mock"):
+        from .router_provider import RouterProvider
+
+        return RouterProvider()
     chain = [p for p in [_primary()] if p]
     if not chain and gemini_api_key():
         chain.append(

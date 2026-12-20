@@ -59,6 +59,9 @@ export type PageId =
   | "billing"
   | "security"
   | "approvals"
+  | "audit"
+  | "jobs"
+  | "data"
   | "assistant"
   | "content"
   | "sc-overview"
@@ -252,6 +255,9 @@ export const MODULES: NavModule[] = [
       { id: "members", label: "Thành viên", summary: "Thành viên, vai trò và quyền." },
       { id: "billing", label: "Gói & thanh toán", summary: "Gói dịch vụ và hóa đơn." },
       { id: "approvals", label: "Duyệt", summary: "Bài chờ duyệt trước khi đăng hoặc lên lịch." },
+      { id: "audit", label: "Nhật ký", summary: "Nhật ký thao tác của workspace." },
+      { id: "jobs", label: "Việc máy chủ", summary: "Việc chạy trên máy chủ, vẫn còn khi đóng trình duyệt." },
+      { id: "data", label: "Dữ liệu", summary: "Xuất dữ liệu shop. Bản xuất không gồm token kênh." },
       { id: "security", label: "Bảo mật", summary: "Phiên đăng nhập, quyền thành viên và duyệt bài." },
     ],
   },

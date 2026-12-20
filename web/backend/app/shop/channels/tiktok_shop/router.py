@@ -262,14 +262,16 @@ def subscribe(shop_id: int, org: Organization = Depends(get_shop_org),
 def sync_orders_now(shop_id: int, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return sync_orders(db, shop, _require_active(db, shop), get_client())
+    from ...commerce import registry
+    return registry.get("tiktok_shop").sync(db, shop, "orders")["orders"]
 
 
 @router.post("/shops/{shop_id}/sync/products")
 def sync_products_now(shop_id: int, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return sync_products(db, shop, _require_active(db, shop), get_client())
+    from ...commerce import registry
+    return registry.get("tiktok_shop").sync(db, shop, "products")["products"]
 
 
 @router.get("/shops/{shop_id}/conversations")

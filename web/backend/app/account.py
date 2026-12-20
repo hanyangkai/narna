@@ -21,7 +21,7 @@ from .mail import (
     send_shop_welcome_email,
     send_welcome_email,
 )
-from .models import ApiKey, AuthToken, Organization, generate_api_key
+from .models import ApiKey, AuthToken, Organization, OrgMember, generate_api_key
 from .passwords import hash_password, validate_password, verify_password
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -40,7 +40,7 @@ def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def _issue_api_key(db: Session, org: Organization, *, label: str) -> str:
+def _issue_api_key(db: Session, org: Organization, *, label: str, member_id: int | None = None, role: str = "owner") -> str:
     full, prefix, key_hash = generate_api_key()
     db.add(
         ApiKey(
@@ -48,6 +48,8 @@ def _issue_api_key(db: Session, org: Organization, *, label: str) -> str:
             key_prefix=prefix,
             key_hash=key_hash,
             label=label,
+            member_id=member_id,
+            role=role or "owner",
         )
     )
     return full
@@ -77,7 +79,8 @@ def signup_account(
         raise HTTPException(status_code=400, detail="valid email required")
 
     existing = db.query(Organization).filter(Organization.email == norm).first()
-    if existing is not None:
+    member = db.query(OrgMember).filter(OrgMember.email == norm).first()
+    if existing is not None or member is not None:
         raise HTTPException(
             status_code=409,
             detail=(
@@ -128,21 +131,38 @@ def login_with_password(*, db: Session, email: str, password: str) -> dict:
 
     org = db.query(Organization).filter(Organization.email == norm).first()
     stored = getattr(org, "password_hash", None) if org is not None else None
-    if org is None or not stored or not verify_password(password, stored):
+    if org is not None and stored and verify_password(password, stored):
+        full = _issue_api_key(db, org, label="password-login", role="owner")
+        db.commit()
+        return {
+            "ok": True,
+            "apiKey": full,
+            "email": org.email,
+            "plan": org.plan,
+            "name": org.name,
+            "orgId": org.id,
+            "role": "owner",
+            "message": "Signed in.",
+        }
+
+    member = db.query(OrgMember).filter(OrgMember.email == norm, OrgMember.status == "active").first()
+    if member is None or not verify_password(password, member.password_hash):
         # Do not log email/password; optional coarse metric only.
         _logger.info("password login failed")
         raise HTTPException(status_code=401, detail=_LOGIN_FAIL)
-
-    full = _issue_api_key(db, org, label="password-login")
+    org = db.query(Organization).filter(Organization.id == member.org_id).first()
+    if org is None:
+        raise HTTPException(status_code=401, detail=_LOGIN_FAIL)
+    full = _issue_api_key(db, org, label="member-login", member_id=member.id, role=member.role)
     db.commit()
-
     return {
         "ok": True,
         "apiKey": full,
-        "email": org.email,
+        "email": member.email,
         "plan": org.plan,
         "name": org.name,
         "orgId": org.id,
+        "role": member.role,
         "message": "Signed in.",
     }
 

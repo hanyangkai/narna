@@ -15,6 +15,10 @@ Closing the window hides to the **system tray** (Open / Quit from the tray icon)
 Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
 `app` extra and PyInstaller builds). Logs go to `~/.narna/desktop.log`.
 
+`narna desktop --business --window` opens the saved business workspace. If no URL is saved yet, the launcher asks for it, for example `https://narna.org/shop`. The desktop window then uses the same login, shops, and server jobs as the browser. The local agent remains at `/` for offline Ask. Closing the desktop window does not cancel a job already queued on the server. An available update can be downloaded to `~/.narna/updates`. The running app is not replaced by that download.
+
+Windows signing runs only when `NARNA_WINDOWS_CERT` is set. macOS signing and notarization run only when `NARNA_MACOS_SIGN_IDENTITY` and `NARNA_MACOS_NOTARY_PROFILE` are set. Without those credentials the build stays unsigned or ad-hoc signed.
+
 ### macOS — first launch
 
 The app is ad-hoc signed but not Apple-notarized yet, so macOS may block the

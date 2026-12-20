@@ -166,6 +166,18 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE shops {clause}"))
 
+    if "api_keys" in tables:
+        cols = {c["name"] for c in insp.get_columns("api_keys")}
+        alterations = []
+        if "member_id" not in cols:
+            alterations.append("ADD COLUMN member_id INTEGER")
+        if "role" not in cols:
+            alterations.append("ADD COLUMN role VARCHAR(16) DEFAULT 'owner'")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE api_keys {clause}"))
+
 
 def init_db() -> None:
     from . import models  # noqa: F401
@@ -175,3 +187,17 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
+    _record_schema_revision("2026-12-20-canonical-content-inbox")
+
+
+def _record_schema_revision(revision: str) -> None:
+    from .models import SchemaRevision
+
+    db = SessionLocal()
+    try:
+        exists = db.query(SchemaRevision).filter(SchemaRevision.revision == revision).first()
+        if exists is None:
+            db.add(SchemaRevision(revision=revision))
+            db.commit()
+    finally:
+        db.close()

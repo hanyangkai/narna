@@ -15,8 +15,9 @@ from ..knowledge import load_knowledge, save_knowledge
 from ..models import Shop
 from ..textutil import normalize
 from .governance import audit, request_approval
+from .canonical import index_records
 from .models import CommerceInventoryEvent, CommerceListing
-from .util import iso, slug_sku, utcnow
+from .util import iso, loads, slug_sku, utcnow
 
 LOW_STOCK = 5
 STALE_AFTER = timedelta(hours=24)
@@ -36,20 +37,69 @@ def catalog_products(db: Session, shop: Shop) -> list[dict[str, Any]]:
     by_sku: dict[str, list[CommerceListing]] = {}
     for row in listings:
         by_sku.setdefault(row.sku, []).append(row)
+    canonical = index_records(db, shop, "product")
     out = []
     for p in knowledge.get("products") or []:
         sku = slug_sku(p.get("name") or "", p.get("aliases") or [])
         stock = _stock_int(p.get("stock"))
-        mapped = [{
-            "platform": r.platform, "external_id": r.external_id, "name": r.name,
-            "price": r.price, "stock": r.stock, "synced_at": iso(r.synced_at),
-        } for r in by_sku.get(sku, [])]
+        mapped = []
+        for r in by_sku.get(sku, []):
+            record = canonical.get((r.platform, r.external_id))
+            mapped.append({
+                "platform": r.platform, "external_id": r.external_id, "name": r.name,
+                "price": r.price, "stock": r.stock, "synced_at": iso(r.synced_at),
+                "canonical_id": None if record is None else record.id,
+                "sync_status": None if record is None else record.sync_status,
+            })
         out.append({
             "sku": sku, "name": p.get("name"), "price": p.get("price"), "old_price": p.get("old_price"),
             "cost": p.get("cost"), "stock": stock, "unit": p.get("unit") or "", "note": p.get("note") or "",
             "aliases": p.get("aliases") or [], "variants": p.get("combos") or [],
             "listings": mapped, "source": "knowledge",
         })
+    seen = {row["sku"] for row in out}
+    for row in listings:
+        if row.sku in seen or row.platform == "catalog":
+            continue
+        record = canonical.get((row.platform, row.external_id))
+        fields = loads(record.fields_json, {}) if record is not None else {}
+        out.append({
+            "sku": row.sku,
+            "name": fields.get("name") or row.name,
+            "price": fields.get("price") if fields.get("price") is not None else row.price,
+            "old_price": None,
+            "cost": None,
+            "stock": fields.get("stock") if fields.get("stock") is not None else row.stock,
+            "unit": "", "note": "",
+            "aliases": [], "variants": [],
+            "listings": [{
+                "platform": row.platform, "external_id": row.external_id, "name": row.name,
+                "price": row.price, "stock": row.stock, "synced_at": iso(row.synced_at),
+                "canonical_id": None if record is None else record.id,
+                "sync_status": None if record is None else record.sync_status,
+            }],
+            "source": "canonical" if record is not None else "listing",
+            "canonical_id": None if record is None else record.id,
+        })
+        seen.add(row.sku)
+    for (platform, external_id), record in canonical.items():
+        fields = loads(record.fields_json, {})
+        sku = str(fields.get("sku") or slug_sku(str(fields.get("name") or external_id)))
+        if sku in seen or platform == "catalog":
+            continue
+        out.append({
+            "sku": sku, "name": fields.get("name") or external_id,
+            "price": fields.get("price"), "old_price": None, "cost": None,
+            "stock": fields.get("stock"), "unit": "", "note": "",
+            "aliases": [], "variants": [],
+            "listings": [{
+                "platform": platform, "external_id": external_id, "name": fields.get("name") or external_id,
+                "price": fields.get("price"), "stock": fields.get("stock"), "synced_at": iso(record.last_sync_at),
+                "canonical_id": record.id, "sync_status": record.sync_status,
+            }],
+            "source": "canonical", "canonical_id": record.id,
+        })
+        seen.add(sku)
     return out
 
 
@@ -124,7 +174,7 @@ def inventory_view(db: Session, shop: Shop) -> dict[str, Any]:
     history = (db.query(CommerceInventoryEvent).filter(CommerceInventoryEvent.shop_id == shop.id)
                .order_by(CommerceInventoryEvent.id.desc()).limit(50).all())
     return {
-        "source_of_truth": "catalog",
+        "source_of_truth": "canonical" if any(p.get("source") == "canonical" for p in products) else "catalog",
         "policy": "Không ghi đè tồn kho catalog bằng snapshot sàn khi dữ liệu đồng bộ đã cũ.",
         "items": rows, "alerts": alerts, "conflicts": conflicts,
         "history": [{"sku": h.sku, "delta": h.delta, "stock_after": h.stock_after, "source": h.source,

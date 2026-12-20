@@ -96,13 +96,16 @@ class ChannelConnector(Connector):
         d["adapter"] = self.adapter_key
         return d
 
-    def sync(self, db: Session, shop: Shop, resource: str = "all") -> dict[str, Any]:
+    def sync(self, db: Session, shop: Shop, resource: str = "all", **kwargs: Any) -> dict[str, Any]:
         health = self.health(db, shop)
         if health.status != "connected":
             raise ConnectorUnavailable(self.key, "sync", f"{self.title} chưa kết nối.", PENDING)
-        return {"ok": True, "connector": self.key, "resource": resource, "accounts": len(health.accounts),
-                "pulled": False, "mode": "webhook",
-                "note": "Kênh xã hội nhận dữ liệu qua webhook. Lần gọi này không kéo dữ liệu mới từ nền tảng."}
+        from .social_pull import pull_social
+
+        pulled = pull_social(db, shop, self.key)
+        pulled["resource"] = resource
+        pulled["accounts"] = len(health.accounts)
+        return pulled
 
 
 class MarketplaceConnector(Connector):
@@ -167,23 +170,31 @@ class MarketplaceConnector(Connector):
         d["implementation"] = "live_adapter"
         return d
 
-    def sync(self, db: Session, shop: Shop, resource: str = "all") -> dict[str, Any]:
+    def sync(self, db: Session, shop: Shop, resource: str = "all", **kwargs: Any) -> dict[str, Any]:
         from ..channels.marketplace.models import ShopMpAccount
         from ..channels.marketplace import service as mp_service
         self._ensure()
         adapter = self._adapter()
-        rows = db.query(ShopMpAccount).filter(
-            ShopMpAccount.shop_id == shop.id, ShopMpAccount.channel == self.channel,
-            ShopMpAccount.status == "connected").all()
+        query = db.query(ShopMpAccount).filter(
+            ShopMpAccount.shop_id == shop.id, ShopMpAccount.channel == self.channel)
+        account_id = kwargs.get("account_id")
+        if account_id is not None:
+            # Operator sync names one account so the adapter can return its real auth error.
+            query = query.filter(ShopMpAccount.id == int(account_id))
+        else:
+            query = query.filter(ShopMpAccount.status == "connected")
+        rows = query.all()
         if not rows:
             raise ConnectorUnavailable(self.key, "sync", f"Chưa kết nối {self.title}.", PENDING)
+        days = int(kwargs.get("days") or 15)
+        overwrite = bool(kwargs.get("overwrite_prices") or False)
         results = []
         for acc in rows:
             item: dict[str, Any] = {"account_id": acc.id}
             if resource in ("all", "orders"):
-                item["orders"] = mp_service.sync_orders(db, acc, adapter)
+                item["orders"] = mp_service.sync_orders(db, acc, adapter, days=days)
             if resource in ("all", "products"):
-                item["products"] = mp_service.sync_products(db, acc, adapter)
+                item["products"] = mp_service.sync_products(db, acc, adapter, overwrite_prices=overwrite)
             results.append(item)
         return {"ok": True, "connector": self.key, "results": results}
 
@@ -233,7 +244,7 @@ class TikTokShopConnector(Connector):
         d["implementation"] = "live_adapter"
         return d
 
-    def sync(self, db: Session, shop: Shop, resource: str = "all") -> dict[str, Any]:
+    def sync(self, db: Session, shop: Shop, resource: str = "all", **kwargs: Any) -> dict[str, Any]:
         health = self.health(db, shop)
         if health.status != "connected":
             raise ConnectorUnavailable(self.key, "sync", "Chưa kết nối TikTok Shop.", PENDING)

@@ -48,7 +48,11 @@ narna desktop
 |---------|------|
 | `narna desktop` | Local Ask UI in browser |
 | `narna desktop --tui` | Fullscreen TUI |
+| `narna desktop --window` | Same UI in its own window |
+| `narna desktop --business --window` | Shared business workspace in the app window |
 | `NARNA.exe` / `NARNA.app` | Same UI in its own window, no Python |
+
+When the tray backend is installed, closing the window hides NARNA and leaves the local server running. Quit from the tray stops it. `narna update download` saves a release package. `narna update install` replaces a packaged install. A source checkout keeps the package. Neither command claims the package was signed. The macOS build is still ad-hoc signed until notarization credentials exist.
 
 ## Data
 

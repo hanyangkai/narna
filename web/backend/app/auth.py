@@ -9,7 +9,28 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import ApiKey, Organization
+from .models import ApiKey, Organization, OrgMember
+
+
+def api_key_record(key: str | None, db: Session) -> ApiKey | None:
+    if not key:
+        return None
+    key = key.strip()
+    if key.lower().startswith("bearer "):
+        key = key.split(" ", 1)[1].strip()
+    if not key.startswith("uap_live_") or is_key_denied(key):
+        return None
+    record = db.query(ApiKey).filter(ApiKey.key_hash == hash_key(key)).first()
+    if record is None or not _member_key_active(record, db):
+        return None
+    return record
+
+
+def _member_key_active(record: ApiKey, db: Session) -> bool:
+    if not record.member_id:
+        return True
+    member = db.get(OrgMember, record.member_id)
+    return member is not None and member.status == "active" and member.org_id == record.org_id
 
 security = HTTPBearer(auto_error=False)
 
@@ -84,7 +105,7 @@ def resolve_api_key(key: str | None, db: Session) -> Organization | None:
         return None
     if is_key_denied(key):
         return None
-    record = db.query(ApiKey).filter(ApiKey.key_hash == hash_key(key)).first()
+    record = api_key_record(key, db)
     if record is None:
         return None
     return db.query(Organization).filter(Organization.id == record.org_id).first()

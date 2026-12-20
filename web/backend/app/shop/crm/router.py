@@ -22,8 +22,8 @@ from . import export, mock_data, privacy
 from .dashboard import build_dashboard, resolve_range
 from .identity import merge_customers, sync_shop
 from .models import CrmCustomer, CrmNote, CrmOrderExt, CrmReminder
-from .records import (PAYMENT_STATUSES, SHIPPING_STATUSES, VN_TZ, norm_payment_method, norm_payment_status,
-                      norm_shipping_status)
+from .records import (PAYMENT_STATUSES, SHIPPING_STATUSES, active_tz, norm_payment_method, norm_payment_status,
+                      norm_shipping_status, use_shop_timezone)
 
 router = APIRouter(prefix="/v1/shop", tags=["shop-crm"])
 
@@ -35,6 +35,7 @@ def _shop(db: Session, org: Organization, shop_id: int) -> Shop:
     shop = db.get(Shop, shop_id)
     if shop is None or shop.org_id != org.id:
         raise HTTPException(status_code=404, detail="shop not found")
+    use_shop_timezone(shop)
     return shop
 
 
@@ -47,7 +48,7 @@ def _customer(db: Session, shop: Shop, cid: int) -> CrmCustomer:
 
 def _local_aware(dt: datetime) -> datetime:
     """Naive client datetimes are Vietnam local time. Stored as UTC (SQLite keeps no tz)."""
-    return (dt.replace(tzinfo=VN_TZ) if dt.tzinfo is None else dt).astimezone(timezone.utc)
+    return (dt.replace(tzinfo=active_tz()) if dt.tzinfo is None else dt).astimezone(timezone.utc)
 
 
 def _range(start: date | None, end: date | None) -> tuple[date, date]:
@@ -92,9 +93,13 @@ def get_customer(shop_id: int, cid: int, vip_min: int = Query(cust.DEFAULT_VIP_M
 
 @router.get("/shops/{shop_id}/crm/customers/{cid}/timeline")
 def customer_timeline(shop_id: int, cid: int, limit: int = Query(50, ge=1, le=200), before: datetime | None = None,
+                      lang: str | None = None,
                       org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    out = cust.timeline(db, shop.id, cid, limit=limit, before=_local_aware(before) if before else None)
+    out = cust.timeline(
+        db, shop.id, cid, limit=limit, before=_local_aware(before) if before else None,
+        lang=lang or "vi", currency=getattr(shop, "currency", None) or "VND",
+    )
     if out is None:
         raise HTTPException(status_code=404, detail="customer not found")
     return out
