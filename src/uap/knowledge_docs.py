@@ -1,0 +1,217 @@
+"""Permission-aware knowledge documents. Decision Memory stays the outcome record."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .ids import new_id
+
+_DOC_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_VISIBILITY = {"tenant", "private", "department"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _tokens(text: str) -> set[str]:
+    return {tok for tok in re.findall(r"[A-Za-zÀ-ỹ0-9_]{3,}", (text or "").lower())}
+
+
+def _vector(text: str, dims: int = 64) -> list[float]:
+    values = [0.0] * dims
+    for token in _tokens(text):
+        bucket = int(hashlib.sha256(token.encode("utf-8")).hexdigest(), 16) % dims
+        values[bucket] += 1.0
+    norm = math.sqrt(sum(value * value for value in values)) or 1.0
+    return [value / norm for value in values]
+
+
+def _cosine(left: list[float], right: list[float]) -> float:
+    if not left or not right or len(left) != len(right):
+        return 0.0
+    return sum(a * b for a, b in zip(left, right))
+
+
+def _chunks(text: str, size: int = 800) -> list[str]:
+    body = " ".join(str(text or "").split())
+    if not body:
+        return []
+    return [body[index : index + size] for index in range(0, len(body), size)]
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()
+
+
+class KnowledgeDocStore:
+    def __init__(self, workspace: str | Path | None = None) -> None:
+        self.workspace = Path(workspace) if workspace else Path.cwd()
+        self.root = self.workspace / ".uap" / "knowledge-docs"
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def _path(self, doc_id: str) -> Path:
+        if not _DOC_ID_RE.fullmatch(str(doc_id or "")):
+            raise ValueError("invalid document id")
+        return self.root / f"{doc_id}.json"
+
+    def ingest(
+        self,
+        *,
+        title: str,
+        text: str,
+        visibility: str = "tenant",
+        owner: str | None = None,
+        department_id: str | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
+        cleaned_title = " ".join(str(title or "").split())[:160]
+        body = str(text or "").strip()
+        if not cleaned_title or not body:
+            raise ValueError("title and text are required")
+        vis = str(visibility or "tenant").strip().lower()
+        if vis not in _VISIBILITY:
+            raise ValueError("visibility must be tenant, private, or department")
+        if vis == "department" and not department_id:
+            raise ValueError("departmentId is required for department documents")
+        digest = _digest(body)
+        for existing in self.list_docs():
+            if existing.get("contentHash") == digest and existing.get("owner") == (owner or None):
+                existing["duplicate"] = True
+                return existing
+        previous = next(
+            (
+                item
+                for item in self.list_docs()
+                if item.get("title") == cleaned_title and item.get("owner") == (owner or None)
+            ),
+            None,
+        )
+        version = int((previous or {}).get("version") or 0) + 1
+        doc_id = str((previous or {}).get("docId") or new_id("doc"))
+        if previous:
+            history = self.workspace / ".uap" / "knowledge-history"
+            history.mkdir(parents=True, exist_ok=True)
+            with (history / f"{doc_id}.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({k: v for k, v in previous.items() if k != "vector"}, ensure_ascii=False) + "\n")
+        stored = body[:50000]
+        row = {
+            "docId": doc_id,
+            "title": cleaned_title,
+            "text": stored,
+            "chunks": _chunks(stored),
+            "vector": _vector(f"{cleaned_title} {stored}"),
+            "contentHash": digest,
+            "version": version,
+            "visibility": vis,
+            "owner": owner or None,
+            "departmentId": department_id or None,
+            "source": source or None,
+            "createdAt": (previous or {}).get("createdAt") or _now(),
+            "updatedAt": _now(),
+        }
+        self._path(row["docId"]).write_text(
+            json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        return row
+
+    def get(self, doc_id: str) -> dict[str, Any] | None:
+        try:
+            path = self._path(doc_id)
+        except ValueError:
+            return None
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def list_docs(self) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for path in self.root.glob("*.json"):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(row, dict) and row.get("docId"):
+                rows.append(row)
+        rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+        return rows
+
+    def can_read(
+        self,
+        row: dict[str, Any],
+        *,
+        principal: str | None,
+        departments: list[str] | None = None,
+    ) -> bool:
+        vis = str(row.get("visibility") or "tenant")
+        if vis == "tenant":
+            return True
+        if vis == "private":
+            return bool(principal) and principal == row.get("owner")
+        if vis == "department":
+            return str(row.get("departmentId") or "") in set(departments or [])
+        return False
+
+    def visible(
+        self,
+        *,
+        principal: str | None,
+        departments: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        return [
+            row
+            for row in self.list_docs()
+            if self.can_read(row, principal=principal, departments=departments)
+        ]
+
+    def search(
+        self,
+        query: str,
+        *,
+        principal: str | None,
+        departments: list[str] | None = None,
+        limit: int = 6,
+    ) -> list[dict[str, Any]]:
+        needle = _tokens(query)
+        query_vector = _vector(query)
+        hits: list[tuple[float, dict[str, Any]]] = []
+        for row in self.visible(principal=principal, departments=departments):
+            hay_text = f"{row.get('title') or ''} {row.get('text') or ''}"
+            hay = _tokens(hay_text)
+            keyword = len(needle & hay) if needle else 1
+            semantic = _cosine(query_vector, row.get("vector") or _vector(hay_text))
+            if needle and keyword == 0 and semantic < 0.18:
+                continue
+            title_boost = 1.5 if needle and needle & _tokens(str(row.get("title") or "")) else 0.0
+            score = keyword + semantic + title_boost
+            snippet = " ".join(str(row.get("text") or "").split())[:280]
+            hits.append(
+                (
+                    score,
+                    {
+                        "docId": row.get("docId"),
+                        "title": row.get("title"),
+                        "visibility": row.get("visibility"),
+                        "snippet": snippet,
+                        "score": round(score, 3),
+                        "version": row.get("version") or 1,
+                        "updatedAt": row.get("updatedAt"),
+                        "source": row.get("source"),
+                    },
+                )
+            )
+        hits.sort(key=lambda item: item[0], reverse=True)
+        return [item[1] for item in hits[: max(1, min(int(limit or 6), 20))]]
+
+    def delete(self, doc_id: str) -> bool:
+        row = self.get(doc_id)
+        if not row:
+            return False
+        self._path(doc_id).unlink()
+        return True

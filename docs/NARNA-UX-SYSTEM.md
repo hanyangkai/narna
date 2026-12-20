@@ -7,9 +7,9 @@
 Four levels of the same product:
 
 - Người mới: `/ask` is one chat box and a **Giao việc** button. History stays closed until asked for.
-- Người kinh doanh: `/work` adds an AI team from role templates, projects, and reports from decision traces.
-- Người chuyên nghiệp: `/studio` saves an agent skill, creates a job workflow, and points to MCP and API docs. A repeating cloud schedule stays a Pro feature; on the free plan Studio saves the same work as a one-time job and says so.
-- Doanh nghiệp: `/govern` lists saved agents, deletes an agent, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
+- Người kinh doanh: `/work` adds a command center, a workforce run, an AI team from role templates, projects, tasks, departments, knowledge documents, and reports from decision traces.
+- Người chuyên nghiệp: `/studio` drafts an agent from a description, edits the draft, saves a job or a draggable workflow board, stores artifacts, exports PDF, shows connectors that already have credentials, and points to MCP and API docs. A repeating cloud schedule stays a Pro feature; on the free plan Studio saves the same work as a one-time job and says so.
+- Doanh nghiệp: `/govern` lists saved agents, pauses or duplicates them, manages members and invites, shows the approval inbox, cost estimates, evaluation summary, hash-chained audit, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
 
 Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings stay available.
 
@@ -20,7 +20,9 @@ Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings st
 - Role templates moved to the business workspace. Choosing one installs a skill.
 - Assistant answers render headings, lists, code, and safe links.
 - Copy, retry, and stop sit next to the existing ADQA score, tools, and helpful/not helpful actions.
-- Status text uses the real stream phases `start` and `reason`. It does not invent later phases.
+- Status text uses the real stream phases `start` and `reason`. Token events append to the pending answer.
+- A user message can be edited. An assistant turn can be regenerated or branched into a new conversation.
+- If Ask holds a tool, the answer shows approve and deny for that approval id.
 - Enter sends. Shift+Enter keeps a newline. IME composition does not send.
 - On narrow screens the history panel stays closed until History is opened.
 
@@ -41,4 +43,4 @@ Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings st
 
 ## Not yet redesigned
 
-Projects exist as named goals with open, active, and done status. There is still no task board, visual workflow editor, artifact workspace, approval center, or org-wide role editor. Enterprise permissions here are policy checks and the existing consoles, not a new identity system.
+The workflow board stores node order and executes those nodes. Organization roles are stored and enforced. Live hosted model answers still depend on a configured provider key.

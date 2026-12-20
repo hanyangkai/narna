@@ -40,6 +40,21 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
         "reason": "gemini-3.5-flash-lite",
         "challenge": "gemini-3.5-flash-lite",
     },
+    "anthropic": {
+        "cheap": "claude-3-5-haiku-latest",
+        "reason": "claude-3-5-haiku-latest",
+        "challenge": "claude-3-5-haiku-latest",
+    },
+    "deepseek": {
+        "cheap": "deepseek-chat",
+        "reason": "deepseek-chat",
+        "challenge": "deepseek-reasoner",
+    },
+    "qwen": {
+        "cheap": "qwen-plus",
+        "reason": "qwen-plus",
+        "challenge": "qwen-max",
+    },
     "mock": {
         "cheap": "mock-cheap",
         "reason": "mock-reason",
@@ -108,6 +123,16 @@ class ModelRouter:
                 or os.environ.get("UAP_GEMINI_API_KEY")
                 or ""
             )
+        if self.provider == "anthropic":
+            return (
+                os.environ.get("UAP_ANTHROPIC_API_KEY")
+                or os.environ.get("ANTHROPIC_API_KEY")
+                or ""
+            )
+        if self.provider == "deepseek":
+            return os.environ.get("UAP_DEEPSEEK_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or ""
+        if self.provider == "qwen":
+            return os.environ.get("UAP_QWEN_API_KEY") or os.environ.get("DASHSCOPE_API_KEY") or ""
         return ""
 
     def _resolve_base(self) -> str:
@@ -123,6 +148,12 @@ class ModelRouter:
             ).rstrip("/")
         if self.provider == "gemini":
             return GEMINI_OPENAI_BASE
+        if self.provider == "anthropic":
+            return "https://api.anthropic.com"
+        if self.provider == "deepseek":
+            return "https://api.deepseek.com/v1"
+        if self.provider == "qwen":
+            return "https://dashscope.aliyuncs.com/compatible-mode/v1"
         return ""
 
     def pick_model(self, task: str) -> str:
@@ -154,6 +185,15 @@ class ModelRouter:
         model = self.pick_model(tag)
         if self.provider == "mock":
             return self._mock_complete(messages=messages, model=model, task=tag)
+        if self.provider == "anthropic":
+            return self._anthropic_complete(
+                messages=messages,
+                model=model,
+                task=tag,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                tools=tools,
+            )
         return self._openai_compat_complete(
             messages=messages,
             model=model,
@@ -301,6 +341,260 @@ class ModelRouter:
             usage={"promptTokens": max(1, len(last) // 4), "completionTokens": max(1, len(content) // 4)},
         )
 
+    def stream_complete(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        task: str = "reason",
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+    ):
+        """Yield answer tokens for the final model response."""
+        if self.provider == "mock":
+            result = self.complete(messages=messages, task=task, temperature=temperature, max_tokens=max_tokens)
+            for word in (result.content or "").split(" "):
+                if word:
+                    yield word + " "
+            return
+        if self.provider == "anthropic":
+            yield from self._anthropic_stream(
+                messages=messages,
+                task=task,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        yield from self._openai_compat_stream(
+            messages=messages,
+            task=task,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+
+    def _anthropic_messages(self, messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+        system_parts: list[str] = []
+        converted: list[dict[str, Any]] = []
+        for message in messages:
+            role = str(message.get("role") or "user")
+            content = message.get("content")
+            if role == "system":
+                system_parts.append(str(content or ""))
+                continue
+            if role == "tool":
+                converted.append(
+                    {
+                        "role": "user",
+                        "content": f"Tool result:\n{content}",
+                    }
+                )
+                continue
+            if role not in {"user", "assistant"}:
+                role = "user"
+            converted.append({"role": role, "content": str(content or "")})
+        if not converted:
+            converted = [{"role": "user", "content": ""}]
+        return "\n".join(part for part in system_parts if part), converted
+
+    def _anthropic_complete(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        model: str,
+        task: str,
+        temperature: float,
+        max_tokens: int,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> RouterResult:
+        key = self._resolve_key()
+        if not key:
+            raise RuntimeError("anthropic API key not configured")
+        system, converted = self._anthropic_messages(messages)
+        body: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": converted,
+        }
+        if system:
+            body["system"] = system
+        if tools:
+            body["tools"] = [
+                {
+                    "name": ((tool.get("function") or {}).get("name") if isinstance(tool, dict) else None)
+                    or tool.get("name"),
+                    "description": ((tool.get("function") or {}).get("description") if isinstance(tool, dict) else None)
+                    or tool.get("description")
+                    or "",
+                    "input_schema": ((tool.get("function") or {}).get("parameters") if isinstance(tool, dict) else None)
+                    or tool.get("parameters")
+                    or {"type": "object", "properties": {}},
+                }
+                for tool in tools
+            ]
+        req = urllib.request.Request(
+            f"{self._resolve_base()}/v1/messages",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "x-api-key": key,
+                "anthropic-version": "2023-06-01",
+                "User-Agent": "narna-model-router/0.1",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")[:500]
+            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+        content_parts: list[str] = []
+        native_calls: list[dict[str, Any]] = []
+        for block in data.get("content") or []:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "text":
+                content_parts.append(str(block.get("text") or ""))
+            if block.get("type") == "tool_use":
+                native_calls.append(
+                    {
+                        "tool": str(block.get("name") or ""),
+                        "args": block.get("input") if isinstance(block.get("input"), dict) else {},
+                        "id": block.get("id"),
+                    }
+                )
+        usage_raw = data.get("usage") or {}
+        content = "".join(content_parts)
+        return RouterResult(
+            content=content or ("(tool call)" if native_calls else "(empty model response)"),
+            model=str(data.get("model") or model),
+            provider="anthropic",
+            task=task,
+            usage={
+                "promptTokens": int(usage_raw.get("input_tokens") or 0),
+                "completionTokens": int(usage_raw.get("output_tokens") or 0),
+            },
+            tool_calls=native_calls or None,
+        )
+
+    def _openai_compat_stream(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        task: str,
+        temperature: float,
+        max_tokens: int,
+    ):
+        tag = normalize_task(task)
+        model = self.pick_model(tag)
+        base = self._resolve_base()
+        key = self._resolve_key()
+        if self.provider in {"openrouter", "openai", "gemini"} and not key:
+            raise RuntimeError(f"{self.provider} API key not configured")
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "narna-model-router/0.1",
+        }
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        if self.provider == "openrouter":
+            headers["HTTP-Referer"] = os.environ.get("NARNA_PUBLIC_URL", "https://narna.org")
+            headers["X-Title"] = "NARNA Agent"
+        req = urllib.request.Request(
+            f"{base}/chat/completions",
+            data=json.dumps(body).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        chunks: list[str] = []
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                for raw in resp:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(payload)
+                    except Exception:
+                        continue
+                    choices = data.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = ((choices[0].get("delta") or {}).get("content")) or ""
+                    if delta:
+                        chunks.append(str(delta))
+                        yield str(delta)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")[:500]
+            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+        if not chunks:
+            yield "(empty model response)"
+
+    def _anthropic_stream(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        task: str,
+        temperature: float,
+        max_tokens: int,
+    ):
+        tag = normalize_task(task)
+        model = self.pick_model(tag)
+        key = self._resolve_key()
+        if not key:
+            raise RuntimeError("anthropic API key not configured")
+        system, converted = self._anthropic_messages(messages)
+        body: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": converted,
+            "stream": True,
+        }
+        if system:
+            body["system"] = system
+        req = urllib.request.Request(
+            f"{self._resolve_base()}/v1/messages",
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "x-api-key": key,
+                "anthropic-version": "2023-06-01",
+                "User-Agent": "narna-model-router/0.1",
+            },
+            method="POST",
+        )
+        chunks: list[str] = []
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                for raw in resp:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    try:
+                        data = json.loads(line[5:].strip())
+                    except Exception:
+                        continue
+                    if data.get("type") == "content_block_delta":
+                        delta = ((data.get("delta") or {}).get("text")) or ""
+                        if delta:
+                            chunks.append(str(delta))
+                            yield str(delta)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")[:500]
+            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+        if not chunks:
+            yield "(empty model response)"
+
     def _openai_compat_complete(
         self,
         *,
@@ -403,6 +697,29 @@ class FallbackRouter:
 
     def complete(self, **kwargs: Any) -> RouterResult:
         return self._call("complete", **kwargs)
+
+    def stream_complete(self, **kwargs: Any):
+        last_error: Exception | None = None
+        for router in self.routers:
+            stream = getattr(router, "stream_complete", None)
+            try:
+                if stream is None:
+                    result = router.complete(**kwargs)
+                    if result.content:
+                        yield result.content
+                    self.provider = result.provider
+                    return
+                yielded = False
+                for token in stream(**kwargs):
+                    yielded = True
+                    yield token
+                if yielded:
+                    self.provider = getattr(router, "provider", self.provider)
+                    return
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                continue
+        raise last_error or RuntimeError("hosted free LLM failed")
 
     def complete_mode(self, **kwargs: Any) -> RouterResult:
         return self._call("complete_mode", **kwargs)

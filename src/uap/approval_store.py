@@ -1,0 +1,147 @@
+"""Unified approval inbox for consequential Ask tools."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .audit_chain import AuditChain
+from .ids import new_id
+
+_APPROVAL_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_STATUSES = {"pending", "approved", "denied", "executed"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class ApprovalStore:
+    def __init__(self, workspace: str | Path | None = None) -> None:
+        self.workspace = Path(workspace) if workspace else Path.cwd()
+        self.root = self.workspace / ".uap" / "approvals"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.audit = AuditChain(self.workspace)
+
+    def _path(self, approval_id: str) -> Path:
+        if not _APPROVAL_ID_RE.fullmatch(str(approval_id or "")):
+            raise ValueError("invalid approval id")
+        return self.root / f"{approval_id}.json"
+
+    def _write(self, row: dict[str, Any]) -> None:
+        row["updatedAt"] = _now()
+        self._path(str(row["approvalId"])).write_text(
+            json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def create(
+        self,
+        *,
+        tool: str,
+        args: dict[str, Any],
+        level: int,
+        reason: str,
+        session_id: str | None = None,
+        adqa: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        row = {
+            "approvalId": new_id("apr"),
+            "tool": str(tool or ""),
+            "args": dict(args or {}),
+            "level": int(level),
+            "reason": str(reason or "")[:500],
+            "sessionId": session_id,
+            "status": "pending",
+            "adqa": adqa or {},
+            "result": None,
+            "createdAt": _now(),
+            "updatedAt": _now(),
+        }
+        self._write(row)
+        self.audit.append(
+            kind="approval.requested",
+            payload={
+                "approvalId": row["approvalId"],
+                "tool": row["tool"],
+                "level": row["level"],
+                "sessionId": session_id,
+            },
+        )
+        return row
+
+    def get(self, approval_id: str) -> dict[str, Any] | None:
+        try:
+            path = self._path(approval_id)
+        except ValueError:
+            return None
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def list_approvals(self, *, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for path in self.root.glob("*.json"):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(row, dict) or not row.get("approvalId"):
+                continue
+            if status and row.get("status") != status:
+                continue
+            rows.append(row)
+        rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+        return rows[: max(1, min(int(limit or 50), 200))]
+
+    def modify(self, approval_id: str, *, args: dict[str, Any] | None = None, reason: str | None = None) -> dict[str, Any] | None:
+        row = self.get(approval_id)
+        if not row:
+            return None
+        if row.get("status") != "pending":
+            raise ValueError("approval is no longer pending")
+        if isinstance(args, dict):
+            row["args"] = args
+        if reason is not None:
+            row["reason"] = str(reason)[:500]
+        self._write(row)
+        self.audit.append(
+            kind="approval.modified",
+            payload={"approvalId": approval_id, "tool": row.get("tool")},
+        )
+        return row
+
+    def decide(self, approval_id: str, *, status: str) -> dict[str, Any] | None:
+        if status not in {"approved", "denied"}:
+            raise ValueError("status must be approved or denied")
+        row = self.get(approval_id)
+        if not row:
+            return None
+        if row.get("status") != "pending":
+            raise ValueError("approval is no longer pending")
+        row["status"] = status
+        self._write(row)
+        self.audit.append(
+            kind=f"approval.{status}",
+            payload={"approvalId": approval_id, "tool": row.get("tool")},
+        )
+        return row
+
+    def mark_executed(self, approval_id: str, result: dict[str, Any]) -> dict[str, Any] | None:
+        row = self.get(approval_id)
+        if not row:
+            return None
+        row["status"] = "executed"
+        row["result"] = result
+        self._write(row)
+        self.audit.append(
+            kind="approval.executed",
+            payload={
+                "approvalId": approval_id,
+                "tool": row.get("tool"),
+                "ok": bool(result.get("ok")),
+            },
+        )
+        return row

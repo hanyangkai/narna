@@ -12,13 +12,13 @@
 ## Still true
 
 - Cloud Ask without a caller key uses the hosted free model when the server has a Gemini or shop OpenRouter key. Otherwise it stays in mock mode. Keys sent from the browser stay in the request and in browser storage.
-- Shell tools can return `needsApproval`. Ask still asks the user to approve by sending a follow-up. That is not a full approval center.
-- ADQA scores answers after generation. It is not yet a pre-action gate for every tool.
+- Ask tools at action level 3 or 4 are held before execution. The approval inbox can approve or deny them. Approval then runs the stored tool call.
+- ADQA still scores the finished answer. Consequential tools also get a pre-action ADQA result, stored on the approval.
 - Retrieved web pages, files, and tool output remain untrusted. This slice does not add a new prompt-injection filter.
-
-## Remaining tenant debt
-
-Many cloud routes still construct engines with `Path.cwd()`, including several Decision OS, connect, knowledge, durable memory, and Guardian endpoints. Those routes need the same tenant workspace treatment. Until then, do not treat them as isolated multi-tenant storage.
+- Remaining cloud workspace routes that used `Path.cwd()` or a shared `local` / `anon` tenant now resolve the request tenant workspace.
+- Approvals and consequential tool decisions append to a hash-chained audit log. `GET /v1/agent/audit` returns the verification result.
+- Organization roles are owner, admin, member, and viewer. The first caller on an empty workspace becomes owner. A viewer can read and cannot create tasks. Invites are single-use and bind the joining device to that organization.
+- Ask, task writes, and knowledge ingest append audit events. Cost records store estimates separately from actual provider cost.
 
 ## Secrets
 

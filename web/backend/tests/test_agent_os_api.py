@@ -1,0 +1,112 @@
+"""Cloud APIs for the remaining next-gen workspace surfaces."""
+
+from __future__ import annotations
+
+
+def test_tasks_knowledge_and_tenant_isolation(client):
+    a = {"X-Narna-Device": "os-device-a"}
+    b = {"X-Narna-Device": "os-device-b"}
+    created = client.post("/v1/agent/tasks", json={"title": "Gọi khách"}, headers=a)
+    assert created.status_code == 200, created.text
+    task_id = created.json()["task"]["taskId"]
+
+    listed = client.get("/v1/agent/tasks", headers=a)
+    assert any(row["taskId"] == task_id for row in listed.json()["tasks"])
+    hidden = client.get("/v1/agent/tasks", headers=b)
+    assert all(row["taskId"] != task_id for row in hidden.json()["tasks"])
+
+    doc = client.post(
+        "/v1/agent/knowledge/documents",
+        json={"title": "Brief", "text": "chiến dịch tháng ba", "visibility": "private"},
+        headers=a,
+    )
+    assert doc.status_code == 200, doc.text
+    visible = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=a)
+    assert visible.json()["count"] >= 1
+    other = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=b)
+    assert other.json()["count"] == 0
+
+    graph = client.post(
+        "/v1/knowledge/entities",
+        json={"kind": "org", "name": "Tenant A only"},
+        headers=a,
+    )
+    assert graph.status_code == 200, graph.text
+    seen = client.get("/v1/knowledge/entities", params={"q": "Tenant A only"}, headers=a)
+    assert any(row.get("name") == "Tenant A only" for row in seen.json()["entities"])
+    unseen = client.get("/v1/knowledge/entities", params={"q": "Tenant A only"}, headers=b)
+    assert all(row.get("name") != "Tenant A only" for row in unseen.json()["entities"])
+
+
+def test_approval_marketplace_audit_and_session_branch(client):
+    headers = {"X-Narna-Device": "os-device-gov"}
+    ask = client.post("/v1/agent/ask", json={"message": "xin chào"}, headers=headers)
+    assert ask.status_code == 200, ask.text
+    session_id = ask.json()["sessionId"]
+
+    branch = client.post(f"/v1/agent/sessions/{session_id}/branch", json={}, headers=headers)
+    assert branch.status_code == 200, branch.text
+    assert branch.json()["session"]["branchedFrom"] == session_id
+
+    market = client.get("/v1/agent/marketplace", headers=headers)
+    assert market.status_code == 200, market.text
+    ready = {row["id"] for row in market.json()["ready"]}
+    assert "mcp" in ready
+    assert "anthropic" not in ready
+
+    entitlements = client.get("/v1/billing/entitlements")
+    assert entitlements.status_code == 200
+    assert entitlements.json()["priceSource"] == "entitlement"
+
+    audit = client.get("/v1/agent/audit", headers=headers)
+    assert audit.status_code == 200
+    assert audit.json()["verify"]["ok"] is True
+
+    policy = client.get("/v1/agent/action-policy", headers=headers)
+    assert policy.status_code == 200
+    assert policy.json()["toolLevels"]["shell_exec"] == 4
+
+    members = client.get("/v1/agent/members", headers=headers)
+    assert members.status_code == 200, members.text
+    assert members.json()["actor"]["role"] == "owner"
+
+    invite = client.post("/v1/agent/members/invites", json={"role": "viewer"}, headers=headers)
+    assert invite.status_code == 200, invite.text
+    token = invite.json()["invite"]["token"]
+    viewer = {"X-Narna-Device": "os-device-viewer"}
+    joined = client.post("/v1/agent/members/join", json={"token": token}, headers=viewer)
+    assert joined.status_code == 200, joined.text
+    listed = client.get("/v1/agent/tasks", headers=viewer)
+    assert listed.status_code == 200, listed.text
+    denied = client.post("/v1/agent/tasks", json={"title": "Không được tạo"}, headers=viewer)
+    assert denied.status_code == 403, denied.text
+    denied_department = client.post("/v1/agent/departments", json={"name": "Ẩn"}, headers=viewer)
+    assert denied_department.status_code == 403, denied_department.text
+    readable = client.get("/v1/agent/tasks", headers=viewer)
+    assert readable.status_code == 200, readable.text
+
+    costs = client.get("/v1/agent/costs", headers=headers)
+    assert costs.status_code == 200, costs.text
+    assert costs.json()["count"] >= 1
+
+    audit = client.get("/v1/agent/audit", headers=headers)
+    assert audit.json()["verify"]["count"] >= 1
+
+
+def test_background_ask_job(client):
+    headers = {"X-Narna-Device": "os-device-job"}
+    created = client.post(
+        "/v1/agent/ask/jobs",
+        json={"message": "Tóm tắt hôm nay"},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    job_id = created.json()["job"]["jobId"]
+    status = None
+    for _ in range(40):
+        got = client.get(f"/v1/agent/ask/jobs/{job_id}", headers=headers)
+        assert got.status_code == 200
+        status = got.json()["job"]["status"]
+        if status in {"done", "error", "cancelled"}:
+            break
+    assert status == "done", got.text

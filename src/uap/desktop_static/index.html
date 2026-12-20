@@ -1156,6 +1156,13 @@
           <div class="panel-scroll">
             <div class="panel-inner">
               <div class="card">
+                <h3>Trung tâm điều hành</h3>
+                <p class="card-desc" id="commandNote">Chưa tải trung tâm điều hành.</p>
+                <div class="field"><label for="workforceGoal">Mục tiêu cho đội ngũ</label><input id="workforceGoal" /></div>
+                <button type="button" class="btn btn-primary" id="runWorkforce">Giao cho đội ngũ</button>
+                <p class="card-desc" id="workforceNote"></p>
+              </div>
+              <div class="card">
                 <h3>Đội ngũ AI</h3>
                 <p class="card-desc">Thêm một vai trò vào đội. Vai trò được lưu thành skill thật.</p>
                 <div class="template-row" id="workTemplates"></div>
@@ -1167,6 +1174,19 @@
                 <div class="field"><label for="projectGoal">Kết quả cần đạt</label><input id="projectGoal" /></div>
                 <button type="button" class="btn btn-primary" id="createProject">Tạo dự án</button>
                 <ul class="list" id="projectList"><li class="empty-list">Chưa có dự án.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Việc</h3>
+                <div class="field"><label for="taskTitle">Tên việc</label><input id="taskTitle" /></div>
+                <button type="button" class="btn btn-primary" id="createTask">Tạo việc</button>
+                <ul class="list" id="taskList"><li class="empty-list">Chưa có việc.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Tài liệu</h3>
+                <div class="field"><label for="docTitle">Tên tài liệu</label><input id="docTitle" /></div>
+                <div class="field"><label for="docText">Nội dung</label><textarea id="docText" rows="4"></textarea></div>
+                <button type="button" class="btn btn-primary" id="saveDoc">Lưu tài liệu</button>
+                <ul class="list" id="docList"><li class="empty-list">Chưa có tài liệu.</li></ul>
               </div>
               <div class="card">
                 <h3>Báo cáo</h3>
@@ -1196,6 +1216,18 @@
                 <button type="button" class="btn btn-ghost" id="openJobs">Mở Jobs</button>
               </div>
               <div class="card">
+                <h3>Workflow theo bước</h3>
+                <div class="field"><label for="wfName">Tên workflow</label><input id="wfName" /></div>
+                <div class="field"><label for="wfStep">Bước đầu</label><input id="wfStep" /></div>
+                <button type="button" class="btn btn-primary" id="saveWorkflow">Lưu workflow</button>
+                <ul class="list" id="workflowList"><li class="empty-list">Chưa có workflow.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Kết nối</h3>
+                <p class="card-desc">Chỉ hiện kết nối đã có thông tin đăng nhập.</p>
+                <ul class="list" id="marketList"><li class="empty-list">Chưa có kết nối sẵn sàng.</li></ul>
+              </div>
+              <div class="card">
                 <h3>MCP và API</h3>
                 <p class="card-desc">MCP: <code>https://api.narna.org/mcp</code>. API local của Desktop nằm trên máy này.</p>
               </div>
@@ -1216,6 +1248,17 @@
                 <div class="field"><label for="governPermission">Quyền</label><input id="governPermission" value="memory.read" /></div>
                 <button type="button" class="btn btn-primary" id="checkPermission">Kiểm tra quyền</button>
                 <p class="card-desc" id="governDecision"></p>
+              </div>
+              <div class="card">
+                <h3>Hộp duyệt</h3>
+                <ul class="list" id="approvalList"><li class="empty-list">Không có việc chờ duyệt.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Đánh giá và nhật ký</h3>
+                <p class="card-desc" id="evalNote">Chưa có số liệu.</p>
+                <p class="card-desc" id="auditNote">Chưa tải nhật ký.</p>
+                <p class="card-desc" id="costNote">Chưa tải chi phí.</p>
+                <p class="card-desc" id="memberNote">Chưa tải thành viên.</p>
               </div>
               <div class="card">
                 <h3>Governance</h3>
@@ -1958,6 +2001,9 @@
     }
 
     async function loadWork() {
+      const command = await (await fetch("/v1/agent/command-center")).json();
+      const alerts = (command.alerts || []).map((a) => a.text).join(" · ");
+      document.getElementById("commandNote").textContent = alerts || "Không có cảnh báo từ dữ liệu đang lưu.";
       const templates = await (await fetch("/v1/agent/templates")).json();
       const row = document.getElementById("workTemplates");
       row.innerHTML = (templates.templates || []).map((t) =>
@@ -2007,10 +2053,43 @@
         ),
         "Chưa có báo cáo."
       );
+      const tasks = await (await fetch("/v1/agent/tasks")).json();
+      renderList(
+        "taskList",
+        (tasks.tasks || []).map((t) => "<li>" + escapeHtml(t.title) + " · " + escapeHtml(t.status) + "</li>"),
+        "Chưa có việc."
+      );
+      const docs = await (await fetch("/v1/agent/knowledge/documents")).json();
+      renderList(
+        "docList",
+        (docs.documents || []).map((d) => "<li>" + escapeHtml(d.title) + "</li>"),
+        "Chưa có tài liệu."
+      );
     }
 
     async function loadStudio() {
       document.getElementById("openJobs").onclick = () => showTab("jobs");
+      const workflows = await (await fetch("/v1/agent/workflows")).json();
+      renderList(
+        "workflowList",
+        (workflows.workflows || []).map((w) =>
+          "<li>" + escapeHtml(w.name) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-run-wf="' + escapeHtml(w.workflowId) + '">Chạy</button></li>'
+        ),
+        "Chưa có workflow."
+      );
+      document.querySelectorAll("[data-run-wf]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/workflows/" + encodeURIComponent(btn.getAttribute("data-run-wf") || "") + "/run", { method: "POST" });
+          loadStudio();
+        };
+      });
+      const market = await (await fetch("/v1/agent/marketplace")).json();
+      renderList(
+        "marketList",
+        (market.connectors || []).filter((c) => c.ready).map((c) => "<li>" + escapeHtml(c.name) + " · sẵn sàng</li>"),
+        "Chưa có kết nối sẵn sàng."
+      );
     }
 
     document.getElementById("saveStudioJob").onclick = async () => {
@@ -2050,6 +2129,42 @@
         ),
         "Chưa có quyết định."
       );
+      const approvals = await (await fetch("/v1/agent/approvals?status=pending")).json();
+      renderList(
+        "approvalList",
+        (approvals.approvals || []).map((a) =>
+          "<li>" + escapeHtml(a.tool) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-approve="' + escapeHtml(a.approvalId) + '">Duyệt</button>' +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-deny="' + escapeHtml(a.approvalId) + '">Từ chối</button></li>'
+        ),
+        "Không có việc chờ duyệt."
+      );
+      document.querySelectorAll("[data-approve]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/approvals/" + encodeURIComponent(btn.getAttribute("data-approve") || "") + "/approve", { method: "POST" });
+          loadGovern();
+        };
+      });
+      document.querySelectorAll("[data-deny]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/approvals/" + encodeURIComponent(btn.getAttribute("data-deny") || "") + "/deny", { method: "POST" });
+          loadGovern();
+        };
+      });
+      const evaluation = await (await fetch("/v1/agent/evaluations")).json();
+      document.getElementById("evalNote").textContent =
+        (evaluation.count || 0) + " quyết định · DQS trung bình " + (evaluation.averageDqs ?? "—");
+      const audit = await (await fetch("/v1/agent/audit")).json();
+      document.getElementById("auditNote").textContent =
+        ((audit.verify && audit.verify.ok) ? "Chuỗi hash hợp lệ" : "Chuỗi hash lỗi") +
+        " · " + ((audit.verify && audit.verify.count) || 0) + " sự kiện";
+      const costs = await (await fetch("/v1/agent/costs")).json();
+      document.getElementById("costNote").textContent =
+        (costs.count || 0) + " lượt · ước tính $" + (costs.estimatedUsd || 0) +
+        (costs.actualAvailable ? "" : " · chi phí thực tế chưa có từ nhà cung cấp");
+      const members = await (await fetch("/v1/agent/members")).json();
+      document.getElementById("memberNote").textContent =
+        ((members.members || []).map((m) => m.name + " · " + m.role).join(", ")) || "Chưa có thành viên.";
     }
 
     document.getElementById("createProject").onclick = async () => {
@@ -2064,6 +2179,66 @@
         document.getElementById("projectName").value = "";
         document.getElementById("projectGoal").value = "";
         loadWork();
+      }
+    };
+
+    document.getElementById("runWorkforce").onclick = async () => {
+      const objective = document.getElementById("workforceGoal").value.trim();
+      const r = await fetch("/v1/agent/workforce", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objective }),
+      });
+      const j = await r.json();
+      document.getElementById("workforceNote").textContent = r.ok
+        ? `Đội ngũ đã chạy: ${j.run.status}`
+        : (j.detail || "Không chạy được đội ngũ");
+      if (r.ok) {
+        document.getElementById("workforceGoal").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("createTask").onclick = async () => {
+      const title = document.getElementById("taskTitle").value.trim();
+      const r = await fetch("/v1/agent/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (r.ok) {
+        document.getElementById("taskTitle").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("saveDoc").onclick = async () => {
+      const title = document.getElementById("docTitle").value.trim();
+      const text = document.getElementById("docText").value.trim();
+      const r = await fetch("/v1/agent/knowledge/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, text, visibility: "tenant" }),
+      });
+      if (r.ok) {
+        document.getElementById("docTitle").value = "";
+        document.getElementById("docText").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("saveWorkflow").onclick = async () => {
+      const name = document.getElementById("wfName").value.trim();
+      const prompt = document.getElementById("wfStep").value.trim();
+      const r = await fetch("/v1/agent/workflows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, steps: [{ prompt }] }),
+      });
+      if (r.ok) {
+        document.getElementById("wfName").value = "";
+        document.getElementById("wfStep").value = "";
+        loadStudio();
       }
     };
 

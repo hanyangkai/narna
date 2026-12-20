@@ -1,0 +1,101 @@
+"""Named-agent control: pause, permission scope, and live status."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .agent_jobs import AgentJobStore
+from .agent_session import AgentSessionStore
+from .agent_skills import SkillStore
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class AgentControlStore:
+    def __init__(self, workspace: str | Path | None = None) -> None:
+        self.workspace = Path(workspace) if workspace else Path.cwd()
+        self.path = self.workspace / ".uap" / "agent-control.json"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _read(self) -> dict[str, Any]:
+        if not self.path.exists():
+            return {"agents": {}}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except Exception:
+            return {"agents": {}}
+        if not isinstance(data, dict):
+            return {"agents": {}}
+        data.setdefault("agents", {})
+        return data
+
+    def _write(self, data: dict[str, Any]) -> None:
+        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def get(self, skill_id: str) -> dict[str, Any]:
+        row = (self._read().get("agents") or {}).get(skill_id) or {}
+        return {
+            "skillId": skill_id,
+            "paused": bool(row.get("paused")),
+            "permissionScope": list(row.get("permissionScope") or []),
+            "updatedAt": row.get("updatedAt"),
+        }
+
+    def update(
+        self,
+        skill_id: str,
+        *,
+        paused: bool | None = None,
+        permission_scope: list[str] | None = None,
+    ) -> dict[str, Any]:
+        data = self._read()
+        agents = dict(data.get("agents") or {})
+        row = dict(agents.get(skill_id) or {})
+        if paused is not None:
+            row["paused"] = bool(paused)
+        if permission_scope is not None:
+            row["permissionScope"] = [str(p).strip() for p in permission_scope if str(p).strip()][:40]
+        row["updatedAt"] = _now()
+        agents[skill_id] = row
+        data["agents"] = agents
+        self._write(data)
+        return self.get(skill_id)
+
+    def is_paused(self, skill_id: str) -> bool:
+        return bool(self.get(skill_id).get("paused"))
+
+    def dashboard(self) -> dict[str, Any]:
+        skills = SkillStore(self.workspace).list_skills()
+        jobs = AgentJobStore(self.workspace).list_jobs()
+        sessions = AgentSessionStore(self.workspace).list_sessions(limit=20)
+        agents = []
+        for skill in skills:
+            control = self.get(str(skill.get("skillId") or ""))
+            agents.append(
+                {
+                    "skillId": skill.get("skillId"),
+                    "name": skill.get("name"),
+                    "paused": control.get("paused"),
+                    "permissionScope": control.get("permissionScope"),
+                    "updatedAt": skill.get("updatedAt") or control.get("updatedAt"),
+                }
+            )
+        return {
+            "agents": agents,
+            "jobs": [
+                {
+                    "jobId": job.get("jobId"),
+                    "prompt": job.get("prompt"),
+                    "enabled": job.get("enabled", True),
+                    "lastRunAt": job.get("lastRunAt"),
+                    "lastStatus": job.get("lastStatus") or job.get("status"),
+                }
+                for job in jobs
+            ],
+            "sessions": sessions,
+        }

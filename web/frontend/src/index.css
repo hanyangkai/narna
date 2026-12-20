@@ -2743,6 +2743,9 @@ table.data-table th {
 }
 
 .ask-msg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
   margin-top: 0.4rem;
 }
 
@@ -2754,6 +2757,25 @@ table.data-table th {
   cursor: pointer;
   font-size: 0.78rem;
   padding: 0;
+}
+
+.workflow-canvas {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 0.8rem;
+}
+
+.workflow-node {
+  border: 1px solid var(--line, #d7dee8);
+  border-radius: 12px;
+  padding: 0.8rem;
+  background: #fff;
+  cursor: grab;
+}
+
+.workflow-node strong {
+  display: block;
+  margin-bottom: 0.35rem;
 }
 
 .sr-only {

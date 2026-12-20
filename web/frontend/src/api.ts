@@ -471,6 +471,7 @@ export type AgentAskResponse = {
   challenge?: string | null;
   mockMode?: boolean;
   hostedFree?: boolean;
+  pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>;
 };
 
 export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
@@ -507,6 +508,7 @@ export async function askNarna(
     mode?: string;
     signal?: AbortSignal;
     onStatus?: (phase: string) => void;
+    onToken?: (text: string) => void;
   }
 ): Promise<AgentAskResponse> {
   const headers: Record<string, string> = {
@@ -566,6 +568,14 @@ export async function askNarna(
                 if (status.phase) opts?.onStatus?.(status.phase);
               } catch {
                 // ignore malformed status frames
+              }
+            }
+            if (event === "token" && data) {
+              try {
+                const token = JSON.parse(data) as { text?: string };
+                if (token.text) opts?.onToken?.(token.text);
+              } catch {
+                // ignore malformed token frames
               }
             }
             if (event === "result" && data) {
@@ -1025,6 +1035,316 @@ export async function fetchPartnerCerts(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/isolation/certs`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+async function osJson<T>(path: string, apiKey: string | undefined, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = { ...askHeaders(apiKey), ...(init?.headers as Record<string, string> | undefined) };
+  if (init?.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<T>;
+}
+
+export type AgentTask = {
+  taskId: string;
+  title: string;
+  detail?: string;
+  status: string;
+  projectId?: string | null;
+  priority?: string;
+  dueAt?: string | null;
+  comments?: Array<{ author: string; text: string }>;
+};
+
+export async function listAgentTasks(apiKey?: string): Promise<AgentTask[]> {
+  const data = await osJson<{ tasks?: AgentTask[] }>("/v1/agent/tasks", apiKey);
+  return data.tasks || [];
+}
+
+export async function createAgentTask(
+  body: { title: string; detail?: string; priority?: string; dueAt?: string },
+  apiKey?: string
+): Promise<AgentTask> {
+  const data = await osJson<{ task: AgentTask }>("/v1/agent/tasks", apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return data.task;
+}
+
+export async function updateAgentTask(taskId: string, body: { status?: string }, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/tasks/${encodeURIComponent(taskId)}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listApprovals(apiKey?: string): Promise<Array<{ approvalId: string; tool: string; status: string; reason?: string }>> {
+  const data = await osJson<{ approvals?: Array<{ approvalId: string; tool: string; status: string; reason?: string }> }>(
+    "/v1/agent/approvals?status=pending",
+    apiKey
+  );
+  return data.approvals || [];
+}
+
+export async function decideApproval(approvalId: string, decision: "approve" | "deny", apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/approvals/${encodeURIComponent(approvalId)}/${decision}`, apiKey, { method: "POST" });
+}
+
+export async function listKnowledgeDocs(apiKey?: string, q?: string): Promise<Array<{ docId: string; title: string; snippet?: string }>> {
+  const query = q ? `?q=${encodeURIComponent(q)}` : "";
+  const data = await osJson<{ documents?: Array<{ docId: string; title: string; snippet?: string }> }>(
+    `/v1/agent/knowledge/documents${query}`,
+    apiKey
+  );
+  return data.documents || [];
+}
+
+export async function ingestKnowledgeDoc(
+  body: { title: string; text: string; visibility?: string; departmentId?: string },
+  apiKey?: string
+): Promise<void> {
+  await osJson("/v1/agent/knowledge/documents", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function uploadKnowledgeFile(
+  body: { filename: string; text?: string; contentBase64?: string; visibility?: string; departmentId?: string },
+  apiKey?: string
+): Promise<void> {
+  await osJson("/v1/agent/knowledge/upload", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function listDepartments(apiKey?: string): Promise<Array<{ departmentId: string; name: string }>> {
+  const data = await osJson<{ departments?: Array<{ departmentId: string; name: string }> }>("/v1/agent/departments", apiKey);
+  return data.departments || [];
+}
+
+export async function createDepartment(name: string, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/departments", apiKey, { method: "POST", body: JSON.stringify({ name }) });
+}
+
+export type WorkflowNode = {
+  nodeId?: string;
+  type: "trigger" | "action" | "condition" | "approval" | "task";
+  title: string;
+  prompt: string;
+  schedule?: string;
+  contains?: string;
+};
+
+export async function listWorkflows(apiKey?: string): Promise<Array<{ workflowId: string; name: string; status?: string; nodes?: WorkflowNode[] }>> {
+  const data = await osJson<{ workflows?: Array<{ workflowId: string; name: string; status?: string; nodes?: WorkflowNode[] }> }>("/v1/agent/workflows", apiKey);
+  return data.workflows || [];
+}
+
+export async function createWorkflow(
+  body: { name: string; steps?: Array<{ title?: string; prompt: string }>; nodes?: WorkflowNode[] },
+  apiKey?: string
+): Promise<{ workflowId: string }> {
+  const data = await osJson<{ workflow: { workflowId: string } }>("/v1/agent/workflows", apiKey, { method: "POST", body: JSON.stringify(body) });
+  return data.workflow;
+}
+
+export async function updateWorkflow(
+  workflowId: string,
+  body: { name?: string; nodes?: WorkflowNode[] },
+  apiKey?: string
+): Promise<void> {
+  await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export async function runWorkflow(workflowId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/run`, apiKey, { method: "POST" });
+}
+
+export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string }>> {
+  const data = await osJson<{ artifacts?: Array<{ artifactId: string; title: string }> }>("/v1/agent/artifacts", apiKey);
+  return data.artifacts || [];
+}
+
+export async function saveArtifact(body: { title: string; text: string }, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/artifacts", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function fetchMarketplace(apiKey?: string): Promise<Array<{ id: string; name: string; ready: boolean; status: string }>> {
+  const data = await osJson<{ connectors?: Array<{ id: string; name: string; ready: boolean; status: string }> }>(
+    "/v1/agent/marketplace",
+    apiKey
+  );
+  return data.connectors || [];
+}
+
+export async function fetchAgentControl(apiKey?: string): Promise<{
+  agents: Array<{ skillId: string; name: string; paused?: boolean }>;
+  jobs: Array<{ jobId: string; prompt?: string; lastStatus?: string }>;
+}> {
+  return osJson("/v1/agent/control", apiKey);
+}
+
+export async function updateAgentControl(skillId: string, body: { paused?: boolean }, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/control/${encodeURIComponent(skillId)}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchEvaluations(apiKey?: string): Promise<{ count: number; averageDqs: number | null }> {
+  return osJson("/v1/agent/evaluations", apiKey);
+}
+
+export async function fetchAudit(apiKey?: string): Promise<{
+  events: Array<{ eventId: string; kind: string; eventHash?: string }>;
+  verify: { ok: boolean; count: number };
+}> {
+  return osJson("/v1/agent/audit", apiKey);
+}
+
+export async function fetchMembers(apiKey?: string): Promise<{
+  principal: string;
+  actor: { principal: string; role: string; name?: string };
+  members: Array<{ principal: string; name: string; role: string }>;
+  permissions: string[];
+}> {
+  return osJson("/v1/agent/members", apiKey);
+}
+
+export async function createMemberInvite(role: string, apiKey?: string): Promise<{ token: string; role: string }> {
+  const data = await osJson<{ invite: { token: string; role: string } }>("/v1/agent/members/invites", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ role }),
+  });
+  return data.invite;
+}
+
+export async function joinOrganization(token: string, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/members/join", apiKey, { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export async function updateMemberRole(principal: string, role: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/members/${encodeURIComponent(principal)}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function draftAgent(description: string, apiKey?: string): Promise<Record<string, unknown>> {
+  const data = await osJson<{ spec: Record<string, unknown> }>("/v1/agent/builder/draft", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ description }),
+  });
+  return data.spec;
+}
+
+export async function createBuiltAgent(
+  body: { description: string; spec?: Record<string, unknown> },
+  apiKey?: string
+): Promise<{ skill: { skillId: string; name: string } }> {
+  return osJson("/v1/agent/builder", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function duplicateAgent(skillId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/builder/${encodeURIComponent(skillId)}/duplicate`, apiKey, { method: "POST" });
+}
+
+export async function fetchCosts(apiKey?: string): Promise<{
+  count: number;
+  estimatedUsd: number;
+  actualUsd: number | null;
+  actualAvailable: boolean;
+  promptTokens: number;
+  completionTokens: number;
+}> {
+  return osJson("/v1/agent/costs", apiKey);
+}
+
+export async function fetchCommandCenter(apiKey?: string): Promise<{
+  openTasks: Array<{ taskId: string; title: string; status: string }>;
+  alerts: Array<{ kind: string; text: string }>;
+  costs: { estimatedUsd: number; count: number };
+}> {
+  return osJson("/v1/agent/command-center", apiKey);
+}
+
+export async function runWorkforce(objective: string, apiKey?: string): Promise<{ runId: string; status: string; reportArtifactId?: string }> {
+  const data = await osJson<{ run: { runId: string; status: string; reportArtifactId?: string } }>("/v1/agent/workforce", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ objective }),
+  });
+  return data.run;
+}
+
+export async function commentAgentTask(taskId: string, text: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/tasks/${encodeURIComponent(taskId)}/comments`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function ingestKnowledgeUrl(url: string, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/knowledge/url", apiKey, { method: "POST", body: JSON.stringify({ url }) });
+}
+
+export async function listScopedMemory(apiKey?: string, q?: string): Promise<Array<{ memoryId: string; category: string; text: string }>> {
+  const query = q ? `?q=${encodeURIComponent(q)}` : "";
+  const data = await osJson<{ memories?: Array<{ memoryId: string; category: string; text: string }> }>(
+    `/v1/agent/memory${query}`,
+    apiKey
+  );
+  return data.memories || [];
+}
+
+export async function saveScopedMemory(
+  body: { category: string; text: string; visibility?: string },
+  apiKey?: string
+): Promise<void> {
+  await osJson("/v1/agent/memory", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function draftWorkflow(description: string, apiKey?: string): Promise<{ name: string; nodes: WorkflowNode[] }> {
+  const data = await osJson<{ draft: { name: string; nodes: WorkflowNode[] } }>("/v1/agent/workflows/draft", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ description }),
+  });
+  return data.draft;
+}
+
+export async function modifyApproval(approvalId: string, reason: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/approvals/${encodeURIComponent(approvalId)}/modify`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function branchAgentSession(sessionId: string, apiKey?: string): Promise<{ sessionId: string }> {
+  const data = await osJson<{ session: { sessionId: string } }>(
+    `/v1/agent/sessions/${encodeURIComponent(sessionId)}/branch`,
+    apiKey,
+    { method: "POST", body: JSON.stringify({}) }
+  );
+  return data.session;
+}
+
+export async function regenerateAgentSession(
+  sessionId: string,
+  index: number,
+  apiKey?: string
+): Promise<{ message: string; sessionId: string }> {
+  return osJson(`/v1/agent/sessions/${encodeURIComponent(sessionId)}/regenerate`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ index }),
+  });
+}
+
+export async function editAgentMessage(
+  sessionId: string,
+  index: number,
+  content: string,
+  apiKey?: string
+): Promise<void> {
+  await osJson(`/v1/agent/sessions/${encodeURIComponent(sessionId)}/messages/${index}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify({ content }),
+  });
 }
 
 export function maskApiKey(key: string | null | undefined): string {

@@ -1,7 +1,7 @@
 # NARNA architecture
 
 **Updated:** 2026-12-20  
-**Scope:** current runtime plus the conversation and template slice
+**Scope:** Ask runtime plus the next-gen workspace stores
 
 ## Current shape
 
@@ -59,10 +59,19 @@ Policy and decision evaluate now resolve the caller the same way Ask does, then 
 
 Templates are catalog entries. Install writes a normal skill with tags `agent-template` and `template:<id>`. Reinstall returns the existing skill. Templates do not grant tools or bypass approval.
 
+## Workspace stores
+
+Cloud and Desktop keep tenant files under the workspace:
+
+- tasks, departments, knowledge documents, workflows, artifacts
+- approvals and the hash-chained audit log
+- organization members, agent specs, workforce runs, and the cost ledger
+
+`POST /v1/agent/ask/stream` emits token events. Background Ask jobs persist outside the original HTTP request. Consequential tools are gated before they run.
+
 ## Known architectural limits
 
-- Ask is still one request/response loop. Stream status is not token streaming.
 - Stop in the web UI aborts the browser fetch. The server turn can still finish.
-- ADQA remains post-answer scoring.
-- Many cloud governance routes still use the process working directory.
-- Model router on main has no Gemini or Anthropic adapter.
+- ADQA scores the finished answer and also scores consequential tools before they run.
+- Knowledge retrieval is permissioned keyword search, not embeddings.
+- A joined device reaches the inviting organization through the member binding index.

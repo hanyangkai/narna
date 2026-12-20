@@ -220,11 +220,20 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 challenge=bool(body.challenge),
                 mode=body.mode or "cheap",
                 channel="desktop",
+                principal="desktop",
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
+
+        record_ask_cost(ws, out, provider=str(getattr(agent.router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload={"sessionId": out.get("sessionId"), "principal": "desktop", "dqs": out.get("dqs")},
+        )
         return {"ok": True, **out}
 
     @app.get("/v1/agent/sessions")
@@ -609,6 +618,10 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             raise HTTPException(status_code=int(pulled.get("status") or 402), detail=str(pulled["error"]))
         applied = apply_sync_pull(ws, pulled) if not pulled.get("empty") else {}
         return {"ok": True, "pulled": pulled, "applied": applied}
+
+    from uap.desktop_os import install_desktop_os
+
+    install_desktop_os(app, ws)
 
     @app.get("/")
     def index() -> HTMLResponse:

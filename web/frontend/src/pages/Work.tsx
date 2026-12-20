@@ -3,13 +3,28 @@ import { Link, useNavigate } from "react-router-dom";
 import ExperienceNav from "../components/ExperienceNav";
 import {
   createAgentProject,
+  commentAgentTask,
+  createAgentTask,
+  createDepartment,
+  fetchCommandCenter,
+  ingestKnowledgeDoc,
+  ingestKnowledgeUrl,
   installAgentTemplate,
+  listScopedMemory,
+  runWorkforce,
+  saveScopedMemory,
+  uploadKnowledgeFile,
   listAgentProjects,
   listAgentSkills,
+  listAgentTasks,
   listAgentTemplates,
   listDecisionTraces,
+  listDepartments,
+  listKnowledgeDocs,
   updateAgentProject,
+  updateAgentTask,
   type AgentProject,
+  type AgentTask,
   type AgentTemplate,
   type DecisionTraceSummary,
 } from "../api";
@@ -27,6 +42,26 @@ export default function Work() {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<AgentTask[]>([]);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskPriority, setTaskPriority] = useState("normal");
+  const [taskDue, setTaskDue] = useState("");
+  const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+  const [docQuery, setDocQuery] = useState("");
+  const [docUrl, setDocUrl] = useState("");
+  const [memoryText, setMemoryText] = useState("");
+  const [memoryCategory, setMemoryCategory] = useState("organization");
+  const [memories, setMemories] = useState<Array<{ memoryId: string; category: string; text: string }>>([]);
+  const [departments, setDepartments] = useState<Array<{ departmentId: string; name: string }>>([]);
+  const [departmentName, setDepartmentName] = useState("");
+  const [docs, setDocs] = useState<Array<{ docId: string; title: string }>>([]);
+  const [docTitle, setDocTitle] = useState("");
+  const [docText, setDocText] = useState("");
+  const [docVisibility, setDocVisibility] = useState("tenant");
+  const [docDepartment, setDocDepartment] = useState("");
+  const [objective, setObjective] = useState("");
+  const [command, setCommand] = useState<{ openTasks: Array<{ taskId: string; title: string }>; alerts: Array<{ text: string }> } | null>(null);
+  const [workforceNote, setWorkforceNote] = useState<string | null>(null);
 
   const reload = () => {
     const key = apiKey();
@@ -35,19 +70,29 @@ export default function Work() {
       listAgentSkills(key),
       listAgentProjects(key),
       listDecisionTraces(key),
+      listAgentTasks(key),
+      listDepartments(key),
+      listKnowledgeDocs(key, docQuery || undefined),
+      fetchCommandCenter(key),
+      listScopedMemory(key),
     ])
-      .then(([nextTemplates, nextSkills, nextProjects, nextTraces]) => {
+      .then(([nextTemplates, nextSkills, nextProjects, nextTraces, nextTasks, nextDepartments, nextDocs, nextCommand, nextMemories]) => {
         setTemplates(nextTemplates);
         setSkills(nextSkills);
         setProjects(nextProjects);
         setTraces(nextTraces);
+        setTasks(nextTasks);
+        setDepartments(nextDepartments);
+        setDocs(nextDocs);
+        setCommand(nextCommand);
+        setMemories(nextMemories);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
 
   useEffect(() => {
     reload();
-  }, []);
+  }, [docQuery]);
 
   const addMember = async (template: AgentTemplate) => {
     try {
@@ -87,6 +132,43 @@ export default function Work() {
         <p>Thêm người trong đội, tạo dự án, rồi giao việc. Báo cáo lấy từ các quyết định đã chạy.</p>
       </header>
       {error && <p className="error">{error}</p>}
+      {workforceNote && <p className="muted">{workforceNote}</p>}
+
+      <section className="workspace-section">
+        <h2>Trung tâm điều hành</h2>
+        {(command?.alerts || []).length === 0 ? (
+          <p className="muted">Không có cảnh báo từ việc, duyệt, hoặc workflow đang lưu.</p>
+        ) : (
+          <ul className="workspace-list">
+            {(command?.alerts || []).map((alert) => (
+              <li key={alert.text}>{alert.text}</li>
+            ))}
+          </ul>
+        )}
+        <div className="workspace-form workspace-form-stack">
+          <input
+            value={objective}
+            onChange={(e) => setObjective(e.target.value)}
+            placeholder="Ví dụ: lập chiến lược vào thị trường"
+            aria-label="Mục tiêu cho đội ngũ"
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void runWorkforce(objective, apiKey())
+                .then((run) => {
+                  setWorkforceNote(`Đội ngũ đã chạy: ${run.status}. Báo cáo ${run.reportArtifactId || "đã lưu"}.`);
+                  setObjective("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Giao cho đội ngũ
+          </button>
+        </div>
+      </section>
 
       <section className="workspace-section">
         <h2>Đội ngũ AI</h2>
@@ -151,6 +233,229 @@ export default function Work() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="workspace-section">
+        <h2>Việc</h2>
+        <div className="workspace-form">
+          <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="Tên việc" aria-label="Tên việc" />
+          <select value={taskPriority} onChange={(e) => setTaskPriority(e.target.value)} aria-label="Mức ưu tiên">
+            <option value="low">Thấp</option>
+            <option value="normal">Bình thường</option>
+            <option value="high">Cao</option>
+          </select>
+          <input value={taskDue} onChange={(e) => setTaskDue(e.target.value)} placeholder="Hạn, ví dụ 2026-12-31" aria-label="Hạn việc" />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void createAgentTask({ title: taskTitle, priority: taskPriority, dueAt: taskDue || undefined }, apiKey())
+                .then(() => {
+                  setTaskTitle("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Tạo việc
+          </button>
+        </div>
+        {tasks.length === 0 ? (
+          <p className="muted">Chưa có việc. Có thể gõ “tạo việc …” trong ô Giao việc.</p>
+        ) : (
+          <ul className="workspace-list">
+            {tasks.map((task) => (
+              <li key={task.taskId}>
+                <strong>{task.title}</strong>
+                <span>{task.status} · {task.priority || "normal"}{task.dueAt ? ` · hạn ${task.dueAt}` : ""}</span>
+                <input
+                  value={commentDraft[task.taskId] || ""}
+                  onChange={(e) => setCommentDraft((prev) => ({ ...prev, [task.taskId]: e.target.value }))}
+                  placeholder="Ghi chú"
+                  aria-label={`Ghi chú ${task.title}`}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    void commentAgentTask(task.taskId, commentDraft[task.taskId] || "", apiKey())
+                      .then(() => {
+                        setCommentDraft((prev) => ({ ...prev, [task.taskId]: "" }));
+                        reload();
+                      })
+                      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                  }}
+                >
+                  Ghi chú
+                </button>
+                {(task.comments || []).map((comment) => (
+                  <span key={`${task.taskId}-${comment.text}`}>{comment.text}</span>
+                ))}
+                {task.status !== "done" && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      void updateAgentTask(task.taskId, { status: "done" }, apiKey())
+                        .then(reload)
+                        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                    }}
+                  >
+                    Xong
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="workspace-section">
+        <h2>Phòng ban</h2>
+        <div className="workspace-form">
+          <input value={departmentName} onChange={(e) => setDepartmentName(e.target.value)} placeholder="Tên phòng ban" aria-label="Tên phòng ban" />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void createDepartment(departmentName, apiKey())
+                .then(() => {
+                  setDepartmentName("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Tạo phòng ban
+          </button>
+        </div>
+        <ul className="workspace-list">
+          {departments.map((department) => (
+            <li key={department.departmentId}>{department.name}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="workspace-section">
+        <h2>Tài liệu</h2>
+        <div className="workspace-form workspace-form-stack">
+          <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder="Tìm tài liệu" aria-label="Tìm tài liệu" />
+          <input value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://..." aria-label="Địa chỉ tài liệu" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void ingestKnowledgeUrl(docUrl, apiKey())
+                .then(() => {
+                  setDocUrl("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lấy từ địa chỉ
+          </button>
+          <input value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="Tên tài liệu" aria-label="Tên tài liệu" />
+          <textarea value={docText} onChange={(e) => setDocText(e.target.value)} placeholder="Nội dung" aria-label="Nội dung tài liệu" rows={4} />
+          <select value={docVisibility} onChange={(e) => setDocVisibility(e.target.value)} aria-label="Phạm vi tài liệu">
+            <option value="tenant">Cả tổ chức</option>
+            <option value="private">Riêng tôi</option>
+            <option value="department">Theo phòng ban</option>
+          </select>
+          {docVisibility === "department" && (
+            <select value={docDepartment} onChange={(e) => setDocDepartment(e.target.value)} aria-label="Phòng ban tài liệu">
+              <option value="">Chọn phòng ban</option>
+              {departments.map((department) => (
+                <option key={department.departmentId} value={department.departmentId}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <input
+            type="file"
+            aria-label="Tải tài liệu"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => {
+                const result = String(reader.result || "");
+                const base64 = result.includes(",") ? result.split(",", 2)[1] : "";
+                void uploadKnowledgeFile(
+                  {
+                    filename: file.name,
+                    contentBase64: base64,
+                    visibility: docVisibility,
+                    departmentId: docDepartment || undefined,
+                  },
+                  apiKey()
+                )
+                  .then(reload)
+                  .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void ingestKnowledgeDoc(
+                { title: docTitle, text: docText, visibility: docVisibility, departmentId: docDepartment || undefined },
+                apiKey()
+              )
+                .then(() => {
+                  setDocTitle("");
+                  setDocText("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu tài liệu
+          </button>
+        </div>
+        <ul className="workspace-list">
+          {docs.map((doc) => (
+            <li key={doc.docId}>{doc.title}</li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="workspace-section">
+        <h2>Trí nhớ</h2>
+        <div className="workspace-form workspace-form-stack">
+          <select value={memoryCategory} onChange={(e) => setMemoryCategory(e.target.value)} aria-label="Loại trí nhớ">
+            <option value="user">Người dùng</option>
+            <option value="organization">Tổ chức</option>
+            <option value="project">Dự án</option>
+            <option value="agent">Agent</option>
+            <option value="conversation">Hội thoại</option>
+            <option value="decision">Quyết định</option>
+            <option value="procedural">Quy trình</option>
+          </select>
+          <input value={memoryText} onChange={(e) => setMemoryText(e.target.value)} placeholder="Điều cần nhớ" aria-label="Điều cần nhớ" />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void saveScopedMemory({ category: memoryCategory, text: memoryText, visibility: "tenant" }, apiKey())
+                .then(() => {
+                  setMemoryText("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu trí nhớ
+          </button>
+        </div>
+        <ul className="workspace-list">
+          {memories.map((memory) => (
+            <li key={memory.memoryId}>{memory.category} · {memory.text}</li>
+          ))}
+        </ul>
       </section>
 
       <section className="workspace-section">

@@ -119,6 +119,10 @@ export default function ModelsSettings() {
           <select value={provider} onChange={(e) => setProvider(e.target.value)}>
             <option value="openrouter">OpenRouter</option>
             <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="qwen">Qwen</option>
             <option value="ollama">Ollama</option>
             <option value="mock">Mock (dev)</option>
           </select>

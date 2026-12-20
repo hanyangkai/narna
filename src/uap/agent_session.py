@@ -199,6 +199,49 @@ class AgentSessionStore:
         self._write(row)
         return row
 
+    def edit_message(self, session_id: str, index: int, content: str) -> dict[str, Any] | None:
+        row = self.get(session_id)
+        if not row:
+            return None
+        messages = list(row.get("messages") or [])
+        if index < 0 or index >= len(messages):
+            raise ValueError("message index out of range")
+        text = str(content or "").strip()
+        if not text:
+            raise ValueError("content is required")
+        messages[index] = {**messages[index], "content": text[:20000], "editedAt": _now()}
+        row["messages"] = messages
+        row["title"] = _title_from_messages(messages)
+        self._write(row)
+        return row
+
+    def truncate_after(self, session_id: str, index: int) -> dict[str, Any] | None:
+        row = self.get(session_id)
+        if not row:
+            return None
+        messages = list(row.get("messages") or [])
+        if index < 0 or index >= len(messages):
+            raise ValueError("message index out of range")
+        row["messages"] = messages[: index + 1]
+        self._write(row)
+        return row
+
+    def branch(self, session_id: str, *, through_index: int | None = None) -> dict[str, Any] | None:
+        row = self.get(session_id)
+        if not row:
+            return None
+        messages = list(row.get("messages") or [])
+        if through_index is None:
+            through_index = len(messages) - 1
+        if messages and (through_index < 0 or through_index >= len(messages)):
+            raise ValueError("message index out of range")
+        child = self.get_or_create(None, channel=str(row.get("channel") or "web"))
+        child["title"] = f"{row.get('title') or 'Conversation'} · nhánh"
+        child["branchedFrom"] = session_id
+        child["messages"] = messages[: through_index + 1] if messages else []
+        self._write(child)
+        return child
+
     def delete(self, session_id: str) -> bool:
         if not valid_session_id(session_id):
             return False

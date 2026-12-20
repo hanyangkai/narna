@@ -5,8 +5,8 @@
 ## Local checks for this slice
 
 ```bash
-python3 -m unittest tests.test_agent_sessions tests.test_agent_templates tests.test_desktop -v
-cd web/backend && python3 -m pytest tests/test_agent_workspace.py -q
+python3 -m unittest tests.test_agent_os tests.test_agent_os_remaining tests.test_desktop_os -v
+cd web/backend && python3 -m pytest tests/test_agent_os_api.py tests/test_agent_workspace.py -q
 cd web/frontend && npm run build
 ```
 
@@ -35,6 +35,9 @@ narna desktop
 - Cloud tenant files: `UAP_TENANT_ROOT` or `.uap/tenants/<tenant>/`
 - Sessions: `<workspace>/.uap/agent-sessions/*.json`
 - Skills: `<workspace>/.uap/skills/`
+- Members: `<workspace>/.uap/org-members.json`
+- Joined devices: `<tenant-root>/member-bindings.json`
+- Cost ledger: `<workspace>/.uap/cost-ledger.jsonl`
 - Desktop default home: `~/.narna`
 
 ## Recovery

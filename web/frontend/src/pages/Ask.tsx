@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   askNarna,
+  branchAgentSession,
+  decideApproval,
   deleteAgentSession,
+  editAgentMessage,
   getAgentSession,
   listAgentSessions,
   recordAgentOutcome,
+  regenerateAgentSession,
   renameAgentSession,
   type AgentAskResponse,
   type AgentSessionSummary,
@@ -63,6 +67,7 @@ export default function Ask() {
   const [askMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
+  const [streamText, setStreamText] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const deferredPrompt = useRef<{ prompt: () => Promise<void> } | null>(null);
@@ -184,6 +189,7 @@ export default function Ask() {
     setError(null);
     setLastUserMessage(message);
     setLoading(true);
+    setStreamText("");
     setStatus("Understanding request");
     const controller = new AbortController();
     abortRef.current = controller;
@@ -196,6 +202,7 @@ export default function Ask() {
         ...askOptions(),
         signal: controller.signal,
         onStatus: (phase) => setStatus(statusLabel(phase)),
+        onToken: (text) => setStreamText((prev) => prev + text),
       });
       rememberSession(resp.sessionId);
       setFiles([]);
@@ -203,6 +210,7 @@ export default function Ask() {
         used: resp.agentTurnsInPeriod,
         hard: resp.agentTurnsHardCap ?? null,
       });
+      setStreamText("");
       setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
       refreshSessions();
     } catch (e) {
@@ -426,6 +434,52 @@ export default function Ask() {
                   {item.role === "assistant" ? <AskMarkdown source={item.text} /> : item.text}
                 </div>
                 <div className="ask-msg-actions">
+                  {item.role === "user" && sessionId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = window.prompt("Sửa tin nhắn", item.text);
+                        if (!next || !sessionId) return;
+                        void editAgentMessage(sessionId, idx, next, apiKey())
+                          .then(() =>
+                            setItems((prev) => prev.map((row, i) => (i === idx ? { ...row, text: next } : row)))
+                          )
+                          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                      }}
+                    >
+                      Sửa
+                    </button>
+                  )}
+                  {item.role === "assistant" && sessionId && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void regenerateAgentSession(sessionId, idx, apiKey())
+                            .then((regen) => {
+                              setItems((prev) => prev.slice(0, Math.max(0, idx - 1)));
+                              return runAsk(regen.message);
+                            })
+                            .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >
+                        Làm lại
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void branchAgentSession(sessionId, apiKey())
+                            .then((session) => {
+                              rememberSession(session.sessionId);
+                              refreshSessions();
+                            })
+                            .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >
+                        Tách nhánh
+                      </button>
+                    </>
+                  )}
                   <button type="button" onClick={() => void onCopy(idx, item.text)}>
                     {copiedIdx === idx ? "Copied" : "Copy"}
                   </button>
@@ -452,29 +506,34 @@ export default function Ask() {
                         Tools: {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
                       </span>
                     )}
-                    {item.meta.toolsUsed
-                      ?.filter((t) => t.result && (t.result as { needsApproval?: boolean }).needsApproval)
-                      .map((t, ti) => {
-                        const cmd = String(
-                          (t.result as { command?: string }).command ||
-                            (t.args as { command?: string } | undefined)?.command ||
-                            ""
-                        );
-                        return (
-                          <button
-                            key={`approve-${ti}`}
-                            type="button"
-                            className="btn btn-secondary"
-                            onClick={() => {
-                              setInput(
-                                `Approve shell and re-run: tell NARNA to call shell_exec with approved=true for: ${cmd}`
-                              );
-                            }}
-                          >
-                            Approve shell: {cmd.slice(0, 48) || "command"}
-                          </button>
-                        );
-                      })}
+                    {(item.meta.pendingApprovals || []).map((pending) => (
+                      <span key={pending.approvalId} className="ask-tools">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            if (!pending.approvalId) return;
+                            void decideApproval(pending.approvalId, "approve", apiKey())
+                              .then(() => setError(null))
+                              .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                          }}
+                        >
+                          Duyệt {pending.approvalId}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            if (!pending.approvalId) return;
+                            void decideApproval(pending.approvalId, "deny", apiKey()).catch((e) =>
+                              setError(e instanceof Error ? e.message : String(e))
+                            );
+                          }}
+                        >
+                          Từ chối
+                        </button>
+                      </span>
+                    ))}
                     {item.meta.skillSaved?.name && (
                       <span className="ask-skill">Saved skill: {item.meta.skillSaved.name}</span>
                     )}
@@ -502,7 +561,7 @@ export default function Ask() {
             ))}
             {loading && (
               <div className="ask-bubble ask-assistant ask-pending" aria-live="polite">
-                {status}…
+                {streamText ? <AskMarkdown source={streamText} /> : `${status}…`}
               </div>
             )}
             <div ref={bottomRef} />

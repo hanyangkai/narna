@@ -142,6 +142,8 @@ class NarnaAgent:
         use_tools: bool = True,
         capture_skill: bool = True,
         mode: str = "cheap",
+        on_token: Any = None,
+        principal: str | None = None,
     ) -> dict[str, Any]:
         msg = (message or "").strip()
         if not msg:
@@ -206,6 +208,21 @@ class NarnaAgent:
             ]
         except Exception:
             pass
+        doc_lines: list[str] = []
+        try:
+            from .agent_departments import DepartmentStore
+            from .knowledge_docs import KnowledgeDocStore
+
+            who = principal or self.tenant_id
+            departments = DepartmentStore(self.workspace).departments_for(who)
+            hits = KnowledgeDocStore(self.workspace).search(
+                msg, principal=who, departments=departments, limit=5
+            )
+            doc_lines = [
+                f"- {h.get('title')}: {h.get('snippet')}" for h in hits if isinstance(h, dict)
+            ]
+        except Exception:
+            pass
         tool_catalog = json.dumps(self.tools.specs(), ensure_ascii=False)
         history = self.sessions.history_for_prompt(sid, limit=10)
         ask_mode = (mode or "cheap").strip().lower()
@@ -223,7 +240,10 @@ class NarnaAgent:
             "browser_type / browser_vision / parallel_delegate when useful. "
             "If shell_exec returns needsApproval, ask the user before re-calling with approved=true. "
             "After tools return, give a final recommendation with risks and missing evidence. "
-            "Do not claim absolute certainty. Prefer Decision Memory lessons and user profile notes."
+            "Do not claim absolute certainty. Prefer Decision Memory lessons and user profile notes. "
+            "To save work, use task_create, project_create, knowledge_ingest, or artifact_save. "
+            "If a tool returns needsApproval, stop and ask the user to approve it. "
+            "Do not re-call shell_exec, code_exec, or http_request with approved=true yourself."
         )
 
         context_block = "\n".join(file_bits)
@@ -234,6 +254,7 @@ class NarnaAgent:
             f"USER.md:\n{user_md or '(empty)'}\n\n"
             f"PROJECT.md:\n{project_md or '(empty)'}\n\n"
             f"Knowledge graph:\n{chr(10).join(kg_lines) if kg_lines else '(none)'}\n\n"
+            f"Knowledge documents:\n{chr(10).join(doc_lines) if doc_lines else '(none)'}\n\n"
             f"User profile:\n{chr(10).join(profile_lines) if profile_lines else '(none)'}\n\n"
             f"FTS recall:\n{chr(10).join(fts_lines) if fts_lines else '(none)'}\n\n"
             f"Skills:\n{chr(10).join(skill_lines) if skill_lines else '(none)'}\n\n"
@@ -290,12 +311,32 @@ class NarnaAgent:
                     for i, c in enumerate(result.tool_calls)
                 ]
             messages.append(assistant_msg)
+            held_approval = None
             for call in calls:
                 name = str(call.get("tool") or "")
                 args = call.get("args") if isinstance(call.get("args"), dict) else {}
                 if not args:
                     args = {k: v for k, v in call.items() if k not in {"tool", "id"}}
-                out = self.tools.call(name, args)
+                from .action_policy import evaluate_tool_action
+
+                gate = evaluate_tool_action(
+                    self.workspace,
+                    tool=name,
+                    args=args,
+                    session_id=sid,
+                )
+                if gate.get("decision") != "allow":
+                    out = {
+                        "ok": False,
+                        "needsApproval": bool(gate.get("needsApproval")),
+                        "approvalId": gate.get("approvalId"),
+                        "level": gate.get("level"),
+                        "error": gate.get("error"),
+                        "adqa": gate.get("adqa"),
+                    }
+                    held_approval = out if gate.get("decision") == "hold" else held_approval
+                else:
+                    out = self.tools.call(name, args)
                 tool_trace.append({"tool": name, "args": args, "result": out})
                 if name == "web_fetch" and out.get("ok"):
                     sources.append({"type": "url", "name": str(args.get("url") or "")})
@@ -316,6 +357,13 @@ class NarnaAgent:
                             "content": json.dumps(out, ensure_ascii=False)[:8000],
                         }
                     )
+            if held_approval:
+                draft = (
+                    "Cần bạn duyệt trước khi chạy công cụ rủi ro. "
+                    f"Mã duyệt: {held_approval.get('approvalId')}. "
+                    "Mở hộp duyệt để đồng ý hoặc từ chối. Công cụ chưa được chạy."
+                )
+                break
             if not any(c.get("id") for c in calls):
                 messages.append(
                     {
@@ -342,6 +390,12 @@ class NarnaAgent:
             models_used.append(result.model)
             draft = result.content
 
+        pending = [
+            (t.get("result") or {})
+            for t in tool_trace
+            if isinstance(t.get("result"), dict) and (t.get("result") or {}).get("needsApproval")
+        ]
+
         challenge_note = ""
         if challenge:
             ch = self.router.challenge(draft=draft, question=msg)
@@ -351,6 +405,41 @@ class NarnaAgent:
                 f"{draft}\n\n--- Challenger review ---\n{challenge_note}\n\n"
                 "Final recommendation incorporates the challenger notes above."
             )
+
+        try:
+            from .workspace_intents import apply_workspace_intents
+
+            intent = apply_workspace_intents(self.workspace, msg, session_id=sid)
+            if intent and intent.get("summary"):
+                draft = f"{draft.rstrip()}\n\n{intent['summary']}"
+        except Exception:
+            intent = None
+
+        if on_token:
+            stream_fn = getattr(self.router, "stream_complete", None)
+            streamed = False
+            if (
+                stream_fn
+                and not pending
+                and not challenge
+                and not tool_trace
+                and not intent
+            ):
+                try:
+                    pieces: list[str] = []
+                    for token in stream_fn(messages=messages, task="reason"):
+                        pieces.append(str(token))
+                        on_token(str(token))
+                    joined = "".join(pieces).strip()
+                    if joined:
+                        draft = joined
+                        streamed = True
+                except Exception:
+                    streamed = False
+            if not streamed:
+                for word in (draft or "").split(" "):
+                    if word:
+                        on_token(word + " ")
 
         decision_result = {
             "decision": "ask",
@@ -517,6 +606,16 @@ class NarnaAgent:
                 chosen, "ACT"
             ),
             "standard": "NGS-0029",
+            "pendingApprovals": [
+                {
+                    "approvalId": item.get("approvalId"),
+                    "level": item.get("level"),
+                    "error": item.get("error"),
+                }
+                for item in pending
+                if item.get("approvalId")
+            ],
+            "workspaceIntent": intent,
         }
 
     def record_outcome(

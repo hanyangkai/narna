@@ -7,7 +7,7 @@
 - One Ask agent with tools, skills, memory, jobs, and nested `delegate_task`.
 - Delegate depth is capped. Child sessions are stored separately from the parent conversation list.
 - Role templates install editable skills. The business workspace adds those roles to the visible AI team.
-- Agent Builder saves a named skill with the user's instructions. That skill is the same SkillStore record Ask already uses.
+- Agent Builder drafts name, instructions, tools, permission scope, and success metrics from a description. Saving writes the same SkillStore record Ask already uses. Duplicate creates a second skill.
 
 ## Templates in this slice
 
@@ -21,15 +21,16 @@ Engineering: Software Engineering Agent.
 
 Each template states objectives, preferred tools, success metrics, and limits. The disclaimer is part of the catalog response: these are configurable roles, not licensed professionals.
 
+## Control center
+
+- Named agents remain SkillStore records. Control state stores pause and permission scope beside that skill.
+- `GET /v1/agent/control` returns those agents with current jobs and recent sessions.
+- A paused agent cannot be loaded with `skill_get`.
+- Ask holds level 3–4 tools, including shell, code execution, and mutating HTTP or browser actions, until a person approves.
+
 ## What this is not
 
 - Installing a template does not start a background worker.
-- There is no supervisor dashboard, cost ledger, or pause/resume control for named agents.
-- Multi-agent collaboration is still the existing nested ask path, not a separate planner/verifier workforce.
-
-## Next workforce work
-
-1. Persist named agents with instructions, skill ids, and permission scope.
-2. Show real job and session status for those agents.
-3. Gate consequential tools before execution.
-4. Keep human approval for external sends, payments, deletes, and shell changes.
+- `POST /v1/agent/workforce` creates tasks and runs separate Ask turns for research, strategy, finance, marketing, and verification. The report is saved as an artifact.
+- The cost ledger records estimated spend per Ask. Actual provider cost is stored only when a provider reports it.
+- Permission scope is stored on the agent. Organization roles decide who can pause agents, approve tools, and change members.

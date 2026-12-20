@@ -164,6 +164,9 @@ configure_logging()
 
 app = FastAPI(title="NARNA Cloud API", version="0.2.0")
 app.include_router(mcp_router)
+from .agent_os_api import router as agent_os_router
+
+app.include_router(agent_os_router)
 install_shop(app)
 install_tiktok_shop(app)
 
@@ -1015,6 +1018,29 @@ def mock_set_plan(
     return BillingCheckoutResponse(ok=True, url="mock://plan-changed", mode="mock")
 
 
+@app.get("/v1/billing/entitlements")
+def billing_entitlements() -> dict[str, Any]:
+    """Plan caps and prices from entitlement config. Prices can be overridden by env."""
+    from .billing import PLANS, plan_usd_price
+
+    plans = []
+    for name, spec in PLANS.items():
+        if spec.get("alias_of"):
+            continue
+        plans.append(
+            {
+                "plan": name,
+                "displayName": spec.get("display_name") or name,
+                "usd": plan_usd_price(name),
+                "eventLimit": spec.get("event_limit"),
+                "agentTurnsHardCap": spec.get("agent_turns_hard_cap"),
+                "adqaHardCap": spec.get("adqa_hard_cap"),
+                "seats": spec.get("seats"),
+            }
+        )
+    return {"ok": True, "plans": plans, "priceSource": "entitlement"}
+
+
 @app.get("/v1/billing/status", response_model=BillingStatusResponse)
 def billing_status(
     org: Organization = Depends(get_org_from_api_key),
@@ -1814,11 +1840,7 @@ def decision_evaluate(
 
 
 @app.post("/v1/adqa/check")
-def adqa_check(
-    body: dict[str, Any],
-    org: Organization | None = Depends(get_org_optional),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def adqa_check(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0024 — Autonomous Decision Quality Assurance (DQS + Decision Guardian).
 
     Cloud SaaS: send Authorization: Bearer uap_live_… for tenant Decision Memory + metering.
@@ -1844,7 +1866,7 @@ def adqa_check(
     from uap.adqa import ADQAEngine
 
     warn = None
-    ws = tenant_workspace(org.id) if org is not None else tenant_workspace(tenant_id="anon")
+    ws = _tenant_ws(request, org, db)
     if org is not None:
         warn = enforce_plan_limit(org=org, projected_events=0, projected_gu=0, projected_adqa=1)
 
@@ -1866,11 +1888,7 @@ def adqa_check(
 
 
 @app.post("/v1/adqa/evaluate")
-def adqa_evaluate(
-    body: dict[str, Any],
-    org: Organization | None = Depends(get_org_optional),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def adqa_evaluate(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Universal ADQA evaluate — wrap any agent decision (Hermes/LangGraph/custom).
 
     Returns DQS + Guardian + ACT/REVIEW/REJECT verdict.
@@ -1888,7 +1906,7 @@ def adqa_evaluate(
     action = str(body.get("action") or "").strip()
     if not action:
         raise HTTPException(status_code=400, detail="action required")
-    ws = tenant_workspace(org.id) if org is not None else tenant_workspace(tenant_id="anon")
+    ws = _tenant_ws(request, org, db)
     warn = None
     if org is not None:
         warn = enforce_plan_limit(org=org, projected_events=0, projected_gu=0, projected_adqa=1)
@@ -1999,6 +2017,17 @@ def _resolve_ask_org(
 ) -> Organization:
     if org is not None:
         return org
+    device = (request.headers.get("x-narna-device") or "").strip()
+    if device:
+        from uap.member_bindings import MemberBindingStore
+
+        from .tenants import cloud_data_root
+
+        bound = MemberBindingStore(cloud_data_root()).org_for(device)
+        if bound:
+            row = db.query(Organization).filter(Organization.id == bound).first()
+            if row is not None:
+                return row
     name = _anon_org_name(request)
     row = db.query(Organization).filter(Organization.name == name).first()
     if row is None:
@@ -2007,6 +2036,37 @@ def _resolve_ask_org(
         db.commit()
         db.refresh(row)
     return row
+
+
+def _tenant_ws(
+    request: Request,
+    org: Organization | None,
+    db: Session,
+):
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    return tenant_workspace(resolved.id)
+
+
+def _require_agent_permission(
+    request: Request,
+    org: Organization | None,
+    db: Session,
+    permission: str,
+) -> Organization:
+    from uap.org_members import MemberStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
+    auth = (request.headers.get("authorization") or "").strip()
+    credential = bool(org is not None and auth)
+    store = MemberStore(tenant_workspace(resolved.id))
+    try:
+        store.ensure_actor(principal, org_credential=credential)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if not store.can(principal, permission, org_credential=credential):
+        raise HTTPException(status_code=403, detail=f"missing permission {permission}")
+    return resolved
 
 
 def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None):
@@ -2104,7 +2164,7 @@ def agent_ask(
     """NGS-0029 — Ask NARNA (Memory → Reason → ADQA → Answer)."""
     from uap.narna_agent import NarnaAgent
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -2133,6 +2193,7 @@ def agent_ask(
         }
 
     ws = tenant_workspace(resolved.id)
+    principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
     router = _router_for_org(resolved, override=override)
     agent = NarnaAgent(
         workspace=ws,
@@ -2148,6 +2209,7 @@ def agent_ask(
             channel="web",
             use_tools=True,
             mode=str(body.mode or "cheap"),
+            principal=principal,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -2155,6 +2217,14 @@ def agent_ask(
         raise HTTPException(status_code=502, detail=str(e)) from e
 
     bump_agent_turns(org=resolved, db=db)
+    from uap.audit_chain import AuditChain
+    from uap.cost_ledger import record_ask_cost
+
+    record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
+    AuditChain(ws).append(
+        kind="ask.completed",
+        payload={"sessionId": out.get("sessionId"), "principal": principal, "dqs": out.get("dqs")},
+    )
     out["plan"] = normalize_plan(resolved.plan)
     out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
     out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
@@ -2176,7 +2246,7 @@ def agent_skills_list(
 ) -> dict[str, Any]:
     from uap.agent_skills import SkillStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.read")
     ws = tenant_workspace(resolved.id)
     skills = SkillStore(ws).list_skills()
     return {"ok": True, "skills": skills, "count": len(skills), "standard": "NGS-0029-skills"}
@@ -2326,7 +2396,7 @@ def agent_sessions_list(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.read")
     store = AgentSessionStore(tenant_workspace(resolved.id))
     sessions = store.list_sessions(query=q, limit=limit)
     return {"ok": True, "sessions": sessions, "count": len(sessions), "standard": "NGS-0029"}
@@ -2341,7 +2411,7 @@ def agent_session_get(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.read")
     ws = tenant_workspace(resolved.id)
     row = AgentSessionStore(ws).get(session_id)
     if not row:
@@ -2359,7 +2429,7 @@ def agent_session_rename(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     try:
         row = AgentSessionStore(tenant_workspace(resolved.id)).rename(
             session_id, str(body.get("title") or "")
@@ -2380,7 +2450,7 @@ def agent_session_delete(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     deleted = AgentSessionStore(tenant_workspace(resolved.id)).delete(session_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="session not found")
@@ -2404,7 +2474,7 @@ def agent_template_install(
 ) -> dict[str, Any]:
     from uap.agent_templates import install_template
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     try:
         out = install_template(tenant_workspace(resolved.id), template_id)
     except KeyError as e:
@@ -2425,7 +2495,7 @@ def agent_skill_create(
     skill_body = str(body.get("body") or "").strip()
     if not name or not skill_body:
         raise HTTPException(status_code=400, detail="name and body are required")
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     tags = body.get("tags") if isinstance(body.get("tags"), list) else ["agent-builder"]
     skill = SkillStore(tenant_workspace(resolved.id)).save(
         name=name[:80],
@@ -2444,7 +2514,7 @@ def agent_skill_delete(
 ) -> dict[str, Any]:
     from uap.agent_skills import SkillStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "agent.control")
     if not SkillStore(tenant_workspace(resolved.id)).delete(skill_id):
         raise HTTPException(status_code=404, detail="skill not found")
     return {"ok": True, "skillId": skill_id}
@@ -2458,7 +2528,7 @@ def agent_projects_list(
 ) -> dict[str, Any]:
     from uap.agent_projects import ProjectStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.read")
     projects = ProjectStore(tenant_workspace(resolved.id)).list_projects()
     return {"ok": True, "projects": projects, "count": len(projects)}
 
@@ -2472,7 +2542,7 @@ def agent_project_create(
 ) -> dict[str, Any]:
     from uap.agent_projects import ProjectStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     try:
         project = ProjectStore(tenant_workspace(resolved.id)).create(
             name=str(body.get("name") or ""),
@@ -2493,7 +2563,7 @@ def agent_project_update(
 ) -> dict[str, Any]:
     from uap.agent_projects import ProjectStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     try:
         project = ProjectStore(tenant_workspace(resolved.id)).update(
             project_id,
@@ -3316,7 +3386,7 @@ def agent_ask_stream(
     """SSE progress events then final Ask result (mobile-friendly)."""
     import json as _json
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -3341,6 +3411,9 @@ def agent_ask_stream(
         }
 
     def gen():
+        import queue
+        import threading
+
         yield f"event: status\ndata: {_json.dumps({'phase': 'start'})}\n\n"
         from uap.narna_agent import NarnaAgent
 
@@ -3351,20 +3424,50 @@ def agent_ask_stream(
             router=router,
         )
         yield f"event: status\ndata: {_json.dumps({'phase': 'reason'})}\n\n"
-        try:
-            out = agent.ask(
-                body.message,
-                session_id=body.sessionId,
-                files=body.files,
-                challenge=challenge,
-                channel="web",
-                use_tools=True,
-                mode=str(body.mode or "cheap"),
-            )
-        except Exception as e:
-            yield f"event: error\ndata: {_json.dumps({'error': str(e)})}\n\n"
-            return
+        events: queue.Queue = queue.Queue()
+
+        def _on_token(token: str) -> None:
+            events.put(("token", token))
+
+        def _run() -> None:
+            try:
+                out = agent.ask(
+                    body.message,
+                    session_id=body.sessionId,
+                    files=body.files,
+                    challenge=challenge,
+                    channel="web",
+                    use_tools=True,
+                    mode=str(body.mode or "cheap"),
+                    principal=(request.headers.get("x-narna-device") or "").strip() or None,
+                    on_token=_on_token,
+                )
+                events.put(("result", out))
+            except Exception as e:
+                events.put(("error", str(e)))
+
+        threading.Thread(target=_run, name="ask-stream", daemon=True).start()
+        out = None
+        while True:
+            kind, payload = events.get()
+            if kind == "token":
+                yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind == "error":
+                yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
+                return
+            out = payload
+            break
         bump_agent_turns(org=resolved, db=db)
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
+
+        principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
+        record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload={"sessionId": out.get("sessionId"), "principal": principal, "dqs": out.get("dqs")},
+        )
         out["plan"] = normalize_plan(resolved.plan)
         out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
         out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
@@ -3388,7 +3491,7 @@ def agent_jobs_list(
 ) -> dict[str, Any]:
     from uap.agent_jobs import AgentJobStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.read")
     jobs = AgentJobStore(tenant_workspace(resolved.id)).list_jobs()
     return {"ok": True, "jobs": jobs, "count": len(jobs)}
 
@@ -3402,7 +3505,7 @@ def agent_jobs_create(
 ) -> dict[str, Any]:
     from uap.agent_jobs import AgentJobStore
 
-    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
     every = body.everyMinutes
     run_at = body.runAt
     prompt = body.prompt
@@ -3545,7 +3648,7 @@ def agent_models_put(
             detail="BYO LLM not allowed on this plan",
         )
     provider = str(body.provider or "openrouter").lower()
-    if provider not in {"openrouter", "openai", "ollama", "mock"}:
+    if provider not in {"openrouter", "openai", "ollama", "mock", "gemini", "anthropic", "deepseek", "qwen"}:
         raise HTTPException(status_code=400, detail="unsupported provider")
     existing: dict[str, Any] = {}
     if org.llm_config_json:
@@ -3576,16 +3679,16 @@ def list_integrations() -> dict[str, Any]:
 
 
 @app.get("/v1/cmem/status")
-def cmem_status() -> dict[str, Any]:
+def cmem_status(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.cmem_bridge import CmemBridge
 
-    return CmemBridge(Path.cwd()).status()
+    return CmemBridge(_tenant_ws(request, org, db)).status()
 
 
 @app.post("/v1/cmem/enrich")
-def cmem_enrich(body: dict[str, Any]) -> dict[str, Any]:
+def cmem_enrich(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     action = str(body.get("action") or body.get("query") or "").strip()
     if not action:
         raise HTTPException(status_code=400, detail="action required")
@@ -3593,7 +3696,7 @@ def cmem_enrich(body: dict[str, Any]) -> dict[str, Any]:
 
     from uap.cmem_bridge import CmemBridge
 
-    ctx = CmemBridge(Path.cwd()).enrich_context(
+    ctx = CmemBridge(_tenant_ws(request, org, db)).enrich_context(
         action,
         body.get("context") if isinstance(body.get("context"), dict) else None,
         limit=int(body.get("limit") or 8),
@@ -3602,34 +3705,30 @@ def cmem_enrich(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/cmem/ingest")
-def cmem_ingest_local(body: dict[str, Any]) -> dict[str, Any]:
+def cmem_ingest_local(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Offline observation stub for demos (not a CMEM Cloud write)."""
     from pathlib import Path
 
     from uap.cmem_bridge import CmemBridge
 
-    return CmemBridge(Path.cwd()).ingest_local(body if isinstance(body, dict) else {})
+    return CmemBridge(_tenant_ws(request, org, db)).ingest_local(body if isinstance(body, dict) else {})
 
 
 @app.get("/v1/mcp/tools")
-def mcp_tools_list() -> dict[str, Any]:
+def mcp_tools_list(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from narna.mcp_tools import NarnaMcpTools
 
-    return {"ok": True, "tools": NarnaMcpTools(tenant_workspace(tenant_id="local")).list_tools()}
+    return {"ok": True, "tools": NarnaMcpTools(_tenant_ws(request, org, db)).list_tools()}
 
 
 @app.post("/v1/mcp/call")
-def mcp_tools_call(
-    body: dict[str, Any],
-    org: Organization | None = Depends(get_org_optional),
-    db: Session = Depends(get_db),
-) -> dict[str, Any]:
+def mcp_tools_call(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     name = str(body.get("name") or body.get("tool") or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="name required")
     from narna.mcp_tools import NarnaMcpTools
 
-    ws = tenant_workspace(org.id) if org is not None else tenant_workspace(tenant_id="anon")
+    ws = _tenant_ws(request, org, db)
     args = body.get("arguments") if isinstance(body.get("arguments"), dict) else body
     if name == "narna_adqa_check" and org is not None:
         enforce_plan_limit(org=org, projected_events=0, projected_gu=0, projected_adqa=1)
@@ -3638,7 +3737,7 @@ def mcp_tools_call(
 
 
 @app.post("/v1/adqa/score")
-def adqa_score(body: dict[str, Any]) -> dict[str, Any]:
+def adqa_score(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Score an existing DecisionResult without re-running packages."""
     result = body.get("decisionResult") or body.get("result")
     if not isinstance(result, dict):
@@ -3650,7 +3749,7 @@ def adqa_score(body: dict[str, Any]) -> dict[str, Any]:
         evidence = [x.strip() for x in evidence.split(",") if x.strip()]
     return {
         "ok": True,
-        "adqa": ADQAEngine(tenant_workspace(tenant_id="local")).score(
+        "adqa": ADQAEngine(_tenant_ws(request, org, db)).score(
             result,
             evidence_present=[str(x) for x in evidence],
             agent_id=str(body.get("agentId") or "") or None,
@@ -3750,7 +3849,7 @@ def dmemory_lessons(
 
 
 @app.post("/v1/learning/evaluate")
-def learning_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+def learning_evaluate(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.outcome_learning import OutcomeLearningEngine
@@ -3760,7 +3859,7 @@ def learning_evaluate(body: dict[str, Any]) -> dict[str, Any]:
     if not did or not status:
         raise HTTPException(status_code=400, detail="decisionId and status required")
     try:
-        return OutcomeLearningEngine(Path.cwd()).evaluate(
+        return OutcomeLearningEngine(_tenant_ws(request, org, db)).evaluate(
             did,
             status=status,
             detail=str(body.get("detail") or "") or None,
@@ -3772,12 +3871,12 @@ def learning_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/learning/prior/{action}")
-def learning_prior(action: str) -> dict[str, Any]:
+def learning_prior(action: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.outcome_learning import OutcomeLearningEngine
 
-    prior = OutcomeLearningEngine(Path.cwd()).prior_for(action)
+    prior = OutcomeLearningEngine(_tenant_ws(request, org, db)).prior_for(action)
     return {"ok": True, "action": action, "prior": prior}
 
 
@@ -3827,23 +3926,23 @@ def dqs_network_import(
 
 
 @app.get("/v1/connect/catalog")
-def connect_catalog() -> dict[str, Any]:
+def connect_catalog(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.connect import ConnectRegistry
 
-    return ConnectRegistry(Path.cwd()).catalog()
+    return ConnectRegistry(_tenant_ws(request, org, db)).catalog()
 
 
 @app.post("/v1/connect/register")
-def connect_register(body: dict[str, Any]) -> dict[str, Any]:
+def connect_register(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.connect import ConnectRegistry
 
     return {
         "ok": True,
-        "connector": ConnectRegistry(Path.cwd()).register(
+        "connector": ConnectRegistry(_tenant_ws(request, org, db)).register(
             type=str(body.get("type") or "api"),
             name=str(body.get("name") or "unnamed"),
             endpoint=str(body.get("endpoint") or "") or None,
@@ -3853,26 +3952,26 @@ def connect_register(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/connect/probe/{connector_id}")
-def connect_probe(connector_id: str) -> dict[str, Any]:
+def connect_probe(connector_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.connect import ConnectRegistry
 
     try:
-        return {"ok": True, **ConnectRegistry(Path.cwd()).probe(connector_id)}
+        return {"ok": True, **ConnectRegistry(_tenant_ws(request, org, db)).probe(connector_id)}
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post("/v1/knowledge/entities")
-def knowledge_upsert(body: dict[str, Any]) -> dict[str, Any]:
+def knowledge_upsert(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.knowledge import KnowledgeGraph
 
     return {
         "ok": True,
-        "entity": KnowledgeGraph(Path.cwd()).upsert_entity(
+        "entity": KnowledgeGraph(_tenant_ws(request, org, db)).upsert_entity(
             kind=str(body.get("kind") or "entity"),
             name=str(body.get("name") or ""),
             props=body.get("props") if isinstance(body.get("props"), dict) else None,
@@ -3882,21 +3981,19 @@ def knowledge_upsert(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/knowledge/entities")
-def knowledge_query(
-    kind: str | None = None, q: str | None = None, limit: int = 50
-) -> dict[str, Any]:
+def knowledge_query(request: Request, kind: str | None = None, q: str | None = None, limit: int = 50, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.knowledge import KnowledgeGraph
 
     return {
         "ok": True,
-        "entities": KnowledgeGraph(Path.cwd()).query(kind=kind, name_contains=q, limit=limit),
+        "entities": KnowledgeGraph(_tenant_ws(request, org, db)).query(kind=kind, name_contains=q, limit=limit),
     }
 
 
 @app.post("/v1/knowledge/relations")
-def knowledge_relate(body: dict[str, Any]) -> dict[str, Any]:
+def knowledge_relate(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.knowledge import KnowledgeGraph
@@ -3904,7 +4001,7 @@ def knowledge_relate(body: dict[str, Any]) -> dict[str, Any]:
     try:
         return {
             "ok": True,
-            "relation": KnowledgeGraph(Path.cwd()).relate(
+            "relation": KnowledgeGraph(_tenant_ws(request, org, db)).relate(
                 from_id=str(body.get("from") or ""),
                 to_id=str(body.get("to") or ""),
                 rel_type=str(body.get("type") or "related"),
@@ -3915,7 +4012,7 @@ def knowledge_relate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/memory/{scope}/{scope_id}")
-def memory_put(scope: str, scope_id: str, body: dict[str, Any]) -> dict[str, Any]:
+def memory_put(scope: str, scope_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.durable_memory import DurableMemory
@@ -3925,21 +4022,21 @@ def memory_put(scope: str, scope_id: str, body: dict[str, Any]) -> dict[str, Any
         records = {k: v for k, v in records.items() if k != "_meta"}
     return {
         "ok": True,
-        **DurableMemory(Path.cwd()).put(scope=scope, scope_id=scope_id, records=records),
+        **DurableMemory(_tenant_ws(request, org, db)).put(scope=scope, scope_id=scope_id, records=records),
     }
 
 
 @app.get("/v1/memory/{scope}/{scope_id}")
-def memory_get(scope: str, scope_id: str) -> dict[str, Any]:
+def memory_get(scope: str, scope_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.durable_memory import DurableMemory
 
-    return {"ok": True, **DurableMemory(Path.cwd()).get(scope=scope, scope_id=scope_id)}
+    return {"ok": True, **DurableMemory(_tenant_ws(request, org, db)).get(scope=scope, scope_id=scope_id)}
 
 
 @app.post("/v1/automate/run")
-def automate_run(body: dict[str, Any]) -> dict[str, Any]:
+def automate_run(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.automation import AutomationEngine
@@ -3948,7 +4045,7 @@ def automate_run(body: dict[str, Any]) -> dict[str, Any]:
     action = str(body.get("action") or "").strip()
     if not trigger or not action:
         raise HTTPException(status_code=400, detail="trigger and action required")
-    return AutomationEngine(Path.cwd()).run(
+    return AutomationEngine(_tenant_ws(request, org, db)).run(
         trigger=trigger,
         action=action,
         provider=str(body.get("provider") or "legal-decision"),
@@ -3958,14 +4055,14 @@ def automate_run(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/dmarket/packages")
-def dmarket_list(industry: str | None = None, all_packages: bool = False) -> dict[str, Any]:
+def dmarket_list(request: Request, industry: str | None = None, all_packages: bool = False, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.decision_market import DecisionMarketplace
 
     return {
         "ok": True,
-        "packages": DecisionMarketplace(Path.cwd()).list_packages(
+        "packages": DecisionMarketplace(_tenant_ws(request, org, db)).list_packages(
             industry=industry,
             decisions_only=not all_packages,
         ),
@@ -3973,7 +4070,7 @@ def dmarket_list(industry: str | None = None, all_packages: bool = False) -> dic
 
 
 @app.post("/v1/dmarket/install")
-def dmarket_install(body: dict[str, Any]) -> dict[str, Any]:
+def dmarket_install(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.decision_market import DecisionMarketplace
@@ -3982,13 +4079,13 @@ def dmarket_install(body: dict[str, Any]) -> dict[str, Any]:
     if not provider:
         raise HTTPException(status_code=400, detail="provider required")
     try:
-        return DecisionMarketplace(Path.cwd()).install(provider)
+        return DecisionMarketplace(_tenant_ws(request, org, db)).install(provider)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post("/v1/capability/evaluate")
-def capability_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+def capability_evaluate(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0015 — Capability Passport evaluate (Guardian Layer 2)."""
     capability = str(body.get("capability") or "").strip()
     if not capability:
@@ -3998,7 +4095,7 @@ def capability_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.capability_gov import CapabilityGovernor
 
-        gov = CapabilityGovernor(Path.cwd())
+        gov = CapabilityGovernor(_tenant_ws(request, org, db))
         result = gov.evaluate(
             capability=capability,
             agent_id=str(body.get("agentId") or "") or None,
@@ -4024,31 +4121,31 @@ def capability_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/citizen/register")
-def citizen_register(body: dict[str, Any] | None = None) -> dict[str, Any]:
+def citizen_register(request: Request, body: dict[str, Any] | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.citizen_registry import CitizenRegistry
 
     body = body or {}
-    return CitizenRegistry(Path.cwd()).register(
+    return CitizenRegistry(_tenant_ws(request, org, db)).register(
         label=str(body.get("label") or "") or None,
         profile=str(body.get("profile") or "citizen"),
     )
 
 
 @app.get("/v1/citizen/audit")
-def citizen_audit(limit: int = 50, device_id: str | None = None) -> dict[str, Any]:
+def citizen_audit(request: Request, limit: int = 50, device_id: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.citizen_registry import CitizenRegistry
 
     return {
         "ok": True,
-        "audit": CitizenRegistry(Path.cwd()).list_audit(limit=limit, device_id=device_id),
+        "audit": CitizenRegistry(_tenant_ws(request, org, db)).list_audit(limit=limit, device_id=device_id),
     }
 
 @app.post("/v1/citizen/approve")
-def citizen_approve(body: dict[str, Any]) -> dict[str, Any]:
+def citizen_approve(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.citizen_registry import CitizenRegistry
@@ -4057,28 +4154,28 @@ def citizen_approve(body: dict[str, Any]) -> dict[str, Any]:
     capability = str(body.get("capability") or "").strip()
     if not device_id or not capability:
         raise HTTPException(status_code=400, detail="deviceId and capability required")
-    return CitizenRegistry(Path.cwd()).issue_approval(
+    return CitizenRegistry(_tenant_ws(request, org, db)).issue_approval(
         device_id=device_id, capability=capability
     )
 
 
 @app.get("/v1/gateway/providers")
-def gateway_providers() -> dict[str, Any]:
+def gateway_providers(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.ai_gateway import AIGateway
 
-    return {"ok": True, "providers": AIGateway(Path.cwd()).providers(), "standard": "NGS-0021"}
+    return {"ok": True, "providers": AIGateway(_tenant_ws(request, org, db)).providers(), "standard": "NGS-0021"}
 
 
 @app.post("/v1/gateway/check")
-def gateway_check(body: dict[str, Any]) -> dict[str, Any]:
+def gateway_check(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.ai_gateway import AIGateway
     from uap.citizen_registry import CitizenRegistry
 
-    reg = CitizenRegistry(Path.cwd())
+    reg = CitizenRegistry(_tenant_ws(request, org, db))
     device = None
     key = str(body.get("apiKey") or body.get("citizenKey") or "").strip() or None
     if key:
@@ -4089,7 +4186,7 @@ def gateway_check(body: dict[str, Any]) -> dict[str, Any]:
         or "citizen"
     )
     device_id = str((device or {}).get("deviceId") or body.get("deviceId") or "") or None
-    return AIGateway(Path.cwd()).check(
+    return AIGateway(_tenant_ws(request, org, db)).check(
         provider=str(body.get("provider") or "") or None,
         url=str(body.get("url") or "") or None,
         action=str(body.get("action") or "message.send"),
@@ -4103,16 +4200,16 @@ def gateway_check(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/cti/citizen/feed")
-def cti_citizen_feed(limit: int = 50, since: str | None = None) -> dict[str, Any]:
+def cti_citizen_feed(request: Request, limit: int = 50, since: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.ai_gateway import AIGateway
 
-    return AIGateway(Path.cwd()).citizen_cti_feed(limit=limit, since=since)
+    return AIGateway(_tenant_ws(request, org, db)).citizen_cti_feed(limit=limit, since=since)
 
 
 @app.post("/v1/guardian/emergency/broadcast")
-def emergency_broadcast(body: dict[str, Any]) -> dict[str, Any]:
+def emergency_broadcast(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.emergency import EmergencyBroadcast
@@ -4120,7 +4217,7 @@ def emergency_broadcast(body: dict[str, Any]) -> dict[str, Any]:
     msg = str(body.get("message") or "").strip()
     if not msg:
         raise HTTPException(status_code=400, detail="message required")
-    return EmergencyBroadcast(Path.cwd()).broadcast(
+    return EmergencyBroadcast(_tenant_ws(request, org, db)).broadcast(
         message=msg,
         severity=str(body.get("severity") or "high"),
         action=str(body.get("action") or "refresh_cti"),
@@ -4129,31 +4226,31 @@ def emergency_broadcast(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/guardian/emergency/feed")
-def emergency_feed(limit: int = 20, since: str | None = None) -> dict[str, Any]:
+def emergency_feed(request: Request, limit: int = 20, since: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.emergency import EmergencyBroadcast
 
     return {
         "ok": True,
-        "broadcasts": EmergencyBroadcast(Path.cwd()).list(limit=limit, since=since),
+        "broadcasts": EmergencyBroadcast(_tenant_ws(request, org, db)).list(limit=limit, since=since),
     }
 
 
 @app.get("/v1/gateway/passport")
-def gateway_passport(provider: str | None = None, agentHint: str | None = None) -> dict[str, Any]:
+def gateway_passport(request: Request, provider: str | None = None, agentHint: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.universal_ai_passport import UniversalAIPassport
 
     return {
         "ok": True,
-        **UniversalAIPassport(Path.cwd()).resolve(provider=provider, agent_hint=agentHint),
+        **UniversalAIPassport(_tenant_ws(request, org, db)).resolve(provider=provider, agent_hint=agentHint),
     }
 
 
 @app.post("/v1/guardian/kill")
-def guardian_kill_issue(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_kill_issue(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0019 — issue Local Kill Token."""
     agent_id = str(body.get("agentId") or "").strip() or None
     session_id = str(body.get("sessionId") or "").strip() or None
@@ -4164,7 +4261,7 @@ def guardian_kill_issue(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.kill import KillStore
 
-        entry = KillStore(Path.cwd()).issue_local(
+        entry = KillStore(_tenant_ws(request, org, db)).issue_local(
             agent_id=agent_id,
             session_id=session_id,
             reason=str(body.get("reason") or "api"),
@@ -4176,22 +4273,19 @@ def guardian_kill_issue(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/guardian/kill/status")
-def guardian_kill_status(
-    agent_id: str | None = None,
-    session_id: str | None = None,
-) -> dict[str, Any]:
+def guardian_kill_status(request: Request, agent_id: str | None = None, session_id: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.kill import KillStore
 
     return {
         "ok": True,
-        **KillStore(Path.cwd()).status(agent_id=agent_id, session_id=session_id),
+        **KillStore(_tenant_ws(request, org, db)).status(agent_id=agent_id, session_id=session_id),
     }
 
 
 @app.post("/v1/guardian/threat/analyze")
-def guardian_threat_analyze(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_threat_analyze(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0017 — analyze session execution graph for threat patterns."""
     session_id = str(body.get("sessionId") or "").strip()
     if not session_id:
@@ -4201,7 +4295,7 @@ def guardian_threat_analyze(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.threat import ThreatEngine
 
-        engine = ThreatEngine(Path.cwd())
+        engine = ThreatEngine(_tenant_ws(request, org, db))
         if body.get("autoKill"):
             result = engine.analyze_and_maybe_kill(session_id, auto_kill=True)
         else:
@@ -4214,7 +4308,7 @@ def guardian_threat_analyze(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/collective/opt-in")
-def guardian_collective_opt_in(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_collective_opt_in(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0020 — opt in/out of collective threat signature sharing."""
     from pathlib import Path
 
@@ -4222,13 +4316,13 @@ def guardian_collective_opt_in(body: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "ok": True,
-        **CollectiveDefense(Path.cwd()).set_opt_in(bool(body.get("optIn", True))),
+        **CollectiveDefense(_tenant_ws(request, org, db)).set_opt_in(bool(body.get("optIn", True))),
         "standard": "NGS-0020",
     }
 
 
 @app.post("/v1/guardian/collective/publish")
-def guardian_collective_publish(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_collective_publish(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0020 — publish privacy-preserving signature from threat report/session."""
     from pathlib import Path
 
@@ -4241,8 +4335,8 @@ def guardian_collective_publish(body: dict[str, Any]) -> dict[str, Any]:
         if report is None:
             if not session_id:
                 raise HTTPException(status_code=400, detail="sessionId or report required")
-            report = ThreatEngine(Path.cwd()).analyze_session(session_id)
-        sig = CollectiveDefense(Path.cwd()).publish_from_threat(
+            report = ThreatEngine(_tenant_ws(request, org, db)).analyze_session(session_id)
+        sig = CollectiveDefense(_tenant_ws(request, org, db)).publish_from_threat(
             report, org_id=str(body.get("orgId") or "") or None
         )
         return {"ok": True, "signature": sig, "standard": "NGS-0020"}
@@ -4253,7 +4347,7 @@ def guardian_collective_publish(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/collective/import")
-def guardian_collective_import(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_collective_import(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
@@ -4263,26 +4357,26 @@ def guardian_collective_import(body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="signature object required")
     return {
         "ok": True,
-        "signature": CollectiveDefense(Path.cwd()).import_signature(sig),
+        "signature": CollectiveDefense(_tenant_ws(request, org, db)).import_signature(sig),
         "standard": "NGS-0020",
     }
 
 
 @app.get("/v1/guardian/collective/signatures")
-def guardian_collective_list(source: str = "inbox") -> dict[str, Any]:
+def guardian_collective_list(request: Request, source: str = "inbox", org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
 
     return {
         "ok": True,
-        "signatures": CollectiveDefense(Path.cwd()).list_signatures(source=source),
+        "signatures": CollectiveDefense(_tenant_ws(request, org, db)).list_signatures(source=source),
         "standard": "NGS-0020",
     }
 
 
 @app.post("/v1/guardian/collective/apply")
-def guardian_collective_apply(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_collective_apply(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
@@ -4291,7 +4385,7 @@ def guardian_collective_apply(body: dict[str, Any]) -> dict[str, Any]:
     if not sid:
         raise HTTPException(status_code=400, detail="signatureId required")
     try:
-        return CollectiveDefense(Path.cwd()).apply(
+        return CollectiveDefense(_tenant_ws(request, org, db)).apply(
             sid,
             agent_id=str(body.get("agentId") or "") or None,
             auto_kill=bool(body.get("autoKill")),
@@ -4301,7 +4395,7 @@ def guardian_collective_apply(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/constitution/evaluate")
-def guardian_constitution_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_constitution_evaluate(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Guardian L4 — evaluate action against AI Constitution."""
     action = str(body.get("action") or "").strip()
     if not action:
@@ -4311,7 +4405,7 @@ def guardian_constitution_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.council import GuardianConstitution
 
-        result = GuardianConstitution(Path.cwd()).evaluate(
+        result = GuardianConstitution(_tenant_ws(request, org, db)).evaluate(
             action=action,
             agent_id=str(body.get("agentId") or "") or None,
         )
@@ -4321,25 +4415,25 @@ def guardian_constitution_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/constitution/install")
-def guardian_constitution_install() -> dict[str, Any]:
+def guardian_constitution_install(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.council import GuardianConstitution
 
-    return {"ok": True, **GuardianConstitution(Path.cwd()).install_default(), "standard": "NGS-L4"}
+    return {"ok": True, **GuardianConstitution(_tenant_ws(request, org, db)).install_default(), "standard": "NGS-L4"}
 
 
 @app.post("/v1/guardian/council/install")
-def guardian_council_install() -> dict[str, Any]:
+def guardian_council_install(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.council import GovernanceCouncil
 
-    return {"ok": True, **GovernanceCouncil(Path.cwd()).install_default(), "standard": "NGS-L4"}
+    return {"ok": True, **GovernanceCouncil(_tenant_ws(request, org, db)).install_default(), "standard": "NGS-L4"}
 
 
 @app.post("/v1/guardian/council/propose")
-def guardian_council_propose(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_council_propose(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     kind = str(body.get("kind") or "").strip()
     member = str(body.get("proposedBy") or body.get("memberId") or "").strip()
     if not kind or not member:
@@ -4349,7 +4443,7 @@ def guardian_council_propose(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.council import GovernanceCouncil
 
-        prop = GovernanceCouncil(Path.cwd()).propose(
+        prop = GovernanceCouncil(_tenant_ws(request, org, db)).propose(
             kind=kind,
             payload=dict(body.get("payload") or {}),
             proposed_by=member,
@@ -4362,7 +4456,7 @@ def guardian_council_propose(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/council/approve")
-def guardian_council_approve(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_council_approve(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     proposal_id = str(body.get("proposalId") or "").strip()
     member = str(body.get("memberId") or "").strip()
     if not proposal_id or not member:
@@ -4372,7 +4466,7 @@ def guardian_council_approve(body: dict[str, Any]) -> dict[str, Any]:
 
         from uap.council import GovernanceCouncil
 
-        prop = GovernanceCouncil(Path.cwd()).approve(proposal_id, member_id=member)
+        prop = GovernanceCouncil(_tenant_ws(request, org, db)).approve(proposal_id, member_id=member)
         return {"ok": True, "proposal": prop, "standard": "NGS-L4"}
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
@@ -4383,13 +4477,13 @@ def guardian_council_approve(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/kill/domain")
-def guardian_kill_domain(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_kill_domain(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """NGS-0019 domain tier — stop all agents in org/domain."""
     from pathlib import Path
 
     from uap.kill import KillStore
 
-    entry = KillStore(Path.cwd()).issue_domain(
+    entry = KillStore(_tenant_ws(request, org, db)).issue_domain(
         domain_id=str(body.get("domainId") or "") or None,
         reason=str(body.get("reason") or "api-domain"),
         issued_by=str(body.get("issuedBy") or "api"),
@@ -4398,21 +4492,21 @@ def guardian_kill_domain(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/guardian/reputation/{agent_id}")
-def guardian_reputation_get(agent_id: str) -> dict[str, Any]:
+def guardian_reputation_get(agent_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.reputation import ReputationStore
 
-    return {"ok": True, "reputation": ReputationStore(Path.cwd()).get(agent_id), "standard": "NGS-0018"}
+    return {"ok": True, "reputation": ReputationStore(_tenant_ws(request, org, db)).get(agent_id), "standard": "NGS-0018"}
 
 
 @app.post("/v1/guardian/reputation/{agent_id}")
-def guardian_reputation_update(agent_id: str, body: dict[str, Any]) -> dict[str, Any]:
+def guardian_reputation_update(agent_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.reputation import ReputationStore
 
-    store = ReputationStore(Path.cwd())
+    store = ReputationStore(_tenant_ws(request, org, db))
     if body.get("violation"):
         v = body["violation"] if isinstance(body["violation"], dict) else {}
         rep = store.add_violation(
@@ -4442,38 +4536,38 @@ def guardian_reputation_update(agent_id: str, body: dict[str, Any]) -> dict[str,
 
 
 @app.post("/v1/guardian/container/install")
-def guardian_container_install() -> dict[str, Any]:
+def guardian_container_install(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.container import AgentContainer
 
-    return {"ok": True, **AgentContainer(Path.cwd()).install_default(), "standard": "NGS-0016"}
+    return {"ok": True, **AgentContainer(_tenant_ws(request, org, db)).install_default(), "standard": "NGS-0016"}
 
 
 @app.get("/v1/guardian/container/profile")
-def guardian_container_profile(agent_id: str | None = None) -> dict[str, Any]:
+def guardian_container_profile(request: Request, agent_id: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.container import AgentContainer
 
     try:
-        return AgentContainer(Path.cwd()).profile(agent_id)
+        return AgentContainer(_tenant_ws(request, org, db)).profile(agent_id)
     except FileNotFoundError:
-        AgentContainer(Path.cwd()).install_default()
-        return AgentContainer(Path.cwd()).profile(agent_id)
+        AgentContainer(_tenant_ws(request, org, db)).install_default()
+        return AgentContainer(_tenant_ws(request, org, db)).profile(agent_id)
 
 
 @app.post("/v1/guardian/container/check")
-def guardian_container_check(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_container_check(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.container import AgentContainer
 
     try:
-        AgentContainer(Path.cwd()).load()
+        AgentContainer(_tenant_ws(request, org, db)).load()
     except FileNotFoundError:
-        AgentContainer(Path.cwd()).install_default()
-    return AgentContainer(Path.cwd()).check(
+        AgentContainer(_tenant_ws(request, org, db)).install_default()
+    return AgentContainer(_tenant_ws(request, org, db)).check(
         agent_id=str(body.get("agentId") or "anonymous"),
         action=str(body.get("action") or ""),
         tool=str(body.get("tool") or "") or None,
@@ -4483,7 +4577,7 @@ def guardian_container_check(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/collective/peers")
-def guardian_collective_peers(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_collective_peers(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
@@ -4491,35 +4585,35 @@ def guardian_collective_peers(body: dict[str, Any]) -> dict[str, Any]:
     peers = body.get("peers") or []
     if not isinstance(peers, list):
         raise HTTPException(status_code=400, detail="peers must be a list of URLs")
-    return {"ok": True, **CollectiveDefense(Path.cwd()).set_peers([str(p) for p in peers])}
+    return {"ok": True, **CollectiveDefense(_tenant_ws(request, org, db)).set_peers([str(p) for p in peers])}
 
 
 @app.post("/v1/guardian/collective/push")
-def guardian_collective_push() -> dict[str, Any]:
+def guardian_collective_push(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
 
     try:
-        return CollectiveDefense(Path.cwd()).push_to_peers()
+        return CollectiveDefense(_tenant_ws(request, org, db)).push_to_peers()
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
 
 
 @app.post("/v1/guardian/collective/pull")
-def guardian_collective_pull() -> dict[str, Any]:
+def guardian_collective_pull(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
 
     try:
-        return CollectiveDefense(Path.cwd()).pull_from_peers()
+        return CollectiveDefense(_tenant_ws(request, org, db)).pull_from_peers()
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e)) from e
 
 
 @app.post("/v1/guardian/cti/submit")
-def guardian_cti_submit(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_cti_submit(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.cti_hub import CTIHub
@@ -4532,7 +4626,7 @@ def guardian_cti_submit(body: dict[str, Any]) -> dict[str, Any]:
         import os
 
         os.environ.setdefault("NARNA_CTI_HUB", "1")
-        return CTIHub(Path.cwd()).submit(
+        return CTIHub(_tenant_ws(request, org, db)).submit(
             sig, org_id=str(body.get("orgId") or "") or None, require_opt_in=False
         )
     except Exception as e:
@@ -4540,20 +4634,20 @@ def guardian_cti_submit(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/guardian/cti/feed")
-def guardian_cti_feed(limit: int = 100, since: str | None = None) -> dict[str, Any]:
+def guardian_cti_feed(request: Request, limit: int = 100, since: str | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.cti_hub import CTIHub
 
     return {
         "ok": True,
-        "feed": CTIHub(Path.cwd()).feed_list(limit=limit, since=since),
+        "feed": CTIHub(_tenant_ws(request, org, db)).feed_list(limit=limit, since=since),
         "standard": "NGS-0020-hub",
     }
 
 
 @app.post("/v1/guardian/cti/pull")
-def guardian_cti_pull(body: dict[str, Any] | None = None) -> dict[str, Any]:
+def guardian_cti_pull(request: Request, body: dict[str, Any] | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
@@ -4561,12 +4655,12 @@ def guardian_cti_pull(body: dict[str, Any] | None = None) -> dict[str, Any]:
 
     body = body or {}
     # ensure opt-in for pull into workspace
-    CollectiveDefense(Path.cwd()).set_opt_in(True)
-    return CTIHub(Path.cwd()).pull_into_workspace(limit=int(body.get("limit") or 50))
+    CollectiveDefense(_tenant_ws(request, org, db)).set_opt_in(True)
+    return CTIHub(_tenant_ws(request, org, db)).pull_into_workspace(limit=int(body.get("limit") or 50))
 
 
 @app.post("/v1/guardian/cti/subscribe")
-def guardian_cti_subscribe(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_cti_subscribe(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.cti_hub import CTIHub
@@ -4574,13 +4668,13 @@ def guardian_cti_subscribe(body: dict[str, Any]) -> dict[str, Any]:
     org_hash = str(body.get("orgHash") or "").strip()
     if not org_hash:
         raise HTTPException(status_code=400, detail="orgHash required")
-    return CTIHub(Path.cwd()).subscribe(
+    return CTIHub(_tenant_ws(request, org, db)).subscribe(
         org_hash=org_hash, callback_url=str(body.get("callbackUrl") or "") or None
     )
 
 
 @app.post("/v1/guardian/cti/mesh/hubs")
-def guardian_cti_mesh_hubs(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_cti_mesh_hubs(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.cti_mesh import CTIMesh
@@ -4588,19 +4682,19 @@ def guardian_cti_mesh_hubs(body: dict[str, Any]) -> dict[str, Any]:
     hubs = body.get("hubs") or []
     if not isinstance(hubs, list):
         raise HTTPException(status_code=400, detail="hubs must be a list")
-    return {"ok": True, **CTIMesh(Path.cwd()).set_hubs([str(h) for h in hubs])}
+    return {"ok": True, **CTIMesh(_tenant_ws(request, org, db)).set_hubs([str(h) for h in hubs])}
 
 
 @app.post("/v1/guardian/cti/mesh/sync")
-def guardian_cti_mesh_sync(body: dict[str, Any] | None = None) -> dict[str, Any]:
+def guardian_cti_mesh_sync(request: Request, body: dict[str, Any] | None = None, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.collective import CollectiveDefense
     from uap.cti_mesh import CTIMesh
 
     body = body or {}
-    CollectiveDefense(Path.cwd()).set_opt_in(True)
-    mesh = CTIMesh(Path.cwd())
+    CollectiveDefense(_tenant_ws(request, org, db)).set_opt_in(True)
+    mesh = CTIMesh(_tenant_ws(request, org, db))
     hubs = body.get("hubs")
     if isinstance(hubs, list) and hubs:
         mesh.set_hubs([str(h) for h in hubs])
@@ -4612,16 +4706,16 @@ def guardian_cti_mesh_sync(body: dict[str, Any] | None = None) -> dict[str, Any]
 
 
 @app.get("/v1/guardian/jurisdictions")
-def guardian_jurisdictions() -> dict[str, Any]:
+def guardian_jurisdictions(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.jurisdiction import JurisdictionTemplates
 
-    return {"ok": True, "jurisdictions": JurisdictionTemplates(Path.cwd()).list()}
+    return {"ok": True, "jurisdictions": JurisdictionTemplates(_tenant_ws(request, org, db)).list()}
 
 
 @app.post("/v1/guardian/bindings/{binding_id}/jurisdiction")
-def guardian_binding_jurisdiction(binding_id: str, body: dict[str, Any]) -> dict[str, Any]:
+def guardian_binding_jurisdiction(binding_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.council_binding import CouncilBinding
@@ -4631,10 +4725,10 @@ def guardian_binding_jurisdiction(binding_id: str, body: dict[str, Any]) -> dict
     if not jid:
         raise HTTPException(status_code=400, detail="jurisdictionId required")
     try:
-        binding = CouncilBinding(Path.cwd()).get(binding_id)
+        binding = CouncilBinding(_tenant_ws(request, org, db)).get(binding_id)
         return {
             "ok": True,
-            "binding": JurisdictionTemplates(Path.cwd()).apply_to_binding(
+            "binding": JurisdictionTemplates(_tenant_ws(request, org, db)).apply_to_binding(
                 binding, jurisdiction_id=jid
             ),
         }
@@ -4643,16 +4737,16 @@ def guardian_binding_jurisdiction(binding_id: str, body: dict[str, Any]) -> dict
 
 
 @app.get("/v1/guardian/isolation/partners")
-def guardian_isolation_partners() -> dict[str, Any]:
+def guardian_isolation_partners(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.isolation_partner import IsolationRegistry
 
-    return {"ok": True, "partners": IsolationRegistry(Path.cwd()).list()}
+    return {"ok": True, "partners": IsolationRegistry(_tenant_ws(request, org, db)).list()}
 
 
 @app.post("/v1/guardian/isolation/certify")
-def guardian_isolation_certify(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_isolation_certify(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.partner_cert import PartnerRuntimeCertifier
@@ -4660,7 +4754,7 @@ def guardian_isolation_certify(body: dict[str, Any]) -> dict[str, Any]:
     partner = str(body.get("partner") or "").strip()
     if not partner:
         raise HTTPException(status_code=400, detail="partner required")
-    return PartnerRuntimeCertifier(Path.cwd()).certify(
+    return PartnerRuntimeCertifier(_tenant_ws(request, org, db)).certify(
         partner,
         agent_id=str(body.get("agentId") or "cert-probe"),
         attested=bool(body.get("attested")),
@@ -4669,25 +4763,25 @@ def guardian_isolation_certify(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/v1/guardian/isolation/certs")
-def guardian_isolation_certs() -> dict[str, Any]:
+def guardian_isolation_certs(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.partner_cert import PartnerRuntimeCertifier
 
-    return {"ok": True, "certificates": PartnerRuntimeCertifier(Path.cwd()).list()}
+    return {"ok": True, "certificates": PartnerRuntimeCertifier(_tenant_ws(request, org, db)).list()}
 
 
 @app.get("/v1/guardian/isolation/certs/{partner}/verify")
-def guardian_isolation_cert_verify(partner: str) -> dict[str, Any]:
+def guardian_isolation_cert_verify(partner: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.partner_cert import PartnerRuntimeCertifier
 
-    return PartnerRuntimeCertifier(Path.cwd()).verify(partner)
+    return PartnerRuntimeCertifier(_tenant_ws(request, org, db)).verify(partner)
 
 
 @app.post("/v1/guardian/isolation/plan")
-def guardian_isolation_plan(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_isolation_plan(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.isolation_partner import IsolationRegistry
@@ -4695,55 +4789,55 @@ def guardian_isolation_plan(body: dict[str, Any]) -> dict[str, Any]:
     partner = str(body.get("partner") or "docker")
     agent_id = str(body.get("agentId") or "agent")
     try:
-        return IsolationRegistry(Path.cwd()).plan(partner, agent_id=agent_id)
+        return IsolationRegistry(_tenant_ws(request, org, db)).plan(partner, agent_id=agent_id)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get("/v1/guardian/bindings")
-def guardian_bindings_list() -> dict[str, Any]:
+def guardian_bindings_list(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.council_binding import CouncilBinding
 
-    return {"ok": True, "bindings": CouncilBinding(Path.cwd()).list()}
+    return {"ok": True, "bindings": CouncilBinding(_tenant_ws(request, org, db)).list()}
 
 
 @app.get("/v1/guardian/bindings/{binding_id}/verify")
-def guardian_binding_verify(binding_id: str) -> dict[str, Any]:
+def guardian_binding_verify(binding_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.council_binding import CouncilBinding
 
     try:
-        return CouncilBinding(Path.cwd()).verify(binding_id)
+        return CouncilBinding(_tenant_ws(request, org, db)).verify(binding_id)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get("/v1/guardian/reputation/{agent_id}/digest")
-def guardian_reputation_digest(agent_id: str) -> dict[str, Any]:
+def guardian_reputation_digest(agent_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.reputation import ReputationStore
 
-    return ReputationStore(Path.cwd()).export_digest(agent_id)
+    return ReputationStore(_tenant_ws(request, org, db)).export_digest(agent_id)
 
 
 @app.post("/v1/guardian/reputation/import")
-def guardian_reputation_import(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_reputation_import(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.reputation import ReputationStore
 
-    return ReputationStore(Path.cwd()).import_digest(
+    return ReputationStore(_tenant_ws(request, org, db)).import_digest(
         body if body.get("digests") else {"digests": body.get("digest") and [body["digest"]] or []},
         map_to_agent=str(body.get("mapToAgent") or "") or None,
     )
 
 
 @app.get("/v1/guardian/status")
-def guardian_status() -> dict[str, Any]:
+def guardian_status(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     """Aggregate Guardian surface status for console."""
     from pathlib import Path
 
@@ -4753,7 +4847,7 @@ def guardian_status() -> dict[str, Any]:
     from uap.decision_market import DecisionMarketplace
     from uap.kill import KillStore
 
-    ws = Path.cwd()
+    ws = _tenant_ws(request, org, db)
     out: dict[str, Any] = {"ok": True, "standard": "Guardian", "layers": ["L1", "L2", "L3", "L4"]}
     try:
         out["kill"] = KillStore(ws).status()
@@ -4825,12 +4919,12 @@ def guardian_status() -> dict[str, Any]:
 
 
 @app.post("/v1/guardian/container/docker-run")
-def guardian_container_docker(body: dict[str, Any]) -> dict[str, Any]:
+def guardian_container_docker(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
     from pathlib import Path
 
     from uap.container_runner import DockerContainerRunner
 
-    return DockerContainerRunner(Path.cwd()).run(
+    return DockerContainerRunner(_tenant_ws(request, org, db)).run(
         dry_run=not bool(body.get("execute")),
         agent_id=str(body.get("agentId") or "agent"),
         image=str(body.get("image") or "narna/agent-container:0.1"),

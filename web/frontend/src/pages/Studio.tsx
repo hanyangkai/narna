@@ -1,7 +1,23 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import ExperienceNav from "../components/ExperienceNav";
-import { createAgentJob, createAgentSkill, listAgentJobs, listAgentSkills } from "../api";
+import {
+  createAgentJob,
+  createBuiltAgent,
+  createWorkflow,
+  draftAgent,
+  draftWorkflow,
+  duplicateAgent,
+  fetchMarketplace,
+  listAgentJobs,
+  listAgentSkills,
+  listArtifacts,
+  listWorkflows,
+  runWorkflow,
+  saveArtifact,
+  updateWorkflow,
+  type WorkflowNode,
+} from "../api";
 
 function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
@@ -16,13 +32,30 @@ export default function Studio() {
   const [schedule, setSchedule] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [workflows, setWorkflows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
+  const [workflowName, setWorkflowName] = useState("");
+  const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string }>>([]);
+  const [artifactTitle, setArtifactTitle] = useState("");
+  const [artifactText, setArtifactText] = useState("");
+  const [connectors, setConnectors] = useState<Array<{ id: string; name: string; ready: boolean; status: string }>>([]);
+  const [description, setDescription] = useState("");
+  const [draftName, setDraftName] = useState("");
+  const [draftInstructions, setDraftInstructions] = useState("");
+  const [nodes, setNodes] = useState<WorkflowNode[]>([
+    { type: "trigger", title: "Khi chạy", prompt: "manual" },
+    { type: "action", title: "Làm việc", prompt: "" },
+  ]);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
 
   const reload = () => {
     const key = apiKey();
-    Promise.all([listAgentSkills(key), listAgentJobs(key)])
-      .then(([nextSkills, nextJobs]) => {
+    Promise.all([listAgentSkills(key), listAgentJobs(key), listWorkflows(key), listArtifacts(key), fetchMarketplace(key)])
+      .then(([nextSkills, nextJobs, nextWorkflows, nextArtifacts, nextConnectors]) => {
         setSkills(nextSkills);
         setJobs(nextJobs);
+        setWorkflows(nextWorkflows);
+        setArtifacts(nextArtifacts);
+        setConnectors(nextConnectors);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
@@ -33,10 +66,21 @@ export default function Studio() {
 
   const saveAgent = async () => {
     try {
-      const skill = await createAgentSkill({ name, body }, apiKey());
-      setNotice(`Đã lưu ${skill.name}`);
+      const created = await createBuiltAgent(
+        {
+          description: description || body || name,
+          spec: {
+            name: draftName || name,
+            instructions: draftInstructions || body || description,
+            permissionScope: ["workspace.read", "workspace.write"],
+          },
+        },
+        apiKey()
+      );
+      setNotice(`Đã lưu ${created.skill.name}`);
       setName("");
       setBody("");
+      setDescription("");
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -83,10 +127,32 @@ export default function Studio() {
       <section className="workspace-section">
         <h2>Agent Builder</h2>
         <div className="workspace-form workspace-form-stack">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên agent" aria-label="Tên agent" />
           <textarea
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Ví dụ: Tạo quản lý marketing nghiên cứu đối thủ và chuẩn bị báo cáo tuần"
+            aria-label="Mô tả agent"
+            rows={4}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void draftAgent(description, apiKey())
+                .then((spec) => {
+                  setDraftName(String(spec.name || ""));
+                  setDraftInstructions(String(spec.instructions || ""));
+                  setNotice("Đã tạo bản nháp. Sửa rồi lưu.");
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Tạo bản nháp
+          </button>
+          <input value={draftName || name} onChange={(e) => setDraftName(e.target.value)} placeholder="Tên agent" aria-label="Tên agent" />
+          <textarea
+            value={draftInstructions || body}
+            onChange={(e) => setDraftInstructions(e.target.value)}
             placeholder="Agent này làm gì, được dùng công cụ nào, và phải hỏi trước việc gì?"
             aria-label="Hướng dẫn agent"
             rows={5}
@@ -97,7 +163,12 @@ export default function Studio() {
         </div>
         <ul className="workspace-list">
           {skills.map((skill) => (
-            <li key={skill.skillId}>{skill.name}</li>
+            <li key={skill.skillId}>
+              <span>{skill.name}</span>
+              <button type="button" className="btn btn-secondary" onClick={() => void duplicateAgent(skill.skillId, apiKey()).then(reload)}>
+                Nhân bản
+              </button>
+            </li>
           ))}
         </ul>
       </section>
@@ -125,6 +196,214 @@ export default function Studio() {
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="workspace-section">
+        <h2>Workflow theo bước</h2>
+        <div className="workspace-form workspace-form-stack">
+          <input value={workflowName} onChange={(e) => setWorkflowName(e.target.value)} placeholder="Tên workflow" aria-label="Tên workflow" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void draftWorkflow(workflowName, apiKey())
+                .then((draft) => {
+                  setWorkflowName(draft.name);
+                  setNodes(draft.nodes);
+                  setNotice("Đã dựng sơ đồ từ mô tả. Sửa rồi lưu.");
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Dựng từ mô tả
+          </button>
+          <div className="workflow-canvas">
+            {nodes.map((node, index) => (
+              <div
+                key={`${node.type}-${index}`}
+                className="workflow-node"
+                draggable
+                onDragStart={() => setDragIndex(index)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => {
+                  if (dragIndex === null || dragIndex === index) return;
+                  setNodes((prev) => {
+                    const next = [...prev];
+                    const [moved] = next.splice(dragIndex, 1);
+                    next.splice(index, 0, moved);
+                    return next;
+                  });
+                  setDragIndex(null);
+                }}
+              >
+                <strong>{node.title}</strong>
+                <select
+                  value={node.type}
+                  aria-label={`Loại bước ${index + 1}`}
+                  onChange={(e) =>
+                    setNodes((prev) => prev.map((row, i) => (i === index ? { ...row, type: e.target.value as WorkflowNode["type"] } : row)))
+                  }
+                >
+                  <option value="trigger">Kích hoạt</option>
+                  <option value="action">Hành động</option>
+                  <option value="condition">Điều kiện</option>
+                  <option value="approval">Duyệt</option>
+                  <option value="task">Tạo việc</option>
+                </select>
+                <input
+                  value={node.prompt}
+                  aria-label={`Nội dung bước ${index + 1}`}
+                  placeholder="Nội dung bước"
+                  onChange={(e) => setNodes((prev) => prev.map((row, i) => (i === index ? { ...row, prompt: e.target.value } : row)))}
+                />
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setNodes((prev) => [...prev, { type: "action", title: `Bước ${prev.length + 1}`, prompt: "" }])}
+          >
+            Thêm bước
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void createWorkflow({ name: workflowName, nodes }, apiKey())
+                .then(() => {
+                  setWorkflowName("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu workflow
+          </button>
+        </div>
+        <ul className="workspace-list">
+          {workflows.map((workflow) => (
+            <li key={workflow.workflowId}>
+              <strong>{workflow.name}</strong>
+              <span>{workflow.status}</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  void updateWorkflow(workflow.workflowId, { nodes }, apiKey()).then(reload);
+                }}
+              >
+                Cập nhật sơ đồ
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  void runWorkflow(workflow.workflowId, apiKey())
+                    .then(() => {
+                      setNotice(`Đã chạy ${workflow.name}`);
+                      reload();
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                Chạy
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="workspace-section">
+        <h2>Artifact</h2>
+        <div className="workspace-form workspace-form-stack">
+          <input value={artifactTitle} onChange={(e) => setArtifactTitle(e.target.value)} placeholder="Tên artifact" aria-label="Tên artifact" />
+          <textarea value={artifactText} onChange={(e) => setArtifactText(e.target.value)} placeholder="Nội dung" aria-label="Nội dung artifact" rows={4} />
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              void saveArtifact({ title: artifactTitle, text: artifactText }, apiKey())
+                .then(() => {
+                  setArtifactTitle("");
+                  setArtifactText("");
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu artifact
+          </button>
+        </div>
+        <ul className="workspace-list">
+          {artifacts.map((artifact) => (
+            <li key={artifact.artifactId}>
+              <span>{artifact.title}</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const base = import.meta.env.VITE_API_URL || "";
+                  const device = localStorage.getItem("narna_device_id") || "";
+                      void fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=docx`, {
+                    headers: { "X-Narna-Device": device },
+                  })
+                    .then(async (res) => {
+                      if (!res.ok) throw new Error(await res.text());
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `${artifact.title}.docx`;
+                      link.click();
+                      URL.revokeObjectURL(url);
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                DOCX
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const base = import.meta.env.VITE_API_URL || "";
+                  const device = localStorage.getItem("narna_device_id") || "";
+                  void fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=pdf`, {
+                    headers: { "X-Narna-Device": device },
+                  })
+                    .then(async (res) => {
+                      if (!res.ok) throw new Error(await res.text());
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+                      link.href = url;
+                      link.download = `${artifact.title}.pdf`;
+                      link.click();
+                      URL.revokeObjectURL(url);
+                    })
+                    .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                }}
+              >
+                PDF
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="workspace-section">
+        <h2>Kết nối</h2>
+        <p className="muted">Chỉ hiện kết nối đã có thông tin đăng nhập. MCP local luôn sẵn sàng.</p>
+        <ul className="workspace-list">
+          {connectors
+            .filter((connector) => connector.ready)
+            .map((connector) => (
+              <li key={connector.id}>
+                {connector.name} · {connector.status}
+              </li>
+            ))}
+        </ul>
       </section>
 
       <section className="workspace-section">

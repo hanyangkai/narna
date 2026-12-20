@@ -62,6 +62,17 @@ def _make_org(db, name: str, key: str) -> Organization:
 def fresh_state():
     Base.metadata.drop_all(bind=engine)
     init_db()
+    tenant_root = Path(os.environ["UAP_TENANT_ROOT"])
+    if tenant_root.exists():
+        for child in tenant_root.iterdir():
+            if child.name == "shop_test.db" or child.name.endswith(".db"):
+                continue
+            if child.is_dir():
+                import shutil
+
+                shutil.rmtree(child)
+            else:
+                child.unlink()
     graph = MockGraph()
     set_graph(graph)
     set_provider(None)
