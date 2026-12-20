@@ -23,7 +23,7 @@ The seller product is **Nana Shop**, not the Desktop chat bot. Canonical shop ru
 ### 1.2 Frontend architecture
 
 - One SPA. `web/frontend/src/App.tsx` hides the marketing nav on `/shop` and on the `shop.` host.
-- Shop UI lives in `web/frontend/src/pages/shop/`. There is no separate component library; `ui.tsx` provides `Card`, `Badge`, `Notice`, `Field`, `useAsync`.
+- Shop UI lives in `web/frontend/src/pages/shop/`. There is no separate component library; `ui.tsx` provides `Card`, `Badge`, `Notice`, `Field`, `useAsync`. Visual tokens, shell, and controls are defined in `shop.css` (Sora, warm canvas, dark module nav).
 - Auth is an API key in `localStorage` (`uap_api_key`), obtained by signup, password login, magic link, or pasted key.
 - Workspace selection is a shop id in `localStorage` (`nana_shop_id`).
 - Before this change, `/shop` was a flat tab list driven by `?tab=`, and the default tab was `assistant` (owner chat).
