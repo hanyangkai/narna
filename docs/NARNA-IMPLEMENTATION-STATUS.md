@@ -213,3 +213,12 @@ The shop workspace navigation now follows the cross-platform spec: Overview, Bus
 - Marketplace and TikTok Shop operator sync call the connector registry.
 - A saved desktop workspace URL opens on the next `--business` launch. The updater can download a release package and does not install it.
 - Signing scripts run only when release credentials are present. Live partner connections and signed desktop releases remain blocked without those credentials.
+
+### Commerce scoring, social history, and shared model path
+
+- Commerce approvals and workforce runs score ADQA against the default decision package. The previous `narna-commerce` provider had no package, so the score was recorded as unavailable.
+- Connected Facebook, Instagram, and Zalo accounts pull recent official history into the inbox. The pull stores messages and does not send a reply. Threads sync uses the existing reply poll.
+- In mock mode, Shop and Ask both stay on their mock policy. When `NANA_SHOP_MODE=live` and `UAP_ROUTER_PROVIDER` is a live provider, Shop calls that same `ModelRouter`.
+- Catalog shows a marketplace listing even when that SKU is not yet in shop knowledge. Cost stays empty.
+- Social and commerce workspace pages, shop overview, shop orders, and the assistant follow the Vietnamese/English switch. Channels, customers, content, knowledge, ads, billing, and shipping pages are still mostly Vietnamese. Backend recommendation text is still Vietnamese.
+- Live partner pulls, signed desktop builds, and a live north-star run still need credentials. Tray and in-place desktop install are not implemented.

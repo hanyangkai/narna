@@ -21,46 +21,51 @@ export const COMMERCE_TABS: [string, string, string][] = [
   ["sc-integrations", "Tích hợp", "🔌"],
 ];
 
-type Props = { shop: ShopSummary; tab: string; goto: (tab: string) => void };
+type Lang = "vi" | "en";
+type Props = { shop: ShopSummary; tab: string; goto: (tab: string) => void; lang?: Lang };
 
-const CAP_LABEL: Record<string, string> = {
-  inbound_messages: "Nhận tin nhắn",
-  reply_messages: "Trả lời tin nhắn",
-  inbound_comments: "Đọc bình luận",
-  reply_comments: "Trả lời bình luận",
-  private_reply: "Trả lời riêng",
-  publish_post: "Đăng bài",
-  schedule_post: "Hẹn giờ đăng",
-  insights: "Thống kê",
-  poll_replies: "Đọc trả lời",
-  orders: "Đơn hàng",
-  products: "Sản phẩm",
-  reviews: "Đánh giá",
-  chat: "Chat",
-  video: "Video",
-  webhooks: "Webhook",
-  inventory: "Tồn kho",
-  send_outside_24h: "Nhắn ngoài 24 giờ",
-  direct_messages: "Tin nhắn trực tiếp",
-  personal_zalo: "Zalo cá nhân",
+function t(lang: Lang, vi: string, en: string) {
+  return lang === "en" ? en : vi;
+}
+
+const CAP_LABEL: Record<string, [string, string]> = {
+  inbound_messages: ["Nhận tin nhắn", "Receive messages"],
+  reply_messages: ["Trả lời tin nhắn", "Reply to messages"],
+  inbound_comments: ["Đọc bình luận", "Read comments"],
+  reply_comments: ["Trả lời bình luận", "Reply to comments"],
+  private_reply: ["Trả lời riêng", "Private reply"],
+  publish_post: ["Đăng bài", "Publish posts"],
+  schedule_post: ["Hẹn giờ đăng", "Schedule posts"],
+  insights: ["Thống kê", "Insights"],
+  poll_replies: ["Đọc trả lời", "Read replies"],
+  orders: ["Đơn hàng", "Orders"],
+  products: ["Sản phẩm", "Products"],
+  reviews: ["Đánh giá", "Reviews"],
+  chat: ["Chat", "Chat"],
+  video: ["Video", "Video"],
+  webhooks: ["Webhook", "Webhooks"],
+  inventory: ["Tồn kho", "Inventory"],
+  send_outside_24h: ["Nhắn ngoài 24 giờ", "Message outside 24 hours"],
+  direct_messages: ["Tin nhắn trực tiếp", "Direct messages"],
+  personal_zalo: ["Zalo cá nhân", "Personal Zalo"],
 };
 
-const CAP_STATUS: Record<string, string> = {
-  available: "làm được",
-  flagged: "cần bật thêm",
-  permission_dependent: "cần nền tảng duyệt",
-  deferred: "chưa làm",
-  pending: "chờ kết nối",
-  not_possible: "nền tảng không cho",
-  unsupported: "không hỗ trợ",
-  prepare_only: "chỉ soạn nháp",
+const CAP_STATUS: Record<string, [string, string]> = {
+  available: ["làm được", "available"],
+  flagged: ["cần bật thêm", "needs an extra flag"],
+  permission_dependent: ["cần nền tảng duyệt", "needs platform approval"],
+  deferred: ["chưa làm", "not built yet"],
+  pending: ["chờ kết nối", "waiting for connection"],
+  not_possible: ["nền tảng không cho", "platform does not allow this"],
+  unsupported: ["không hỗ trợ", "unsupported"],
+  prepare_only: ["chỉ soạn nháp", "draft only"],
 };
 
-const MISSING_LABEL: Record<string, string> = {
-  product_cost: "giá vốn",
-  ad_spend: "chi phí quảng cáo",
-  fulfillment_cost: "phí giao hàng",
-  payment_fees: "phí thanh toán",
+const MISSING_LABEL: Record<string, [string, string]> = {
+  product_cost: ["giá vốn", "product cost"],
+  ad_spend: ["chi phí quảng cáo", "ad spend"],
+  fulfillment_cost: ["phí giao hàng", "fulfillment cost"],
+  payment_fees: ["phí thanh toán", "payment fees"],
 };
 
 const STATUS_TONE: Record<string, "ok" | "warn" | "bad" | "info" | "muted"> = {
@@ -72,101 +77,108 @@ const STATUS_TONE: Record<string, "ok" | "warn" | "bad" | "info" | "muted"> = {
   error: "bad",
 };
 
-function statusLabel(s: string) {
-  return (
-    {
-      connected: "Đã kết nối",
-      pending: "Chờ kết nối chính thức",
-      needs_reauth: "Cần ủy quyền lại",
-      not_connected: "Chưa kết nối",
-      unavailable: "Không khả dụng",
-    }[s] || s
-  );
+function statusLabel(s: string, lang: Lang) {
+  const labels: Record<string, [string, string]> = {
+    connected: ["Đã kết nối", "Connected"],
+    pending: ["Chờ kết nối chính thức", "Waiting for official connection"],
+    needs_reauth: ["Cần ủy quyền lại", "Needs reauthorization"],
+    not_connected: ["Chưa kết nối", "Not connected"],
+    unavailable: ["Không khả dụng", "Unavailable"],
+  };
+  const pair = labels[s];
+  return pair ? t(lang, pair[0], pair[1]) : s;
 }
 
-export default function CommerceWorkspace({ shop, tab, goto }: Props) {
-  if (tab === "sc-command") return <CommandPane shop={shop} />;
-  if (tab === "sc-accounts" || tab === "sc-integrations" || tab === "sc-stores") return <ConnectorsPane shop={shop} mode={tab} />;
-  if (tab === "sc-studio") return <StudioPane shop={shop} />;
-  if (tab === "sc-calendar") return <CalendarPane shop={shop} />;
-  if (tab === "sc-inbox") return <InboxPane shop={shop} />;
-  if (tab === "sc-listening") return <ListeningPane shop={shop} />;
-  if (tab === "sc-campaigns") return <CampaignsPane shop={shop} />;
-  if (tab === "sc-products") return <ProductsPane shop={shop} />;
-  if (tab === "sc-orders") return <OrdersPane shop={shop} />;
-  if (tab === "sc-inventory") return <InventoryPane shop={shop} />;
-  if (tab === "sc-customers") return <CustomersPane shop={shop} />;
-  if (tab === "sc-analytics") return <AnalyticsPane shop={shop} />;
-  if (tab === "sc-agents") return <AgentsPane shop={shop} />;
-  return <OverviewPane shop={shop} goto={goto} />;
+function pair(map: Record<string, [string, string]>, key: string, lang: Lang) {
+  const found = map[key];
+  return found ? t(lang, found[0], found[1]) : key;
 }
 
-function OverviewPane({ shop, goto }: { shop: ShopSummary; goto: (t: string) => void }) {
+export default function CommerceWorkspace({ shop, tab, goto, lang = "vi" }: Props) {
+  if (tab === "sc-command") return <CommandPane shop={shop} lang={lang} />;
+  if (tab === "sc-accounts" || tab === "sc-integrations" || tab === "sc-stores") {
+    return <ConnectorsPane shop={shop} mode={tab} lang={lang} />;
+  }
+  if (tab === "sc-studio") return <StudioPane shop={shop} lang={lang} />;
+  if (tab === "sc-calendar") return <CalendarPane shop={shop} lang={lang} />;
+  if (tab === "sc-inbox") return <InboxPane shop={shop} lang={lang} />;
+  if (tab === "sc-listening") return <ListeningPane shop={shop} lang={lang} />;
+  if (tab === "sc-campaigns") return <CampaignsPane shop={shop} lang={lang} />;
+  if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} />;
+  if (tab === "sc-orders") return <OrdersPane shop={shop} lang={lang} />;
+  if (tab === "sc-inventory") return <InventoryPane shop={shop} lang={lang} />;
+  if (tab === "sc-customers") return <CustomersPane shop={shop} lang={lang} />;
+  if (tab === "sc-analytics") return <AnalyticsPane shop={shop} lang={lang} />;
+  if (tab === "sc-agents") return <AgentsPane shop={shop} lang={lang} />;
+  return <OverviewPane shop={shop} goto={goto} lang={lang} />;
+}
+
+function OverviewPane({ shop, goto, lang }: { shop: ShopSummary; goto: (t: string) => void; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/overview`), [shop.id]);
   if (data.error) return <Notice kind="error">{data.error}</Notice>;
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   const d = data.data;
   return (
     <div className="shop-stack">
-      <Card title={`Xin chào ${shop.name}`}>
-        <p>Một chỗ để xem kênh đã nối, đơn hàng, tin chờ trả lời và việc cần bạn duyệt. Không cần biết API.</p>
+      <Card title={t(lang, `Xin chào ${shop.name}`, `Hello ${shop.name}`)}>
+        <p>{t(lang, "Một chỗ để xem kênh đã nối, đơn hàng, tin chờ trả lời và việc cần bạn duyệt. Không cần biết API.", "One place for connected channels, orders, unanswered messages, and items waiting for your approval.")}</p>
         <div className="shop-kpis">
-          <div><span>Doanh thu (7 ngày)</span><strong>{vnd(d.sales?.revenue)}</strong></div>
-          <div><span>Đơn</span><strong>{d.sales?.orders ?? "—"}</strong></div>
-          <div><span>Tin chờ trả lời</span><strong>{d.unanswered_messages ?? 0}</strong></div>
-          <div><span>Việc chờ duyệt</span><strong>{d.pending_approvals?.length ?? 0}</strong></div>
+          <div><span>{t(lang, "Doanh thu (7 ngày)", "Revenue (7 days)")}</span><strong>{vnd(d.sales?.revenue)}</strong></div>
+          <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{d.sales?.orders ?? "—"}</strong></div>
+          <div><span>{t(lang, "Tin chờ trả lời", "Unanswered")}</span><strong>{d.unanswered_messages ?? 0}</strong></div>
+          <div><span>{t(lang, "Việc chờ duyệt", "Waiting for approval")}</span><strong>{d.pending_approvals?.length ?? 0}</strong></div>
         </div>
         {d.sales?.gross_profit == null && (
-          <p className="shop-muted">Chưa tính được lợi nhuận gộp vì thiếu giá vốn hoặc chi phí khác. Nana không bịa số.</p>
+          <p className="shop-muted">{t(lang, "Chưa tính được lợi nhuận gộp vì thiếu giá vốn hoặc chi phí khác. Nana không bịa số.", "Gross profit stays blank until product cost or other costs are present. Nana does not invent the number.")}</p>
         )}
       </Card>
       <div className="shop-grid">
-        <Card title="Kênh đã kết nối" className="shop-span-2">
+        <Card title={t(lang, "Kênh đã kết nối", "Connected channels")} className="shop-span-2">
           {d.connected_channels?.length ? (
             <ul className="shop-list">
               {d.connected_channels.map((c: any) => (
-                <li key={c.key}><span>{c.title}</span><Badge tone="ok">{statusLabel(c.status)}</Badge></li>
+                <li key={c.key}><span>{c.title}</span><Badge tone="ok">{statusLabel(c.status, lang)}</Badge></li>
               ))}
             </ul>
           ) : (
-            <p className="shop-muted">Chưa nối kênh nào. Mở «Tích hợp» để xem kênh nào sẵn sàng.</p>
+            <p className="shop-muted">{t(lang, "Chưa nối kênh nào. Mở «Tích hợp» để xem kênh nào sẵn sàng.", "No channel is connected yet. Open Integrations to see which channels are ready.")}</p>
           )}
-          <button type="button" className="shop-link" onClick={() => goto("sc-integrations")}>Xem tất cả tích hợp</button>
+          <button type="button" className="shop-link" onClick={() => goto("sc-integrations")}>{t(lang, "Xem tất cả tích hợp", "See all integrations")}</button>
         </Card>
-        <Card title="Nana đề xuất">
+        <Card title={t(lang, "Nana đề xuất", "Nana suggests")}>
           <ul className="shop-list">
             {(d.recommendations || []).map((r: any, i: number) => (
               <li key={i}><span>{r.text}</span></li>
             ))}
           </ul>
         </Card>
-        <Card title="Đơn gần đây" className="shop-span-2">
+        <Card title={t(lang, "Đơn gần đây", "Recent orders")} className="shop-span-2">
           <ul className="shop-list">
             {(d.recent_orders || []).slice(0, 6).map((o: any) => (
-              <li key={o.id}><span>#{o.id} · {o.customer_name || "Khách"} · {o.platform || o.source}</span><strong>{vnd(o.total_amount)}</strong></li>
+              <li key={o.id}><span>#{o.id} · {o.customer_name || t(lang, "Khách", "Customer")} · {o.platform || o.source}</span><strong>{vnd(o.total_amount)}</strong></li>
             ))}
-            {!d.recent_orders?.length && <li className="shop-muted">Chưa có đơn.</li>}
+            {!d.recent_orders?.length && <li className="shop-muted">{t(lang, "Chưa có đơn.", "No orders yet.")}</li>}
           </ul>
         </Card>
-        <Card title="Lịch nội dung">
+        <Card title={t(lang, "Lịch nội dung", "Content calendar")}>
           <ul className="shop-list">
             {(d.calendar || []).slice(0, 5).map((c: any) => (
               <li key={c.id}><span>{c.title}</span><Badge tone="muted">{c.status}</Badge></li>
             ))}
           </ul>
-          <button type="button" className="shop-link" onClick={() => goto("sc-calendar")}>Mở lịch</button>
+          <button type="button" className="shop-link" onClick={() => goto("sc-calendar")}>{t(lang, "Mở lịch", "Open calendar")}</button>
         </Card>
       </div>
     </div>
   );
 }
 
-function CommandResult({ data, intent }: { data: any; intent: string }) {
+function CommandResult({ data, intent, lang }: { data: any; intent: string; lang: Lang }) {
   if (!data) return null;
   if (intent === "unanswered") {
     return (
       <div>
-        <p>Có <strong>{data.unanswered ?? 0}</strong> hội thoại đang chờ.</p>
+        <p>{t(lang, "Có", "There are")} <strong>{data.unanswered ?? 0}</strong> {t(lang, "hội thoại đang chờ.", "conversations waiting.")}</p>
         <ul className="shop-list">
           {(data.conversations || []).slice(0, 8).map((c: any) => (
             <li key={c.id}><span>{c.customer}: {c.preview}</span></li>
@@ -179,22 +191,22 @@ function CommandResult({ data, intent }: { data: any; intent: string }) {
   if (data.kpis) {
     return (
       <div className="shop-kpis">
-        <div><span>Doanh thu</span><strong>{vnd(data.kpis.revenue)}</strong></div>
-        <div><span>Đơn</span><strong>{data.kpis.orders}</strong></div>
-        <div><span>Lợi nhuận gộp</span><strong>{data.kpis.gross_profit == null ? "Chưa đủ dữ liệu" : vnd(data.kpis.gross_profit)}</strong></div>
+        <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{vnd(data.kpis.revenue)}</strong></div>
+        <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{data.kpis.orders}</strong></div>
+        <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{data.kpis.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : vnd(data.kpis.gross_profit)}</strong></div>
       </div>
     );
   }
   if (data.answer) return <p>{data.answer}</p>;
   if (data.title && data.variants) {
-    return <p>Đã soạn nháp «{data.title}» cho {(data.platforms || []).join(", ")}. Chưa đăng.</p>;
+    return <p>{t(lang, `Đã soạn nháp «${data.title}» cho ${(data.platforms || []).join(", ")}. Chưa đăng.`, `Drafted “${data.title}” for ${(data.platforms || []).join(", ")}. Nothing was published.`)}</p>;
   }
-  if (data.content) return <p>Nháp đã gửi duyệt. Chưa đăng lên kênh nào.</p>;
-  return <p className="shop-muted">Nana đã làm xong phần được phép. Mở đúng mục bên trái để xem chi tiết.</p>;
+  if (data.content) return <p>{t(lang, "Nháp đã gửi duyệt. Chưa đăng lên kênh nào.", "The draft was sent for approval. Nothing was published.")}</p>;
+  return <p className="shop-muted">{t(lang, "Nana đã làm xong phần được phép. Mở đúng mục bên trái để xem chi tiết.", "Nana finished the allowed part. Open the matching section for details.")}</p>;
 }
 
-function CommandPane({ shop }: { shop: ShopSummary }) {
-  const [text, setText] = useState("Tìm tin nhắn khách chưa trả lời");
+function CommandPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+  const [text, setText] = useState(t(lang, "Tìm tin nhắn khách chưa trả lời", "Find unanswered customer messages"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<any>(null);
@@ -207,63 +219,86 @@ function CommandPane({ shop }: { shop: ShopSummary }) {
   };
   return (
     <div className="shop-stack">
-      <Card title="Ra lệnh bằng lời thường">
-        <p className="shop-muted">Ví dụ: «Hiệu suất cửa hàng tuần này», «Soạn lịch TikTok 30 ngày», «Tìm tin chưa trả lời».</p>
+      <Card title={t(lang, "Ra lệnh bằng lời thường", "Give a plain-language command")}>
+        <p className="shop-muted">{t(lang, "Ví dụ: «Hiệu suất cửa hàng tuần này», «Soạn lịch TikTok 30 ngày», «Tìm tin chưa trả lời».", "Examples: “Store performance this week”, “Draft a 30-day TikTok calendar”, “Find unanswered messages”.")}</p>
         <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} />
         <div className="shop-post-actions">
-          <button className="btn btn-primary" type="button" disabled={busy || !text.trim()} onClick={run}>{busy ? "Đang làm…" : "Làm giúp tôi"}</button>
+          <button className="btn btn-primary" type="button" disabled={busy || !text.trim()} onClick={run}>{busy ? t(lang, "Đang làm…", "Working…") : t(lang, "Làm giúp tôi", "Do this")}</button>
         </div>
         {error && <Notice kind="error">{error}</Notice>}
       </Card>
       {result && (
-        <Card title={`Kết quả · ${result.intent}`}>
-          {result.approval_required && <Notice kind="info">Việc này cần bạn duyệt trước khi đăng, gửi hoặc đổi giá.</Notice>}
-          <p className="shop-muted">Nana dùng dữ liệu shop thật. Kênh chưa nối sẽ hiện là chờ, không giả vờ thành công.</p>
-          <CommandResult data={result.deliverable} intent={result.intent} />
+        <Card title={`${t(lang, "Kết quả", "Result")} · ${result.intent}`}>
+          {result.approval_required && <Notice kind="info">{t(lang, "Việc này cần bạn duyệt trước khi đăng, gửi hoặc đổi giá.", "This needs your approval before anything is published, sent, or repriced.")}</Notice>}
+          <p className="shop-muted">{t(lang, "Nana dùng dữ liệu shop thật. Kênh chưa nối sẽ hiện là chờ, không giả vờ thành công.", "Nana uses real shop data. A channel that is not connected stays pending.")}</p>
+          <CommandResult data={result.deliverable} intent={result.intent} lang={lang} />
         </Card>
       )}
     </div>
   );
 }
 
-function ConnectorsPane({ shop, mode }: { shop: ShopSummary; mode: string }) {
+function ConnectorsPane({ shop, mode, lang }: { shop: ShopSummary; mode: string; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/connectors`), [shop.id]);
   const health = useAsync(() => api<any>(`/shops/${shop.id}/commerce/health`), [shop.id]);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   const items = useMemo(() => {
     const all = data.data?.connectors || [];
     if (mode === "sc-accounts") return all.filter((c: any) => c.category === "social");
     if (mode === "sc-stores") return all.filter((c: any) => c.category === "commerce");
     return all;
   }, [data.data, mode]);
+  const sync = async (key: string) => {
+    setSyncing(key); setSyncNote(null);
+    try {
+      const out = await api<any>(`/shops/${shop.id}/commerce/connectors/${key}/sync`, { method: "POST", json: {} });
+      const pulled = out.result?.pulled;
+      setSyncNote(pulled
+        ? t(lang, `${key}: đã kéo dữ liệu từ API chính thức.`, `${key}: pulled data from the official API.`)
+        : t(lang, `${key}: lần gọi này không kéo dữ liệu mới.`, `${key}: this call did not pull new data.`));
+      data.reload();
+      health.reload();
+    } catch (e) { setSyncNote(errMsg(e)); }
+    finally { setSyncing(null); }
+  };
   if (data.error) return <Notice kind="error">{data.error}</Notice>;
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
-  const title = mode === "sc-accounts" ? "Tài khoản mạng xã hội" : mode === "sc-stores" ? "Cửa hàng và sàn" : "Tích hợp";
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
+  const title = mode === "sc-accounts"
+    ? t(lang, "Tài khoản mạng xã hội", "Social accounts")
+    : mode === "sc-stores" ? t(lang, "Cửa hàng và sàn", "Stores and marketplaces") : t(lang, "Tích hợp", "Integrations");
   return (
     <div className="shop-stack">
       <Card title={title}>
-        <p className="shop-muted">Mỗi kênh hiện đúng việc làm được. Kênh chưa có quyền đối tác sẽ ghi «chờ», không báo kết nối giả.</p>
+        <p className="shop-muted">{t(lang, "Mỗi kênh hiện đúng việc làm được. Kênh chưa có quyền đối tác sẽ ghi «chờ», không báo kết nối giả.", "Each channel shows only what it can do. A channel without partner access stays pending.")}</p>
+        {syncNote && <Notice kind="info">{syncNote}</Notice>}
       </Card>
       <div className="shop-services">
         {items.map((c: any) => (
           <article key={c.key} className={`shop-service ${c.status === "pending" ? "shop-service-planned" : ""}`}>
             <div className="shop-service-top">
               <strong>{c.title}</strong>
-              <Badge tone={STATUS_TONE[c.status] || "muted"}>{statusLabel(c.status)}</Badge>
+              <Badge tone={STATUS_TONE[c.status] || "muted"}>{statusLabel(c.status, lang)}</Badge>
             </div>
             <p>{c.description}</p>
             <ul className="shop-caps">
               {Object.values(c.capabilities || {}).map((cap: any) => (
                 <li key={cap.key} className={cap.enabled ? "shop-cap-on" : "shop-cap-off"}>
-                  {CAP_LABEL[cap.key] || cap.key}: {CAP_STATUS[cap.status] || cap.status}
+                  {pair(CAP_LABEL, cap.key, lang)}: {pair(CAP_STATUS, cap.status, lang)}
                 </li>
               ))}
             </ul>
             {c.health?.last_error && <p className="shop-muted">{c.health.last_error}</p>}
+            {c.status === "connected" && (
+              <button className="btn btn-secondary" type="button" disabled={syncing === c.key} onClick={() => sync(c.key)}>
+                {syncing === c.key ? t(lang, "Đang đồng bộ…", "Syncing…") : t(lang, "Đồng bộ", "Sync")}
+              </button>
+            )}
           </article>
         ))}
       </div>
       {mode === "sc-integrations" && health.data?.dead_letters?.length > 0 && (
-        <Card title="Lỗi đồng bộ cần xử lý">
+        <Card title={t(lang, "Lỗi đồng bộ cần xử lý", "Sync errors to review")}>
           <ul className="shop-list">
             {health.data.dead_letters.map((d: any) => (
               <li key={d.id}><span>{d.connector}: {d.error}</span></li>
@@ -275,10 +310,10 @@ function ConnectorsPane({ shop, mode }: { shop: ShopSummary; mode: string }) {
   );
 }
 
-function StudioPane({ shop }: { shop: ShopSummary }) {
+function StudioPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const list = useAsync(() => api<any>(`/shops/${shop.id}/commerce/content`), [shop.id]);
   const brand = useAsync(() => api<any>(`/shops/${shop.id}/commerce/brand`), [shop.id]);
-  const [brief, setBrief] = useState("Tạo chiến dịch cho sản phẩm chủ lực trên Facebook, Instagram, TikTok và Shopee.");
+  const [brief, setBrief] = useState(t(lang, "Tạo chiến dịch cho sản phẩm chủ lực trên Facebook, Instagram, TikTok và Shopee.", "Create a campaign for the main product on Facebook, Instagram, TikTok, and Shopee."));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
@@ -295,13 +330,13 @@ function StudioPane({ shop }: { shop: ShopSummary }) {
   };
   return (
     <div className="shop-stack">
-      <Card title="Giọng thương hiệu">
-        {brand.data && <p>{brand.data.name} · {brand.data.tone || "chưa đặt giọng"} · {brand.data.language}</p>}
+      <Card title={t(lang, "Giọng thương hiệu", "Brand voice")}>
+        {brand.data && <p>{brand.data.name} · {brand.data.tone || t(lang, "chưa đặt giọng", "tone not set")} · {brand.data.language}</p>}
       </Card>
-      <Card title="Soạn một lần, Nana viết riêng từng kênh">
+      <Card title={t(lang, "Soạn một lần, Nana viết riêng từng kênh", "Write once. Nana adapts each channel.")}>
         <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
         <div className="shop-post-actions">
-          <button className="btn btn-primary" type="button" disabled={busy} onClick={create}>{busy ? "Đang soạn…" : "Soạn nháp"}</button>
+          <button className="btn btn-primary" type="button" disabled={busy} onClick={create}>{busy ? t(lang, "Đang soạn…", "Drafting…") : t(lang, "Soạn nháp", "Draft")}</button>
         </div>
         {error && <Notice kind="error">{error}</Notice>}
       </Card>
@@ -312,11 +347,11 @@ function StudioPane({ shop }: { shop: ShopSummary }) {
             <div key={v.platform} className="shop-post">
               <div className="shop-post-top"><strong>{v.platform}</strong><span className="shop-muted">{v.format}</span></div>
               <pre className="shop-pre">{v.body}</pre>
-              <p className="shop-muted">Đăng bài: {CAP_STATUS[v.publish?.status] || v.publish?.status} — {v.publish?.reason}</p>
+              <p className="shop-muted">{t(lang, "Đăng bài", "Publish")}: {pair(CAP_STATUS, v.publish?.status, lang)} — {v.publish?.reason}</p>
             </div>
           ))}
           {item.status === "draft" && (
-            <button className="btn btn-secondary" type="button" onClick={() => submit(item.id)}>Gửi duyệt, chưa đăng</button>
+            <button className="btn btn-secondary" type="button" onClick={() => submit(item.id)}>{t(lang, "Gửi duyệt, chưa đăng", "Send for approval, do not publish")}</button>
           )}
         </Card>
       ))}
@@ -324,7 +359,7 @@ function StudioPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function CalendarPane({ shop }: { shop: ShopSummary }) {
+function CalendarPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const [view, setView] = useState("week");
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/calendar?view=${view}`), [shop.id, view]);
   return (
@@ -332,11 +367,11 @@ function CalendarPane({ shop }: { shop: ShopSummary }) {
       <div className="shop-subtabs">
         {["day", "week", "month"].map((v) => (
           <button key={v} type="button" className={`shop-subtab ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
-            {v === "day" ? "Ngày" : v === "week" ? "Tuần" : "Tháng"}
+            {v === "day" ? t(lang, "Ngày", "Day") : v === "week" ? t(lang, "Tuần", "Week") : t(lang, "Tháng", "Month")}
           </button>
         ))}
       </div>
-      <Card title="Lịch nội dung">
+      <Card title={t(lang, "Lịch nội dung", "Content calendar")}>
         {data.error && <Notice kind="error">{data.error}</Notice>}
         <ul className="shop-list">
           {(data.data?.items || []).map((it: any) => (
@@ -351,12 +386,12 @@ function CalendarPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function InboxPane({ shop }: { shop: ShopSummary }) {
+function InboxPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inbox`), [shop.id]);
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   return (
     <div className="shop-stack">
-      <Card title={`Hộp thư chung · ${data.data.unanswered} tin chờ`}>
+      <Card title={`${t(lang, "Hộp thư chung", "Shared inbox")} · ${data.data.unanswered} ${t(lang, "tin chờ", "waiting")}`}>
         {(data.data.limitations || []).map((l: string) => <p key={l} className="shop-muted">{l}</p>)}
         <ul className="shop-list">
           {(data.data.conversations || []).map((c: any) => (
@@ -371,12 +406,12 @@ function InboxPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function ListeningPane({ shop }: { shop: ShopSummary }) {
+function ListeningPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/listening`), [shop.id]);
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   return (
     <div className="shop-stack">
-      <Card title="Lắng nghe trên kênh đã được phép">
+      <Card title={t(lang, "Lắng nghe trên kênh đã được phép", "Listening on authorized channels")}>
         <p className="shop-muted">{data.data.brand_monitoring_public_web?.reason}</p>
         <div className="shop-kpis">
           {Object.entries(data.data.intents || {}).map(([k, v]) => (
@@ -384,7 +419,7 @@ function ListeningPane({ shop }: { shop: ShopSummary }) {
           ))}
         </div>
       </Card>
-      <Card title="Khiếu nại / cảm xúc xấu">
+      <Card title={t(lang, "Khiếu nại / cảm xúc xấu", "Complaints")}>
         <ul className="shop-list">
           {(data.data.complaints || []).map((c: any, i: number) => <li key={i}><span>{c.preview}</span></li>)}
         </ul>
@@ -393,7 +428,7 @@ function ListeningPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function CampaignsPane({ shop }: { shop: ShopSummary }) {
+function CampaignsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/campaigns`), [shop.id]);
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -405,29 +440,29 @@ function CampaignsPane({ shop }: { shop: ShopSummary }) {
   };
   return (
     <div className="shop-stack">
-      <Card title="Quảng cáo" actions={<button className="btn btn-primary" type="button" disabled={busy} onClick={create}>Lập kế hoạch</button>}>
+      <Card title={t(lang, "Quảng cáo", "Ads")} actions={<button className="btn btn-primary" type="button" disabled={busy} onClick={create}>{t(lang, "Lập kế hoạch", "Plan")}</button>}>
         <p>{data.data?.ads?.note}</p>
         <p className="shop-muted">{data.data?.ads?.roas_note}</p>
       </Card>
       {(data.data?.campaigns || []).map((c: any) => (
         <Card key={c.id} title={c.name} actions={<Badge tone="muted">{c.status}</Badge>}>
-          <p>{c.objective} · {c.duration_days} ngày</p>
+          <p>{c.objective} · {c.duration_days} {t(lang, "ngày", "days")}</p>
         </Card>
       ))}
     </div>
   );
 }
 
-function ProductsPane({ shop }: { shop: ShopSummary }) {
+function ProductsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/products`), [shop.id]);
   const pricing = useAsync(() => api<any>(`/shops/${shop.id}/commerce/pricing`), [shop.id]);
   return (
     <div className="shop-stack">
-      <Card title="Danh mục thống nhất">
-        <p className="shop-muted">SKU lấy từ kiến thức shop. Listing sàn được đối chiếu, không tạo trùng một cách mù quáng.</p>
+      <Card title={t(lang, "Danh mục thống nhất", "Unified catalog")}>
+        <p className="shop-muted">{t(lang, "SKU lấy từ kiến thức shop. Listing sàn được đối chiếu, không tạo trùng một cách mù quáng.", "Shop knowledge stays the owner catalog. Marketplace listings are matched and are not blindly duplicated.")}</p>
         <div className="shop-table-wrap">
           <table className="shop-table">
-            <thead><tr><th>SKU</th><th>Tên</th><th>Giá</th><th>Tồn</th><th>Hồ sơ chung</th></tr></thead>
+            <thead><tr><th>SKU</th><th>{t(lang, "Tên", "Name")}</th><th>{t(lang, "Giá", "Price")}</th><th>{t(lang, "Tồn", "Stock")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
               {(data.data?.products || []).map((p: any) => (
                 <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{vnd(p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
@@ -436,7 +471,7 @@ function ProductsPane({ shop }: { shop: ShopSummary }) {
           </table>
         </div>
       </Card>
-      <Card title="Giá và biên">
+      <Card title={t(lang, "Giá và biên", "Price and margin")}>
         <p className="shop-muted">{pricing.data?.methodology}</p>
         <p className="shop-muted">{pricing.data?.competitor_prices?.reason}</p>
       </Card>
@@ -444,14 +479,14 @@ function ProductsPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function OrdersPane({ shop }: { shop: ShopSummary }) {
+function OrdersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/orders`), [shop.id]);
   return (
     <div className="shop-stack">
-      <Card title="Đơn đa kênh">
+      <Card title={t(lang, "Đơn đa kênh", "Channel orders")}>
         <div className="shop-table-wrap">
           <table className="shop-table">
-            <thead><tr><th>Đơn</th><th>Kênh</th><th>Khách</th><th>Giá trị</th><th>Trạng thái</th><th>Hồ sơ chung</th></tr></thead>
+            <thead><tr><th>{t(lang, "Đơn", "Order")}</th><th>{t(lang, "Kênh", "Channel")}</th><th>{t(lang, "Khách", "Customer")}</th><th>{t(lang, "Giá trị", "Value")}</th><th>{t(lang, "Trạng thái", "Status")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
               {(data.data?.orders || []).map((o: any) => (
                 <tr key={o.id}><td>#{o.order_number}</td><td>{o.platform}</td><td>{o.customer_name}</td><td>{vnd(o.order_value)}</td><td>{o.fulfillment_status}</td><td>{o.canonical_id ?? "—"}</td></tr>
@@ -460,33 +495,33 @@ function OrdersPane({ shop }: { shop: ShopSummary }) {
           </table>
         </div>
       </Card>
-      <Card title="Ngoại lệ">
+      <Card title={t(lang, "Ngoại lệ", "Exceptions")}>
         <ul className="shop-list">
           {(data.data?.exceptions || []).map((e: any, i: number) => <li key={i}><span>{e.kind}: {e.detail}</span></li>)}
-          {!data.data?.exceptions?.length && <li className="shop-muted">Không có ngoại lệ.</li>}
+          {!data.data?.exceptions?.length && <li className="shop-muted">{t(lang, "Không có ngoại lệ.", "No exceptions.")}</li>}
         </ul>
-        <p className="shop-muted">Hoàn tiền và hủy đơn luôn cần bạn duyệt. Nana không tự làm.</p>
+        <p className="shop-muted">{t(lang, "Hoàn tiền và hủy đơn luôn cần bạn duyệt. Nana không tự làm.", "Refunds and cancellations always need your approval.")}</p>
       </Card>
     </div>
   );
 }
 
-function InventoryPane({ shop }: { shop: ShopSummary }) {
+function InventoryPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inventory`), [shop.id]);
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   return (
     <div className="shop-stack">
-      <Card title="Tồn kho">
+      <Card title={t(lang, "Tồn kho", "Inventory")}>
         <p className="shop-muted">{data.data.policy}</p>
         <ul className="shop-list">
           {(data.data.items || []).map((it: any) => (
-            <li key={it.sku}><span>{it.name}</span><strong>{it.stock ?? "chưa rõ"}</strong></li>
+            <li key={it.sku}><span>{it.name}</span><strong>{it.stock ?? t(lang, "chưa rõ", "unknown")}</strong></li>
           ))}
         </ul>
       </Card>
-      <Card title="Sắp hết / xung đột">
+      <Card title={t(lang, "Sắp hết / xung đột", "Low stock and conflicts")}>
         <ul className="shop-list">
-          {(data.data.alerts || []).map((a: any) => <li key={a.sku}><span>{a.name} còn {a.stock}</span></li>)}
+          {(data.data.alerts || []).map((a: any) => <li key={a.sku}><span>{a.name} {t(lang, "còn", "left")} {a.stock}</span></li>)}
           {(data.data.conflicts || []).map((c: any, i: number) => <li key={i}><span>{c.sku}: catalog {c.catalog_stock} vs {c.platform} {c.platform_stock} ({c.resolution})</span></li>)}
         </ul>
       </Card>
@@ -494,50 +529,50 @@ function InventoryPane({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function CustomersPane({ shop }: { shop: ShopSummary }) {
+function CustomersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/customers`), [shop.id]);
   return (
-    <Card title="Hồ sơ khách">
-      <p className="shop-muted">Chỉ gộp khi trùng số điện thoại hoặc cùng tài khoản trên cùng một kênh.</p>
+    <Card title={t(lang, "Hồ sơ khách", "Customer records")}>
+      <p className="shop-muted">{t(lang, "Chỉ gộp khi trùng số điện thoại hoặc cùng tài khoản trên cùng một kênh.", "Records merge only on the same phone number or the same account on the same channel.")}</p>
       <ul className="shop-list">
         {(data.data?.customers || []).map((c: any) => (
-          <li key={c.id}><span>{c.name || "Khách"} · {c.orders} đơn</span><strong>{c.lifetime_value == null ? "—" : vnd(c.lifetime_value)}</strong></li>
+          <li key={c.id}><span>{c.name || t(lang, "Khách", "Customer")} · {c.orders} {t(lang, "đơn", "orders")}</span><strong>{c.lifetime_value == null ? "—" : vnd(c.lifetime_value)}</strong></li>
         ))}
       </ul>
     </Card>
   );
 }
 
-function AnalyticsPane({ shop }: { shop: ShopSummary }) {
+function AnalyticsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/analytics`), [shop.id]);
-  const [q, setQ] = useState("Kênh nào mang lại doanh thu cao nhất?");
+  const [q, setQ] = useState(t(lang, "Kênh nào mang lại doanh thu cao nhất?", "Which channel brought the most revenue?"));
   const [ans, setAns] = useState<any>(null);
   const ask = async () => setAns(await api(`/shops/${shop.id}/commerce/analytics/ask`, { method: "POST", json: { question: q } }));
-  if (!data.data) return <p className="shop-muted">Đang tải…</p>;
+  if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   const k = data.data.kpis;
   return (
     <div className="shop-stack">
-      <Card title="Số liệu kinh doanh">
+      <Card title={t(lang, "Số liệu kinh doanh", "Business numbers")}>
         <div className="shop-kpis">
-          <div><span>Doanh thu</span><strong>{vnd(k.revenue)}</strong></div>
-          <div><span>Đơn</span><strong>{k.orders}</strong></div>
-          <div><span>Giá trị đơn TB</span><strong>{k.average_order_value == null ? "—" : vnd(k.average_order_value)}</strong></div>
-          <div><span>Lợi nhuận gộp</span><strong>{k.gross_profit == null ? "Chưa đủ dữ liệu" : vnd(k.gross_profit)}</strong></div>
-          <div><span>ROAS</span><strong>{k.roas == null ? "Chưa đủ dữ liệu" : k.roas}</strong></div>
+          <div><span>{t(lang, "Doanh thu", "Revenue")}</span><strong>{vnd(k.revenue)}</strong></div>
+          <div><span>{t(lang, "Đơn", "Orders")}</span><strong>{k.orders}</strong></div>
+          <div><span>{t(lang, "Giá trị đơn TB", "Average order")}</span><strong>{k.average_order_value == null ? "—" : vnd(k.average_order_value)}</strong></div>
+          <div><span>{t(lang, "Lợi nhuận gộp", "Gross profit")}</span><strong>{k.gross_profit == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : vnd(k.gross_profit)}</strong></div>
+          <div><span>ROAS</span><strong>{k.roas == null ? t(lang, "Chưa đủ dữ liệu", "Not enough data") : k.roas}</strong></div>
         </div>
-        <p className="shop-muted">Còn thiếu để tính đủ lãi: {(data.data.missing_fields || []).map((f: string) => MISSING_LABEL[f] || f).join(", ") || "không"}</p>
-        <p className="shop-muted">Doanh thu lấy từ đơn chưa hủy trong Nana. Lợi nhuận và ROAS chỉ hiện khi đã có giá vốn và chi phí quảng cáo.</p>
+        <p className="shop-muted">{t(lang, "Còn thiếu để tính đủ lãi", "Still missing for a full profit figure")}: {(data.data.missing_fields || []).map((f: string) => pair(MISSING_LABEL, f, lang)).join(", ") || t(lang, "không", "none")}</p>
+        <p className="shop-muted">{t(lang, "Doanh thu lấy từ đơn chưa hủy trong Nana. Lợi nhuận và ROAS chỉ hiện khi đã có giá vốn và chi phí quảng cáo.", "Revenue comes from orders that were not cancelled. Profit and ROAS appear only when cost and ad spend exist.")}</p>
       </Card>
-      <Card title="Hỏi Nana">
+      <Card title={t(lang, "Hỏi Nana", "Ask Nana")}>
         <input value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="shop-post-actions"><button className="btn btn-primary" type="button" onClick={ask}>Hỏi</button></div>
+        <div className="shop-post-actions"><button className="btn btn-primary" type="button" onClick={ask}>{t(lang, "Hỏi", "Ask")}</button></div>
         {ans && <p>{ans.answer}</p>}
       </Card>
     </div>
   );
 }
 
-function AgentsPane({ shop }: { shop: ShopSummary }) {
+function AgentsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/agents`), [shop.id]);
   const tasks = useAsync(() => api<{ tasks: { id: number; agent_key: string; status: string; attempts: number; last_error: string }[] }>(`/shops/${shop.id}/commerce/workforce`), [shop.id]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -561,30 +596,30 @@ function AgentsPane({ shop }: { shop: ShopSummary }) {
           <article key={a.key} className="shop-service">
             <div className="shop-service-top"><strong>{a.title}</strong></div>
             <p>{a.does}</p>
-            <button className="btn btn-secondary" type="button" disabled={busy === a.key} onClick={() => run(a.key)}>Chạy</button>
+            <button className="btn btn-secondary" type="button" disabled={busy === a.key} onClick={() => run(a.key)}>{t(lang, "Chạy", "Run")}</button>
           </article>
         ))}
       </div>
-      <Card title="Lịch sử việc">
+      <Card title={t(lang, "Lịch sử việc", "Task history")}>
         <ul className="shop-list">
           {(tasks.data?.tasks || []).map((task) => (
             <li key={task.id}>
-              <span>{task.agent_key} · {task.status} · lần {task.attempts}</span>
+              <span>{task.agent_key} · {task.status} · {t(lang, "lần", "attempt")} {task.attempts}</span>
               <span className="shop-muted">{task.last_error || "—"}</span>
               {(task.status === "failed" || task.status === "blocked") && (
                 <button type="button" className="shop-link" onClick={async () => {
                   await api(`/shops/${shop.id}/commerce/workforce/${task.id}/retry`, { method: "POST", json: {} });
                   tasks.reload();
-                }}>Chạy lại</button>
+                }}>{t(lang, "Chạy lại", "Retry")}</button>
               )}
             </li>
           ))}
         </ul>
       </Card>
-      <Card title="Lần chạy gần đây">
+      <Card title={t(lang, "Lần chạy gần đây", "Recent runs")}>
         <ul className="shop-list">
           {(data.data?.runs || []).map((r: any) => (
-            <li key={r.id}><span>{r.agent_key} · {r.status}</span><span className="shop-muted">{fmtTime(r.created_at)}</span></li>
+            <li key={r.id}><span>{r.agent_key} · {r.status}{r.result?.adqa?.available ? ` · ADQA ${r.result.adqa.dqs}` : ""}</span><span className="shop-muted">{fmtTime(r.created_at)}</span></li>
           ))}
         </ul>
       </Card>

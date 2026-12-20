@@ -66,6 +66,66 @@ def test_disabled_member_key_stops_working(client, owner, db):
     assert blocked.status_code == 401
 
 
+def test_facebook_history_pull_stores_messages_without_replying(client, make_shop, graph):
+    shop = make_shop()
+    shop.connect_page("10001")
+    graph.conversations = [{
+        "participants": {"data": [{"id": "10001"}, {"id": "user-9", "name": "Lan"}]},
+        "messages": {"data": [{
+            "id": "mid-history-1", "message": "còn hàng không",
+            "from": {"id": "user-9", "name": "Lan"},
+        }]},
+    }]
+    synced = shop.post("/commerce/connectors/facebook/sync")
+    assert synced.status_code == 200, synced.text
+    body = synced.json()["result"]
+    assert body["pulled"] is True
+    assert body["result"]["stored"] == 1
+    assert graph.of("send_message") == []
+    inbox = shop.get("/commerce/inbox")
+    assert inbox.status_code == 200, inbox.text
+    previews = " ".join(c.get("preview") or "" for c in inbox.json().get("conversations") or [])
+    assert "còn hàng không" in previews
+    again = shop.post("/commerce/connectors/facebook/sync")
+    assert again.json()["result"]["result"]["duplicate"] == 1
+    assert graph.of("send_message") == []
+
+
+def test_agent_run_records_adqa(client, make_shop):
+    shop = make_shop()
+    run = shop.post("/commerce/agents/customer_support/run", {"command": "tin cho tra loi"})
+    assert run.status_code == 200, run.text
+    adqa = (run.json().get("result") or {}).get("adqa") or {}
+    assert adqa.get("available") is True
+    assert adqa.get("dqs") is not None
+
+
+def test_live_shop_uses_shared_router_when_configured(monkeypatch):
+    from app.shop import config
+    from app.shop.llm.http_providers import build_provider
+    from app.shop.llm.router_provider import RouterProvider
+
+    monkeypatch.setattr(config, "is_live", lambda: True)
+    monkeypatch.setenv("UAP_ROUTER_PROVIDER", "openai")
+    provider = build_provider()
+    assert isinstance(provider, RouterProvider)
+
+
+def test_catalog_lists_marketplace_sku_missing_from_knowledge(client, make_shop, db):
+    from app.shop.commerce.models import CommerceListing
+
+    shop = make_shop()
+    db.add(CommerceListing(
+        shop_id=shop.id, sku="sku-san", platform="shopee", external_id="ext-1",
+        name="Áo sàn", price=120000, stock=2,
+    ))
+    db.commit()
+    products = shop.get("/commerce/products").json()["products"]
+    row = next(p for p in products if p["sku"] == "sku-san")
+    assert row["source"] == "listing"
+    assert row["cost"] is None
+
+
 def test_catalog_and_orders_include_canonical_ids(client, make_shop, db):
     from app.shop.commerce.models import CanonicalRecord, CommerceListing
     from app.shop.models import Shop, ShopOrder

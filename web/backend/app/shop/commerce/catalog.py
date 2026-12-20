@@ -57,6 +57,24 @@ def catalog_products(db: Session, shop: Shop) -> list[dict[str, Any]]:
             "aliases": p.get("aliases") or [], "variants": p.get("combos") or [],
             "listings": mapped, "source": "knowledge",
         })
+    seen = {row["sku"] for row in out}
+    for row in listings:
+        if row.sku in seen or row.platform == "catalog":
+            continue
+        record = canonical.get((row.platform, row.external_id))
+        out.append({
+            "sku": row.sku, "name": row.name, "price": row.price, "old_price": None,
+            "cost": None, "stock": row.stock, "unit": "", "note": "",
+            "aliases": [], "variants": [],
+            "listings": [{
+                "platform": row.platform, "external_id": row.external_id, "name": row.name,
+                "price": row.price, "stock": row.stock, "synced_at": iso(row.synced_at),
+                "canonical_id": None if record is None else record.id,
+                "sync_status": None if record is None else record.sync_status,
+            }],
+            "source": "listing",
+        })
+        seen.add(row.sku)
     return out
 
 

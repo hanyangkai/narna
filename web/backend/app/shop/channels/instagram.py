@@ -78,6 +78,9 @@ class InstagramClient(ABC):
     @abstractmethod
     def media_permalink(self, token: str, media_id: str) -> str: ...
 
+    def list_conversations(self, token: str, page_id: str) -> list[dict[str, Any]]:
+        return []
+
 
 class MockInstagramClient(InstagramClient):
     def __init__(self) -> None:
@@ -85,6 +88,7 @@ class MockInstagramClient(InstagramClient):
         self.fail_next: str | None = None
         self.statuses: list[str] = []  # queue of container status codes; empty => FINISHED
         self.account: dict[str, Any] | None = None  # None => derive from page id
+        self.conversations: list[dict[str, Any]] = []
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -135,6 +139,10 @@ class MockInstagramClient(InstagramClient):
     def media_permalink(self, token, media_id):
         self._rec("media_permalink", media_id=media_id)
         return f"https://www.instagram.com/p/{media_id}/"
+
+    def list_conversations(self, token, page_id):
+        self._rec("list_conversations", page_id=page_id)
+        return list(self.conversations)
 
 
 class LiveInstagramClient(InstagramClient):
@@ -193,6 +201,14 @@ class LiveInstagramClient(InstagramClient):
 
     def media_permalink(self, token, media_id):
         return str(self._call("GET", media_id, token, query={"fields": "permalink"}).get("permalink") or "")
+
+    def list_conversations(self, token, page_id):
+        out = self._call("GET", f"{page_id}/conversations", token, query={
+            "platform": "instagram",
+            "limit": 25,
+            "fields": "participants,messages.limit(10){id,message,from,created_time}",
+        })
+        return list(out.get("data") or [])
 
 
 _client: InstagramClient | None = None

@@ -100,9 +100,12 @@ class ChannelConnector(Connector):
         health = self.health(db, shop)
         if health.status != "connected":
             raise ConnectorUnavailable(self.key, "sync", f"{self.title} chưa kết nối.", PENDING)
-        return {"ok": True, "connector": self.key, "resource": resource, "accounts": len(health.accounts),
-                "pulled": False, "mode": "webhook",
-                "note": "Kênh xã hội nhận dữ liệu qua webhook. Lần gọi này không kéo dữ liệu mới từ nền tảng."}
+        from .social_pull import pull_social
+
+        pulled = pull_social(db, shop, self.key)
+        pulled["resource"] = resource
+        pulled["accounts"] = len(health.accounts)
+        return pulled
 
 
 class MarketplaceConnector(Connector):

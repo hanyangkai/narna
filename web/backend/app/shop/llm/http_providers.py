@@ -186,11 +186,22 @@ def _primary() -> LLMProvider | None:
 
 
 def build_provider() -> LLMProvider:
-    """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set."""
+    """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set.
+
+    When the shared Ask router is configured for a live provider, Shop uses that same
+    router. Mock mode keeps the shop mock, because shop replies need structured JSON.
+    """
+    import os
+
     from .mock import MockProvider
 
     if not config.is_live():
         return MockProvider()
+    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if router not in ("", "mock"):
+        from .router_provider import RouterProvider
+
+        return RouterProvider()
     chain = [p for p in [_primary()] if p]
     if config.env("NANA_OPENROUTER_API_KEY") and not (chain and chain[0].name == "openrouter"):
         chain.append(_openrouter())

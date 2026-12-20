@@ -86,8 +86,9 @@ def test_social_sync_does_not_claim_a_pull(client, make_shop, db):
     connector.health = lambda db, shop: _Health()  # type: ignore[method-assign]
     result = connector.sync(db, db.get(ShopModel, shop.id))
     assert result["ok"] is True
-    assert result["pulled"] is False
-    assert result["mode"] == "webhook"
+    assert result["pulled"] is True
+    assert result["mode"] == "official_api"
+    assert result["result"]["stored"] == 0
 
 
 def test_agent_run_writes_workforce_checkpoint(client, make_shop, db):
@@ -124,7 +125,8 @@ def test_gateway_reports_mock_without_switching_traffic(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["shop"]["mock"] is True
-    assert body["unified_calls"] is False
+    assert body["unified_calls"] is True
+    assert body["ask"]["mock"] is True
 
 
 def test_approval_records_adqa_bridge(client, make_shop):
@@ -137,7 +139,9 @@ def test_approval_records_adqa_bridge(client, make_shop):
     details = [row["detail"] for row in audit.json()["audit"]]
     assert any("adqa" in d for d in details)
     scored = next(d["adqa"] for d in details if "adqa" in d)
-    assert "available" in scored
+    assert scored["available"] is True
+    assert scored.get("dqs") is not None
+    assert scored.get("decision")
 
 
 def test_connector_aliases_are_published(client):

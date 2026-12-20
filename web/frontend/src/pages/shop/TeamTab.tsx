@@ -99,14 +99,20 @@ export function ApprovalsPane({ shop, lang, canAdmin }: { shop: ShopSummary; lan
 }
 
 export function AuditPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<{ audit: { id: number; actor: string; action: string; target: string; created_at: string }[] }>(`/shops/${shop.id}/commerce/approvals`), [shop.id]);
+  const data = useAsync(() => api<{ audit: { id: number; actor: string; action: string; target: string; created_at: string; detail?: { adqa?: { available?: boolean; dqs?: number; decision?: string; reason?: string } } }[] }>(`/shops/${shop.id}/commerce/approvals`), [shop.id]);
   return (
     <Card title={lang === "en" ? "Audit log" : "Nhật ký"}>
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <ul className="shop-list">
-        {(data.data?.audit || []).map((row) => (
-          <li key={row.id}><span>{row.action} · {row.target || "—"} · {row.actor}</span><span className="shop-muted">{row.created_at}</span></li>
-        ))}
+        {(data.data?.audit || []).map((row) => {
+          const adqa = row.detail?.adqa;
+          const score = adqa?.available
+            ? `ADQA ${adqa.dqs ?? "—"} · ${adqa.decision || ""}`
+            : adqa ? (lang === "en" ? "ADQA unavailable" : "ADQA chưa chấm được") : "";
+          return (
+            <li key={row.id}><span>{row.action} · {row.target || "—"} · {row.actor}{score ? ` · ${score}` : ""}</span><span className="shop-muted">{row.created_at}</span></li>
+          );
+        })}
       </ul>
       {data.data && data.data.audit.length === 0 && <p className="shop-muted">{lang === "en" ? "No audit rows yet." : "Chưa có nhật ký."}</p>}
     </Card>

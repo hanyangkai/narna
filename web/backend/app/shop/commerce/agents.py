@@ -141,6 +141,30 @@ def list_agents() -> list[dict[str, str]]:
     return [{"key": k, **v} for k, v in AGENTS.items()]
 
 
+def _score_run(shop_id: int, agent_key: str, command: str) -> dict[str, Any]:
+    from .governance_bridge import score_action
+
+    return score_action(f"agent.{agent_key}", shop_id=shop_id, evidence=[command or agent_key])
+
+
+def _model_note(agent_key: str, command: str, task_count: int) -> dict[str, Any]:
+    import os
+
+    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if router in ("", "mock"):
+        return {"used": False, "reason": "router_mock"}
+    try:
+        from ..llm.router_provider import RouterProvider
+
+        note = RouterProvider().complete_json(
+            "Return JSON {\"note\": string}. Do not invent sales, spend, or connection status.",
+            f"Agent {agent_key} finished {task_count} local tasks for: {command}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        return {"used": False, "reason": str(exc)[:200]}
+    return {"used": True, "note": (note or {}).get("note") or ""}
+
+
 def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any = None) -> dict[str, Any]:
     if agent_key not in RUNNERS:
         raise LookupError("agent")
@@ -156,8 +180,13 @@ def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any =
         blocked = any(t["status"] == "blocked" for t in tasks)
         row.status = "blocked" if blocked and all(t["status"] == "blocked" for t in tasks) else "completed"
         row.tasks_json = dumps(tasks)
-        row.result_json = dumps({"tasks": len(tasks), "blocked": blocked, "workforce_task_id": work.id})
-        finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks)})
+        governance = _score_run(shop.id, agent_key, command)
+        model = _model_note(agent_key, command, len(tasks))
+        row.result_json = dumps({
+            "tasks": len(tasks), "blocked": blocked, "workforce_task_id": work.id,
+            "adqa": governance, "model": model,
+        })
+        finish(db, work, row.status, {"run_id": row.id, "tasks": len(tasks), "adqa": governance})
     except Exception as exc:  # noqa: BLE001
         row.status = "failed"
         row.result_json = dumps({"error": str(exc)})

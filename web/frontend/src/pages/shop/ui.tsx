@@ -76,11 +76,11 @@ export function ChannelBadge({ platform }: { platform: string | null | undefined
   );
 }
 
-export function ChannelFilter({ value, onChange, label = "Lọc theo kênh", only }: { value: string; onChange: (v: string) => void; label?: string; only?: PlatformKey[] }) {
+export function ChannelFilter({ value, onChange, label = "Lọc theo kênh", only, allLabel = "Tất cả kênh" }: { value: string; onChange: (v: string) => void; label?: string; only?: PlatformKey[]; allLabel?: string }) {
   const keys = (only ?? (Object.keys(CHANNELS) as PlatformKey[]));
   return (
     <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Tất cả kênh</option>
+      <option value="">{allLabel}</option>
       {keys.map((k) => (
         <option key={k} value={k}>
           {CHANNELS[k].icon} {CHANNELS[k].label}

@@ -19,6 +19,15 @@ def _ensure_uap() -> None:
         sys.path.insert(0, str(src))
 
 
+def _workspace() -> Path:
+    import os
+
+    configured = (os.environ.get("UAP_TENANT_ROOT") or os.environ.get("NARNA_HOME") or "").strip()
+    if configured:
+        return Path(configured)
+    return Path(__file__).resolve().parents[5]
+
+
 def score_action(action: str, *, shop_id: int, evidence: list[str]) -> dict[str, Any]:
     try:
         _ensure_uap()
@@ -27,9 +36,10 @@ def score_action(action: str, *, shop_id: int, evidence: list[str]) -> dict[str,
         logger.info("ADQA bridge unavailable: %s", exc)
         return {"available": False, "reason": "adqa_unavailable"}
     try:
-        result = ADQAEngine().check_proposed(
+        # Commerce has no separate governance package. Score against the default
+        # decision package instead of asking for provider "narna-commerce".
+        result = ADQAEngine(_workspace()).check_proposed(
             action=action,
-            provider="narna-commerce",
             evidence_present=evidence,
             context={"shopId": shop_id, "surface": "commerce"},
             question=action,
@@ -44,11 +54,17 @@ def score_action(action: str, *, shop_id: int, evidence: list[str]) -> dict[str,
         decision = adqa.get("decision") or adqa.get("guardian")
     if decision is None and isinstance(result, dict):
         decision = result.get("decision")
+    binding = {}
+    if isinstance(result, dict):
+        decision_result = result.get("decisionResult") or {}
+        if isinstance(decision_result, dict):
+            binding = decision_result.get("governance") or decision_result.get("binding") or {}
     return {
         "available": True,
         "action": action,
         "decision": decision,
         "dqs": (adqa or {}).get("dqs") if isinstance(adqa, dict) else result.get("dqs") if isinstance(result, dict) else None,
+        "package": (result.get("decisionResult") or {}).get("packageId") if isinstance(result, dict) else None,
     }
 
 

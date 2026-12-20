@@ -17,7 +17,7 @@ from .governance import list_approvals
 from .sdk import ConnectorUnavailable
 from .workforce import checkpoint, finish, open_task, task_dict
 
-SYNC_KEYS = ("shopee", "lazada", "tiktok_shop")
+SYNC_KEYS = ("facebook", "instagram", "zalo", "threads", "shopee", "lazada", "tiktok_shop")
 
 
 def run(db: Session, shop: Shop, brief: str = "") -> dict[str, Any]:

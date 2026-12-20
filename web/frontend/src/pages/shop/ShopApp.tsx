@@ -587,12 +587,12 @@ export default function ShopApp() {
             <>
               {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
               {tab === "skills" && <SkillsTab shop={current} />}
-              {tab === "overview" && <OverviewTab overview={ov} goto={goto} />}
+              {tab === "overview" && <OverviewTab overview={ov} goto={goto} lang={lang} />}
               {tab === "business" && <DashboardTab shop={current} overview={ov} goto={goto} />}
               {tab === "customers" && <CustomersTab shop={current} />}
               {tab === "channels" && <ChannelsTab shop={current} goto={goto} />}
               {tab === "content" && <ContentTab shop={current} overview={ov} reloadOverview={reloadOverview} />}
-              {tab === "orders" && <OrdersTab shop={current} />}
+              {tab === "orders" && <OrdersTab shop={current} lang={lang} />}
               {tab === "shipping" && <ShippingTab shop={current} />}
               {tab === "ads" && <AdsTab shop={current} overview={ov} reloadOverview={reloadOverview} goto={goto} />}
               {tab === "knowledge" && <KnowledgeTab shop={current} />}
@@ -603,10 +603,10 @@ export default function ShopApp() {
               {tab === "audit" && <AuditPane shop={current} lang={lang} />}
               {tab === "jobs" && <JobsPane shop={current} lang={lang} canWrite={canWrite} />}
               {tab === "data" && <DataPane shop={current} lang={lang} />}
-              {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} />}
+              {tab.startsWith("sc-") && <CommerceWorkspace shop={current} tab={tab} goto={goto} lang={lang} />}
             </>
           )}
-          {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
+          {!ov && !overview.error && <p className="shop-muted">{lang === "en" ? "Loading…" : "Đang tải…"}</p>}
         </main>
 
         {assistantOpen && current && (
@@ -616,7 +616,7 @@ export default function ShopApp() {
               <span className="shop-muted">{sectionLabel(section)}</span>
               <button type="button" className="btn btn-ghost" onClick={closeAssistant}>{lang === "en" ? "Close" : "Đóng"}</button>
             </div>
-            <AssistantTab shop={current} />
+            <AssistantTab shop={current} lang={lang} />
           </aside>
         )}
       </div>
