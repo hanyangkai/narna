@@ -47,6 +47,22 @@ def _chunks(text: str, size: int = 800) -> list[str]:
     return [body[index : index + size] for index in range(0, len(body), size)]
 
 
+def _snippet(text: str, needle: set[str], width: int = 280) -> str:
+    body = " ".join(str(text or "").split())
+    if not body:
+        return ""
+    lowered = body.lower()
+    hit_at = -1
+    for token in needle:
+        found = lowered.find(token)
+        if found >= 0 and (hit_at < 0 or found < hit_at):
+            hit_at = found
+    if hit_at < 0:
+        return body[:width]
+    start = max(0, hit_at - 40)
+    return body[start : start + width]
+
+
 def _digest(text: str) -> str:
     return hashlib.sha256(str(text or "").encode("utf-8")).hexdigest()
 
@@ -138,6 +154,7 @@ class KnowledgeDocStore:
         if row.get("encrypted"):
             row = dict(row)
             row["text"] = open_text(row)
+            row["chunks"] = _chunks(str(row.get("text") or ""))
         return row
 
     def list_docs(self) -> list[dict[str, Any]]:
@@ -204,14 +221,27 @@ class KnowledgeDocStore:
             if visibility_filter and str(row.get("visibility") or "") != visibility_filter:
                 continue
             hay_text = f"{row.get('title') or ''} {row.get('text') or ''}"
+            chunks = row.get("chunks") or _chunks(str(row.get("text") or ""))
+            best_chunk = ""
+            best_chunk_score = -1.0
+            for chunk in chunks or [str(row.get("text") or "")]:
+                chunk_tokens = _tokens(chunk)
+                chunk_score = float(len(needle & chunk_tokens)) + _cosine(query_vector, _vector(chunk))
+                if chunk_score > best_chunk_score:
+                    best_chunk_score = chunk_score
+                    best_chunk = chunk
+            if best_chunk:
+                hay_text = f"{row.get('title') or ''} {best_chunk}"
             hay = _tokens(hay_text)
             keyword = len(needle & hay) if needle else 1
-            semantic = _cosine(query_vector, row.get("vector") or _vector(hay_text))
+            semantic = _cosine(query_vector, _vector(hay_text) if best_chunk else (row.get("vector") or _vector(hay_text)))
             if needle and keyword == 0 and semantic < 0.18:
                 continue
             title_boost = 1.5 if needle and needle & _tokens(str(row.get("title") or "")) else 0.0
             phrase = " ".join(str(query or "").lower().split())
             phrase_boost = 1.2 if phrase and phrase in hay_text.lower() else 0.0
+            if best_chunk_score > 0:
+                phrase_boost += min(best_chunk_score, 2.0) * 0.15
             freshness = 0.0
             updated = str(row.get("updatedAt") or "")
             if updated:
@@ -222,7 +252,8 @@ class KnowledgeDocStore:
                 except Exception:
                     freshness = 0.0
             score = keyword + semantic + title_boost + phrase_boost + freshness
-            snippet = " ".join(str(row.get("text") or "").split())[:280]
+            snippet_source = " ".join((best_chunk or str(row.get("text") or "")).split())
+            snippet = _snippet(snippet_source, needle)
             hits.append(
                 (
                     score,

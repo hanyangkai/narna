@@ -2806,6 +2806,10 @@ table.data-table th {
   white-space: pre;
 }
 
+.ask-code .tok-keyword { color: #7dd3fc; }
+.ask-code .tok-string { color: #86efac; }
+.ask-code .tok-comment { color: #94a3b8; }
+
 .ask-msg-actions {
   display: flex;
   flex-wrap: wrap;

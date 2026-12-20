@@ -23,6 +23,8 @@ import {
   fireWorkflowEvent,
   exportBuiltAgent,
   syncIntegration,
+  createWebhook,
+  listWebhooks,
   type WorkflowNode,
 } from "../api";
 
@@ -41,7 +43,11 @@ export default function Studio() {
   const [notice, setNotice] = useState<string | null>(null);
   const [workflows, setWorkflows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
   const [workflowName, setWorkflowName] = useState("");
-  const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string }>>([]);
+  const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }>>([]);
+  const [webhooks, setWebhooks] = useState<Array<{ webhookId: string; name: string; event: string; path?: string }>>([]);
+  const [hookName, setHookName] = useState("");
+  const [hookEvent, setHookEvent] = useState("");
+  const [hookSecret, setHookSecret] = useState<string | null>(null);
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactText, setArtifactText] = useState("");
   const [connectors, setConnectors] = useState<Array<{ id: string; name: string; ready: boolean; status: string }>>([]);
@@ -75,13 +81,14 @@ export default function Studio() {
 
   const reload = () => {
     const key = apiKey();
-    Promise.all([listAgentSkills(key), listAgentJobs(key), listWorkflows(key), listArtifacts(key), fetchMarketplace(key)])
-      .then(([nextSkills, nextJobs, nextWorkflows, nextArtifacts, nextConnectors]) => {
+    Promise.all([listAgentSkills(key), listAgentJobs(key), listWorkflows(key), listArtifacts(key), fetchMarketplace(key), listWebhooks(key)])
+      .then(([nextSkills, nextJobs, nextWorkflows, nextArtifacts, nextConnectors, nextHooks]) => {
         setSkills(nextSkills);
         setJobs(nextJobs);
         setWorkflows(nextWorkflows);
         setArtifacts(nextArtifacts);
         setConnectors(nextConnectors);
+        setWebhooks(nextHooks);
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
   };
@@ -473,7 +480,7 @@ export default function Studio() {
         <ul className="workspace-list">
           {artifacts.map((artifact) => (
             <li key={artifact.artifactId}>
-              <span>{artifact.title}</span>
+              <span>{artifact.title}{artifact.sessionId ? ` · hội thoại ${artifact.sessionId}` : ""}{artifact.projectId ? ` · dự án ${artifact.projectId}` : ""}</span>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -607,6 +614,33 @@ export default function Studio() {
                 )}
               </li>
             ))}
+        </ul>
+        <div className="workspace-form">
+          <input value={hookName} onChange={(e) => setHookName(e.target.value)} placeholder="Tên webhook" aria-label="Tên webhook" />
+          <input value={hookEvent} onChange={(e) => setHookEvent(e.target.value)} placeholder="Sự kiện workflow" aria-label="Sự kiện workflow" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void createWebhook({ name: hookName, event: hookEvent }, apiKey())
+                .then((row) => {
+                  setHookSecret(row.secret);
+                  setHookName("");
+                  setHookEvent("");
+                  setNotice(`Webhook ${row.path} đã tạo. Gửi header X-Narna-Hook-Secret để chạy sự kiện ${row.event}.`);
+                  reload();
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Tạo webhook
+          </button>
+        </div>
+        {hookSecret && <p className="muted">Secret chỉ hiện một lần: {hookSecret}</p>}
+        <ul className="workspace-list">
+          {webhooks.map((hook) => (
+            <li key={hook.webhookId}>{hook.name} · {hook.event} · {hook.path}</li>
+          ))}
         </ul>
       </section>
 

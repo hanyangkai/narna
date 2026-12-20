@@ -23,6 +23,7 @@ import {
   updateMemberRole,
   applyEvaluations,
   deleteWorkspaceData,
+  exportWorkspaceData,
   saveModelPolicy,
   fetchActionPolicy,
   saveActionPolicy,
@@ -39,7 +40,7 @@ export default function Govern() {
   const [permission, setPermission] = useState("memory.read");
   const [decision, setDecision] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; reason?: string; level?: number; adqa?: { dqs?: number } }>>([]);
+  const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; reason?: string; level?: number; adqa?: { dqs?: number }; intendedOutcome?: string; riskLevel?: string; expectedImpact?: string; reversibility?: string; requestingAgent?: string; evidence?: string[] }>>([]);
   const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean; assignedTasks?: number; completedTasks?: number; failedTasks?: number; successRate?: number | null; promptTokens?: number; estimatedUsd?: number; currentExecution?: string | null }>>([]);
   const [approvalFrom, setApprovalFrom] = useState("3");
   const [policyProviders, setPolicyProviders] = useState("");
@@ -142,7 +143,12 @@ export default function Govern() {
               <li key={approval.approvalId}>
                 <strong>{approval.tool}</strong>
                 <span>{approval.reason}</span>
-                <span>Mức {approval.level ?? "—"} · ADQA {approval.adqa?.dqs ?? "—"} · {(approval.level ?? 0) >= 4 ? "rủi ro cao" : "có thể hoàn tác sau khi duyệt"}</span>
+                <span>Mức {approval.level ?? "—"} · ADQA {approval.adqa?.dqs ?? "—"} · {approval.riskLevel || ((approval.level ?? 0) >= 4 ? "rủi ro cao" : "rủi ro vừa")}</span>
+                {approval.intendedOutcome && <span>Kết quả dự kiến: {approval.intendedOutcome}</span>}
+                {approval.requestingAgent && <span>Agent yêu cầu: {approval.requestingAgent}</span>}
+                {approval.expectedImpact && <span>Tác động: {approval.expectedImpact}</span>}
+                {approval.reversibility && <span>Hoàn tác: {approval.reversibility}</span>}
+                {!!approval.evidence?.length && <span>Bằng chứng: {approval.evidence.join(", ")}</span>}
                 <button type="button" className="btn btn-secondary" onClick={() => void decideApproval(approval.approvalId, "approve", apiKey()).then(reload)}>
                   Duyệt
                 </button>
@@ -320,6 +326,25 @@ export default function Govern() {
             }}
           >
             Sao lưu
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void exportWorkspaceData(apiKey())
+                .then((blob) => {
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "narna-workspace.zip";
+                  link.click();
+                  URL.revokeObjectURL(url);
+                  setOpsNote("Đã xuất dữ liệu không gian. Token OAuth không nằm trong tệp.");
+                })
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Xuất dữ liệu
           </button>
           <input value={retentionDays} onChange={(e) => setRetentionDays(e.target.value)} aria-label="Số ngày lưu" />
           <button

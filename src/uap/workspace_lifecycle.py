@@ -1,9 +1,11 @@
-"""Workspace deletion, model policy, and insights from stored records."""
+"""Workspace deletion, export, model policy, and insights from stored records."""
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -128,3 +130,55 @@ def delete_workspace_data(workspace: str | Path, *, confirm: str) -> dict[str, A
             path.unlink()
             removed += 1
     return {"ok": True, "removedFiles": removed, "kept": ["audit", "members", "skills"]}
+
+
+_EXPORT_SKIP_NAMES = {"oauth-tokens.json", "narna-config.json", "config.json"}
+_EXPORT_SKIP_DIRS = {"backups"}
+
+
+def export_workspace_data(workspace: str | Path) -> bytes:
+    root = Path(workspace) / ".uap"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        if root.exists():
+            for path in root.rglob("*"):
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(root)
+                if relative.parts and relative.parts[0] in _EXPORT_SKIP_DIRS:
+                    continue
+                if path.name in _EXPORT_SKIP_NAMES or "oauth-tokens" in relative.parts:
+                    continue
+                archive.write(path, relative.as_posix())
+        archive.writestr(
+            "export-manifest.json",
+            json.dumps({"exportedAt": _now(), "excluded": sorted(_EXPORT_SKIP_NAMES)}, ensure_ascii=False) + "\n",
+        )
+    return buffer.getvalue()
+
+
+def task_deadlines(tasks: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    now = datetime.now(timezone.utc)
+    overdue: list[dict[str, Any]] = []
+    upcoming: list[tuple[datetime, dict[str, Any]]] = []
+    for task in tasks:
+        if task.get("status") == "done" or not task.get("dueAt"):
+            continue
+        try:
+            due = datetime.fromisoformat(str(task["dueAt"]).replace("Z", "+00:00"))
+            if due.tzinfo is None:
+                due = due.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        item = {
+            "taskId": task.get("taskId"),
+            "title": task.get("title"),
+            "status": task.get("status"),
+            "dueAt": task.get("dueAt"),
+        }
+        if due < now:
+            overdue.append(item)
+        else:
+            upcoming.append((due, item))
+    upcoming.sort(key=lambda row: row[0])
+    return {"overdueTasks": overdue[:12], "upcomingDeadlines": [item for _, item in upcoming[:12]]}

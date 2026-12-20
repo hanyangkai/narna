@@ -32,6 +32,33 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
+const CODE_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:const|let|var|function|return|if|else|for|while|class|import|from|export|async|await|try|catch|def|in|True|False|None|true|false|null)\b)/g;
+
+function highlightCode(source: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  CODE_TOKEN.lastIndex = 0;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let i = 0;
+  while ((match = CODE_TOKEN.exec(source))) {
+    if (match.index > last) nodes.push(source.slice(last, match.index));
+    const token = match[0];
+    const kind = token.startsWith("//") || token.startsWith("/*")
+      ? "tok-comment"
+      : token.startsWith("\"") || token.startsWith("'")
+        ? "tok-string"
+        : "tok-keyword";
+    nodes.push(
+      <span key={`tok-${i++}`} className={kind}>
+        {token}
+      </span>
+    );
+    last = match.index + token.length;
+  }
+  if (last < source.length) nodes.push(source.slice(last));
+  return nodes;
+}
+
 /** Safe, dependency-free markdown for Ask answers. Raw HTML is never interpreted. */
 export function AskMarkdown({ source }: { source: string }) {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
@@ -51,7 +78,7 @@ export function AskMarkdown({ source }: { source: string }) {
       if (i < lines.length) i++;
       blocks.push(
         <pre key={key++} className="ask-code">
-          <code>{code.join("\n")}</code>
+          <code>{highlightCode(code.join("\n"))}</code>
         </pre>
       );
       continue;

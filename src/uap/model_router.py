@@ -183,12 +183,13 @@ class ModelRouter:
         max_tokens: int = 1024,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
+        response_format: str | None = None,
     ) -> RouterResult:
         tag = normalize_task(task)
         model = self.pick_model(tag)
         started = time.monotonic()
         if self.provider == "mock":
-            result = self._mock_complete(messages=messages, model=model, task=tag)
+            result = self._mock_complete(messages=messages, model=model, task=tag, response_format=response_format)
             result.latency_ms = int((time.monotonic() - started) * 1000)
             return result
         from .reliability import provider_breaker
@@ -214,6 +215,7 @@ class ModelRouter:
                 max_tokens=max_tokens,
                 tools=tools,
                 tool_choice=tool_choice,
+                response_format=response_format,
             )
 
         try:
@@ -233,6 +235,7 @@ class ModelRouter:
                 max_tokens=max_tokens,
                 tools=tools,
                 tool_choice=tool_choice,
+                response_format=response_format,
             )
             if fallback is None:
                 raise
@@ -291,9 +294,11 @@ class ModelRouter:
         max_tokens: int = 1024,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
+        response_format: str | None = None,
     ) -> RouterResult:
         """Cheap (1 model) · quality (2-model merge) · critical (3 + critic)."""
         m = (mode or "cheap").strip().lower()
+        started = time.monotonic()
         if m in {"cheap", "fast", "reason"}:
             return self.complete(
                 messages=messages,
@@ -302,6 +307,7 @@ class ModelRouter:
                 max_tokens=max_tokens,
                 tools=tools,
                 tool_choice=tool_choice,
+                response_format=response_format,
             )
 
         # Quality: two drafts, then synthesize
@@ -312,6 +318,7 @@ class ModelRouter:
             max_tokens=max_tokens,
             tools=tools if m == "quality" else None,
             tool_choice=tool_choice if m == "quality" else None,
+            response_format=response_format,
         )
         b = self.complete(
             messages=messages,
@@ -342,6 +349,7 @@ class ModelRouter:
             task="decide" if m == "critical" else "reason",
             temperature=0.2,
             max_tokens=max_tokens,
+            response_format=response_format,
         )
         # Preserve first-pass tool_calls if any (quality path with tools)
         if a.tool_calls and not merged.tool_calls:
@@ -363,6 +371,7 @@ class ModelRouter:
                 + int((merged.usage or {}).get("completionTokens") or 0),
             },
             tool_calls=merged.tool_calls,
+            latency_ms=int((time.monotonic() - started) * 1000),
         )
 
     def _mock_complete(
@@ -371,6 +380,7 @@ class ModelRouter:
         messages: list[dict[str, str]],
         model: str,
         task: str,
+        response_format: str | None = None,
     ) -> RouterResult:
         last = ""
         for m in reversed(messages):
@@ -382,7 +392,12 @@ class ModelRouter:
         if marker in question:
             question = question.split(marker, 1)[1]
         snippet = " ".join(question.strip().split())[:240]
-        if task == "challenge":
+        if str(response_format or "").strip().lower() == "json":
+            content = json.dumps(
+                {"answer": snippet or "ok", "mock": True, "valid": True},
+                ensure_ascii=False,
+            )
+        elif task == "challenge":
             content = (
                 "Chưa có mô hình trực tiếp. Cần thêm bằng chứng trước khi kết luận. "
                 f"Việc đã nhận: {snippet}"
@@ -407,10 +422,17 @@ class ModelRouter:
         task: str = "reason",
         temperature: float = 0.2,
         max_tokens: int = 1024,
+        response_format: str | None = None,
     ):
         """Yield answer tokens for the final model response."""
         if self.provider == "mock":
-            result = self.complete(messages=messages, task=task, temperature=temperature, max_tokens=max_tokens)
+            result = self.complete(
+                messages=messages,
+                task=task,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                response_format=response_format,
+            )
             for word in (result.content or "").split(" "):
                 if word:
                     yield word + " "
@@ -664,6 +686,7 @@ class ModelRouter:
         max_tokens: int,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
+        response_format: str | None = None,
     ) -> RouterResult:
         base = self._resolve_base()
         key = self._resolve_key()
@@ -681,6 +704,8 @@ class ModelRouter:
         if tools:
             body["tools"] = tools
             body["tool_choice"] = tool_choice or "auto"
+        if str(response_format or "").strip().lower() == "json" and not tools:
+            body["response_format"] = {"type": "json_object"}
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "narna-model-router/0.1",

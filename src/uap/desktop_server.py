@@ -61,6 +61,7 @@ class AskBody(BaseModel):
     llmBaseUrl: str | None = None
     model: str | None = None
     skillId: str | None = None
+    responseFormat: str | None = None
 
 
 class ConfigBody(BaseModel):
@@ -223,6 +224,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 channel="desktop",
                 principal="desktop",
                 skill_id=body.skillId,
+                response_format=body.responseFormat,
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e

@@ -10,9 +10,39 @@ from typing import Any
 from .hashing import ZERO_HASH, sha256_obj
 from .ids import new_id
 
+_SECRET_KEYS = {
+    "token",
+    "secret",
+    "password",
+    "apikey",
+    "api_key",
+    "authorization",
+    "refresh_token",
+    "access_token",
+    "client_secret",
+    "llmapikey",
+    "hooksecret",
+}
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for key, item in value.items():
+            lowered = str(key).replace("-", "_").lower()
+            compact = lowered.replace("_", "")
+            if lowered in _SECRET_KEYS or compact in _SECRET_KEYS or lowered.endswith("_secret") or lowered.endswith("_token"):
+                out[key] = "[redacted]"
+            else:
+                out[key] = _redact(item)
+        return out
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    return value
 
 
 class AuditChain:
@@ -46,7 +76,7 @@ class AuditChain:
             "eventId": new_id("aud"),
             "sequence": len(entries),
             "kind": str(kind or "event"),
-            "payload": payload or {},
+            "payload": _redact(payload or {}),
             "ts": _now(),
             "hashPrev": prev,
         }

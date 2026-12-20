@@ -2211,6 +2211,7 @@ def agent_ask(
             mode=str(body.mode or "cheap"),
             principal=principal,
             skill_id=body.skillId,
+            response_format=body.responseFormat,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -3447,6 +3448,7 @@ def agent_ask_stream(
                     on_token=_on_token,
                     turn_id=turn_id,
                     skill_id=body.skillId,
+                    response_format=body.responseFormat,
                 )
                 events.put(("result", out))
             except Exception as e:

@@ -1053,9 +1053,12 @@ def command_center(
     blocked = [task for task in tasks if task.get("status") == "blocked"]
     if blocked:
         alerts.append({"kind": "task", "text": f"{len(blocked)} việc đang bị chặn"})
-    overdue = [task for task in tasks if task.get("dueAt") and task.get("status") != "done"]
+    deadlines = __import__("uap.workspace_lifecycle", fromlist=["task_deadlines"]).task_deadlines(tasks)
+    overdue = deadlines["overdueTasks"]
     if overdue:
-        alerts.append({"kind": "deadline", "text": f"{len(overdue)} việc có hạn cần xem"})
+        alerts.append({"kind": "deadline", "text": f"{len(overdue)} việc đã quá hạn"})
+    if deadlines["upcomingDeadlines"]:
+        alerts.append({"kind": "deadline", "text": f"{len(deadlines['upcomingDeadlines'])} việc sắp đến hạn"})
     failed = [row for row in workflows if row.get("status") == "error"]
     if failed:
         alerts.append({"kind": "workflow", "text": f"{len(failed)} workflow lỗi"})
@@ -1081,6 +1084,7 @@ def command_center(
         "goals": __import__("uap.workspace_ops", fromlist=["GoalStore"]).GoalStore(ws).list_goals(),
         "notifications": __import__("uap.workspace_ops", fromlist=["NotificationStore"]).NotificationStore(ws).list_notifications(),
         "insights": __import__("uap.workspace_lifecycle", fromlist=["workspace_insights"]).workspace_insights(ws),
+        **__import__("uap.workspace_lifecycle", fromlist=["task_deadlines"]).task_deadlines(tasks),
     }
 
 
@@ -1690,6 +1694,105 @@ def workspace_delete(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     _audit(ws, "workspace.deleted", {"principal": principal, "removedFiles": result["removedFiles"]})
     return result
+
+
+@router.get("/v1/agent/workspace/export")
+def workspace_export(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import Response
+    from uap.workspace_lifecycle import export_workspace_data
+
+    _, ws, principal = _require(request, org, db, "member.manage")
+    payload = export_workspace_data(ws)
+    _audit(ws, "workspace.exported", {"principal": principal, "bytes": len(payload)})
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="narna-workspace.zip"'},
+    )
+
+
+@router.get("/v1/agent/webhooks")
+def webhooks_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.inbound_webhooks import InboundWebhookStore
+
+    resolved, ws, _principal_id = _require(request, org, db, "workspace.read")
+    tenant = tenant_id_for_org(resolved.id)
+    rows = []
+    for row in InboundWebhookStore(ws).list_webhooks():
+        item = dict(row)
+        item["path"] = f"/v1/agent/hooks/{tenant}/{row['webhookId']}"
+        rows.append(item)
+    return {"ok": True, "webhooks": rows, "count": len(rows)}
+
+
+@router.post("/v1/agent/webhooks")
+def webhooks_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.inbound_webhooks import InboundWebhookStore
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = InboundWebhookStore(ws).create(name=str(body.get("name") or ""), event=str(body.get("event") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    tenant = tenant_id_for_org(resolved.id)
+    _audit(ws, "webhook.created", {"webhookId": row["webhookId"], "event": row["event"], "principal": principal})
+    return {"ok": True, "webhook": {**row, "path": f"/v1/agent/hooks/{tenant}/{row['webhookId']}"}}
+
+
+@router.post("/v1/agent/hooks/{tenant_id}/{webhook_id}")
+def webhook_inbound(
+    tenant_id: str,
+    webhook_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_workflows import WorkflowStore
+    from uap.audit_chain import AuditChain
+    from uap.inbound_webhooks import InboundWebhookStore
+    from uap.narna_agent import NarnaAgent
+
+    from .main import _router_for_org
+    from .models import Organization as OrgModel
+
+    if not tenant_id.startswith("org_"):
+        raise HTTPException(status_code=404, detail="webhook not found")
+    try:
+        org_id = int(tenant_id[4:])
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="webhook not found") from exc
+    org = db.get(OrgModel, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="webhook not found")
+    ws = tenant_workspace(org_id)
+    secret = (request.headers.get("x-narna-hook-secret") or "").strip()
+    try:
+        hook = InboundWebhookStore(ws).accept(webhook_id, secret)
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    def _ask(prompt: str) -> dict[str, Any]:
+        worker = NarnaAgent(workspace=ws, tenant_id=tenant_id, router=_router_for_org(org))
+        return worker.ask(prompt, channel="workflow", capture_skill=False, principal="webhook")
+
+    ran = WorkflowStore(ws).fire_event(str(hook.get("event") or ""), ask_fn=_ask)
+    AuditChain(ws).append(
+        kind="webhook.fired",
+        payload={"webhookId": webhook_id, "event": hook.get("event"), "count": len(ran)},
+    )
+    return {"ok": True, "event": hook.get("event"), "count": len(ran)}
 
 
 @router.get("/v1/agent/organization")

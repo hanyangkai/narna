@@ -77,6 +77,7 @@ export default function Ask() {
   const [llmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
   const [llmModel, setLlmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
   const [askMode, setAskMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
+  const [jsonMode, setJsonMode] = useState(() => localStorage.getItem("narna_ask_json") === "1");
   const turnRef = useRef<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
@@ -202,6 +203,7 @@ export default function Ask() {
     files: files.map((file) => ({ name: file.name, text: file.text })),
     challenge: false,
     mode: askMode,
+    responseFormat: jsonMode ? "json" : undefined,
     llmProvider: llmApiKey ? llmProvider : undefined,
     llmApiKey: llmApiKey || undefined,
     llmModel: llmApiKey && llmModel ? llmModel : undefined,
@@ -222,6 +224,7 @@ export default function Ask() {
       if (llmApiKey) localStorage.setItem("narna_llm_key", llmApiKey);
       if (llmModel) localStorage.setItem("narna_llm_model", llmModel);
       localStorage.setItem("narna_ask_mode", askMode);
+      localStorage.setItem("narna_ask_json", jsonMode ? "1" : "0");
       const resp = await askNarna(message, {
         ...askOptions(),
         signal: controller.signal,
@@ -540,7 +543,14 @@ export default function Ask() {
                     {item.meta.usage && (
                       <span className="ask-tools">
                         Token: {item.meta.usage.promptTokens ?? 0} vào · {item.meta.usage.completionTokens ?? 0} ra
+                        {item.meta.latencyMs != null ? ` · ${item.meta.latencyMs} ms` : ""}
                       </span>
+                    )}
+                    {item.meta.contextTrimmed && (
+                      <span className="ask-tools">Ngữ cảnh dài đã được rút gọn trước khi gửi mô hình.</span>
+                    )}
+                    {item.meta.structuredValid === false && (
+                      <span className="ask-tools">Câu trả lời JSON chưa hợp lệ, đã giữ nguyên văn bản.</span>
                     )}
                     {item.meta.recommendedReason && (
                       <span className="ask-tools">{item.meta.recommendedReason}</span>
@@ -684,10 +694,15 @@ export default function Ask() {
                 ))}
               </select>
               <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Chế độ">
+                <option value="auto">Tự chọn</option>
                 <option value="cheap">Nhanh</option>
                 <option value="quality">Chất lượng</option>
                 <option value="critical">Kiểm tra kỹ</option>
               </select>
+              <label>
+                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} />
+                JSON
+              </label>
               <input
                 value={llmModel}
                 onChange={(e) => setLlmModel(e.target.value)}

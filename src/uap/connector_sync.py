@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -73,25 +74,41 @@ def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
     if connector_id == "linear" and not override:
         data = json.dumps({"query": "{ viewer { name } }"}).encode("utf-8")
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:240]
+    payload: Any = None
+    last_error = ""
+    for attempt in range(2):
+        req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as exc:
+            last_error = exc.read().decode("utf-8", errors="replace")[:240] or str(exc)
+            if exc.code == 429 and attempt == 0:
+                time.sleep(0.2)
+                continue
+            row = {
+                "connectorId": connector_id,
+                "status": "error",
+                "detail": last_error,
+                "syncedAt": _now(),
+                "summary": None,
+            }
+            return ConnectorSyncStore(workspace).save(row)
+        except Exception as exc:
+            row = {
+                "connectorId": connector_id,
+                "status": "error",
+                "detail": str(exc)[:240],
+                "syncedAt": _now(),
+                "summary": None,
+            }
+            return ConnectorSyncStore(workspace).save(row)
+    if payload is None:
         row = {
             "connectorId": connector_id,
             "status": "error",
-            "detail": detail or str(exc),
-            "syncedAt": _now(),
-            "summary": None,
-        }
-        return ConnectorSyncStore(workspace).save(row)
-    except Exception as exc:
-        row = {
-            "connectorId": connector_id,
-            "status": "error",
-            "detail": str(exc)[:240],
+            "detail": last_error or "sync failed",
             "syncedAt": _now(),
             "summary": None,
         }

@@ -461,6 +461,9 @@ export type AgentAskResponse = {
   modelsUsed: string[];
   sources: Array<{ type: string; name: string }>;
   usage?: { promptTokens?: number; completionTokens?: number };
+  latencyMs?: number;
+  contextTrimmed?: boolean;
+  structuredValid?: boolean | null;
   turnId?: string;
   recommendedMode?: string;
   recommendedReason?: string;
@@ -510,8 +513,9 @@ export async function askNarna(
     llmBaseUrl?: string;
     llmModel?: string;
     mode?: string;
-    skillId?: string;
-    signal?: AbortSignal;
+  skillId?: string;
+  responseFormat?: string;
+  signal?: AbortSignal;
     onStatus?: (phase: string) => void;
     onTurn?: (turnId: string) => void;
     onToken?: (text: string) => void;
@@ -531,6 +535,7 @@ export async function askNarna(
   };
   if (opts?.mode) payload.mode = opts.mode;
   if (opts?.skillId) payload.skillId = opts.skillId;
+  if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
   if (opts?.llmApiKey) {
     payload.llmApiKey = opts.llmApiKey;
     payload.llmProvider = opts.llmProvider || "openrouter";
@@ -1095,7 +1100,7 @@ export async function updateAgentTask(taskId: string, body: { status?: string },
   });
 }
 
-export async function listApprovals(apiKey?: string): Promise<Array<{ approvalId: string; tool: string; status: string; reason?: string; level?: number; adqa?: { dqs?: number } }>> {
+export async function listApprovals(apiKey?: string): Promise<Array<{ approvalId: string; tool: string; status: string; reason?: string; level?: number; adqa?: { dqs?: number }; intendedOutcome?: string; riskLevel?: string; expectedImpact?: string; reversibility?: string; requestingAgent?: string; evidence?: string[] }>> {
   const data = await osJson<{ approvals?: Array<{ approvalId: string; tool: string; status: string; reason?: string; level?: number; adqa?: { dqs?: number } }> }>(
     "/v1/agent/approvals?status=pending",
     apiKey
@@ -1176,8 +1181,8 @@ export async function runWorkflow(workflowId: string, apiKey?: string): Promise<
   await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/run`, apiKey, { method: "POST" });
 }
 
-export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string }>> {
-  const data = await osJson<{ artifacts?: Array<{ artifactId: string; title: string }> }>("/v1/agent/artifacts", apiKey);
+export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }>> {
+  const data = await osJson<{ artifacts?: Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }> }>("/v1/agent/artifacts", apiKey);
   return data.artifacts || [];
 }
 
@@ -1300,6 +1305,8 @@ export async function fetchCommandCenter(apiKey?: string): Promise<{
   layout?: { widgets?: string[] };
   goals?: Array<{ goalId: string; title: string; target?: string; kpi?: string }>;
   notifications?: Array<{ notificationId: string; text: string }>;
+  upcomingDeadlines?: Array<{ taskId: string; title: string; dueAt?: string }>;
+  overdueTasks?: Array<{ taskId: string; title: string; dueAt?: string }>;
 }> {
   return osJson("/v1/agent/command-center", apiKey);
 }
@@ -1476,6 +1483,27 @@ export async function saveModelPolicy(body: { defaultMode: string; allowedProvid
 
 export async function deleteWorkspaceData(apiKey?: string): Promise<{ removedFiles: number }> {
   return osJson("/v1/agent/workspace/delete", apiKey, { method: "POST", body: JSON.stringify({ confirm: "DELETE" }) });
+}
+
+export async function exportWorkspaceData(apiKey?: string): Promise<Blob> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const res = await fetch(`${API_BASE}/v1/agent/workspace/export`, { headers });
+  if (!res.ok) throw new Error(await res.text());
+  return res.blob();
+}
+
+export async function listWebhooks(apiKey?: string): Promise<Array<{ webhookId: string; name: string; event: string; path?: string }>> {
+  const data = await osJson<{ webhooks?: Array<{ webhookId: string; name: string; event: string; path?: string }> }>("/v1/agent/webhooks", apiKey);
+  return data.webhooks || [];
+}
+
+export async function createWebhook(body: { name: string; event: string }, apiKey?: string): Promise<{ webhookId: string; secret: string; path: string; event: string }> {
+  const data = await osJson<{ webhook: { webhookId: string; secret: string; path: string; event: string } }>("/v1/agent/webhooks", apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return data.webhook;
 }
 
 export async function applyEvaluations(apiKey?: string): Promise<{ note: string; updated: string[] }> {

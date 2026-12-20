@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 
 
 def install_desktop_os(app: FastAPI, ws: Path) -> None:
@@ -488,6 +488,7 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
             "costs": CostLedger(ws).summary(),
             "alerts": alerts,
             "insights": __import__("uap.workspace_lifecycle", fromlist=["workspace_insights"]).workspace_insights(ws),
+            **__import__("uap.workspace_lifecycle", fromlist=["task_deadlines"]).task_deadlines(tasks),
         }
 
     @app.post("/v1/agent/workforce")
@@ -758,3 +759,54 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         return {"ok": True, "sync": row}
+
+    @app.get("/v1/agent/workspace/export")
+    def workspace_export():
+        from fastapi.responses import Response
+        from uap.workspace_lifecycle import export_workspace_data
+
+        payload = export_workspace_data(ws)
+        return Response(
+            content=payload,
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="narna-workspace.zip"'},
+        )
+
+    @app.get("/v1/agent/webhooks")
+    def webhooks_list() -> dict[str, Any]:
+        from uap.inbound_webhooks import InboundWebhookStore
+
+        rows = []
+        for row in InboundWebhookStore(ws).list_webhooks():
+            item = dict(row)
+            item["path"] = f"/v1/agent/hooks/{row['webhookId']}"
+            rows.append(item)
+        return {"ok": True, "webhooks": rows, "count": len(rows)}
+
+    @app.post("/v1/agent/webhooks")
+    def webhooks_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.inbound_webhooks import InboundWebhookStore
+
+        try:
+            row = InboundWebhookStore(ws).create(name=str(body.get("name") or ""), event=str(body.get("event") or ""))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "webhook": {**row, "path": f"/v1/agent/hooks/{row['webhookId']}"}}
+
+    @app.post("/v1/agent/hooks/{webhook_id}")
+    def webhook_inbound(webhook_id: str, request: Request) -> dict[str, Any]:
+        from uap.agent_workflows import WorkflowStore
+        from uap.inbound_webhooks import InboundWebhookStore
+        from uap.narna_config import make_agent
+
+        secret = (request.headers.get("x-narna-hook-secret") or "").strip()
+        try:
+            hook = InboundWebhookStore(ws).accept(webhook_id, secret)
+        except PermissionError as e:
+            raise HTTPException(status_code=401, detail=str(e)) from e
+
+        def _ask(prompt: str) -> dict[str, Any]:
+            return make_agent(ws).ask(prompt, channel="workflow", capture_skill=False, principal="desktop")
+
+        ran = WorkflowStore(ws).fire_event(str(hook.get("event") or ""), ask_fn=_ask)
+        return {"ok": True, "event": hook.get("event"), "count": len(ran)}

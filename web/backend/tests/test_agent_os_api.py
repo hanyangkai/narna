@@ -204,3 +204,58 @@ def test_organization_linked_report_export_and_sync_gate(client):
     viewer_headers = {"X-Narna-Device": "os-device-close"}
     policy = client.put("/v1/agent/action-policy", json={"requireApprovalFrom": 2}, headers=viewer_headers)
     assert policy.status_code == 200, policy.text
+
+
+def test_auto_json_export_webhook_and_deadlines(client):
+    headers = {"X-Narna-Device": "os-device-debt"}
+    asked = client.post(
+        "/v1/agent/ask",
+        json={"message": "xin chào", "mode": "auto", "responseFormat": "json"},
+        headers=headers,
+    )
+    assert asked.status_code == 200, asked.text
+    body = asked.json()
+    assert body["mode"] == "cheap"
+    assert body["structuredValid"] is True
+    assert isinstance(body["latencyMs"], int)
+
+    created = client.post(
+        "/v1/agent/tasks",
+        json={"title": "Gọi lại khách", "dueAt": "2099-01-02T00:00:00Z"},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    command = client.get("/v1/agent/command-center", headers=headers)
+    assert command.status_code == 200, command.text
+    assert any(row["title"] == "Gọi lại khách" for row in command.json()["openTasks"])
+    assert any(row["title"] == "Gọi lại khách" for row in command.json()["upcomingDeadlines"])
+
+    exported = client.get("/v1/agent/workspace/export", headers=headers)
+    assert exported.status_code == 200, exported.text
+    assert exported.content[:2] == b"PK"
+    assert b"oauth-tokens.json" not in exported.content
+
+    workflow = client.post(
+        "/v1/agent/workflows",
+        json={
+            "name": "Deal",
+            "nodes": [
+                {"type": "trigger", "title": "Sự kiện", "prompt": "event:deal.won", "event": "deal.won"},
+                {"type": "task", "title": "Việc", "prompt": "Gọi khách"},
+            ],
+        },
+        headers=headers,
+    )
+    assert workflow.status_code == 200, workflow.text
+    hook = client.post("/v1/agent/webhooks", json={"name": "CRM", "event": "deal.won"}, headers=headers)
+    assert hook.status_code == 200, hook.text
+    secret = hook.json()["webhook"]["secret"]
+    path = hook.json()["webhook"]["path"]
+    denied = client.post(path, headers={"X-Narna-Hook-Secret": "wrong"})
+    assert denied.status_code == 401
+    fired = client.post(path, headers={"X-Narna-Hook-Secret": secret})
+    assert fired.status_code == 200, fired.text
+    assert fired.json()["count"] >= 1
+    listed = client.get("/v1/agent/webhooks", headers=headers)
+    assert listed.status_code == 200
+    assert "secret" not in listed.json()["webhooks"][0]

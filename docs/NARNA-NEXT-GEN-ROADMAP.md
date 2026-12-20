@@ -75,6 +75,15 @@ Verified against source, not only older docs.
 - Agent control shows tokens, estimated cost, success rate, and the current workforce run. Approvals show action level and ADQA. Evaluation includes task completion, human intervention, and cost per task.
 - Agents export as a portable spec. Artifacts can be saved as code. Ask previews an attached image locally.
 
+### Shipped after the remaining-debt pass
+
+- Knowledge search scores each stored chunk, returns the matching passage, and rebuilds chunks after decryption.
+- Ask mode `auto` uses the task recommendation. The composer can request JSON, and the answer is parsed and marked valid or invalid. Token use, latency, and a context trim are returned when the prompt is shortened.
+- Approval records store the intended outcome, requesting agent, evidence, risk, expected impact, and reversibility. Audit payloads redact secret-looking keys before the hash is written.
+- The command center lists open tasks, overdue work, and upcoming deadlines.
+- Workspace export downloads a zip and leaves OAuth tokens and model config out. An inbound webhook fires a workflow event only when the stored secret matches.
+- Connector sync retries once after HTTP 429. Ask code blocks highlight keywords, strings, and comments without a new dependency. Section navigation can collapse. Artifacts show conversation and project links when those ids were saved.
+
 ### Still not claimed
 
 - This VM has no live Gemini, OpenRouter, or Anthropic key, so hosted model answers were not proven here.
@@ -101,6 +110,9 @@ Verified against source, not only older docs.
 | Supervisor workforce with real Ask turns | Shipped |
 | Organization roles and invites | Shipped |
 | Approval inbox, audit chain, cost ledger | Shipped |
+| Chunk search, auto mode, JSON Ask, latency | Shipped |
+| Approval detail, audit redaction, workspace export | Shipped |
+| Inbound workflow webhook with a secret | Shipped |
 | Live hosted model proof on this VM | Not available |
 
 ## Honesty rule

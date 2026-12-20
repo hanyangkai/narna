@@ -70,12 +70,14 @@ export default function Work() {
   const [docDepartment, setDocDepartment] = useState("");
   const [objective, setObjective] = useState("");
   const [command, setCommand] = useState<{
-    openTasks: Array<{ taskId: string; title: string }>;
+    openTasks: Array<{ taskId: string; title: string; status?: string }>;
     alerts: Array<{ text: string }>;
     layout?: { widgets?: string[] };
     goals?: Array<{ goalId: string; title: string; kpi?: string }>;
     notifications?: Array<{ notificationId: string; text: string }>;
     insights?: Array<{ text: string }>;
+    upcomingDeadlines?: Array<{ taskId: string; title: string; dueAt?: string }>;
+    overdueTasks?: Array<{ taskId: string; title: string; dueAt?: string }>;
   } | null>(null);
   const [workforceNote, setWorkforceNote] = useState<string | null>(null);
   const [workforceRunId, setWorkforceRunId] = useState<string | null>(null);
@@ -224,6 +226,19 @@ export default function Work() {
         ))}
         {(command?.insights || []).map((insight) => (
           <p key={insight.text}>{insight.text}</p>
+        ))}
+        {(command?.openTasks || []).length > 0 && (
+          <ul className="workspace-list" aria-label="Việc đang mở">
+            {(command?.openTasks || []).map((task) => (
+              <li key={task.taskId}>{task.title}{task.status ? ` · ${task.status}` : ""}</li>
+            ))}
+          </ul>
+        )}
+        {(command?.overdueTasks || []).map((task) => (
+          <p key={`overdue-${task.taskId}`}>Quá hạn: {task.title}{task.dueAt ? ` · ${task.dueAt}` : ""}</p>
+        ))}
+        {(command?.upcomingDeadlines || []).map((task) => (
+          <p key={`upcoming-${task.taskId}`}>Sắp đến hạn: {task.title}{task.dueAt ? ` · ${task.dueAt}` : ""}</p>
         ))}
         <div className="workspace-form">
           <input value={goalTitle} onChange={(e) => setGoalTitle(e.target.value)} placeholder="Mục tiêu" aria-label="Mục tiêu" />

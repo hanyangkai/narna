@@ -41,6 +41,7 @@ export default function ExperienceNav() {
     }
   });
   const [persona, setPersona] = useState(() => localStorage.getItem(PERSONA_KEY) || "");
+  const [sectionsOpen, setSectionsOpen] = useState(() => localStorage.getItem("narna_sections_open") !== "0");
 
   useEffect(() => {
     localStorage.setItem(PIN_KEY, JSON.stringify(pinned));
@@ -78,16 +79,29 @@ export default function ExperienceNav() {
           </Link>
         ))}
       </nav>
-      <nav className="workspace-sidebar" aria-label="Mục làm việc">
-        {SECTIONS.map((section) => (
-          <span key={section.to} className="workspace-sidebar-item">
-            <Link to={section.to}>{section.label}</Link>
-            <button type="button" onClick={() => togglePin(section.to)} aria-label={`Ghim ${section.label}`}>
-              {pinned.includes(section.to) ? "Đã ghim" : "Ghim"}
-            </button>
-          </span>
-        ))}
-      </nav>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        onClick={() => {
+          const next = !sectionsOpen;
+          setSectionsOpen(next);
+          localStorage.setItem("narna_sections_open", next ? "1" : "0");
+        }}
+      >
+        {sectionsOpen ? "Thu gọn mục" : "Mở mục"}
+      </button>
+      {sectionsOpen && (
+        <nav className="workspace-sidebar" aria-label="Mục làm việc">
+          {SECTIONS.map((section) => (
+            <span key={section.to} className="workspace-sidebar-item">
+              <Link to={section.to}>{section.label}</Link>
+              <button type="button" onClick={() => togglePin(section.to)} aria-label={`Ghim ${section.label}`}>
+                {pinned.includes(section.to) ? "Đã ghim" : "Ghim"}
+              </button>
+            </span>
+          ))}
+        </nav>
+      )}
       {pinned.length > 0 && (
         <nav className="workspace-pins" aria-label="Mục đã ghim">
           {pinned.map((to) => (

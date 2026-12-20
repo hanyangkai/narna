@@ -185,6 +185,9 @@ def evaluate_tool_action(
             reason=f"{tool} is action level {level}",
             session_id=session_id,
             adqa=adqa,
+            intended_outcome=f"Chạy công cụ {tool}",
+            evidence=[f"tool:{tool}", f"level:{level}"],
+            requesting_agent="narna-agent",
         )
         return {
             "decision": "hold",
