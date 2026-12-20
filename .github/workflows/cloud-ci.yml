@@ -45,6 +45,8 @@ jobs:
           cache-dependency-path: web/frontend/package-lock.json
       - run: npm ci
         working-directory: web/frontend
+      - run: npm test
+        working-directory: web/frontend
       - run: npm run build
         working-directory: web/frontend
 
@@ -58,7 +60,7 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[dev,cloud]"
-          pip install -r web/backend/requirements.txt
+          pip install -r web/backend/requirements.txt pytest
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Adapter e2e stubs
