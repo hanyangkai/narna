@@ -2,8 +2,7 @@
 //  ShopMainView.swift
 //  NARNA
 //
-//  Five bottom tabs (Trợ lý, Tổng quan, Inbox, Đơn hàng, Thêm) + a "Thêm" list for the rest, so the
-//  iPhone never falls back to the system "More" overflow tab.
+//  Four bottom tabs (Tổng quan, Inbox, Đơn hàng, Thêm). Trợ lý Nana stays available under Thêm.
 //
 
 import SwiftUI
@@ -15,27 +14,23 @@ struct ShopMainView: View {
     var body: some View {
         if let shop = session.current {
             TabView(selection: $tab) {
-                ShopAssistantView(client: session.client, shopId: shop.id)
-                    .tabItem { Label("Trợ lý Nana", systemImage: "sparkles") }
-                    .tag(0)
-
                 ShopOverviewView(client: session.client, shopId: shop.id)
                     .tabItem { Label("Tổng quan", systemImage: "chart.bar.fill") }
-                    .tag(1)
+                    .tag(0)
 
                 ShopInboxView(client: session.client, shopId: shop.id)
                     .tabItem { Label("Inbox", systemImage: "tray.full.fill") }
                     .badge(session.overview?.needsHuman ?? 0)
-                    .tag(2)
+                    .tag(1)
 
                 ShopOrdersView(client: session.client, shopId: shop.id)
                     .tabItem { Label("Đơn hàng", systemImage: "shippingbox.fill") }
                     .badge(session.overview?.newOrders ?? 0)
-                    .tag(3)
+                    .tag(2)
 
                 ShopMoreView()
                     .tabItem { Label("Thêm", systemImage: "ellipsis.circle.fill") }
-                    .tag(4)
+                    .tag(3)
             }
             .id(shop.id)
         }
@@ -59,6 +54,9 @@ struct ShopMoreView: View {
             if let shop = session.current {
                 List {
                     Section(header: Text("Quản lý shop")) {
+                        NavigationLink(destination: ShopAssistantView(client: session.client, shopId: shop.id)) {
+                            Label("Trợ lý Nana", systemImage: "sparkles")
+                        }
                         NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
                             Label("Page & bài đăng", systemImage: "megaphone.fill")
                         }

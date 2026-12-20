@@ -82,7 +82,13 @@ def install_shop(app: FastAPI) -> None:
     app.include_router(channels_router)
     app.include_router(shipping_router)
     app.include_router(crm_router)
+    from .workspace import dispatch_automation, router as workspace_router
+    from .addons.registry import EXTRA_DISPATCHERS
+
+    if dispatch_automation not in EXTRA_DISPATCHERS:
+        EXTRA_DISPATCHERS.append(dispatch_automation)
     app.include_router(skills_router)
+    app.include_router(workspace_router)
 
 
 # --------------------------------------------------------------------------- helpers

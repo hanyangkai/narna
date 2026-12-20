@@ -13,10 +13,27 @@ import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
 import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
-import ProductsPage from "./ProductsPage";
-import SettingsPage from "./SettingsPage";
 import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
+import {
+  AccountsPage,
+  ActivityCard,
+  AgentsPage,
+  AutomationRules,
+  CalendarPage,
+  FaqPage,
+  HealthPage,
+  MarketingPage,
+  PoliciesPage,
+  ProductsEditor,
+  RunsPage,
+  SalesPage,
+  SocialStatsPage,
+  TasksPage,
+  TeamPage,
+  WorkspaceSettingsPage,
+} from "./WorkspacePages";
+import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { contentSection, MODULES, moduleFor, pageMeta, resolvePage, type PageId } from "./nav";
@@ -527,19 +544,32 @@ function ShopPage({
 }) {
   if (page === "assistant") return <AssistantTab shop={shop} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
-  if (page === "overview") return <OverviewTab overview={overview} goto={goto} />;
+  if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
   if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
+  if (page === "tasks") return <TasksPage shop={shop} />;
+  if (page === "team" || page === "members") return <TeamPage shop={shop} />;
+  if (page === "accounts") return <AccountsPage shop={shop} goto={goto} />;
+  if (page === "calendar") return <CalendarPage shop={shop} goto={goto} />;
+  if (page === "social_stats") return <SocialStatsPage shop={shop} />;
   if (page === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} />;
+  if (page === "sales") return <SalesPage shop={shop} />;
+  if (page === "marketing") return <MarketingPage shop={shop} />;
   if (page === "customers") return <CustomersTab shop={shop} />;
   if (page === "channels") return <ChannelsTab shop={shop} goto={goto} />;
+  if (page === "health") return <HealthPage shop={shop} goto={goto} />;
   if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} />;
   if (page === "orders") return <OrdersTab shop={shop} />;
-  if (page === "products") return <ProductsPage shop={shop} goto={goto} />;
+  if (page === "products") return <ProductsEditor shop={shop} />;
   if (page === "shipping") return <ShippingTab shop={shop} />;
   if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} />;
-  if (page === "automations") return <AutomationsPage shop={shop} goto={goto} />;
+  if (page === "agents") return <AgentsPage shop={shop} goto={goto} />;
+  if (page === "runs") return <RunsPage shop={shop} />;
+  if (page === "automations") return <><AutomationsPage shop={shop} goto={goto} /><AutomationRules shop={shop} /></>;
   if (page === "knowledge") return <KnowledgeTab shop={shop} />;
+  if (page === "faq") return <FaqPage shop={shop} />;
+  if (page === "policies") return <PoliciesPage shop={shop} />;
   if (page === "addons") return <AddonsTab shop={shop} />;
-  if (page === "billing") return <SettingsPage shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "workspace") return <WorkspaceSettingsPage shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} />;
   return <OverviewTab overview={overview} goto={goto} />;
 }

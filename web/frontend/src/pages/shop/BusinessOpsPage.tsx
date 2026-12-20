@@ -68,11 +68,12 @@ export default function BusinessOpsPage({ shop, goto }: { shop: ShopSummary; got
         </div>
       </Card>
 
-      <Card title="Chưa có trong dữ liệu shop">
-        <p className="shop-muted">
-          Dự án, việc nội bộ, thành viên nhóm và tài liệu vận hành chưa có mô hình dữ liệu. Trang này không dựng số liệu giả.
-          Tổ chức hiện là một chủ shop gắn với API key.
-        </p>
+      <Card title="Việc nội bộ và đội ngũ">
+        <p className="shop-muted">Việc nội bộ và thành viên được quản lý trên các trang riêng của phân hệ Kinh doanh.</p>
+        <div className="shop-post-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => goto("tasks")}>Công việc</button>
+          <button type="button" className="btn btn-secondary" onClick={() => goto("team")}>Đội ngũ</button>
+        </div>
       </Card>
     </div>
   );

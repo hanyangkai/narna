@@ -41,9 +41,10 @@ describe("shop application navigation", () => {
 
   it("maps module aliases onto the existing pages", () => {
     expect(resolvePage("analytics")).toBe("business");
-    expect(resolvePage("workforce")).toBe("skills");
-    expect(resolvePage("integrations")).toBe("channels");
-    expect(resolvePage("settings")).toBe("billing");
+    expect(resolvePage("workforce")).toBe("agents");
+    expect(resolvePage("integrations")).toBe("health");
+    expect(resolvePage("settings")).toBe("workspace");
+    expect(resolvePage("billing")).toBe("billing");
     expect(resolvePage("commerce")).toBe("orders");
     expect(Object.keys(TAB_ALIASES).length).toBeGreaterThan(0);
   });
@@ -71,6 +72,11 @@ describe("shop application navigation", () => {
   it("places analytics on the existing business dashboard tab", () => {
     expect(moduleFor("business")).toBe("analytics");
     expect(pageMeta("business").page.label).toBe("Hiệu suất");
+    expect(moduleFor("tasks")).toBe("business");
+    expect(moduleFor("calendar")).toBe("social");
+    expect(moduleFor("runs")).toBe("workforce");
+    expect(moduleFor("health")).toBe("integrations");
+    expect(moduleFor("members")).toBe("settings");
   });
 
   it("splits the old content tab into dedicated social pages", () => {
