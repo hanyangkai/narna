@@ -1133,13 +1133,18 @@ export async function decideApproval(approvalId: string, decision: "approve" | "
   await osJson(`/v1/agent/approvals/${encodeURIComponent(approvalId)}/${decision}`, apiKey, { method: "POST" });
 }
 
-export async function listKnowledgeDocs(apiKey?: string, q?: string): Promise<Array<{ docId: string; title: string; snippet?: string }>> {
+export async function listKnowledgeDocs(
+  apiKey?: string,
+  q?: string
+): Promise<Array<{ docId: string; title: string; snippet?: string; embeddingMode?: string }>> {
   const query = q ? `?q=${encodeURIComponent(q)}` : "";
-  const data = await osJson<{ documents?: Array<{ docId: string; title: string; snippet?: string }> }>(
-    `/v1/agent/knowledge/documents${query}`,
-    apiKey
-  );
-  return data.documents || [];
+  const data = await osJson<{
+    documents?: Array<{ docId: string; title: string; snippet?: string; embeddingMode?: string }>;
+    embeddingMode?: string;
+  }>(`/v1/agent/knowledge/documents${query}`, apiKey);
+  const documents = data.documents || [];
+  if (data.embeddingMode && documents[0]) documents[0] = { ...documents[0], embeddingMode: data.embeddingMode };
+  return documents;
 }
 
 export async function ingestKnowledgeDoc(
@@ -1224,6 +1229,7 @@ export async function fetchAgentControl(apiKey?: string): Promise<{
     skillId: string;
     name: string;
     paused?: boolean;
+    disabled?: boolean;
     assignedTasks?: number;
     completedTasks?: number;
     failedTasks?: number;
@@ -1237,7 +1243,11 @@ export async function fetchAgentControl(apiKey?: string): Promise<{
   return osJson("/v1/agent/control", apiKey);
 }
 
-export async function updateAgentControl(skillId: string, body: { paused?: boolean }, apiKey?: string): Promise<void> {
+export async function updateAgentControl(
+  skillId: string,
+  body: { paused?: boolean; disabled?: boolean },
+  apiKey?: string
+): Promise<void> {
   await osJson(`/v1/agent/control/${encodeURIComponent(skillId)}`, apiKey, {
     method: "PATCH",
     body: JSON.stringify(body),
@@ -1585,6 +1595,28 @@ export async function exportBuiltAgent(skillId: string, apiKey?: string): Promis
 
 export async function syncIntegration(connectorId: string, apiKey?: string): Promise<{ sync: { status: string; summary?: string; detail?: string } }> {
   return osJson(`/v1/agent/integrations/${encodeURIComponent(connectorId)}/sync`, apiKey, { method: "POST" });
+}
+
+export async function saveIntegrationSettings(
+  connectorId: string,
+  body: { spreadsheetId?: string; documentId?: string; instanceUrl?: string },
+  apiKey?: string
+): Promise<void> {
+  await osJson(`/v1/agent/integrations/${encodeURIComponent(connectorId)}/settings`, apiKey, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function listOrganizations(apiKey?: string): Promise<{
+  activeOrgId: number;
+  organizations: Array<{ orgId: number; name: string; home?: boolean; active?: boolean }>;
+}> {
+  return osJson("/v1/agent/organizations", apiKey);
+}
+
+export async function activateOrganization(orgId: number, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/organizations/active", apiKey, { method: "POST", body: JSON.stringify({ orgId }) });
 }
 
 export async function fetchActionPolicy(apiKey?: string): Promise<{ requireApprovalFrom: number }> {

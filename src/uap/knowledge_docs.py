@@ -87,6 +87,7 @@ class KnowledgeDocStore:
         owner: str | None = None,
         department_id: str | None = None,
         source: str | None = None,
+        credentials: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         cleaned_title = " ".join(str(title or "").split())[:160]
         body = str(text or "").strip()
@@ -101,6 +102,7 @@ class KnowledgeDocStore:
         for existing in self.list_docs():
             if existing.get("contentHash") == digest and existing.get("owner") == (owner or None):
                 existing["duplicate"] = True
+                existing.pop("providerVector", None)
                 return existing
         previous = next(
             (
@@ -127,6 +129,7 @@ class KnowledgeDocStore:
             "encrypted": bool(sealed.get("encrypted")),
             "chunks": [] if sealed.get("encrypted") else _chunks(stored),
             "vector": _vector(f"{cleaned_title} {stored}"),
+            "embeddingMode": "local-hash",
             "contentHash": digest,
             "version": version,
             "visibility": vis,
@@ -136,10 +139,22 @@ class KnowledgeDocStore:
             "createdAt": (previous or {}).get("createdAt") or _now(),
             "updatedAt": _now(),
         }
+        from .knowledge_embed import embed_text
+
+        provider_vector = embed_text(
+            f"{cleaned_title}\n{stored}",
+            workspace=self.workspace,
+            credentials=credentials,
+        )
+        if provider_vector:
+            row["providerVector"] = provider_vector
+            row["embeddingMode"] = "provider"
         self._path(row["docId"]).write_text(
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        return self._opened(row)
+        opened = self._opened(row)
+        opened.pop("providerVector", None)
+        return opened
 
     def get(self, doc_id: str) -> dict[str, Any] | None:
         try:
@@ -209,9 +224,13 @@ class KnowledgeDocStore:
         limit: int = 6,
         source: str | None = None,
         visibility: str | None = None,
+        credentials: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
+        from .knowledge_embed import embed_text
+
         needle = _tokens(query)
         query_vector = _vector(query)
+        provider_query = embed_text(query, workspace=self.workspace, credentials=credentials)
         hits: list[tuple[float, dict[str, Any]]] = []
         source_filter = str(source or "").strip().lower()
         visibility_filter = str(visibility or "").strip().lower()
@@ -234,7 +253,13 @@ class KnowledgeDocStore:
                 hay_text = f"{row.get('title') or ''} {best_chunk}"
             hay = _tokens(hay_text)
             keyword = len(needle & hay) if needle else 1
-            semantic = _cosine(query_vector, _vector(hay_text) if best_chunk else (row.get("vector") or _vector(hay_text)))
+            provider_doc = row.get("providerVector") if isinstance(row.get("providerVector"), list) else None
+            if provider_query and provider_doc and len(provider_query) == len(provider_doc):
+                semantic = _cosine(provider_query, [float(item) for item in provider_doc])
+                mode = "provider"
+            else:
+                semantic = _cosine(query_vector, _vector(hay_text) if best_chunk else (row.get("vector") or _vector(hay_text)))
+                mode = "local-hash"
             if needle and keyword == 0 and semantic < 0.18:
                 continue
             title_boost = 1.5 if needle and needle & _tokens(str(row.get("title") or "")) else 0.0
@@ -272,6 +297,7 @@ class KnowledgeDocStore:
                         "version": row.get("version") or 1,
                         "updatedAt": row.get("updatedAt"),
                         "source": row.get("source"),
+                        "embeddingMode": mode,
                     },
                 )
             )

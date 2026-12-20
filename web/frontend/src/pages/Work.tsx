@@ -65,7 +65,8 @@ export default function Work() {
   const [memories, setMemories] = useState<Array<{ memoryId: string; category: string; text: string }>>([]);
   const [departments, setDepartments] = useState<Array<{ departmentId: string; name: string }>>([]);
   const [departmentName, setDepartmentName] = useState("");
-  const [docs, setDocs] = useState<Array<{ docId: string; title: string }>>([]);
+  const [docs, setDocs] = useState<Array<{ docId: string; title: string; embeddingMode?: string }>>([]);
+  const [embeddingNote, setEmbeddingNote] = useState("");
   const [docTitle, setDocTitle] = useState("");
   const [docText, setDocText] = useState("");
   const [docVisibility, setDocVisibility] = useState("tenant");
@@ -124,6 +125,14 @@ export default function Work() {
         setTasks(nextTasks);
         setDepartments(nextDepartments);
         setDocs(nextDocs);
+        const mode = nextDocs.find((doc) => doc.embeddingMode)?.embeddingMode;
+        setEmbeddingNote(
+          docQuery
+            ? mode === "provider"
+              ? "Tìm bằng embedding của nhà cung cấp đã cấu hình."
+              : "Tìm bằng vector cục bộ. Embedding nhà cung cấp chỉ chạy khi có khóa hoặc địa chỉ embedding."
+            : ""
+        );
         setCommand(nextCommand);
         setMemories(nextMemories);
       })
@@ -532,6 +541,7 @@ export default function Work() {
 
       <section className="workspace-section">
         <h2 id="knowledge">Tài liệu</h2>
+        {embeddingNote && <p className="muted">{embeddingNote}</p>}
         <div className="workspace-form workspace-form-stack">
           <input value={docQuery} onChange={(e) => setDocQuery(e.target.value)} placeholder="Tìm tài liệu" aria-label="Tìm tài liệu" />
           <button

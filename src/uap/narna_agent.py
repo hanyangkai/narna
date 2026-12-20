@@ -213,6 +213,8 @@ class NarnaAgent:
             from .agent_control import AgentControlStore
 
             control = AgentControlStore(self.workspace).get(skill_id)
+            if control.get("disabled"):
+                raise ValueError("agent is disabled")
             if control.get("paused"):
                 raise ValueError("agent is paused")
             selected = self.skills.get(skill_id)

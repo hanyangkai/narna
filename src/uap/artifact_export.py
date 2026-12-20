@@ -302,25 +302,68 @@ def _xlsx(title: str, text: str) -> bytes:
     )
 
 
-def _slide_xml(title: str, body: str) -> str:
+def _shape(shape_id: int, name: str, x: int, y: int, cx: int, cy: int, paragraphs: str) -> str:
+    return (
+        "<p:sp><p:nvSpPr>"
+        f"<p:cNvPr id=\"{shape_id}\" name=\"{escape(name)}\"/>"
+        "<p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr>"
+        "<p:spPr><a:xfrm>"
+        f"<a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/>"
+        "</a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></p:spPr>"
+        f"<p:txBody><a:bodyPr wrap=\"square\"/><a:lstStyle/>{paragraphs}</p:txBody></p:sp>"
+    )
+
+
+def _run(text: str, size: int, bold: bool = False) -> str:
+    weight = ' b="1"' if bold else ""
+    return (
+        f"<a:r><a:rPr lang=\"vi-VN\" sz=\"{size}\"{weight} dirty=\"0\">"
+        "<a:solidFill><a:srgbClr val=\"0F172A\"/></a:solidFill>"
+        "<a:latin typeface=\"Calibri\"/></a:rPr>"
+        f"<a:t>{escape(text)}</a:t></a:r>"
+    )
+
+
+def _slide_xml(title: str, body: str, *, cover: bool = False) -> str:
+    lines = [line.strip(" -*\t") for line in str(body or "").splitlines() if line.strip()] or [str(body or "").strip()]
+    if cover:
+        paragraphs = f"<a:p>{_run(title, 3600, True)}</a:p>"
+        if lines and lines[0]:
+            paragraphs += f"<a:p>{_run(lines[0][:180], 1800)}</a:p>"
+        shapes = _shape(2, "Title", 685800, 1600200, 7772400, 2286000, paragraphs)
+    else:
+        bullets = "".join(
+            "<a:p><a:pPr marL=\"342900\" indent=\"-228600\"><a:buFont typeface=\"Arial\"/><a:buChar char=\"•\"/></a:pPr>"
+            f"{_run(line[:180], 1800)}</a:p>"
+            for line in lines[:8]
+        ) or f"<a:p>{_run(title, 1800)}</a:p>"
+        shapes = (
+            _shape(2, "Title", 457200, 274320, 8229600, 914400, f"<a:p>{_run(title, 2800, True)}</a:p>")
+            + _shape(3, "Body", 457200, 1371600, 8229600, 3200400, bullets)
+        )
+    accent = (
+        "<p:sp><p:nvSpPr><p:cNvPr id=\"4\" name=\"Accent\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
+        "<p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"9144000\" cy=\"114300\"/></a:xfrm>"
+        "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>"
+        "<a:solidFill><a:srgbClr val=\"0F766E\"/></a:solidFill></p:spPr>"
+        "<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody></p:sp>"
+    )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'
         '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
         'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
         "<p:cSld><p:spTree>"
         "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
         "<p:grpSpPr/>"
-        "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Title\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
-        "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>"
-        f"<a:p><a:r><a:t>{escape(title)}</a:t></a:r></a:p>"
-        f"<a:p><a:r><a:t>{escape(body)}</a:t></a:r></a:p>"
-        "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+        f"{accent}{shapes}"
+        "</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"
     )
 
 
 def _pptx(title: str, text: str) -> bytes:
     chunks = [part.strip() for part in str(text or "").split("\n\n") if part.strip()] or [str(text or "")]
-    slides = chunks[:8]
+    slides = [title] + chunks[:7]
     files = {
         "[Content_Types].xml": (
             '<?xml version="1.0" encoding="UTF-8"?>'
@@ -348,7 +391,7 @@ def _pptx(title: str, text: str) -> bytes:
             + "".join(
                 f'<p:sldId id="{255 + index}" r:id="rId{index}"/>' for index in range(1, len(slides) + 1)
             )
-            + "</p:sldIdLst></p:presentation>"
+            + "</p:sldIdLst><p:sldSz cx=\"9144000\" cy=\"5143500\"/></p:presentation>"
         ),
         "ppt/_rels/presentation.xml.rels": (
             '<?xml version="1.0" encoding="UTF-8"?>'
@@ -362,7 +405,10 @@ def _pptx(title: str, text: str) -> bytes:
     }
     for index, chunk in enumerate(slides, start=1):
         lines = [line.strip(" -*\t") for line in chunk.splitlines() if line.strip()]
-        heading = title if index == 1 else (lines[0][:80] if lines else f"{title} ({index})")
-        body = "\n".join(lines[1:] if index > 1 and len(lines) > 1 else lines)[:500]
+        if index == 1:
+            files["ppt/slides/slide1.xml"] = _slide_xml(title, chunks[0] if chunks else "", cover=True)
+            continue
+        heading = lines[0][:80] if lines else f"{title} ({index})"
+        body = "\n".join(lines[1:] if len(lines) > 1 else lines)[:800]
         files[f"ppt/slides/slide{index}.xml"] = _slide_xml(heading, body or " ".join(chunk.split())[:500])
     return _zip(files)

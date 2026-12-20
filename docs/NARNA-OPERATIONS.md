@@ -57,5 +57,8 @@ No migration is required. Existing session files without a `title` still list, u
 - A background workforce run keeps going after the start request returns. Poll the run and cancel it from the business workspace.
 - OAuth connect needs the provider client id, secret, and `UAP_OAUTH_REDIRECT`. The callback stores the returned token in that tenant workspace.
 - `POST /v1/agent/integrations/{id}/sync` runs only when that connector has a stored token. `UAP_CONNECTOR_API_BASE` overrides the provider URL for tests.
+- Sheets and Docs sync need `spreadsheetId` or `documentId` in connector settings. Salesforce sync needs `instanceUrl`.
+- Knowledge search uses a provider embedding when `UAP_EMBEDDING_URL`, or an OpenAI or Gemini key, is configured. Otherwise it uses the local hashed vector.
+- `GET /v1/agent/organizations` lists organizations for the current device. `POST /v1/agent/organizations/active` switches the active organization.
 - `UAP_FALLBACK_PROVIDERS` lists providers the router may try after the primary provider fails. A fallback is used only when that provider is configured.
 - Cloud CI on main has had unrelated failures in older quota and well-known-key tests. Recheck those separately from this slice.

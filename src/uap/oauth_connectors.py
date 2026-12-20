@@ -249,4 +249,9 @@ def finish_oauth(*, code: str, state: str) -> dict[str, Any]:
         raise RuntimeError("provider did not return a token")
     workspace = Path(str(pending.get("workspace") or ""))
     OAuthTokenStore(workspace).save(connector_id, token)
+    instance = str(payload.get("instance_url") or "").strip()
+    if instance:
+        from .connector_settings import ConnectorSettingsStore
+
+        ConnectorSettingsStore(workspace).save(connector_id, {"instanceUrl": instance})
     return {"ok": True, "ready": True, "connectorId": connector_id, "workspace": str(workspace)}

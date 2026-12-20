@@ -297,3 +297,50 @@ def test_owed_pins_archive_security_and_thinking(client):
     events = [row for row in audit.json()["events"] if row.get("kind") == "ask.completed"]
     assert events
     assert "tools" in (events[-1].get("payload") or {})
+
+
+def test_org_switch_disable_and_connector_settings(client):
+    owner = {"X-Narna-Device": "os-device-switch-owner"}
+    guest = {"X-Narna-Device": "os-device-switch-guest"}
+    created = client.post("/v1/agent/tasks", json={"title": "Viec chu nha"}, headers=owner)
+    assert created.status_code == 200, created.text
+    invite = client.post("/v1/agent/members/invites", json={"role": "member"}, headers=owner)
+    assert invite.status_code == 200, invite.text
+    joined = client.post("/v1/agent/members/join", json={"token": invite.json()["invite"]["token"]}, headers=guest)
+    assert joined.status_code == 200, joined.text
+    seen = client.get("/v1/agent/tasks", headers=guest)
+    assert any(row["title"] == "Viec chu nha" for row in seen.json()["tasks"])
+
+    orgs = client.get("/v1/agent/organizations", headers=guest)
+    assert orgs.status_code == 200, orgs.text
+    home = next(row for row in orgs.json()["organizations"] if row["home"])
+    switched = client.post("/v1/agent/organizations/active", json={"orgId": home["orgId"]}, headers=guest)
+    assert switched.status_code == 200, switched.text
+    hidden = client.get("/v1/agent/tasks", headers=guest)
+    assert all(row["title"] != "Viec chu nha" for row in hidden.json()["tasks"])
+    back = client.post("/v1/agent/organizations/active", json={"orgId": joined.json()["orgId"]}, headers=guest)
+    assert back.status_code == 200, back.text
+    again = client.get("/v1/agent/tasks", headers=guest)
+    assert any(row["title"] == "Viec chu nha" for row in again.json()["tasks"])
+
+    denied = client.post("/v1/agent/organizations/active", json={"orgId": 999999}, headers=guest)
+    assert denied.status_code in {403, 404}
+
+    skill = client.post("/v1/agent/skills", json={"name": "Ops", "body": "Lam viec"}, headers=owner)
+    assert skill.status_code == 200, skill.text
+    skill_id = skill.json()["skill"]["skillId"]
+    disabled = client.patch(f"/v1/agent/control/{skill_id}", json={"disabled": True}, headers=owner)
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["agent"]["disabled"] is True
+    blocked = client.post("/v1/agent/ask", json={"message": "xin chao", "skillId": skill_id}, headers=owner)
+    assert blocked.status_code >= 400
+
+    settings = client.put(
+        "/v1/agent/integrations/sheets/settings",
+        json={"spreadsheetId": "sheet-abc"},
+        headers=owner,
+    )
+    assert settings.status_code == 200, settings.text
+    assert settings.json()["settings"]["spreadsheetId"] == "sheet-abc"
+    missing = client.post("/v1/agent/integrations/sheets/sync", headers=owner)
+    assert missing.status_code == 409

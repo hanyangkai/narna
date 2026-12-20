@@ -1732,7 +1732,10 @@ class AgentToolbelt:
             return {"ok": False, "error": f"unknown skill: {sid}"}
         from .agent_control import AgentControlStore
 
-        if AgentControlStore(self.workspace).is_paused(sid):
+        control = AgentControlStore(self.workspace)
+        if control.is_disabled(sid):
+            return {"ok": False, "error": f"agent disabled: {sid}", "disabled": True}
+        if control.is_paused(sid):
             return {"ok": False, "error": f"agent paused: {sid}", "paused": True}
         return {"ok": True, "skill": row}
 

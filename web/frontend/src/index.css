@@ -2519,6 +2519,13 @@ table.data-table th {
   margin: 0 auto 1rem;
 }
 
+.org-switch {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
 .workspace-sidebar,
 .workspace-pins,
 .onboarding-card {

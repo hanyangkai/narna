@@ -42,6 +42,7 @@ class AgentControlStore:
         return {
             "skillId": skill_id,
             "paused": bool(row.get("paused")),
+            "disabled": bool(row.get("disabled")),
             "permissionScope": list(row.get("permissionScope") or []),
             "updatedAt": row.get("updatedAt"),
         }
@@ -51,6 +52,7 @@ class AgentControlStore:
         skill_id: str,
         *,
         paused: bool | None = None,
+        disabled: bool | None = None,
         permission_scope: list[str] | None = None,
     ) -> dict[str, Any]:
         data = self._read()
@@ -58,6 +60,8 @@ class AgentControlStore:
         row = dict(agents.get(skill_id) or {})
         if paused is not None:
             row["paused"] = bool(paused)
+        if disabled is not None:
+            row["disabled"] = bool(disabled)
         if permission_scope is not None:
             row["permissionScope"] = [str(p).strip() for p in permission_scope if str(p).strip()][:40]
         row["updatedAt"] = _now()
@@ -68,6 +72,9 @@ class AgentControlStore:
 
     def is_paused(self, skill_id: str) -> bool:
         return bool(self.get(skill_id).get("paused"))
+
+    def is_disabled(self, skill_id: str) -> bool:
+        return bool(self.get(skill_id).get("disabled"))
 
     def dashboard(self) -> dict[str, Any]:
         skills = SkillStore(self.workspace).list_skills()
@@ -102,6 +109,7 @@ class AgentControlStore:
                     "skillId": skill.get("skillId"),
                     "name": skill.get("name"),
                     "paused": control.get("paused"),
+                    "disabled": control.get("disabled"),
                     "permissionScope": control.get("permissionScope"),
                     "updatedAt": skill.get("updatedAt") or control.get("updatedAt"),
                     "assignedTasks": len(assigned),

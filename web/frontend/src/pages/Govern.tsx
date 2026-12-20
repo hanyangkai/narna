@@ -42,7 +42,7 @@ export default function Govern() {
   const [decision, setDecision] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; reason?: string; level?: number; adqa?: { dqs?: number }; intendedOutcome?: string; riskLevel?: string; expectedImpact?: string; reversibility?: string; requestingAgent?: string; evidence?: string[] }>>([]);
-  const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean; assignedTasks?: number; completedTasks?: number; failedTasks?: number; successRate?: number | null; promptTokens?: number; estimatedUsd?: number; currentExecution?: string | null }>>([]);
+  const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean; disabled?: boolean; assignedTasks?: number; completedTasks?: number; failedTasks?: number; successRate?: number | null; promptTokens?: number; estimatedUsd?: number; currentExecution?: string | null }>>([]);
   const [approvalFrom, setApprovalFrom] = useState("3");
   const [policyProviders, setPolicyProviders] = useState("");
   const [evaluation, setEvaluation] = useState<{ count: number; averageDqs: number | null; taskCompletionRate?: number | null; humanInterventionRate?: number | null; costPerTask?: number | null; averageLatencyMs?: number | null; userFeedback?: { rated?: number }; verifiedOutcomes?: number } | null>(null);
@@ -184,7 +184,7 @@ export default function Govern() {
           {control.map((agent) => (
             <li key={agent.skillId}>
               <span>
-                {agent.name}{agent.paused ? " · tạm dừng" : ""}
+                {agent.name}{agent.disabled ? " · đã tắt" : agent.paused ? " · tạm dừng" : ""}
                 {` · việc ${agent.assignedTasks ?? 0} · xong ${agent.completedTasks ?? 0} · lỗi ${agent.failedTasks ?? 0}`}
                 {` · token ${agent.promptTokens ?? 0} · ước tính $${agent.estimatedUsd ?? 0}`}
                 {agent.successRate != null ? ` · thành công ${Math.round(agent.successRate * 100)}%` : ""}
@@ -196,6 +196,13 @@ export default function Govern() {
                 onClick={() => void updateAgentControl(agent.skillId, { paused: !agent.paused }, apiKey()).then(reload)}
               >
                 {agent.paused ? "Chạy lại" : "Tạm dừng"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void updateAgentControl(agent.skillId, { disabled: !agent.disabled }, apiKey()).then(reload)}
+              >
+                {agent.disabled ? "Bật lại" : "Tắt agent"}
               </button>
               <button type="button" className="btn btn-secondary" onClick={() => void duplicateAgent(agent.skillId, apiKey()).then(reload)}>
                 Nhân bản

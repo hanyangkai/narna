@@ -23,6 +23,7 @@ import {
   fireWorkflowEvent,
   exportBuiltAgent,
   syncIntegration,
+  saveIntegrationSettings,
   createWebhook,
   fetchPins,
   listWebhooks,
@@ -76,6 +77,7 @@ export default function Studio() {
   const [nodeTimezone, setNodeTimezone] = useState("Asia/Saigon");
   const [artifactKind, setArtifactKind] = useState("note");
   const [pinnedAgents, setPinnedAgents] = useState<string[]>([]);
+  const [connectorSettings, setConnectorSettings] = useState<Record<string, string>>({});
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     { type: "trigger", title: "Khi chạy", prompt: "manual" },
     { type: "action", title: "Làm việc", prompt: "" },
@@ -613,6 +615,34 @@ export default function Studio() {
                   >
                     Kết nối
                   </button>
+                )}
+                {(connector.id === "sheets" || connector.id === "docs" || connector.id === "salesforce") && (
+                  <span>
+                    <input
+                      value={connectorSettings[connector.id] || ""}
+                      onChange={(event) => setConnectorSettings((prev) => ({ ...prev, [connector.id]: event.target.value }))}
+                      placeholder={connector.id === "sheets" ? "Mã bảng tính" : connector.id === "docs" ? "Mã tài liệu" : "Địa chỉ instance"}
+                      aria-label={`Cài đặt ${connector.name}`}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        const value = connectorSettings[connector.id] || "";
+                        const body =
+                          connector.id === "sheets"
+                            ? { spreadsheetId: value }
+                            : connector.id === "docs"
+                              ? { documentId: value }
+                              : { instanceUrl: value };
+                        void saveIntegrationSettings(connector.id, body, apiKey())
+                          .then(() => setNotice(`Đã lưu cài đặt ${connector.name}`))
+                          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                      }}
+                    >
+                      Lưu cài đặt
+                    </button>
+                  </span>
                 )}
                 {connector.ready && connector.id !== "mcp" && (
                   <button

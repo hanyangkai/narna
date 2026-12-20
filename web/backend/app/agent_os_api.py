@@ -32,6 +32,19 @@ def _principal(request: Request, resolved: Organization) -> str:
     return device or tenant_id_for_org(resolved.id)
 
 
+def _embedding_credentials(org: Organization) -> dict[str, Any]:
+    raw = getattr(org, "llm_config_json", None)
+    if not raw:
+        return {}
+    try:
+        cfg = json.loads(raw)
+    except Exception:
+        return {}
+    if not isinstance(cfg, dict):
+        return {}
+    return {"provider": cfg.get("provider"), "apiKey": cfg.get("apiKey")}
+
+
 def _org_credential(request: Request, org: Organization | None) -> bool:
     if org is None:
         return False
@@ -436,12 +449,21 @@ def knowledge_docs_list(
     resolved, ws, principal = _require(request, org, db, "workspace.read")
     departments = DepartmentStore(ws).departments_for(principal)
     store = KnowledgeDocStore(ws)
+    credentials = _embedding_credentials(resolved)
     if q:
-        hits = store.search(q, principal=principal, departments=departments, source=source, visibility=visibility)
-        return {"ok": True, "documents": hits, "count": len(hits)}
+        hits = store.search(
+            q,
+            principal=principal,
+            departments=departments,
+            source=source,
+            visibility=visibility,
+            credentials=credentials,
+        )
+        mode = "provider" if hits and all(hit.get("embeddingMode") == "provider" for hit in hits) else "local-hash"
+        return {"ok": True, "documents": hits, "count": len(hits), "embeddingMode": mode}
     rows = []
     for row in store.visible(principal=principal, departments=departments):
-        rows.append({k: v for k, v in row.items() if k not in {"text", "vector", "chunks"}})
+        rows.append({k: v for k, v in row.items() if k not in {"text", "vector", "chunks", "providerVector"}})
     return {"ok": True, "documents": rows, "count": len(rows)}
 
 
@@ -464,6 +486,7 @@ def knowledge_docs_ingest(
             owner=principal,
             department_id=str(body.get("departmentId") or "") or None,
             source=str(body.get("source") or "") or None,
+            credentials=_embedding_credentials(resolved),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -629,11 +652,21 @@ def agent_control_update(
     row = AgentControlStore(ws).update(
         skill_id,
         paused=bool(body["paused"]) if "paused" in body else None,
+        disabled=bool(body["disabled"]) if "disabled" in body else None,
         permission_scope=body.get("permissionScope")
         if isinstance(body.get("permissionScope"), list)
         else None,
     )
-    _audit(ws, "agent.control", {"skillId": skill_id, "principal": principal, "paused": row.get("paused")})
+    _audit(
+        ws,
+        "agent.control",
+        {
+            "skillId": skill_id,
+            "principal": principal,
+            "paused": row.get("paused"),
+            "disabled": row.get("disabled"),
+        },
+    )
     return {"ok": True, "agent": row}
 
 
@@ -919,7 +952,16 @@ def member_join(
         member = MemberStore(ws).accept_invite(token, principal=device, name=str(body.get("name") or device))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    bindings.bind(device, target.id)
+    from .main import _anon_org_name
+
+    home_name = _anon_org_name(request)
+    home = db.query(Organization).filter(Organization.name == home_name).first()
+    if home is None:
+        home = Organization(name=home_name, plan="free")
+        db.add(home)
+        db.commit()
+        db.refresh(home)
+    bindings.bind(device, target.id, home_org_id=home.id)
     bindings.forget_invite(token)
     _audit(ws, "member.joined", {"principal": device, "role": member.get("role")})
     return {"ok": True, "member": member, "orgId": target.id}
@@ -1072,7 +1114,7 @@ def knowledge_upload(
     from uap.knowledge_docs import KnowledgeDocStore
     from uap.knowledge_files import decode_upload
 
-    _, ws, principal = _require(request, org, db, "knowledge.write")
+    resolved, ws, principal = _require(request, org, db, "knowledge.write")
     try:
         parsed = decode_upload(
             filename=str(body.get("filename") or "upload.txt"),
@@ -1086,6 +1128,7 @@ def knowledge_upload(
             owner=principal,
             department_id=str(body.get("departmentId") or "") or None,
             source=parsed["filename"],
+            credentials=_embedding_credentials(resolved),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -1367,7 +1410,7 @@ def knowledge_url(
     from uap.knowledge_docs import KnowledgeDocStore
     from uap.knowledge_urls import fetch_url_text
 
-    _, ws, principal = _require(request, org, db, "knowledge.write")
+    resolved, ws, principal = _require(request, org, db, "knowledge.write")
     try:
         fetched = fetch_url_text(str(body.get("url") or ""))
         row = KnowledgeDocStore(ws).ingest(
@@ -1377,6 +1420,7 @@ def knowledge_url(
             owner=principal,
             department_id=str(body.get("departmentId") or "") or None,
             source=fetched["url"],
+            credentials=_embedding_credentials(resolved),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -1625,8 +1669,15 @@ def integration_health(
 ) -> dict[str, Any]:
     from uap.oauth_connectors import OAuthTokenStore
 
+    from uap.connector_sync import ConnectorSyncStore, _ENDPOINTS
+
     _, ws, _principal = _require(request, org, db, "workspace.read")
-    return {"ok": True, **OAuthTokenStore(ws).health(connector_id)}
+    health = OAuthTokenStore(ws).health(connector_id)
+    snapshot = ConnectorSyncStore(ws).get(connector_id) or {}
+    health["syncSupported"] = connector_id in _ENDPOINTS
+    health["lastSyncStatus"] = snapshot.get("status")
+    health["lastSyncedAt"] = snapshot.get("syncedAt")
+    return {"ok": True, **health}
 
 
 @router.get("/v1/agent/builder/{skill_id}")
@@ -1701,7 +1752,7 @@ def knowledge_from_conversation(
     from uap.agent_session import AgentSessionStore
     from uap.knowledge_docs import KnowledgeDocStore
 
-    _, ws, principal = _require(request, org, db, "knowledge.write")
+    resolved, ws, principal = _require(request, org, db, "knowledge.write")
     session_id = str(body.get("sessionId") or "")
     session = AgentSessionStore(ws).get(session_id)
     if not session:
@@ -1718,9 +1769,10 @@ def knowledge_from_conversation(
         visibility=str(body.get("visibility") or "private"),
         owner=principal,
         source=f"conversation:{session_id}",
+        credentials=_embedding_credentials(resolved),
     )
     _audit(ws, "knowledge.conversation", {"docId": row["docId"], "sessionId": session_id, "principal": principal})
-    return {"ok": True, "document": {k: v for k, v in row.items() if k not in {"text", "vector", "chunks"}}}
+    return {"ok": True, "document": {k: v for k, v in row.items() if k not in {"text", "vector", "chunks", "providerVector"}}}
 
 
 @router.post("/v1/agent/workflows/events")
@@ -2017,4 +2069,119 @@ def evaluations_apply(
         updated.append(row["spec"]["skillId"])
     _audit(ws, "evaluation.applied", {"principal": principal, "agents": updated})
     return {"ok": True, "note": note, "updated": updated, "permissionScopeUnchanged": True}
+
+
+@router.get("/v1/agent/organizations")
+def organizations_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.member_bindings import MemberBindingStore
+    from uap.org_profile import OrgProfileStore
+
+    from .main import _anon_org_name
+    from .tenants import cloud_data_root
+
+    device = (request.headers.get("x-narna-device") or "").strip()
+    if not device:
+        resolved = _resolved(request, org, db)
+        profile = OrgProfileStore(tenant_workspace(resolved.id)).get()
+        return {
+            "ok": True,
+            "activeOrgId": resolved.id,
+            "organizations": [{"orgId": resolved.id, "name": profile.get("name") or "Tổ chức hiện tại", "home": True}],
+        }
+    home_name = _anon_org_name(request)
+    home = db.query(Organization).filter(Organization.name == home_name).first()
+    if home is None:
+        home = Organization(name=home_name, plan="free")
+        db.add(home)
+        db.commit()
+        db.refresh(home)
+    bindings = MemberBindingStore(cloud_data_root())
+    bindings.remember_home(device, home.id)
+    active = bindings.org_for(device) or home.id
+    rows = []
+    for org_id in bindings.memberships_for(device):
+        row = db.query(Organization).filter(Organization.id == org_id).first()
+        if row is None:
+            continue
+        profile = OrgProfileStore(tenant_workspace(row.id)).get()
+        rows.append(
+            {
+                "orgId": row.id,
+                "name": profile.get("name") or ("Tổ chức của tôi" if row.id == home.id else f"Tổ chức {row.id}"),
+                "home": row.id == home.id,
+                "active": row.id == active,
+            }
+        )
+    return {"ok": True, "activeOrgId": active, "organizations": rows}
+
+
+@router.post("/v1/agent/organizations/active")
+def organizations_activate(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.member_bindings import MemberBindingStore
+    from uap.org_members import MemberStore
+
+    from .main import _anon_org_name
+    from .tenants import cloud_data_root
+
+    device = (request.headers.get("x-narna-device") or "").strip()
+    if not device:
+        raise HTTPException(status_code=400, detail="device is required")
+    try:
+        target_id = int(body.get("orgId"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="orgId is required") from exc
+    target = db.query(Organization).filter(Organization.id == target_id).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="organization not found")
+    home_name = _anon_org_name(request)
+    home = db.query(Organization).filter(Organization.name == home_name).first()
+    bindings = MemberBindingStore(cloud_data_root())
+    if home is not None:
+        bindings.remember_home(device, home.id)
+    allowed = target.id == (home.id if home is not None else None) or MemberStore(tenant_workspace(target.id)).get(device)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="organization is not available to this device")
+    try:
+        bindings.activate(device, target.id)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"ok": True, "activeOrgId": target.id}
+
+
+@router.get("/v1/agent/integrations/{connector_id}/settings")
+def integration_settings_get(
+    connector_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.connector_settings import ConnectorSettingsStore
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, "settings": ConnectorSettingsStore(ws).get(connector_id)}
+
+
+@router.put("/v1/agent/integrations/{connector_id}/settings")
+def integration_settings_put(
+    connector_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.connector_settings import ConnectorSettingsStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    settings = ConnectorSettingsStore(ws).save(connector_id, body)
+    _audit(ws, "integration.settings", {"connectorId": connector_id, "principal": principal})
+    return {"ok": True, "settings": settings}
 

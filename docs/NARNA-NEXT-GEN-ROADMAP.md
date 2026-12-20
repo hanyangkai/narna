@@ -100,12 +100,20 @@ Verified against source, not only older docs.
 - Artifacts can be saved as dashboards, workflow diagrams, or code zips, and those formats can be previewed or exported.
 - Govern shows whether workspace encryption at rest is enabled. Encryption still requires `UAP_WORKSPACE_KEY`.
 
+### Shipped after the finish-rest pass
+
+- A device can list the organizations it belongs to and switch the active organization. Joining another organization keeps the home organization available.
+- An agent can be disabled separately from pause. A disabled agent cannot run until it is enabled again.
+- Knowledge ingest and search call a provider embedding endpoint when `UAP_EMBEDDING_URL` or an OpenAI or Gemini key is configured. Without that, search stays on the local hashed vector and reports `local-hash`.
+- Connector snapshot sync covers Teams, HubSpot, Sheets, Docs, and Salesforce. Sheets and Docs need a stored spreadsheet or document id. Salesforce needs an instance URL.
+- PPTX export writes a cover slide, positioned title and body boxes, an accent bar, and bullet paragraphs from the artifact text.
+
 ### Still not claimed
 
 - This VM has no live Gemini, OpenRouter, or Anthropic key, so hosted model answers were not proven here.
-- Knowledge search combines permissioned keyword overlap with a local hashed vector, phrase match, and freshness. Image text uses Tesseract when that program is installed. This is not a hosted neural embedding service.
+- Provider embeddings run only when an embedding endpoint or provider key is configured. This VM did not prove a live OpenAI or Gemini embedding call. The local hashed vector remains the fallback.
 - OAuth connect and callback work only when the client id, secret, and redirect are configured. This VM has none of those credentials, so a live provider login was not completed here.
-- PPTX export makes a title and section slides from the artifact text. It is not a designed slide deck.
+- PPTX export lays out the artifact text on slides. It is not a template designed by a person.
 - Connected business systems do not produce campaign insights until those connectors have stored credentials and synced data. A workspace budget alert uses the saved budget threshold and the local cost ledger.
 - Connector sync reads a small provider snapshot only after a token is stored. This VM has no provider tokens, so a live sync was not completed here.
 - Image attachments are previewed in Ask. The model receives the file name. This is not a hosted vision analysis unless a configured vision tool runs.

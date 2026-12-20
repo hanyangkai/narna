@@ -21,6 +21,11 @@ _ENDPOINTS = {
     "slack-oauth": ("https://slack.com/api/auth.test", "team"),
     "notion": ("https://api.notion.com/v1/users/me", "name"),
     "linear": ("https://api.linear.app/graphql", "data"),
+    "teams": ("https://graph.microsoft.com/v1.0/me", "displayName"),
+    "hubspot": ("https://api.hubapi.com/crm/v3/objects/contacts?limit=5", "results"),
+    "sheets": ("", "properties"),
+    "docs": ("", "title"),
+    "salesforce": ("", "sobjects"),
 }
 
 
@@ -118,6 +123,25 @@ def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
     override = (os.environ.get("UAP_CONNECTOR_API_BASE") or "").strip().rstrip("/")
     if override:
         url = override + "/" + connector_id
+    elif connector_id in {"sheets", "docs", "salesforce"}:
+        from .connector_settings import ConnectorSettingsStore
+
+        settings = ConnectorSettingsStore(workspace).get(connector_id)
+        if connector_id == "sheets":
+            sheet_id = str(settings.get("spreadsheetId") or "").strip()
+            if not sheet_id:
+                raise ValueError("spreadsheet id is required")
+            url = f"https://sheets.googleapis.com/v4/spreadsheets/{sheet_id}?fields=properties.title,sheets.properties.title"
+        elif connector_id == "docs":
+            doc_id = str(settings.get("documentId") or "").strip()
+            if not doc_id:
+                raise ValueError("document id is required")
+            url = f"https://docs.googleapis.com/v1/documents/{doc_id}?fields=title"
+        else:
+            instance = str(settings.get("instanceUrl") or "").strip().rstrip("/")
+            if not instance:
+                raise ValueError("salesforce instance url is required")
+            url = instance + "/services/data/v59.0/sobjects"
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     data = None
     if connector_id == "linear" and not override:
@@ -165,7 +189,7 @@ def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
     metrics = _campaign_metrics(payload)
     label = payload.get(label_key) if isinstance(payload, dict) else None
     if isinstance(label, dict):
-        label = label.get("displayName") or label.get("emailAddress") or label.get("name")
+        label = label.get("displayName") or label.get("emailAddress") or label.get("name") or label.get("title")
     if isinstance(label, list):
         label = f"{len(label)} mục"
     row = {

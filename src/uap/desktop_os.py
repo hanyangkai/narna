@@ -240,6 +240,7 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
         row = AgentControlStore(ws).update(
             skill_id,
             paused=bool(body["paused"]) if "paused" in body else None,
+            disabled=bool(body["disabled"]) if "disabled" in body else None,
             permission_scope=body.get("permissionScope")
             if isinstance(body.get("permissionScope"), list)
             else None,

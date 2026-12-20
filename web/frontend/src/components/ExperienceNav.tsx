@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { activateOrganization, listOrganizations } from "../api";
 
 const LEVELS = [
   { to: "/ask", label: "Giao việc" },
@@ -42,6 +43,18 @@ export default function ExperienceNav() {
   });
   const [persona, setPersona] = useState(() => localStorage.getItem(PERSONA_KEY) || "");
   const [sectionsOpen, setSectionsOpen] = useState(() => localStorage.getItem("narna_sections_open") !== "0");
+  const [organizations, setOrganizations] = useState<Array<{ orgId: number; name: string; active?: boolean }>>([]);
+  const [activeOrgId, setActiveOrgId] = useState<number | "">("");
+
+  useEffect(() => {
+    const key = localStorage.getItem("uap_api_key") || undefined;
+    void listOrganizations(key)
+      .then((data) => {
+        setOrganizations(data.organizations || []);
+        setActiveOrgId(data.activeOrgId);
+      })
+      .catch(() => undefined);
+  }, [pathname]);
 
   useEffect(() => {
     localStorage.setItem(PIN_KEY, JSON.stringify(pinned));
@@ -71,6 +84,29 @@ export default function ExperienceNav() {
             ))}
           </div>
         </section>
+      )}
+      {organizations.length > 0 && (
+        <label className="org-switch">
+          Tổ chức
+          <select
+            aria-label="Chuyển tổ chức"
+            value={activeOrgId}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              const key = localStorage.getItem("uap_api_key") || undefined;
+              void activateOrganization(next, key).then(() => {
+                setActiveOrgId(next);
+                window.location.reload();
+              });
+            }}
+          >
+            {organizations.map((item) => (
+              <option key={item.orgId} value={item.orgId}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       <nav className="experience-nav" aria-label="Không gian làm việc">
         {LEVELS.map((level) => (
