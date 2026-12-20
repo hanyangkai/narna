@@ -16,9 +16,14 @@ _ADAPTER_MODULES = ("facebook", "instagram", "zalo", "threads")  # manifest orde
 _EXTRA_MODULES = ("zns",)  # register event sinks, not adapters
 _loaded = False
 
-# ShopConversation.channel / ShopOrder.source value -> adapter key
-_PLATFORM_OF = {"messenger": "facebook", "facebook": "facebook", "instagram": "instagram", "zalo": "zalo",
-                "threads": "threads"}
+# ShopConversation.channel / ShopOrder.source value -> adapter key / platform badge
+_PLATFORM_OF = {
+    "messenger": "facebook", "facebook": "facebook",
+    "instagram": "instagram",
+    "zalo": "zalo", "zalo_oa": "zalo",  # zalo_oa = legacy demo seed alias
+    "threads": "threads",
+    "tiktok_shop": "tiktok_shop",
+}
 
 
 def register(adapter: ChannelAdapter) -> ChannelAdapter:
@@ -57,8 +62,9 @@ def adapter_for_conversation_channel(channel: str) -> ChannelAdapter | None:
 
 
 def stored_channels(platform: str) -> list[str]:
-    """DB values that belong to a platform (facebook -> messenger, ...)."""
-    return [c for c, p in _PLATFORM_OF.items() if p == platform and c != platform] or [platform]
+    """DB values that belong to a platform (facebook -> messenger+facebook, zalo -> zalo+zalo_oa)."""
+    matches = [c for c, p in _PLATFORM_OF.items() if p == platform]
+    return matches or [platform]
 
 
 def catalog() -> list[dict[str, Any]]:

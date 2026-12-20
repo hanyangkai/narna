@@ -31,7 +31,7 @@ from .connection import (
 )
 from .errors import TikTokApiError, TikTokAuthError, TikTokError
 from .messaging import owner_send
-from .models import CHANNEL, CONNECTED, TikTokConnection
+from .models import CHANNEL, CONNECTED, TikTokConnection, TikTokWebhookEvent
 from .order_sync import sync_orders
 from .product_sync import sync_products
 from .signing import verify_webhook_signature
@@ -106,16 +106,33 @@ def _conversation(db: Session, shop: Shop, cid: int) -> ShopConversation:
 # --------------------------------------------------------------------------- public
 @router.get("/capabilities")
 def capabilities() -> dict[str, Any]:
+    missing = config.missing_config() if config.is_live() else []
     return {
         "channel": CHANNEL, "mode": config.shop_mode(), "market": "VN", "capabilities": CAPABILITIES,
-        "configured": bool(config.app_key() and config.app_secret()),
+        "configured": config.is_configured(),
+        "missing_config": missing,
+        "env_vars": {
+            "app_key": ["NANA_TIKTOK_APP_KEY", "TIKTOK_SHOP_APP_KEY"],
+            "app_secret": ["NANA_TIKTOK_APP_SECRET", "TIKTOK_SHOP_APP_SECRET"],
+            "service_id": ["NANA_TIKTOK_SERVICE_ID", "TIKTOK_SHOP_SERVICE_ID"],
+        },
     }
+
+
+def _oauth_return(shop_id: int | None = None, *, ok: bool, reason: str = "") -> RedirectResponse:
+    from urllib.parse import urlencode
+
+    params: dict[str, str] = {"tab": "channels", "tiktok": "connected" if ok else "error"}
+    if shop_id is not None:
+        params["shop_id"] = str(shop_id)
+    if reason:
+        params["reason"] = reason
+    return RedirectResponse(f"{config.redirect_after_connect()}?{urlencode(params)}", status_code=302)
 
 
 @router.get("/oauth/callback")
 def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)) -> RedirectResponse:
     """Seller authorization redirect target (set as the app's Redirect URL in Partner Center)."""
-    back = config.redirect_after_connect()
     try:
         if error or not code:
             raise TikTokAuthError(error or "missing authorization code", code="authorization_denied")
@@ -128,9 +145,9 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
             logger.warning("webhook subscription failed for shop %s: %s", shop.id, e)
             conn.last_error = f"webhook subscription failed: {e}"[:255]
             db.commit()
-        return RedirectResponse(f"{back}?tiktok=connected&shop_id={shop.id}", status_code=302)
+        return _oauth_return(shop.id, ok=True)
     except TikTokError as e:
-        return RedirectResponse(f"{back}?tiktok=error&reason={e.code}", status_code=302)
+        return _oauth_return(ok=False, reason=e.code)
 
 
 @router.post("/webhook")
@@ -187,11 +204,34 @@ def admin_sync(request: Request, db: Session = Depends(get_db)) -> dict[str, Any
 
 
 # --------------------------------------------------------------------------- owner
+def _webhook_status(db: Session, conn: TikTokConnection) -> dict[str, Any]:
+    rows = (db.query(TikTokWebhookEvent)
+            .filter(TikTokWebhookEvent.external_shop_id == conn.tiktok_shop_id)
+            .order_by(TikTokWebhookEvent.id.desc()).limit(5).all())
+    last = rows[0] if rows else None
+    return {
+        "address": config.webhook_address(),
+        "recent_count": len(rows),
+        "last_event_type": last.event_type if last else None,
+        "last_event_status": last.status if last else None,
+        "last_event_at": _iso(last.created_at) if last else None,
+        "last_error": conn.last_error or None,
+    }
+
+
 @router.get("/shops/{shop_id}/status")
 def status(shop_id: int, org: Organization = Depends(get_shop_org),
            db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"mode": config.shop_mode(), "connections": [connection_dict(c) for c in connections_for_shop(db, shop)]}
+    conns = connections_for_shop(db, shop)
+    return {
+        "mode": config.shop_mode(),
+        "configured": config.is_configured(),
+        "missing_config": config.missing_config() if config.is_live() else [],
+        "connections": [
+            {**connection_dict(c), "webhook": _webhook_status(db, c)} for c in conns
+        ],
+    }
 
 
 @router.post("/shops/{shop_id}/authorize")

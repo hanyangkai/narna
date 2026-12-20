@@ -437,7 +437,10 @@ def _comment_platform(stored_id: str) -> str:
 def list_conversations(shop_id: int, status: str | None = None, channel: str | None = None,
                        org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Unified inbox: every channel except the owner's playground. `channel` = facebook|instagram|zalo|threads."""
+    """Unified inbox: every channel except the owner's playground.
+
+    `channel` filter: facebook|instagram|zalo|threads|tiktok_shop (and marketplace sources when present).
+    """
     shop = _shop(db, org, shop_id)
     q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground")
     if channel:
@@ -482,14 +485,71 @@ class ReplyBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
+def _is_demo_conversation(conv: ShopConversation) -> bool:
+    return (conv.psid or "").startswith("demo-")
+
+
+@router.post("/shops/{shop_id}/conversations/{cid}/draft")
+def draft_conversation_reply(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+                             db: Session = Depends(get_db)) -> dict[str, Any]:
+    """AI-assisted owner reply draft (never sent). Same policy engine as marketplace chat drafts."""
+    from .channels.marketplace import drafting
+
+    shop = _shop(db, org, shop_id)
+    conv = _conv(db, shop, cid)
+    msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
+    history = [{"role": m.role, "text": m.text} for m in msgs[-12:]]
+    user_text = next((m.text for m in reversed(msgs) if m.role == "customer"), "")
+    if not user_text:
+        raise HTTPException(status_code=409, detail="Chưa có tin nhắn khách để soạn nháp")
+    platform = channel_registry.platform_of(conv.channel) or conv.channel
+    prior = history[:-1] if history and history[-1]["role"] == "customer" else history
+    out = drafting.draft_chat_reply(load_knowledge(db, shop.id), prior, user_text, platform)
+    return {"draft": out["text"], "needs_human": out["needs_human"], "reason": out["reason"]}
+
+
 @router.post("/shops/{shop_id}/conversations/{cid}/reply")
 def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conv(db, shop, cid)
+
+    # TikTok Shop has a parallel send path (CUSTOMER_SERVICE sender role).
+    if conv.channel == "tiktok_shop":
+        from .channels.tiktok_shop.client import get_client as tt_client
+        from .channels.tiktok_shop.connection import active_connection
+        from .channels.tiktok_shop.errors import TikTokApiError
+        from .channels.tiktok_shop.messaging import owner_send
+        from .channels.tiktok_shop.router import CONVERSATION_CLOSED_API_CODE
+
+        conn = active_connection(db, shop)
+        if conn is None and not (not config.is_live() and _is_demo_conversation(conv)):
+            raise HTTPException(status_code=409, detail="Chưa kết nối TikTok Shop")
+        try:
+            if conn is None:
+                owner_reply(db, shop, conv, body.text, lambda _t: None)
+            else:
+                owner_send(db, shop, conn, tt_client(), conv, body.text)
+        except PermissionError as e:
+            raise HTTPException(status_code=409, detail=getattr(e, "detail", None) or "Đã quá thời hạn trả lời") from None
+        except TikTokApiError as e:
+            if str(e.api_code) == CONVERSATION_CLOSED_API_CODE:
+                raise HTTPException(status_code=409, detail="TikTok không cho phép gửi tin trong hội thoại này nữa "
+                                                            "(đã hết thời gian nhắn tin)") from e
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        return {"conversation": conv_dict(db, conv)}
+
     adapter = channel_registry.adapter_for_conversation_channel(conv.channel)
     ref = channel_service.ref_for_conversation(db, shop, conv)
     if adapter is None or ref is None:
+        # Mock/demo inbox: persist the owner reply so reviewers can exercise view + reply without
+        # connecting a live channel (TikTok CS permission not required).
+        if not config.is_live() and _is_demo_conversation(conv):
+            try:
+                owner_reply(db, shop, conv, body.text, lambda _t: None)
+            except PermissionError as e:
+                raise HTTPException(status_code=409, detail=getattr(e, "detail", None) or "Đã quá thời hạn trả lời") from None
+            return {"conversation": conv_dict(db, conv)}
         raise HTTPException(status_code=409, detail="Kênh của hội thoại này chưa được kết nối")
     restriction = adapter.can_free_text(db, conv)
     if restriction:
