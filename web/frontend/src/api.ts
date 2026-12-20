@@ -540,11 +540,12 @@ export async function askNarna(
   if (opts?.skillId) payload.skillId = opts.skillId;
   if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
   if (opts?.thinking) payload.thinking = true;
+  if (opts?.llmProvider) payload.llmProvider = opts.llmProvider;
+  if (opts?.llmModel) payload.llmModel = opts.llmModel;
+  if (opts?.llmBaseUrl) payload.llmBaseUrl = opts.llmBaseUrl;
   if (opts?.llmApiKey) {
     payload.llmApiKey = opts.llmApiKey;
-    payload.llmProvider = opts.llmProvider || "openrouter";
-    if (opts.llmBaseUrl) payload.llmBaseUrl = opts.llmBaseUrl;
-    if (opts.llmModel) payload.llmModel = opts.llmModel;
+    if (!payload.llmProvider) payload.llmProvider = "openrouter";
   }
 
   if (opts?.stream !== false && typeof EventSource === "undefined") {
@@ -725,6 +726,42 @@ export async function getAgentSession(
   if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.session;
+}
+
+export async function createAgentSession(
+  apiKey: string,
+  body?: { title?: string; channel?: string }
+): Promise<AgentSessionDetail> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.session;
+}
+
+export async function appendAgentSessionMessage(
+  sessionId: string,
+  body: { role: "user" | "assistant"; content: string; meta?: Record<string, unknown> },
+  apiKey: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function fetchAgentSkillMarkdown(skillId: string, apiKey: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}/markdown`, {
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return String(data.markdown || "");
 }
 
 export async function renameAgentSession(
@@ -912,6 +949,28 @@ export type AgentModelsConfig = {
   modelChallenge?: string | null;
   plan: string;
 };
+
+export type AgentModelChoice = {
+  id: string;
+  provider: string;
+  model: string;
+  label: string;
+  source: "hosted" | "byok";
+  live: boolean;
+};
+
+export type AgentModelCatalog = {
+  ok: boolean;
+  models: AgentModelChoice[];
+  liveAvailable: boolean;
+  mockFallback: boolean;
+};
+
+export async function fetchAgentModelCatalog(apiKey: string): Promise<AgentModelCatalog> {
+  const res = await fetch(`${API_BASE}/v1/agent/models/catalog`, { headers: authHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
 
 export async function fetchAgentModels(apiKey: string): Promise<AgentModelsConfig> {
   const res = await fetch(`${API_BASE}/v1/agent/models`, { headers: authHeaders(apiKey) });
@@ -1217,8 +1276,34 @@ export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId
   return data.artifacts || [];
 }
 
-export async function saveArtifact(body: { title: string; text: string; kind?: string }, apiKey?: string): Promise<void> {
-  await osJson("/v1/agent/artifacts", apiKey, { method: "POST", body: JSON.stringify(body) });
+export async function saveArtifact(
+  body: { title: string; text: string; kind?: string },
+  apiKey?: string
+): Promise<{ artifactId: string; title: string; text: string; kind?: string }> {
+  const data = await osJson<{ artifact: { artifactId: string; title: string; text: string; kind?: string } }>(
+    "/v1/agent/artifacts",
+    apiKey,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return data.artifact;
+}
+
+export async function exportArtifactFile(
+  artifactId: string,
+  format: string,
+  apiKey?: string
+): Promise<{ blob: Blob; filename: string }> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const res = await fetch(
+    `${API_BASE}/v1/agent/artifacts/${encodeURIComponent(artifactId)}/export?format=${encodeURIComponent(format)}`,
+    { headers }
+  );
+  if (!res.ok) throw new Error(await res.text());
+  const disposition = res.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || `artifact.${format}`;
+  return { blob: await res.blob(), filename };
 }
 
 export async function fetchMarketplace(apiKey?: string): Promise<Array<{ id: string; name: string; ready: boolean; status: string }>> {
@@ -1425,8 +1510,20 @@ export async function runWorkforce(objective: string, apiKey?: string): Promise<
   return data.run;
 }
 
-export async function fetchWorkforce(runId: string, apiKey?: string): Promise<{ runId: string; status: string; reportArtifactId?: string; progress?: Array<{ text: string }> }> {
-  const data = await osJson<{ run: { runId: string; status: string; reportArtifactId?: string; progress?: Array<{ text: string }> } }>(
+export async function fetchWorkforce(runId: string, apiKey?: string): Promise<{
+  runId: string;
+  status: string;
+  reportArtifactId?: string;
+  progress?: Array<{ text: string }>;
+  outputs?: Array<{ role?: string; title?: string; answer?: string }>;
+}> {
+  const data = await osJson<{ run: {
+    runId: string;
+    status: string;
+    reportArtifactId?: string;
+    progress?: Array<{ text: string }>;
+    outputs?: Array<{ role?: string; title?: string; answer?: string }>;
+  } }>(
     `/v1/agent/workforce/${encodeURIComponent(runId)}`,
     apiKey
   );
@@ -1654,3 +1751,250 @@ export const PLAN_PRICES: Record<string, string> = {
   team: "$99/seat",
   business: "$199",
 };
+
+export type CompanyTemplate = {
+  templateId: string;
+  version: string;
+  name: string;
+  industry: string;
+  purpose: string;
+  summary: string;
+  deployable: boolean;
+  blockedReason?: string;
+  departments: Array<{
+    key: string;
+    name: string;
+    headRoleTemplateId?: string;
+    roleTemplateIds?: string[];
+    responsibilities?: string[];
+  }>;
+  roles?: Array<{ templateId: string; name: string; department?: string; kind?: string }>;
+  kpis?: Array<{ kpiId: string; name: string; target?: string }>;
+  requiredConnectors?: string[];
+  optionalConnectors?: string[];
+  approvalPolicies?: string[];
+  workflows?: string[];
+  disclaimer?: string;
+};
+
+export type CompanySnapshot = {
+  companyId: string;
+  name: string;
+  about?: string;
+  industry?: string;
+  templateId?: string;
+  custom?: boolean;
+  status?: string;
+  ceo?: { skillId?: string; name?: string; roleTemplateId?: string };
+  departments: Array<{
+    departmentId: string;
+    name: string;
+    headSkillId?: string | null;
+    agentIds?: string[];
+    agents?: Array<{ skillId: string; name: string }>;
+    responsibilities?: string[];
+  }>;
+  kpis?: Array<{ kpiId?: string; name: string; target?: string }>;
+  objectives?: Array<{ objectiveId: string; title: string; detail?: string; status?: string }>;
+  delegations?: Array<{
+    delegationId: string;
+    objectiveId: string;
+    taskIds?: string[];
+    workforceRunId?: string | null;
+    status?: string;
+  }>;
+  tasks?: Array<{ taskId: string; title: string; status: string; detail?: string }>;
+  workforceRuns?: Array<{ runId: string; objective?: string; status?: string; outputs?: Array<{ role?: string; answer?: string }> }>;
+  pendingApprovals?: Array<{ approvalId: string; tool?: string; status?: string }>;
+  costs?: { estimatedUsd?: number; count?: number };
+  openTaskCount?: number;
+  pendingApprovalCount?: number;
+  approvalPolicies?: string[];
+  disclaimer?: string;
+};
+
+export async function listCompanyTemplates(): Promise<CompanyTemplate[]> {
+  const res = await fetch(`${API_BASE}/v1/company-templates`);
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.templates || [];
+}
+
+export async function fetchCompanyTemplate(templateId: string): Promise<CompanyTemplate> {
+  const res = await fetch(`${API_BASE}/v1/company-templates/${encodeURIComponent(templateId)}`);
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.template;
+}
+
+export async function listCompanies(apiKey?: string): Promise<CompanySnapshot[]> {
+  const data = await osJson<{ companies?: CompanySnapshot[] }>("/v1/companies", apiKey);
+  return data.companies || [];
+}
+
+export async function deployCompany(
+  body: { templateId?: string; name?: string; about?: string; industry?: string; departments?: string[] },
+  apiKey?: string
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>("/v1/companies", apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return data.company;
+}
+
+export async function fetchCompany(companyId: string, apiKey?: string): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey);
+  return data.company;
+}
+
+export async function updateCompany(
+  companyId: string,
+  body: { name?: string; about?: string; industry?: string },
+  apiKey?: string
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+  return data.company;
+}
+
+export async function createCompanyObjective(
+  companyId: string,
+  body: { title: string; detail?: string },
+  apiKey?: string
+): Promise<{ objectiveId: string; title: string }> {
+  const data = await osJson<{ objective: { objectiveId: string; title: string } }>(
+    `/v1/companies/${encodeURIComponent(companyId)}/objectives`,
+    apiKey,
+    { method: "POST", body: JSON.stringify(body) }
+  );
+  return data.objective;
+}
+
+export type ConnectAccount = {
+  connectorId: string;
+  accountId: string;
+  accountLabel: string;
+  status: string;
+  access: string;
+  scopes: string[];
+  connectedAt?: string | null;
+  lastUsedAt?: string | null;
+  lastTestAt?: string | null;
+  lastError?: string;
+};
+
+export type ConnectConnector = {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  implemented: boolean;
+  authType: string;
+  status: string;
+  permissions: string[];
+  missing?: string[];
+  credentialFields?: Array<{ id: string; label: string; secret?: boolean; optional?: boolean }>;
+  actions: Array<{ id: string; tool: string; access: string; summary: string }>;
+  account?: ConnectAccount;
+};
+
+export type ConnectMcpServer = {
+  id: string;
+  name: string;
+  url: string;
+  serverName?: string;
+  status: string;
+  tools: Array<{ name: string; description?: string; readOnly?: boolean }>;
+  lastError?: string;
+};
+
+export type ConnectCatalog = {
+  oauthConfigured: boolean;
+  connectors: ConnectConnector[];
+  accounts: ConnectAccount[];
+  mcpServers?: ConnectMcpServer[];
+  webhook?: { hookId: string; path: string; secretSet: boolean };
+};
+
+export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {
+  return osJson<ConnectCatalog>("/v1/connect/catalog", apiKey);
+}
+
+export async function authorizeConnector(
+  apiKey: string,
+  connectorId: string,
+  access: "read" | "read_write"
+): Promise<{ authorizeUrl: string; detail?: string }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/authorize`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ access }),
+  });
+}
+
+export async function testConnector(apiKey: string, connectorId: string): Promise<{ ok: boolean; error?: string; account?: ConnectAccount }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/test`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function disconnectConnector(apiKey: string, connectorId: string): Promise<{ ok: boolean; providerRevoked?: boolean; revokeError?: string }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/disconnect`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function connectWithCredentials(
+  apiKey: string,
+  connectorId: string,
+  body: Record<string, string>
+): Promise<{ ok: boolean; account?: ConnectAccount }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/credentials`, apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchConnectGrants(apiKey: string): Promise<{ agents: Record<string, string[]> }> {
+  return osJson("/v1/connect/grants", apiKey);
+}
+
+export async function saveConnectGrants(apiKey: string, agents: Record<string, string[]>): Promise<{ agents: Record<string, string[]> }> {
+  return osJson("/v1/connect/grants", apiKey, { method: "PUT", body: JSON.stringify({ agents }) });
+}
+
+export async function connectMcpServer(
+  apiKey: string,
+  body: { name: string; url: string; token?: string }
+): Promise<{ ok: boolean; server: ConnectMcpServer }> {
+  return osJson("/v1/connect/mcp", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function testMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean; error?: string }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/test`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function disconnectMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/disconnect`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function rotateConnectWebhook(apiKey: string): Promise<{ hookId: string; path: string; secret?: string; secretSet: boolean }> {
+  return osJson("/v1/connect/webhook", apiKey, { method: "POST", body: "{}" });
+}
+
+export async function fetchConnectActivity(apiKey: string): Promise<Array<{ at: string; event: string; connectorId?: string; action?: string; ok?: boolean; accountLabel?: string }>> {
+  const data = await osJson<{ events: Array<{ at: string; event: string; connectorId?: string; action?: string; ok?: boolean; accountLabel?: string }> }>(
+    "/v1/connect/activity",
+    apiKey
+  );
+  return data.events || [];
+}
+
+export async function delegateCompanyObjective(
+  companyId: string,
+  body: { objectiveId?: string; title?: string; detail?: string; runWorkforce?: boolean },
+  apiKey?: string
+): Promise<{ company: CompanySnapshot }> {
+  return osJson(`/v1/companies/${encodeURIComponent(companyId)}/delegate`, apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

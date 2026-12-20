@@ -101,6 +101,7 @@ def load_knowledge(db: Session, shop_id: int) -> dict[str, Any]:
 
 
 def save_knowledge(db: Session, shop_id: int, data: dict[str, Any]) -> dict[str, Any]:
+    before = load_knowledge(db, shop_id)
     norm = normalize_knowledge(data)
     row = db.query(ShopKnowledge).filter(ShopKnowledge.shop_id == shop_id).first()
     payload = json.dumps(norm, ensure_ascii=False)
@@ -109,6 +110,9 @@ def save_knowledge(db: Session, shop_id: int, data: dict[str, Any]) -> dict[str,
     else:
         row.data_json = payload
     db.commit()
+    from .workspace.spec_ops import record_stock_diff
+
+    record_stock_diff(db, shop_id, before, norm, reason="Cập nhật danh mục")
     return norm
 
 

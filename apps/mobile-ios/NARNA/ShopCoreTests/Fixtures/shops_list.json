@@ -1,13 +1,16 @@
 {
   "shops": [
     {
+      "currency": "VND",
       "effective_plan": "pro",
       "id": 1,
+      "language": "vi",
       "name": "BEBE STORE",
       "plan": "pro",
       "plan_expires_at": null,
       "plan_name": "Pro",
-      "preset": "bebe"
+      "preset": "bebe",
+      "timezone": "Asia/Ho_Chi_Minh"
     }
   ]
 }

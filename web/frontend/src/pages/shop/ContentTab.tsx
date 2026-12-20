@@ -1,29 +1,30 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
-import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync } from "./ui";
+import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 type Post = { id: number; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
 type Conv = { id: number; platform: string; psid: string; customer_name: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
 type Msg = { id: number; role: string; text: string; created_at: string };
 type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; created_at: string };
 
-const POST_STATUS: Record<string, { label: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
-  draft: { label: "Nháp", tone: "muted" },
-  scheduled: { label: "Đã lên lịch", tone: "info" },
-  published: { label: "Đã đăng", tone: "ok" },
-  failed: { label: "Lỗi", tone: "bad" },
+const POST_STATUS: Record<string, { label: string; en: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
+  draft: { label: "Nháp", en: "Draft", tone: "muted" },
+  scheduled: { label: "Đã lên lịch", en: "Scheduled", tone: "info" },
+  published: { label: "Đã đăng", en: "Published", tone: "ok" },
+  failed: { label: "Lỗi", en: "Failed", tone: "bad" },
 };
 
-const COMMENT_STATUS: Record<string, { label: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
-  replied: { label: "Đã trả lời + inbox", tone: "ok" },
-  ignored: { label: "Bỏ qua", tone: "muted" },
-  skipped_spam: { label: "Spam", tone: "warn" },
-  skipped_quota: { label: "Hết hạn mức", tone: "bad" },
-  needs_human: { label: "Cần người", tone: "warn" },
-  error: { label: "Lỗi gửi", tone: "bad" },
+const COMMENT_STATUS: Record<string, { label: string; en: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
+  replied: { label: "Đã trả lời + inbox", en: "Replied and messaged", tone: "ok" },
+  ignored: { label: "Bỏ qua", en: "Ignored", tone: "muted" },
+  skipped_spam: { label: "Spam", en: "Spam", tone: "warn" },
+  skipped_quota: { label: "Hết hạn mức", en: "Quota used up", tone: "bad" },
+  needs_human: { label: "Cần người", en: "Needs a person", tone: "warn" },
+  error: { label: "Lỗi gửi", en: "Send failed", tone: "bad" },
 };
 
-function PageConnect({ shop, overview, onDone }: { shop: ShopSummary; overview: Overview; onDone: () => void }) {
+function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; overview: Overview; onDone: () => void; lang: Lang }) {
+  const en = lang === "en";
   const awaiting = overview.pages.find((p) => p.status === "awaiting_token");
   const [pageId, setPageId] = useState(awaiting?.page_id ?? "");
   const [token, setToken] = useState("");
@@ -46,10 +47,10 @@ function PageConnect({ shop, overview, onDone }: { shop: ShopSummary; overview: 
   };
 
   return (
-    <Card title="Page Facebook">
+    <Card title="Facebook Page">
       {connected.map((p) => (
         <p key={p.id}>
-          <strong>{p.name || p.page_id}</strong> <span className="shop-muted">({p.page_id})</span> <Badge tone="ok">Đã kết nối</Badge>{" "}
+          <strong>{p.name || p.page_id}</strong> <span className="shop-muted">({p.page_id})</span> <Badge tone="ok">{en ? "Connected" : "Đã kết nối"}</Badge>{" "}
           <span className="shop-muted">token …{p.token_last4}</span>
         </p>
       ))}
@@ -58,18 +59,19 @@ function PageConnect({ shop, overview, onDone }: { shop: ShopSummary; overview: 
         <Field label="Page ID">
           <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
         </Field>
-        <Field label="Page access token" hint="Token được mã hóa khi lưu và không bao giờ hiển thị lại.">
+        <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
           <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
         </Field>
         <button type="button" className="btn btn-primary" disabled={busy || !pageId || !token} onClick={submit}>
-          {connected.length ? "Cập nhật / thêm Page" : "Kết nối Page"}
+          {connected.length ? (en ? "Update or add Page" : "Cập nhật / thêm Page") : en ? "Connect Page" : "Kết nối Page"}
         </button>
       </div>
     </Card>
   );
 }
 
-function Posts({ shop }: { shop: ShopSummary }) {
+function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+  const en = lang === "en";
   const posts = useAsync(() => api<{ posts: Post[] }>(`/shops/${shop.id}/posts`), [shop.id]);
   const [text, setText] = useState("");
   const [when, setWhen] = useState<Record<number, string>>({});
@@ -89,11 +91,11 @@ function Posts({ shop }: { shop: ShopSummary }) {
   };
 
   return (
-    <Card title="Bài đăng trên Page">
+    <Card title={en ? "Page posts" : "Bài đăng trên Page"}>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {info && <Notice kind="ok" onClose={() => setInfo(null)}>{info}</Notice>}
-      <Field label="Soạn bài mới">
-        <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Nội dung bài đăng…" />
+      <Field label={en ? "Write a new post" : "Soạn bài mới"}>
+        <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Post text…" : "Nội dung bài đăng…"} />
       </Field>
       <button
         type="button"
@@ -103,27 +105,27 @@ function Posts({ shop }: { shop: ShopSummary }) {
           run(async () => {
             await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text } });
             setText("");
-          }, "Đã lưu bản nháp")
+          }, en ? "Draft saved" : "Đã lưu bản nháp")
         }
       >
-        Lưu nháp
+        {en ? "Save draft" : "Lưu nháp"}
       </button>
       <ul className="shop-posts">
         {posts.data?.posts.map((p) => (
           <li key={p.id} className="shop-post">
             <div className="shop-post-top">
-              <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{POST_STATUS[p.status]?.label ?? p.status}</Badge>
-              {p.scheduled_at && p.status === "scheduled" && <span className="shop-muted">đăng lúc {fmtTime(p.scheduled_at)}</span>}
-              {p.published_at && <span className="shop-muted">{fmtTime(p.published_at)}</span>}
+              <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{en ? (POST_STATUS[p.status]?.en ?? p.status) : (POST_STATUS[p.status]?.label ?? p.status)}</Badge>
+              {p.scheduled_at && p.status === "scheduled" && <span className="shop-muted">{en ? "posts at " : "đăng lúc "}{fmtTime(p.scheduled_at, lang)}</span>}
+              {p.published_at && <span className="shop-muted">{fmtTime(p.published_at, lang)}</span>}
             </div>
             <p className="shop-pre">{p.message}</p>
             {p.error && <p className="shop-err-text">{p.error}</p>}
             {(p.status === "draft" || p.status === "failed") && (
               <div className="shop-post-actions">
-                <button type="button" className="btn btn-primary" onClick={() => run(() => api(`/shops/${shop.id}/posts/${p.id}/publish`, { method: "POST" }), "Đã đăng lên Page")}>
-                  Đăng ngay
+                <button type="button" className="btn btn-primary" onClick={() => run(() => api(`/shops/${shop.id}/posts/${p.id}/publish`, { method: "POST" }), en ? "Published to the Page" : "Đã đăng lên Page")}>
+                  {en ? "Publish now" : "Đăng ngay"}
                 </button>
-                <input type="datetime-local" aria-label="Thời gian đăng" value={when[p.id] ?? ""} onChange={(e) => setWhen({ ...when, [p.id]: e.target.value })} />
+                <input type="datetime-local" aria-label={en ? "Publish time" : "Thời gian đăng"} value={when[p.id] ?? ""} onChange={(e) => setWhen({ ...when, [p.id]: e.target.value })} />
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -131,28 +133,31 @@ function Posts({ shop }: { shop: ShopSummary }) {
                   onClick={() =>
                     run(
                       () => api(`/shops/${shop.id}/posts/${p.id}/schedule`, { method: "POST", json: { scheduled_at: new Date(when[p.id]).toISOString() } }),
-                      "Đã lên lịch đăng",
+                      en ? "Scheduled" : "Đã lên lịch đăng",
                     )
                   }
                 >
-                  Lên lịch
+                  {en ? "Schedule" : "Lên lịch"}
                 </button>
               </div>
             )}
           </li>
         ))}
       </ul>
-      {posts.data?.posts.length === 0 && <p className="shop-muted">Chưa có bài viết. Bạn cũng có thể nhờ Nana soạn: «Soạn bài đăng về …».</p>}
+      {posts.data?.posts.length === 0 && <p className="shop-muted">{en ? "No posts yet. You can also ask Nana to draft one." : "Chưa có bài viết. Bạn cũng có thể nhờ Nana soạn: «Soạn bài đăng về …»."}</p>}
     </Card>
   );
 }
 
-function Inbox({ shop }: { shop: ShopSummary }) {
+function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+  const en = lang === "en";
   const [filter, setFilter] = useState("");
   const [channel, setChannel] = useState("");
   const [sel, setSel] = useState<number | null>(null);
   const [reply, setReply] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
   const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
   const thread = useAsync(
@@ -161,87 +166,119 @@ function Inbox({ shop }: { shop: ShopSummary }) {
   );
   const conv = thread.data?.conversation;
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, success?: string) => {
     setError(null);
+    setOk(null);
     try {
       await fn();
       thread.reload();
       convs.reload();
+      if (success) setOk(success);
     } catch (e) {
       setError(errMsg(e));
     }
   };
 
+  const draftReply = async () => {
+    if (!conv) return;
+    setDraftBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const out = await api<{ draft: string; needs_human: boolean; reason: string }>(
+        `/shops/${shop.id}/conversations/${conv.id}/draft`,
+        { method: "POST" },
+      );
+      if (out.draft) {
+        setReply(out.draft);
+        setOk("Đã soạn nháp AI — bạn có thể sửa rồi gửi");
+      } else {
+        setOk(out.reason ? `Cần người xử lý: ${out.reason}` : "AI đề xuất chuyển người xử lý");
+      }
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
   return (
     <Card
-      title="Hộp thư thống nhất"
+      title={en ? "Shared inbox" : "Hộp thư thống nhất"}
       actions={
         <>
-          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label="Lọc hội thoại theo kênh" only={["facebook", "instagram", "zalo"]} />
-          <select aria-label="Lọc hội thoại" value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">Tất cả</option>
-            <option value="needs_human">Cần người xử lý</option>
-            <option value="open">Đang mở</option>
+          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label={en ? "Filter conversations by channel" : "Lọc hội thoại theo kênh"} allLabel={en ? "All channels" : "Tất cả kênh"} only={["facebook", "instagram", "zalo", "tiktok_shop"]} />
+          <select aria-label={en ? "Filter conversations" : "Lọc hội thoại"} value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">{en ? "All" : "Tất cả"}</option>
+            <option value="needs_human">{en ? "Needs a person" : "Cần người xử lý"}</option>
+            <option value="open">{en ? "Open" : "Đang mở"}</option>
           </select>
         </>
       }
     >
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      {ok && <Notice kind="ok" onClose={() => setOk(null)}>{ok}</Notice>}
       <div className="shop-inbox">
         <ul className="shop-convs">
           {convs.data?.conversations.map((c) => (
             <li key={c.id}>
               <button type="button" className={`shop-conv ${sel === c.id ? "shop-conv-active" : ""}`} onClick={() => setSel(c.id)}>
                 <span className="shop-conv-top">
-                  <strong>{c.customer_name || `Khách …${c.psid.slice(-4)}`}</strong>
+                  <strong>{c.customer_name || `${en ? "Customer" : "Khách"} …${c.psid.slice(-4)}`}</strong>
                   <ChannelBadge platform={c.platform} />
-                  {c.status === "needs_human" ? <Badge tone="warn">Cần người</Badge> : c.bot_paused ? <Badge tone="info">Bạn đang chat</Badge> : null}
+                  {c.status === "needs_human" ? <Badge tone="warn">{en ? "Needs a person" : "Cần người"}</Badge> : c.bot_paused ? <Badge tone="info">{en ? "You are chatting" : "Bạn đang chat"}</Badge> : null}
                 </span>
                 <span className="shop-muted shop-clip">{c.last_text}</span>
               </button>
             </li>
           ))}
-          {convs.data?.conversations.length === 0 && <li className="shop-muted">Chưa có hội thoại. Threads không có tin nhắn riêng — bình luận Threads nằm ở tab «Bình luận».</li>}
+          {convs.data?.conversations.length === 0 && <li className="shop-muted">{en ? "No conversations yet. Threads has no private messages; Threads comments are on the Comments tab. In trial mode, load sample data from the business overview." : "Chưa có hội thoại. Threads không có tin nhắn riêng — bình luận Threads nằm ở tab «Bình luận». Ở chế độ thử nghiệm, mở «Tổng quan kinh doanh» để tải dữ liệu mẫu."}</li>}
         </ul>
         <div className="shop-thread">
-          {!conv && <p className="shop-muted">Chọn một hội thoại để xem.</p>}
+          {!conv && <p className="shop-muted">{en ? "Select a conversation to read it and reply." : "Chọn một hội thoại để xem tin nhắn và trả lời khách."}</p>}
           {conv && thread.data && (
             <>
               <div className="shop-thread-head">
                 <div>
                   <strong>{conv.customer_name || conv.psid}</strong> <ChannelBadge platform={conv.platform} />
-                  {conv.handoff_reason && <div className="shop-muted">Lý do chuyển người: {conv.handoff_reason}</div>}
+                  {conv.handoff_reason && <div className="shop-muted">{en ? "Handoff reason: " : "Lý do chuyển người: "}{conv.handoff_reason}</div>}
                 </div>
                 <button
                   type="button"
                   className={`btn ${conv.bot_paused ? "btn-primary" : "btn-secondary"}`}
                   onClick={() => act(() => api(`/shops/${shop.id}/conversations/${conv.id}`, { method: "PATCH", json: { human_takeover: !conv.bot_paused } }))}
                 >
-                  {conv.bot_paused ? "Bật lại bot" : "Tự trả lời (tắt bot)"}
+                  {conv.bot_paused ? (en ? "Turn the bot back on" : "Bật lại bot") : en ? "Reply yourself (pause bot)" : "Tự trả lời (tắt bot)"}
                 </button>
               </div>
               <div className="shop-thread-log">
                 {thread.data.messages.map((m) => (
                   <div key={m.id} className={`shop-bubble shop-bubble-${m.role === "customer" ? "nana" : "owner"}`}>
-                    <small>{m.role === "customer" ? "Khách" : m.role === "bot" ? "Bot" : "Bạn"}</small>
+                    <small>{m.role === "customer" ? (en ? "Customer" : "Khách") : m.role === "bot" ? "Bot" : en ? "You" : "Bạn"}</small>
                     <div>{m.text}</div>
                   </div>
                 ))}
+              </div>
+              <div className="shop-post-actions" style={{ marginBottom: 8 }}>
+                <button type="button" className="btn btn-secondary" disabled={draftBusy} onClick={draftReply}>
+                  {draftBusy ? "Đang soạn…" : "Soạn nháp AI"}
+                </button>
               </div>
               <form
                 className="shop-chat-input"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!reply.trim()) return;
+                  const text = reply.trim();
                   act(async () => {
-                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text: reply } });
+                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text } });
                     setReply("");
-                  });
+                  }, "Đã gửi trả lời");
                 }}
               >
-                <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Trả lời khách (bot sẽ tạm dừng)…" aria-label="Trả lời khách" />
+                <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={en ? "Reply to the customer (the bot pauses)…" : "Trả lời khách (bot sẽ tạm dừng)…"} aria-label={en ? "Reply to customer" : "Trả lời khách"} />
                 <button className="btn btn-primary" type="submit" disabled={!reply.trim()}>
-                  Gửi
+                  {en ? "Send" : "Gửi"}
                 </button>
               </form>
             </>
@@ -252,29 +289,30 @@ function Inbox({ shop }: { shop: ShopSummary }) {
   );
 }
 
-function Comments({ shop }: { shop: ShopSummary }) {
+function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+  const en = lang === "en";
   const [channel, setChannel] = useState("");
   const comments = useAsync(() => api<{ comments: Comment[] }>(`/shops/${shop.id}/comments${channel ? `?channel=${channel}` : ""}`), [shop.id, channel]);
   return (
     <Card
-      title="Bình luận → Tin nhắn riêng"
+      title={en ? "Comments to private messages" : "Bình luận → Tin nhắn riêng"}
       actions={
         <>
-          <ChannelFilter value={channel} onChange={setChannel} label="Lọc bình luận theo kênh" only={["facebook", "instagram", "threads"]} />
-          <button type="button" className="btn btn-secondary" onClick={comments.reload}>Làm mới</button>
+          <ChannelFilter value={channel} onChange={setChannel} label={en ? "Filter comments by channel" : "Lọc bình luận theo kênh"} allLabel={en ? "All channels" : "Tất cả kênh"} only={["facebook", "instagram", "threads"]} />
+          <button type="button" className="btn btn-secondary" onClick={comments.reload}>{en ? "Refresh" : "Làm mới"}</button>
         </>
       }
     >
-      <p className="shop-muted">Khi khách bình luận hỏi giá («giá sao shop», «ib giá»), Nana trả lời công khai và gửi tin nhắn riêng kèm thông tin (Facebook, Instagram). Threads không có tin nhắn riêng nên Nana trả lời công khai ngay dưới bình luận. Spam bị lọc, tuân thủ hạn mức.</p>
+      <p className="shop-muted">{en ? "When a customer comments asking for a price, Nana replies in public and sends a private message with the details on Facebook and Instagram. Threads has no private messages, so Nana replies under the comment. Spam is filtered and the quota is respected." : "Khi khách bình luận hỏi giá («giá sao shop», «ib giá»), Nana trả lời công khai và gửi tin nhắn riêng kèm thông tin (Facebook, Instagram). Threads không có tin nhắn riêng nên Nana trả lời công khai ngay dưới bình luận. Spam bị lọc, tuân thủ hạn mức."}</p>
       <div className="shop-table-wrap">
         <table className="shop-table">
           <thead>
             <tr>
-              <th>Kênh</th>
-              <th>Khách</th>
-              <th>Bình luận</th>
-              <th>Kết quả</th>
-              <th>Tin nhắn riêng</th>
+              <th>{en ? "Channel" : "Kênh"}</th>
+              <th>{en ? "Customer" : "Khách"}</th>
+              <th>{en ? "Comment" : "Bình luận"}</th>
+              <th>{en ? "Result" : "Kết quả"}</th>
+              <th>{en ? "Private message" : "Tin nhắn riêng"}</th>
             </tr>
           </thead>
           <tbody>
@@ -284,31 +322,36 @@ function Comments({ shop }: { shop: ShopSummary }) {
                 <td>{c.from_name || "—"}</td>
                 <td>{c.message}</td>
                 <td>
-                  <Badge tone={COMMENT_STATUS[c.status]?.tone ?? "muted"}>{c.channel === "threads" && c.status === "replied" ? "Đã trả lời công khai" : (COMMENT_STATUS[c.status]?.label ?? c.status)}</Badge>
+                  <Badge tone={COMMENT_STATUS[c.status]?.tone ?? "muted"}>{c.channel === "threads" && c.status === "replied" ? (en ? "Public reply sent" : "Đã trả lời công khai") : (en ? (COMMENT_STATUS[c.status]?.en ?? c.status) : (COMMENT_STATUS[c.status]?.label ?? c.status))}</Badge>
                   {c.note && <div className="shop-muted">{c.note}</div>}
                 </td>
-                <td className="shop-pre">{c.dm_sent ? c.dm_text : c.channel === "threads" && c.status === "replied" ? "Trả lời công khai" : "—"}</td>
+                <td className="shop-pre">{c.dm_sent ? c.dm_text : c.channel === "threads" && c.status === "replied" ? (en ? "Public reply" : "Trả lời công khai") : "—"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {comments.data?.comments.length === 0 && <p className="shop-muted">Chưa có bình luận nào.</p>}
+      {comments.data?.comments.length === 0 && <p className="shop-muted">{en ? "No comments yet." : "Chưa có bình luận nào."}</p>}
     </Card>
   );
 }
 
-export default function ContentTab({ shop, overview, reloadOverview }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void }) {
-  const [sub, setSub] = useState<"posts" | "inbox" | "comments">("inbox");
+export default function ContentTab({ shop, overview, reloadOverview, lang = "vi", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
+  const en = lang === "en";
+  const [sub, setSub] = useState<"posts" | "inbox" | "comments">(section === "all" ? "inbox" : section);
+  useEffect(() => {
+    if (section !== "all") setSub(section);
+  }, [section]);
   return (
     <div className="shop-stack">
-      <PageConnect shop={shop} overview={overview} onDone={reloadOverview} />
+      <PageConnect shop={shop} overview={overview} onDone={reloadOverview} lang={lang} />
+      {section === "all" && (
       <div className="shop-subtabs" role="tablist">
         {(
           [
-            ["inbox", "Hộp thư"],
-            ["comments", "Bình luận"],
-            ["posts", "Bài đăng"],
+            ["inbox", en ? "Inbox" : "Hộp thư"],
+            ["comments", en ? "Comments" : "Bình luận"],
+            ["posts", en ? "Posts" : "Bài đăng"],
           ] as const
         ).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={sub === k} type="button" className={`shop-subtab ${sub === k ? "active" : ""}`} onClick={() => setSub(k)}>
@@ -316,9 +359,10 @@ export default function ContentTab({ shop, overview, reloadOverview }: { shop: S
           </button>
         ))}
       </div>
-      {sub === "posts" && <Posts shop={shop} />}
-      {sub === "inbox" && <Inbox shop={shop} />}
-      {sub === "comments" && <Comments shop={shop} />}
+      )}
+      {sub === "posts" && <Posts shop={shop} lang={lang} />}
+      {sub === "inbox" && <Inbox shop={shop} lang={lang} />}
+      {sub === "comments" && <Comments shop={shop} lang={lang} />}
     </div>
   );
 }

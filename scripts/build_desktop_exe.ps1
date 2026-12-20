@@ -8,7 +8,7 @@ if (-not (Test-Path (Join-Path $Root "pyproject.toml"))) {
 Set-Location $Root
 
 Write-Host "==> install build deps" -ForegroundColor Cyan
-python -m pip install -q -e ".[desktop,app]" pyinstaller pillow
+python -m pip install -q -e ".[desktop,app]" pyinstaller
 
 Write-Host "==> pyinstaller" -ForegroundColor Cyan
 Push-Location desktop
@@ -21,12 +21,21 @@ if (-not (Test-Path (Join-Path $out "NARNA.exe"))) {
   exit 1
 }
 
+if ($env:NARNA_WINDOWS_CERT) {
+  Write-Host "==> sign NARNA.exe" -ForegroundColor Cyan
+  $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+  if (-not $signtool) { throw "signtool.exe is required when NARNA_WINDOWS_CERT is set" }
+  & signtool.exe sign /fd SHA256 /a /f $env:NARNA_WINDOWS_CERT /p $env:NARNA_WINDOWS_CERT_PASSWORD (Join-Path $out "NARNA.exe")
+} else {
+  Write-Host "NARNA.exe is unsigned because NARNA_WINDOWS_CERT is unset." -ForegroundColor Yellow
+}
+
 Copy-Item (Join-Path $Root "desktop\README.md") (Join-Path $out "README.md") -Force
 @"
 NARNA cho Windows (portable, không cần cài Python)
 
 1. Giải nén cả thư mục NARNA-Desktop (đừng chạy thẳng trong file zip).
-2. Bấm đúp NARNA.exe. NARNA mở trong cửa sổ riêng, đóng cửa sổ là thoát.
+2. Bấm đúp NARNA.exe. NARNA mở trong cửa sổ riêng; đóng cửa sổ sẽ thu vào khay hệ thống (Open/Quit từ icon khay).
    Nếu Windows SmartScreen hiện "Windows protected your PC": More info → Run anyway.
 3. Dán key OpenRouter / OpenAI / Ollama (lưu trong %USERPROFILE%\.narna).
 

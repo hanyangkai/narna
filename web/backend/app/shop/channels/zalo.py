@@ -89,12 +89,20 @@ class ZaloClient(ABC):
     def send_zns(self, token: str, phone: str, template_id: str, template_data: dict[str, str],
                  tracking_id: str, mode: str) -> dict[str, Any]: ...
 
+    def list_recent_chats(self, token: str, offset: int = 0, count: int = 10) -> list[dict[str, Any]]:
+        return []
+
+    def list_conversation(self, token: str, user_id: str, offset: int = 0, count: int = 10) -> list[dict[str, Any]]:
+        return []
+
 
 class MockZaloClient(ZaloClient):
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.fail_next: str | None = None
         self.fail_with_code: int | None = None
+        self.recent_chats: list[dict[str, Any]] = []
+        self.conversations: dict[str, list[dict[str, Any]]] = {}
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -135,6 +143,14 @@ class MockZaloClient(ZaloClient):
         self._rec("send_zns", phone=phone, template_id=template_id, template_data=template_data,
                   tracking_id=tracking_id, mode=mode)
         return {"msg_id": f"zns_{self._next()}", "sent_time": "0"}
+
+    def list_recent_chats(self, token, offset=0, count=10):
+        self._rec("list_recent_chats", offset=offset, count=count)
+        return list(self.recent_chats)
+
+    def list_conversation(self, token, user_id, offset=0, count=10):
+        self._rec("list_conversation", user_id=user_id, offset=offset, count=count)
+        return list(self.conversations.get(str(user_id)) or [])
 
 
 class LiveZaloClient(ZaloClient):
@@ -188,6 +204,18 @@ class LiveZaloClient(ZaloClient):
         if mode == "development":
             body["mode"] = "development"
         return self._call("POST", ZNS_URL, token, body).get("data") or {}
+
+    def list_recent_chats(self, token, offset=0, count=10):
+        # Official OA history API. Each request returns at most 10 messages.
+        q = quote(json.dumps({"offset": int(offset), "count": min(int(count), 10)}, separators=(",", ":")))
+        data = self._call("GET", f"https://openapi.zalo.me/v2.0/oa/listrecentchat?data={q}", token).get("data")
+        return list(data or [])
+
+    def list_conversation(self, token, user_id, offset=0, count=10):
+        q = quote(json.dumps({"user_id": user_id, "offset": int(offset), "count": min(int(count), 10)},
+                             separators=(",", ":")))
+        data = self._call("GET", f"https://openapi.zalo.me/v2.0/oa/conversation?data={q}", token).get("data")
+        return list(data or [])
 
 
 _client: ZaloClient | None = None

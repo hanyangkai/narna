@@ -4,6 +4,8 @@
 **Audited tree:** `cursor/narna-next-gen-os-0bba` at `d135ae0`, then the scoped fixes on `cursor/agent-first-audit-0bba`.  
 **Method:** source inspection, live HTTP calls against a fresh API on port 8030, Playwright journeys against the web app on port 5195, and the desktop UI on port 8790. A page existing was not treated as proof.
 
+**Later merge note (2026-12-20):** this branch was merged with `main` at `d2a373a`. That main adds `/app`, `/app/agents`, and shop agent pages. Those surfaces were not in the original acceptance run, so the matrix below still describes the audited workspace. Signup still continues to `/ask`, and API-key sign-in still navigates to `/billing`. Unknown routes now use main's `Page not found` screen instead of the Vietnamese catch-all added during the audit.
+
 This audit asks whether NARNA has become an Agent-first application. The current product is a chat-first workspace with business pages still available. It is not an Agent Home product.
 
 ## A. Executive summary
@@ -197,7 +199,7 @@ None confirmed as cross-tenant data exposure between two unrelated devices. The 
 
 16. **Unknown routes rendered an empty main area.**  
     File: `web/frontend/src/App.tsx`.  
-    Fix applied: catch-all page `Không tìm thấy trang`.
+    Fix applied: a catch-all page. After the later merge with main, unknown routes use main's `Page not found` screen.
 
 17. **Command center approval widget is not rendered.**  
     File: `web/frontend/src/pages/Work.tsx`.  
