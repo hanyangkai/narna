@@ -32,7 +32,6 @@ const Pricing = lazy(() => import("./pages/Pricing"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
-const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 const FacebookShopVi = lazy(() =>
   import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
@@ -74,7 +73,7 @@ function ShopTabRedirect({ tab }: { tab: string }) {
   next.set("tab", tab);
   const id = params.get("id");
   if (id) next.set("id", id);
-  return <Navigate to={`/shop?${next.toString()}`} replace />;
+  return <Navigate to={`/app/social-business?${next.toString()}`} replace />;
 }
 
 function CompanyInspectRedirect() {
@@ -82,25 +81,31 @@ function CompanyInspectRedirect() {
   const next = new URLSearchParams();
   next.set("tab", "company_inspect");
   if (templateId) next.set("template", templateId);
-  return <Navigate to={`/shop?${next.toString()}`} replace />;
+  return <Navigate to={`/app/social-business?${next.toString()}`} replace />;
+}
+
+function SocialBusinessRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/app/social-business${search}`} replace />;
 }
 
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
   const { pathname } = useLocation();
-  const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
   const appShell = pathname === "/app" || pathname.startsWith("/app/");
-  const marketingChrome = !shopShell && !appShell;
+  const marketingChrome = !appShell;
   return (
     <>
       {marketingChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
-            <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
-            <Route path="/shop" element={<ShopApp />} />
+            <Route path="/" element={IS_SHOP_HOST ? <SocialBusinessRedirect /> : <Landing />} />
+            <Route path="/shop" element={<SocialBusinessRedirect />} />
+            <Route path="/shop/*" element={<SocialBusinessRedirect />} />
             <Route path="/app" element={<AppWorkspace />} />
+            <Route path="/app/social-business" element={<AppWorkspace />} />
             <Route path="/app/chat/:conversationId" element={<AppWorkspace />} />
             <Route path="/app/agents" element={<AppWorkspace />} />
             <Route path="/app/agents/:agentId" element={<AppWorkspace />} />

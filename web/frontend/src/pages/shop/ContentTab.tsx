@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, type Overview, type ShopSummary } from "./shopApi";
+import { api, fmtTime, notifySocialChannels, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 type Post = { id: number; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
@@ -39,6 +39,7 @@ function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; over
       await api(`/shops/${shop.id}/pages`, { method: "POST", json: { page_id: pageId.trim(), access_token: token.trim() } });
       setToken("");
       onDone();
+      notifySocialChannels();
     } catch (e) {
       setError(errMsg(e));
     } finally {

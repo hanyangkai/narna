@@ -20,7 +20,7 @@ export default function Recover() {
         setApiKey(out.apiKey);
         localStorage.setItem("uap_api_key", out.apiKey);
         // Nana Shop sellers never see the key: go straight to their workspace.
-        if (nextShop) navigate("/shop", { replace: true });
+        if (nextShop) navigate("/app/social-business", { replace: true });
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));

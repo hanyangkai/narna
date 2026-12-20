@@ -228,6 +228,8 @@
 }
 .app-account button { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--app-sidebar-text); border-color: rgba(255,255,255,0.16); }
 .app-main { min-width: 0; min-height: 0; height: 100dvh; display: flex; flex-direction: column; }
+.app-social { flex: 1; min-height: 0; overflow: auto; }
+.app-login-switch { background: transparent; border: 0; color: var(--app-accent); cursor: pointer; font: inherit; }
 .app-top { justify-content: space-between; padding: 14px 24px 8px; gap: 12px; }
 .app-top > div { min-width: 0; }
 .app-top h1 {
