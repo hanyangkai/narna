@@ -35,6 +35,9 @@ class Shop(Base):
     preset: Mapped[str] = mapped_column(String(32), default="custom")
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    language: Mapped[str] = mapped_column(String(8), default="vi")
+    currency: Mapped[str] = mapped_column(String(8), default="VND")
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
     created_at: Mapped[datetime] = _dt()
 
 

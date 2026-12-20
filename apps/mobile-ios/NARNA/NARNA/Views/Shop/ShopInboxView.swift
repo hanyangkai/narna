@@ -33,7 +33,7 @@ struct ShopInboxView: View {
                 }
             }
             .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Inbox")
+            .navigationTitle("Hộp thư")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
             .toolbar {

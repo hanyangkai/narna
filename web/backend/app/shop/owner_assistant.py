@@ -42,13 +42,16 @@ def _reply(text: str, action: str, data: dict[str, Any] | None = None) -> dict[s
     return {"reply": text, "action": action, "data": data or {}}
 
 
-def _today_start_utc(now: datetime) -> datetime:
-    local = now.astimezone(VN_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+def _today_start_utc(now: datetime, shop: Shop | None = None) -> datetime:
+    from .commerce.locale import zone_for
+
+    zone = zone_for(shop) if shop is not None else VN_TZ
+    local = now.astimezone(zone).replace(hour=0, minute=0, second=0, microsecond=0)
     return local.astimezone(timezone.utc)
 
 
 def _orders_today(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
-    since = _today_start_utc(now)
+    since = _today_start_utc(now, shop)
     orders = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since, ShopOrder.source != "playground").order_by(
         ShopOrder.id.desc()).all()
     active = [o for o in orders if o.status != "canceled"]

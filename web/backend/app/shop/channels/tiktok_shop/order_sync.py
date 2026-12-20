@@ -39,6 +39,21 @@ def _apply(order: ShopOrder, m: dict[str, Any]) -> None:
             setattr(order, attr, m[key])
 
 
+def _canonical(db: Session, shop: Shop, conn: TikTokConnection, raw: dict[str, Any], mapped: dict[str, Any]) -> None:
+    from ...commerce.canonical import safe_order
+    created = None
+    if mapped.get("create_time"):
+        created = datetime.fromtimestamp(mapped["create_time"], tz=timezone.utc)
+    safe_order(
+        db, shop.id, platform=CHANNEL, external_id=str(raw.get("id") or ""), channel_id=str(conn.id),
+        fields={
+            "status": mapped.get("status"), "total_amount": mapped.get("total_amount"),
+            "currency": mapped.get("currency") or "VND", "items": mapped.get("items"),
+        },
+        raw=raw, payload_kind="platform_raw", source_timestamp=created,
+    )
+
+
 def upsert_order(db: Session, shop: Shop, conn: TikTokConnection, raw: dict[str, Any]) -> tuple[str, ShopOrder]:
     """Insert or update one order. Returns (`created` | `updated` | `unchanged`, order)."""
     m = map_order(raw)
@@ -54,6 +69,7 @@ def upsert_order(db: Session, shop: Shop, conn: TikTokConnection, raw: dict[str,
         db.flush()
         db.add(TikTokOrderLink(connection_id=conn.id, external_order_id=ext_id, order_id=order.id,
                                ext_status=m["ext_status"], ext_update_time=m["update_time"]))
+        _canonical(db, shop, conn, raw, m)
         return "created", order
     order = db.get(ShopOrder, link.order_id)
     if order is None:  # row deleted by the owner / GDPR erasure: leave it deleted
@@ -63,6 +79,7 @@ def upsert_order(db: Session, shop: Shop, conn: TikTokConnection, raw: dict[str,
     _apply(order, m)
     link.ext_status = m["ext_status"]
     link.ext_update_time = max(link.ext_update_time, m["update_time"])
+    _canonical(db, shop, conn, raw, m)
     return "updated", order
 
 

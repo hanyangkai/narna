@@ -170,10 +170,21 @@ def _openrouter(model: str = "") -> LLMProvider:
     return p
 
 
+def gemini_api_key() -> str:
+    """Same env aliases as Ask hosted-free so one Gemini key powers /ask and /shop."""
+    return (
+        config.env("NANA_GEMINI_API_KEY")
+        or config.env("GEMINI_API_KEY")
+        or config.env("GOOGLE_API_KEY")
+        or config.env("UAP_GEMINI_API_KEY")
+    )
+
+
 def _primary() -> LLMProvider | None:
     kind = config.env("NANA_SHOP_LLM_PROVIDER", "gemini").lower()
-    if kind == "gemini" and config.env("NANA_GEMINI_API_KEY"):
-        return GeminiProvider(config.env("NANA_GEMINI_API_KEY"), config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+    gemini_key = gemini_api_key()
+    if kind == "gemini" and gemini_key:
+        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
     if kind in ("openai", "deepseek") and config.env("NANA_OPENAI_API_KEY"):
         return OpenAICompatProvider(
             config.env("NANA_OPENAI_API_KEY"),
@@ -182,16 +193,35 @@ def _primary() -> LLMProvider | None:
         )
     if kind == "openrouter" and config.env("NANA_OPENROUTER_API_KEY"):
         return _openrouter(config.env("NANA_SHOP_LLM_MODEL"))
+    # Auto-detect Gemini even when NANA_SHOP_LLM_PROVIDER is unset/mis-set but a key exists.
+    if gemini_key and kind in {"", "gemini", "auto"}:
+        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
     return None
 
 
 def build_provider() -> LLMProvider:
-    """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set."""
+    """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set.
+
+    When the shared Ask router is configured for a live provider, Shop uses that same
+    router. Mock mode keeps the shop mock, because shop replies need structured JSON.
+    In live mode, a Gemini free key is used when no other shop provider is configured.
+    """
+    import os
+
     from .mock import MockProvider
 
     if not config.is_live():
         return MockProvider()
+    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if router not in ("", "mock"):
+        from .router_provider import RouterProvider
+
+        return RouterProvider()
     chain = [p for p in [_primary()] if p]
+    if not chain and gemini_api_key():
+        chain.append(
+            GeminiProvider(gemini_api_key(), config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+        )
     if config.env("NANA_OPENROUTER_API_KEY") and not (chain and chain[0].name == "openrouter"):
         chain.append(_openrouter())
     if not chain:

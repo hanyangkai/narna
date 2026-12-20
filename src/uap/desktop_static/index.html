@@ -315,6 +315,85 @@
     .tab.active { display: flex; }
 
     /* —— Chat —— */
+    .chat-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .chat-layout.history-open {
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+    .chat-history { display: none; }
+    .chat-layout { grid-template-columns: 240px minmax(0, 1fr); }
+    .chat-layout .chat-history { display: flex; }
+    .chat-layout.history-open .chat-history { display: flex; }
+    .chat-history {
+      border-right: 1px solid var(--border);
+      background: var(--bg-elevated);
+      padding: 12px;
+      overflow: auto;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chat-history-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .chat-history input {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 7px 8px;
+    }
+    .chat-history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .chat-history-list button.session-open {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .chat-history-list button.session-open.active,
+    .chat-history-list button.session-open:hover {
+      background: var(--bg-hover);
+    }
+    .chat-history-list strong,
+    .chat-history-list span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .chat-history-list strong { font-size: 13px; font-weight: 650; }
+    .chat-history-list span {
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .session-actions {
+      display: flex;
+      gap: 6px;
+      padding: 0 8px 6px;
+    }
+    .session-actions button {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 0;
+    }
     .chat-shell {
       flex: 1;
       display: flex;
@@ -324,6 +403,26 @@
       width: 100%;
       margin: 0 auto;
       padding: 0 20px;
+    }
+    .template-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 16px;
+    }
+    .template-chip {
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    @media (max-width: 860px) {
+      .chat-layout,
+      .chat-layout.history-open { grid-template-columns: 1fr; }
+      .chat-layout .chat-history { display: none; }
+      .chat-layout.history-open .chat-history { display: flex; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--border); }
     }
     .chat-log {
       flex: 1;
@@ -952,12 +1051,17 @@
         <div class="nav-group">Workspace</div>
         <button type="button" data-tab="chat" class="active">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H9l-4 3.5V6.5z"/></svg>
-          Ask
+          Chat mới
         </button>
+        <button type="button" data-tab="company">AI Companies</button>
+        <button type="button" data-tab="helpers">My Agents</button>
         <button type="button" data-tab="channels">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 10h8M8 14h5"/><rect x="4" y="5" width="16" height="14" rx="3"/></svg>
-          Channels
+          Mạng xã hội
         </button>
+        <button type="button" data-tab="work">Kinh doanh</button>
+        <button type="button" data-tab="studio">Chuyên nghiệp</button>
+        <button type="button" data-tab="govern">Doanh nghiệp</button>
         <button type="button" data-tab="jobs">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2.5"/></svg>
           Jobs
@@ -1008,7 +1112,7 @@
 
     <main class="main">
       <header class="topbar">
-        <h2 id="tabTitle">Ask</h2>
+        <h2 id="tabTitle">AI Workspace</h2>
         <div class="topbar-meta">
           <span class="chip" id="agentBadge">Loading…</span>
         </div>
@@ -1017,6 +1121,15 @@
       <div class="workspace">
         <!-- ASK -->
         <section class="tab active" id="tab-chat">
+          <div class="chat-layout">
+          <aside class="chat-history" id="chatHistory" aria-label="Conversations">
+            <div class="chat-history-head">
+              <strong>Recent chats</strong>
+              <button type="button" class="btn btn-ghost btn-sm" id="historyNew">New chat</button>
+            </div>
+            <input id="sessionSearch" type="search" placeholder="Search conversations" aria-label="Search conversations" />
+            <ul class="chat-history-list" id="sessionList"><li class="empty-list">No conversations yet.</li></ul>
+          </aside>
           <div class="chat-shell">
             <div class="chat-log" id="log" aria-live="polite"></div>
             <div class="typing" id="typing">
@@ -1025,23 +1138,200 @@
             </div>
             <div class="composer-wrap">
               <div class="composer">
-                <textarea id="prompt" rows="2" placeholder="Ask your agent anything… research, run a command, browse the web"></textarea>
+                <textarea id="prompt" rows="2" placeholder="Ask NARNA anything..."></textarea>
                 <div class="composer-bar">
                   <div class="composer-left">
-                    <select id="mode" class="select-compact" title="Response mode">
+                    <select id="mode" class="select-compact" title="Response mode" hidden>
+                      <option value="auto">Auto</option>
                       <option value="cheap">Fast</option>
                       <option value="quality">Quality</option>
                       <option value="critical">Critical</option>
                     </select>
-                    <button type="button" class="btn btn-ghost btn-sm" id="newSession" title="New session">New</button>
-                    <span class="hint-key">Enter to send · Shift+Enter newline</span>
+                    <button type="button" class="btn btn-ghost btn-sm" id="newSession" title="New session">Mới</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="toggleHistory" title="Conversations">Lịch sử</button>
+                    <span class="hint-key">Enter để giao việc</span>
                   </div>
                   <div class="composer-right">
-                    <button type="button" class="btn btn-primary btn-icon" id="send" title="Send" aria-label="Send">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h12M13 6l6 6-6 6"/></svg>
-                    </button>
+                    <button type="button" class="btn btn-primary" id="send" title="Giao việc" aria-label="Giao việc">Giao việc</button>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-company">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Công ty AI</h3>
+                <p class="card-desc" id="companyNote">Chưa tải công ty.</p>
+                <div class="template-row" id="companyActions">
+                  <button type="button" class="btn btn-primary" id="companyHire">Thuê Growth Company</button>
+                  <button type="button" class="btn btn-ghost" id="companyBuildOpen">Dựng công ty</button>
+                  <button type="button" class="btn btn-ghost" id="companyOpenCommand">Trung tâm điều hành</button>
+                </div>
+              </div>
+              <div class="card" id="companyDiscoverCard">
+                <h3>Templates</h3>
+                <ul class="list" id="companyTemplateList"><li class="empty-list">Chưa có template.</li></ul>
+              </div>
+              <div class="card" id="companyBuildCard" hidden>
+                <h3>Build company</h3>
+                <div class="field"><label for="companyBuildName">Tên công ty</label><input id="companyBuildName" /></div>
+                <div class="field"><label for="companyBuildDepts">Phòng ban, mỗi dòng một phòng</label><textarea id="companyBuildDepts" rows="4">Research
+Marketing
+Sales</textarea></div>
+                <button type="button" class="btn btn-primary" id="companyBuildSave">Deploy custom company</button>
+              </div>
+              <div class="card" id="companyCommandCard" hidden>
+                <h3 id="companyCommandTitle">Command Center</h3>
+                <p class="card-desc" id="companyCommandMeta"></p>
+                <ul class="list" id="companyDeptList"><li class="empty-list">Chưa có phòng ban.</li></ul>
+                <ul class="list" id="companyTaskList"><li class="empty-list">Chưa có việc.</li></ul>
+              </div>
+              <div class="card" id="companyCeoCard" hidden>
+                <h3>AI CEO</h3>
+                <div class="field"><label for="companyObjective">Mục tiêu</label><input id="companyObjective" value="Build a 90-day growth plan" /></div>
+                <div class="field"><label for="companyConstraints">Ràng buộc</label><textarea id="companyConstraints" rows="3">Research, draft, and report. Do not publish or spend.</textarea></div>
+                <button type="button" class="btn btn-primary" id="companyDelegate">Ask AI CEO to plan and delegate</button>
+                <p class="card-desc" id="companyCeoNote"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-helpers">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Agent phụ</h3>
+                <p class="card-desc" id="helpersNote">Thuê agent chuyên môn, rồi giao việc ngay trên máy này.</p>
+                <ul class="list" id="helpersList"><li class="empty-list">Chưa tải agent.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Giao việc</h3>
+                <div class="field"><label for="helperMission">Việc cần làm</label><textarea id="helperMission" rows="3" placeholder="Tóm tắt đối thủ trong tuần này"></textarea></div>
+                <button type="button" class="btn btn-primary" id="helperAssign">Giao việc cho agent đã chọn</button>
+                <p class="card-desc" id="helperAnswer"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-work">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Trung tâm điều hành</h3>
+                <p class="card-desc" id="commandNote">Chưa tải trung tâm điều hành.</p>
+                <div class="field"><label for="workforceGoal">Mục tiêu cho đội ngũ</label><input id="workforceGoal" /></div>
+                <button type="button" class="btn btn-primary" id="runWorkforce">Giao cho đội ngũ</button>
+                <button type="button" class="btn btn-ghost" id="cancelWorkforce">Dừng đội ngũ</button>
+                <p class="card-desc" id="workforceNote"></p>
+              </div>
+              <div class="card">
+                <h3>Đội ngũ AI</h3>
+                <p class="card-desc">Thêm một vai trò vào đội. Vai trò được lưu thành skill thật.</p>
+                <div class="template-row" id="workTemplates"></div>
+                <ul class="list" id="workSkills"><li class="empty-list">Chưa có ai trong đội.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Dự án</h3>
+                <div class="field"><label for="projectName">Tên dự án</label><input id="projectName" /></div>
+                <div class="field"><label for="projectGoal">Kết quả cần đạt</label><input id="projectGoal" /></div>
+                <button type="button" class="btn btn-primary" id="createProject">Tạo dự án</button>
+                <ul class="list" id="projectList"><li class="empty-list">Chưa có dự án.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Việc</h3>
+                <div class="field"><label for="taskTitle">Tên việc</label><input id="taskTitle" /></div>
+                <button type="button" class="btn btn-primary" id="createTask">Tạo việc</button>
+                <ul class="list" id="taskList"><li class="empty-list">Chưa có việc.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Tài liệu</h3>
+                <div class="field"><label for="docTitle">Tên tài liệu</label><input id="docTitle" /></div>
+                <div class="field"><label for="docText">Nội dung</label><textarea id="docText" rows="4"></textarea></div>
+                <button type="button" class="btn btn-primary" id="saveDoc">Lưu tài liệu</button>
+                <ul class="list" id="docList"><li class="empty-list">Chưa có tài liệu.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Báo cáo</h3>
+                <p class="card-desc">Lấy từ decision traces đã chạy trên máy này.</p>
+                <ul class="list" id="workTraces"><li class="empty-list">Chưa có báo cáo.</li></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-studio">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Agent Builder</h3>
+                <div class="field"><label for="builderName">Tên agent</label><input id="builderName" /></div>
+                <div class="field"><label for="builderBody">Hướng dẫn</label><textarea id="builderBody" rows="5"></textarea></div>
+                <button type="button" class="btn btn-primary" id="saveBuilder">Lưu agent</button>
+                <p class="card-desc" id="builderNote"></p>
+              </div>
+              <div class="card">
+                <h3>Workflow</h3>
+                <p class="card-desc">Workflow dùng lịch việc sẵn có. Desktop chạy job khi ứng dụng đang mở.</p>
+                <div class="field"><label for="studioJob">Việc cần làm</label><input id="studioJob" placeholder="mỗi ngày tóm tắt việc đang mở" /></div>
+                <button type="button" class="btn btn-primary" id="saveStudioJob">Tạo workflow</button>
+                <p class="card-desc" id="studioJobNote"></p>
+                <button type="button" class="btn btn-ghost" id="openJobs">Mở Jobs</button>
+              </div>
+              <div class="card">
+                <h3>Workflow theo bước</h3>
+                <div class="field"><label for="wfName">Tên workflow</label><input id="wfName" /></div>
+                <div class="field"><label for="wfStep">Bước đầu</label><input id="wfStep" /></div>
+                <button type="button" class="btn btn-primary" id="saveWorkflow">Lưu workflow</button>
+                <ul class="list" id="workflowList"><li class="empty-list">Chưa có workflow.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Kết nối</h3>
+                <p class="card-desc">Chỉ hiện kết nối đã có thông tin đăng nhập.</p>
+                <ul class="list" id="marketList"><li class="empty-list">Chưa có kết nối sẵn sàng.</li></ul>
+              </div>
+              <div class="card">
+                <h3>MCP và API</h3>
+                <p class="card-desc">MCP: <code>https://api.narna.org/mcp</code>. API local của Desktop nằm trên máy này.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="tab" id="tab-govern">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Quản trị agent</h3>
+                <ul class="list" id="governSkills"><li class="empty-list">Chưa có agent.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Phân quyền</h3>
+                <p class="card-desc">Kiểm tra một quyền với policy deny-by-default trên máy này.</p>
+                <div class="field"><label for="governPermission">Quyền</label><input id="governPermission" value="memory.read" /></div>
+                <button type="button" class="btn btn-primary" id="checkPermission">Kiểm tra quyền</button>
+                <p class="card-desc" id="governDecision"></p>
+              </div>
+              <div class="card">
+                <h3>Hộp duyệt</h3>
+                <ul class="list" id="approvalList"><li class="empty-list">Không có việc chờ duyệt.</li></ul>
+              </div>
+              <div class="card">
+                <h3>Đánh giá và nhật ký</h3>
+                <p class="card-desc" id="evalNote">Chưa có số liệu.</p>
+                <p class="card-desc" id="auditNote">Chưa tải nhật ký.</p>
+                <p class="card-desc" id="costNote">Chưa tải chi phí.</p>
+                <p class="card-desc" id="memberNote">Chưa tải thành viên.</p>
+              </div>
+              <div class="card">
+                <h3>Governance</h3>
+                <ul class="list" id="governTraces"><li class="empty-list">Chưa có quyết định.</li></ul>
               </div>
             </div>
           </div>
@@ -1051,6 +1341,20 @@
         <section class="tab" id="tab-channels">
           <div class="panel-scroll">
             <div class="panel-inner">
+              <div class="card">
+                <h3>Mạng xã hội</h3>
+                <p class="card-desc" id="socialNote">Page, bài đăng, hộp thư và kênh chat của workspace.</p>
+                <div class="field"><label for="socialPost">Soạn bài</label><textarea id="socialPost" rows="3" placeholder="Nội dung bài đăng"></textarea></div>
+                <button type="button" class="btn btn-primary" id="socialDraft">Lưu bản nháp</button>
+                <h3 style="margin-top:16px">Page</h3>
+                <ul class="list" id="socialPages"><li class="empty-list">Chưa tải Page.</li></ul>
+                <h3>Bài đăng</h3>
+                <ul class="list" id="socialPosts"><li class="empty-list">Chưa có bài.</li></ul>
+                <h3>Hộp thư</h3>
+                <ul class="list" id="socialInbox"><li class="empty-list">Chưa có hội thoại.</li></ul>
+                <h3>Bình luận</h3>
+                <ul class="list" id="socialComments"><li class="empty-list">Chưa có bình luận.</li></ul>
+              </div>
               <div class="card">
                 <h3>Messaging gateway</h3>
                 <p class="card-desc">Optional. Connect Telegram, Discord, or Slack so your agent can reply on chat apps. Desktop Ask works without this.</p>
@@ -1292,15 +1596,15 @@
           <circle cx="12" cy="15" r="1.6" fill="#fff" stroke="none"/>
         </svg>
       </div>
-      <h2>Welcome to NARNA</h2>
-      <p class="card-desc">Your local AI agent — chat, tools, and decision quality on this computer.</p>
+      <h2>Bắt đầu giao việc</h2>
+      <p class="card-desc">Có thể giao việc ngay. Thêm khóa mô hình nếu muốn câu trả lời trực tiếp trên máy này.</p>
       <div class="wizard-steps">
         <span class="step-dot on"></span>
         <span class="step-dot"></span>
         <span class="step-dot"></span>
       </div>
       <div class="field">
-        <label for="wizProvider">Provider</label>
+        <label for="wizProvider">Nhà cung cấp</label>
         <select id="wizProvider">
           <option value="openrouter">OpenRouter</option>
           <option value="openai">OpenAI</option>
@@ -1308,27 +1612,38 @@
         </select>
       </div>
       <div class="field">
-        <label for="wizKey">API key</label>
+        <label for="wizKey">Khóa API</label>
         <input id="wizKey" type="password" placeholder="sk-…" autocomplete="off" />
       </div>
       <div class="row" style="margin-top:8px">
-        <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Save &amp; start</button>
-        <button type="button" class="btn btn-ghost" id="wizSkip">Try demo</button>
+        <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Lưu khóa</button>
+        <button type="button" class="btn btn-ghost" id="wizSkip">Giao việc ngay</button>
       </div>
     </div>
   </div>
 
   <script>
     const state = {
-      sessionId: null,
+      sessionId: localStorage.getItem("narna_desktop_session") || null,
       tab: "chat",
       empty: true,
       update: null,
     };
 
+    function rememberSession(id) {
+      state.sessionId = id || null;
+      if (state.sessionId) localStorage.setItem("narna_desktop_session", state.sessionId);
+      else localStorage.removeItem("narna_desktop_session");
+    }
+
     const TITLES = {
-      chat: "Ask",
-      channels: "Channels",
+      chat: "AI Workspace",
+      company: "AI Companies",
+      helpers: "My Agents",
+      work: "Kinh doanh",
+      studio: "Chuyên nghiệp",
+      govern: "Doanh nghiệp",
+      channels: "Mạng xã hội",
       jobs: "Jobs",
       memory: "Memory",
       tools: "Tools & Skills",
@@ -1498,22 +1813,100 @@
       logEl.innerHTML =
         '<div class="welcome" id="welcome">' +
         '<div class="welcome-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 18 L12 5 L19 18"/><circle cx="12" cy="15" r="1.6" fill="currentColor" stroke="none"/></svg></div>' +
-        "<h3>How can I help?</h3>" +
-        "<p>Your local NARNA agent can research, draft replies, run tools on this PC, and score decisions with ADQA.</p>" +
-        '<div class="suggestions">' +
-        SUGGESTIONS.map((s) =>
-          '<button type="button" class="suggestion" data-prompt="' + escapeHtml(s.prompt) + '">' +
-          "<strong>" + escapeHtml(s.title) + "</strong>" +
-          "<span>" + escapeHtml(s.prompt.slice(0, 72)) + (s.prompt.length > 72 ? "…" : "") + "</span></button>"
-        ).join("") +
-        "</div></div>";
-      logEl.querySelectorAll(".suggestion").forEach((btn) => {
-        btn.onclick = () => {
-          promptEl.value = btn.getAttribute("data-prompt") || "";
-          promptEl.focus();
-          autoResize();
-        };
+        "<h3>What can we build today?</h3>" +
+        "<p>Your AI workspace. Your agents. Your company.</p></div>";
+    }
+
+    async function loadTemplates() {
+      const row = document.getElementById("templateRow");
+      if (!row) return;
+      try {
+        const j = await (await fetch("/v1/agent/templates")).json();
+        const templates = (j.templates || []).slice(0, 8);
+        row.innerHTML = templates.map((t) =>
+          '<button type="button" class="template-chip" data-template="' + escapeHtml(t.templateId) + '">' +
+          escapeHtml(t.name) + "</button>"
+        ).join("");
+        row.querySelectorAll("[data-template]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-template") || "";
+            const installed = await (await fetch("/v1/agent/templates/" + encodeURIComponent(id) + "/install", { method: "POST" })).json();
+            const name = (installed.skill && installed.skill.name) || btn.textContent;
+            promptEl.value = "Use the " + name + " skill. Start by asking what you need from me.";
+            promptEl.focus();
+            autoResize();
+          };
+        });
+      } catch {
+        row.innerHTML = "";
+      }
+    }
+
+    async function loadSessions(query) {
+      const list = document.getElementById("sessionList");
+      try {
+        const params = query ? ("?q=" + encodeURIComponent(query)) : "";
+        const j = await (await fetch("/v1/agent/sessions" + params)).json();
+        const sessions = (j.sessions || []).filter((s) => s.channel !== "company-ceo");
+        if (!sessions.length) {
+          list.innerHTML = "<li class='empty-list'>No conversations yet.</li>";
+          return;
+        }
+        list.innerHTML = sessions.map((s) =>
+          "<li><button type='button' class='session-open" + (s.sessionId === state.sessionId ? " active" : "") +
+          "' data-session='" + escapeHtml(s.sessionId) + "'><strong>" + escapeHtml(s.title || "Conversation") +
+          "</strong><span>" + escapeHtml(s.preview || "") + "</span></button>" +
+          "<div class='session-actions'><button type='button' data-rename='" + escapeHtml(s.sessionId) + "'>Rename</button>" +
+          "<button type='button' data-delete='" + escapeHtml(s.sessionId) + "'>Delete</button></div></li>"
+        ).join("");
+        list.querySelectorAll("[data-session]").forEach((btn) => {
+          btn.onclick = () => openSession(btn.getAttribute("data-session"));
+        });
+        list.querySelectorAll("[data-rename]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-rename");
+            const title = window.prompt("Conversation name");
+            if (!title) return;
+            await fetch("/v1/agent/sessions/" + encodeURIComponent(id), {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title }),
+            });
+            loadSessions(document.getElementById("sessionSearch").value);
+          };
+        });
+        list.querySelectorAll("[data-delete]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-delete");
+            if (!window.confirm("Delete this conversation?")) return;
+            await fetch("/v1/agent/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+            if (state.sessionId === id) {
+              rememberSession(null);
+              showWelcome();
+            }
+            loadSessions(document.getElementById("sessionSearch").value);
+          };
+        });
+      } catch {
+        list.innerHTML = "<li class='empty-list'>Could not load conversations</li>";
+      }
+    }
+
+    async function openSession(id) {
+      if (!id) return;
+      const r = await fetch("/v1/agent/sessions/" + encodeURIComponent(id));
+      const j = await r.json();
+      if (!r.ok) return;
+      rememberSession(j.session.sessionId);
+      logEl.innerHTML = "";
+      state.empty = false;
+      (j.session.messages || []).forEach((m) => {
+        if (m.role === "user" || m.role === "assistant") {
+          addMsg(m.role === "user" ? "user" : "bot", m.content || "");
+        }
       });
+      if (!(j.session.messages || []).length) showWelcome();
+      loadSessions(document.getElementById("sessionSearch").value);
     }
 
     function clearWelcome() {
@@ -1558,6 +1951,11 @@
       });
       document.getElementById("tabTitle").textContent = TITLES[name] || name;
       if (name === "tools") { loadTools(); loadSkills(); }
+      if (name === "company") loadCompany();
+      if (name === "helpers") loadHelpers();
+      if (name === "work") loadWork();
+      if (name === "studio") loadStudio();
+      if (name === "govern") loadGovern();
       if (name === "jobs") loadJobs();
       if (name === "channels") loadChannels();
       if (name === "cloud") loadCloud();
@@ -1601,7 +1999,7 @@
         const j = await r.json();
         agentBadge.innerHTML = j.hasKey
           ? "<strong>" + (j.toolCount || 0) + "</strong> tools · " + (j.provider || "mock")
-          : "No key · mock mode";
+          : "Chưa có khóa · câu trả lời thử";
         document.getElementById("statGrid").innerHTML =
           "<div class='stat'><b>" + (j.toolCount || 0) + "</b><span>Tools</span></div>" +
           "<div class='stat'><b>" + (j.skillCount || 0) + "</b><span>Skills</span></div>" +
@@ -1614,7 +2012,7 @@
         }
         return j;
       } catch {
-        agentBadge.textContent = "Status error";
+        agentBadge.textContent = "Không đọc được trạng thái";
         return null;
       }
     }
@@ -1625,7 +2023,7 @@
       document.getElementById("provider").value = j.provider || "openrouter";
       document.getElementById("model").value = j.model || "";
       const el = document.getElementById("cfgStatus");
-      el.textContent = j.hasKey ? "Key saved (" + (j.maskedKey || "set") + ")" : "No key — mock mode";
+      el.textContent = j.hasKey ? "Đã lưu khóa (" + (j.maskedKey || "set") + ")" : "Chưa có khóa — câu trả lời thử";
       el.className = "status-text" + (j.hasKey ? " ok" : "");
       return j;
     }
@@ -1661,19 +2059,322 @@
       wizard.classList.add("hidden");
       await loadCfg();
       await refreshStatus();
-      addMsg("bot", "Key saved. Your agent is ready — ask anything.");
+      addMsg("bot", "Đã lưu khóa. Có thể giao việc ngay.");
     };
 
     document.getElementById("wizSkip").onclick = () => {
       localStorage.setItem("narna_wizard_done", "1");
       wizard.classList.add("hidden");
-      addMsg("bot", "Running in **mock mode**. Add a key in Settings for real LLM responses.");
+      if (state.empty) showWelcome();
+      else addMsg("bot", "Đang trả lời thử. Thêm khóa trong Cài đặt để dùng mô hình trực tiếp.");
     };
 
     document.getElementById("newSession").onclick = () => {
-      state.sessionId = null;
+      rememberSession(null);
       showWelcome();
+      loadSessions();
     };
+    document.getElementById("historyNew").onclick = () => document.getElementById("newSession").click();
+    document.getElementById("toggleHistory").onclick = () => {
+      document.querySelector(".chat-layout").classList.toggle("history-open");
+    };
+
+    function renderList(id, rows, empty) {
+      const list = document.getElementById(id);
+      if (!rows.length) {
+        list.innerHTML = "<li class='empty-list'>" + empty + "</li>";
+        return;
+      }
+      list.innerHTML = rows.join("");
+    }
+
+    async function loadWork() {
+      const command = await (await fetch("/v1/agent/command-center")).json();
+      const alerts = (command.alerts || []).map((a) => a.text).join(" · ");
+      document.getElementById("commandNote").textContent = alerts || "Không có cảnh báo từ dữ liệu đang lưu.";
+      const templates = await (await fetch("/v1/agent/templates")).json();
+      const row = document.getElementById("workTemplates");
+      row.innerHTML = (templates.templates || []).map((t) =>
+        '<button type="button" class="template-chip" data-work-template="' + escapeHtml(t.templateId) + '">' +
+        escapeHtml(t.name) + "</button>"
+      ).join("");
+      row.querySelectorAll("[data-work-template]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/templates/" + encodeURIComponent(btn.getAttribute("data-work-template") || "") + "/install", { method: "POST" });
+          loadWork();
+        };
+      });
+      const skills = await (await fetch("/v1/agent/skills")).json();
+      renderList(
+        "workSkills",
+        (skills.skills || []).map((s) => "<li>" + escapeHtml(s.name) + "</li>"),
+        "Chưa có ai trong đội."
+      );
+      const projects = await (await fetch("/v1/agent/projects")).json();
+      renderList(
+        "projectList",
+        (projects.projects || []).map((p) =>
+          "<li><strong>" + escapeHtml(p.name) + "</strong> · " + escapeHtml(p.goal || "Chưa có mục tiêu") +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-assign="' + escapeHtml(p.projectId) +
+          '" data-goal="' + escapeHtml(p.goal || p.name) + '">Giao việc</button></li>'
+        ),
+        "Chưa có dự án."
+      );
+      document.querySelectorAll("[data-assign]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/projects/" + encodeURIComponent(btn.getAttribute("data-assign") || ""), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "active" }),
+          });
+          promptEl.value = btn.getAttribute("data-goal") || "";
+          showTab("chat");
+          promptEl.focus();
+          autoResize();
+        };
+      });
+      const traces = await (await fetch("/v1/agent/traces?limit=12")).json();
+      renderList(
+        "workTraces",
+        (traces.traces || []).map((t) =>
+          "<li>" + escapeHtml(t.goal || t.traceId) + " · DQS " + escapeHtml(String(t.dqs ?? "—")) + "</li>"
+        ),
+        "Chưa có báo cáo."
+      );
+      const tasks = await (await fetch("/v1/agent/tasks")).json();
+      renderList(
+        "taskList",
+        (tasks.tasks || []).map((t) => "<li>" + escapeHtml(t.title) + " · " + escapeHtml(t.status) + "</li>"),
+        "Chưa có việc."
+      );
+      const docs = await (await fetch("/v1/agent/knowledge/documents")).json();
+      renderList(
+        "docList",
+        (docs.documents || []).map((d) => "<li>" + escapeHtml(d.title) + "</li>"),
+        "Chưa có tài liệu."
+      );
+    }
+
+    async function loadStudio() {
+      document.getElementById("openJobs").onclick = () => showTab("jobs");
+      const workflows = await (await fetch("/v1/agent/workflows")).json();
+      renderList(
+        "workflowList",
+        (workflows.workflows || []).map((w) =>
+          "<li>" + escapeHtml(w.name) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-run-wf="' + escapeHtml(w.workflowId) + '">Chạy</button></li>'
+        ),
+        "Chưa có workflow."
+      );
+      document.querySelectorAll("[data-run-wf]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/workflows/" + encodeURIComponent(btn.getAttribute("data-run-wf") || "") + "/run", { method: "POST" });
+          loadStudio();
+        };
+      });
+      const market = await (await fetch("/v1/agent/marketplace")).json();
+      renderList(
+        "marketList",
+        (market.connectors || []).filter((c) => c.ready).map((c) => "<li>" + escapeHtml(c.name) + " · sẵn sàng</li>"),
+        "Chưa có kết nối sẵn sàng."
+      );
+    }
+
+    document.getElementById("saveStudioJob").onclick = async () => {
+      const schedule = document.getElementById("studioJob").value.trim();
+      const r = await fetch("/v1/agent/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ schedule }),
+      });
+      const j = await r.json();
+      document.getElementById("studioJobNote").textContent = r.ok
+        ? ("Đã tạo workflow: " + ((j.job && j.job.prompt) || schedule))
+        : (j.detail || "Không tạo được workflow");
+    };
+
+    async function loadGovern() {
+      const skills = await (await fetch("/v1/agent/skills")).json();
+      renderList(
+        "governSkills",
+        (skills.skills || []).map((s) =>
+          "<li>" + escapeHtml(s.name) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-del-skill="' + escapeHtml(s.skillId) + '">Xóa</button></li>'
+        ),
+        "Chưa có agent."
+      );
+      document.querySelectorAll("[data-del-skill]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/skills/" + encodeURIComponent(btn.getAttribute("data-del-skill") || ""), { method: "DELETE" });
+          loadGovern();
+        };
+      });
+      const traces = await (await fetch("/v1/agent/traces?limit=12")).json();
+      renderList(
+        "governTraces",
+        (traces.traces || []).map((t) =>
+          "<li>" + escapeHtml(t.goal || t.traceId) + " · DQS " + escapeHtml(String(t.dqs ?? "—")) + "</li>"
+        ),
+        "Chưa có quyết định."
+      );
+      const approvals = await (await fetch("/v1/agent/approvals?status=pending")).json();
+      renderList(
+        "approvalList",
+        (approvals.approvals || []).map((a) =>
+          "<li>" + escapeHtml(a.tool) +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-approve="' + escapeHtml(a.approvalId) + '">Duyệt</button>' +
+          ' <button type="button" class="btn btn-ghost btn-sm" data-deny="' + escapeHtml(a.approvalId) + '">Từ chối</button></li>'
+        ),
+        "Không có việc chờ duyệt."
+      );
+      document.querySelectorAll("[data-approve]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/approvals/" + encodeURIComponent(btn.getAttribute("data-approve") || "") + "/approve", { method: "POST" });
+          loadGovern();
+        };
+      });
+      document.querySelectorAll("[data-deny]").forEach((btn) => {
+        btn.onclick = async () => {
+          await fetch("/v1/agent/approvals/" + encodeURIComponent(btn.getAttribute("data-deny") || "") + "/deny", { method: "POST" });
+          loadGovern();
+        };
+      });
+      const evaluation = await (await fetch("/v1/agent/evaluations")).json();
+      document.getElementById("evalNote").textContent =
+        (evaluation.count || 0) + " quyết định · DQS trung bình " + (evaluation.averageDqs ?? "—");
+      const audit = await (await fetch("/v1/agent/audit")).json();
+      document.getElementById("auditNote").textContent =
+        ((audit.verify && audit.verify.ok) ? "Chuỗi hash hợp lệ" : "Chuỗi hash lỗi") +
+        " · " + ((audit.verify && audit.verify.count) || 0) + " sự kiện";
+      const costs = await (await fetch("/v1/agent/costs")).json();
+      document.getElementById("costNote").textContent =
+        (costs.count || 0) + " lượt · ước tính $" + (costs.estimatedUsd || 0) +
+        (costs.actualAvailable ? "" : " · chi phí thực tế chưa có từ nhà cung cấp");
+      const members = await (await fetch("/v1/agent/members")).json();
+      document.getElementById("memberNote").textContent =
+        ((members.members || []).map((m) => m.name + " · " + m.role).join(", ")) || "Chưa có thành viên.";
+    }
+
+    document.getElementById("createProject").onclick = async () => {
+      const name = document.getElementById("projectName").value.trim();
+      const goal = document.getElementById("projectGoal").value.trim();
+      const r = await fetch("/v1/agent/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, goal }),
+      });
+      if (r.ok) {
+        document.getElementById("projectName").value = "";
+        document.getElementById("projectGoal").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("runWorkforce").onclick = async () => {
+      const objective = document.getElementById("workforceGoal").value.trim();
+      const r = await fetch("/v1/agent/workforce", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objective, background: true }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        document.getElementById("workforceNote").textContent = j.detail || "Không chạy được đội ngũ";
+        return;
+      }
+      window.__workforceRunId = j.run.runId;
+      document.getElementById("workforceGoal").value = "";
+      for (let attempt = 0; attempt < 80; attempt += 1) {
+        const current = await fetch("/v1/agent/workforce/" + j.run.runId).then((res) => res.json());
+        const run = current.run || {};
+        document.getElementById("workforceNote").textContent = "Đội ngũ: " + (run.status || "");
+        if (["done", "error", "cancelled"].includes(run.status)) {
+          loadWork();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    };
+
+    document.getElementById("cancelWorkforce").onclick = async () => {
+      const runId = window.__workforceRunId;
+      if (!runId) return;
+      const r = await fetch("/v1/agent/workforce/" + runId + "/cancel", { method: "POST" });
+      const j = await r.json();
+      document.getElementById("workforceNote").textContent = r.ok ? "Đã yêu cầu dừng đội ngũ." : (j.detail || "Không dừng được");
+    };
+
+    document.getElementById("createTask").onclick = async () => {
+      const title = document.getElementById("taskTitle").value.trim();
+      const r = await fetch("/v1/agent/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (r.ok) {
+        document.getElementById("taskTitle").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("saveDoc").onclick = async () => {
+      const title = document.getElementById("docTitle").value.trim();
+      const text = document.getElementById("docText").value.trim();
+      const r = await fetch("/v1/agent/knowledge/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, text, visibility: "tenant" }),
+      });
+      if (r.ok) {
+        document.getElementById("docTitle").value = "";
+        document.getElementById("docText").value = "";
+        loadWork();
+      }
+    };
+
+    document.getElementById("saveWorkflow").onclick = async () => {
+      const name = document.getElementById("wfName").value.trim();
+      const prompt = document.getElementById("wfStep").value.trim();
+      const r = await fetch("/v1/agent/workflows", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, steps: [{ prompt }] }),
+      });
+      if (r.ok) {
+        document.getElementById("wfName").value = "";
+        document.getElementById("wfStep").value = "";
+        loadStudio();
+      }
+    };
+
+    document.getElementById("saveBuilder").onclick = async () => {
+      const name = document.getElementById("builderName").value.trim();
+      const body = document.getElementById("builderBody").value.trim();
+      const r = await fetch("/v1/agent/skills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, body }),
+      });
+      const j = await r.json();
+      document.getElementById("builderNote").textContent = r.ok
+        ? ("Đã lưu " + ((j.skill && j.skill.name) || name))
+        : (j.detail || "Không lưu được agent");
+    };
+
+    document.getElementById("checkPermission").onclick = async () => {
+      const permission = document.getElementById("governPermission").value.trim();
+      const r = await fetch("/v1/policy/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ permission, policyRef: "local-default@0.0.0" }),
+      });
+      const j = await r.json();
+      const decision = (j.decision && j.decision.decision) || j.detail || "unknown";
+      document.getElementById("governDecision").textContent = "Kết quả: " + decision;
+    };
+    document.getElementById("sessionSearch").addEventListener("input", (e) => {
+      loadSessions(e.target.value);
+    });
 
     async function loadTools() {
       const ul = document.getElementById("toolsList");
@@ -1751,7 +2452,38 @@
     };
     document.getElementById("refreshJobs").onclick = loadJobs;
 
+    async function loadSocial() {
+      const note = document.getElementById("socialNote");
+      try {
+        const social = await (await fetch("/v1/desktop/social")).json();
+        note.textContent = social.error || social.note || (social.shopName ? social.shopName + " trên Cloud." : "Kênh chat trên máy này.");
+        renderList(
+          "socialPages",
+          (social.pages || []).map((row) => "<li>" + escapeHtml(row.name || row.page_name || row.title || "Page") + "</li>"),
+          social.linked ? "Chưa có Page." : "Liên kết Cloud để xem Page."
+        );
+        renderList(
+          "socialPosts",
+          (social.posts || []).map((row) => "<li>" + escapeHtml(row.message || row.title || "Bài") + " · " + escapeHtml(row.status || "") + "</li>"),
+          social.linked ? "Chưa có bài." : "Liên kết Cloud để xem bài đăng."
+        );
+        renderList(
+          "socialInbox",
+          (social.conversations || []).map((row) => "<li>" + escapeHtml(row.customer_name || row.name || "Hội thoại") + " · " + escapeHtml(row.status || "") + "</li>"),
+          social.linked ? "Chưa có hội thoại." : "Liên kết Cloud để xem hộp thư."
+        );
+        renderList(
+          "socialComments",
+          (social.comments || []).map((row) => "<li>" + escapeHtml(row.message || row.body || row.from_name || "Bình luận") + "</li>"),
+          social.linked ? "Chưa có bình luận." : "Liên kết Cloud để xem bình luận."
+        );
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    }
+
     async function loadChannels() {
+      await loadSocial();
       const ul = document.getElementById("channelsList");
       try {
         const j = await (await fetch("/v1/gateway/status")).json();
@@ -1958,7 +2690,8 @@
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.detail || r.statusText);
-        state.sessionId = j.sessionId || state.sessionId;
+        rememberSession(j.sessionId || state.sessionId);
+        loadSessions(document.getElementById("sessionSearch").value);
         const tools = (j.toolsUsed || []).map((t) => t.tool).filter(Boolean);
         const meta =
           '<span class="dqs">DQS ' + escapeHtml(String(j.dqs ?? "—")) + "</span>" +
@@ -2082,8 +2815,271 @@
       });
     };
 
+    document.getElementById("socialDraft").onclick = async () => {
+      const message = document.getElementById("socialPost").value.trim();
+      const note = document.getElementById("socialNote");
+      if (!message) {
+        note.textContent = "Nhập nội dung bài.";
+        return;
+      }
+      const res = await fetch("/v1/desktop/social/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        note.textContent = body.detail || "Không lưu được bài.";
+        return;
+      }
+      document.getElementById("socialPost").value = "";
+      note.textContent = "Đã lưu bản nháp.";
+      await loadSocial();
+    };
+
+    let helperState = { templateId: "" };
+    let helperTemplates = [];
+    let helperSkills = [];
+
+    function helperHired(template) {
+      return helperSkills.find((skill) =>
+        skill.name === template.name || (skill.tags || []).includes("template:" + template.templateId)
+      );
+    }
+
+    async function loadHelpers() {
+      const note = document.getElementById("helpersNote");
+      try {
+        const templates = await (await fetch("/v1/agent/templates")).json();
+        const skills = await (await fetch("/v1/agent/skills")).json();
+        helperTemplates = templates.templates || [];
+        helperSkills = skills.skills || [];
+        if (!helperState.templateId && helperTemplates[0]) helperState.templateId = helperTemplates[0].templateId;
+        renderList(
+          "helpersList",
+          helperTemplates.map((row) => {
+            const hired = helperHired(row);
+            return "<li><div class='item-title'>" + escapeHtml(row.name) +
+              "<span class='tag " + (hired ? "on" : "off") + "'>" + (hired ? "Đã thuê" : "Chưa thuê") + "</span></div>" +
+              "<div class='item-desc'>" + escapeHtml(row.summary || "") + "</div>" +
+              "<button type='button' class='btn btn-ghost btn-sm' data-helper-pick='" + escapeHtml(row.templateId) + "'>Chọn</button> " +
+              "<button type='button' class='btn btn-primary btn-sm' data-helper-hire='" + escapeHtml(row.templateId) + "'>" +
+              (hired ? "Đã thuê" : "Thuê") + "</button></li>";
+          }),
+          "Chưa có mẫu agent."
+        );
+        document.querySelectorAll("[data-helper-pick]").forEach((btn) => {
+          btn.onclick = () => {
+            helperState.templateId = btn.getAttribute("data-helper-pick") || "";
+            const current = helperTemplates.find((row) => row.templateId === helperState.templateId);
+            note.textContent = current ? "Đang chọn " + current.name + "." : "Chọn một agent.";
+          };
+        });
+        document.querySelectorAll("[data-helper-hire]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-helper-hire") || "";
+            const hired = await fetch("/v1/agent/templates/" + encodeURIComponent(id) + "/install", { method: "POST" });
+            const body = await hired.json();
+            if (!hired.ok) {
+              note.textContent = body.detail || "Không thuê được agent.";
+              return;
+            }
+            helperState.templateId = id;
+            note.textContent = body.created ? "Đã thuê agent." : "Agent đã có trên máy này.";
+            await loadHelpers();
+          };
+        });
+        const current = helperTemplates.find((row) => row.templateId === helperState.templateId);
+        note.textContent = current ? "Agent phụ sẵn sàng. Đang chọn " + current.name + "." : "Chưa có mẫu agent.";
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    }
+
+    document.getElementById("helperAssign").onclick = async () => {
+      const mission = document.getElementById("helperMission").value.trim();
+      const answer = document.getElementById("helperAnswer");
+      const current = helperTemplates.find((row) => row.templateId === helperState.templateId) || helperTemplates[0];
+      if (!current || !mission) {
+        answer.textContent = "Chọn agent và nhập việc.";
+        return;
+      }
+      answer.textContent = "Đang giao việc…";
+      let hired = helperHired(current);
+      if (!hired) {
+        const installed = await fetch("/v1/agent/templates/" + encodeURIComponent(current.templateId) + "/install", { method: "POST" });
+        const body = await installed.json();
+        if (!installed.ok) {
+          answer.textContent = body.detail || "Không thuê được agent.";
+          return;
+        }
+        hired = body.skill;
+      }
+      const asked = await fetch("/v1/agent/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: mission, skillId: hired && hired.skillId }),
+      });
+      const result = await asked.json();
+      answer.textContent = asked.ok ? (result.answer || "Agent đã nhận việc.") : (result.detail || "Không giao được việc.");
+      await loadHelpers();
+    };
+
+    let companyState = { companyId: null };
+
+    function showCompanyPane(name) {
+      document.getElementById("companyDiscoverCard").hidden = name !== "discover";
+      document.getElementById("companyBuildCard").hidden = name !== "build";
+      document.getElementById("companyCommandCard").hidden = name !== "command";
+      document.getElementById("companyCeoCard").hidden = name !== "ceo" && name !== "command";
+    }
+
+    async function loadCompany() {
+      const note = document.getElementById("companyNote");
+      try {
+        const templates = await (await fetch("/v1/company-templates")).json();
+        const companies = await (await fetch("/v1/companies")).json();
+        const rows = companies.companies || [];
+        renderList(
+          "companyTemplateList",
+          (templates.templates || []).map((row) =>
+            "<li>" + escapeHtml(row.name) + " · " + (row.deployable ? "deployable" : "preview") +
+            (row.deployable
+              ? ' <button type="button" class="btn btn-ghost btn-sm" data-deploy-company="' + escapeHtml(row.templateId) + '">Deploy</button>'
+              : "") +
+            "</li>"
+          ),
+          "Chưa có template."
+        );
+        document.querySelectorAll("[data-deploy-company]").forEach((btn) => {
+          btn.onclick = async () => {
+            const deployed = await fetch("/v1/companies", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ templateId: btn.getAttribute("data-deploy-company") }),
+            });
+            const body = await deployed.json();
+            if (!deployed.ok) {
+              note.textContent = body.detail || "Không deploy được.";
+              return;
+            }
+            companyState.companyId = body.company.companyId;
+            await openCompanyCommand();
+          };
+        });
+        if (rows[0]) {
+          companyState.companyId = companyState.companyId || rows[0].companyId;
+          note.textContent = rows.length + " công ty trên máy này.";
+          await openCompanyCommand();
+        } else {
+          note.textContent = "Chưa có công ty. Hire hoặc Build để bắt đầu.";
+          showCompanyPane("discover");
+        }
+      } catch (e) {
+        note.textContent = e.message;
+      }
+    }
+
+    async function openCompanyCommand() {
+      if (!companyState.companyId) {
+        showCompanyPane("discover");
+        return;
+      }
+      const res = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId));
+      const body = await res.json();
+      if (!res.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không mở được công ty.";
+        return;
+      }
+      const company = body.company;
+      document.getElementById("companyNote").textContent = company.name + " đang chạy trên máy này.";
+      document.getElementById("companyCommandTitle").textContent = company.name;
+      document.getElementById("companyCommandMeta").textContent =
+        (company.departments || []).length + " phòng ban · " +
+        (company.openTaskCount || 0) + " việc đang mở · " +
+        (company.pendingApprovalCount || 0) + " chờ duyệt";
+      renderList(
+        "companyDeptList",
+        (company.departments || []).map((dept) =>
+          "<li>" + escapeHtml(dept.name) + " · " + ((dept.agents || []).map((agent) => agent.name).join(", ") || "no roles") + "</li>"
+        ),
+        "Chưa có phòng ban."
+      );
+      renderList(
+        "companyTaskList",
+        (company.tasks || []).map((task) => "<li>" + escapeHtml(task.title) + " · " + escapeHtml(task.status || "") + "</li>"),
+        "Chưa có việc."
+      );
+      showCompanyPane("command");
+    }
+
+    document.getElementById("companyHire").onclick = async () => {
+      const deployed = await fetch("/v1/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: "ai-growth-company" }),
+      });
+      const body = await deployed.json();
+      if (!deployed.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không deploy được.";
+        return;
+      }
+      companyState.companyId = body.company.companyId;
+      await openCompanyCommand();
+    };
+    document.getElementById("companyBuildOpen").onclick = () => showCompanyPane("build");
+    document.getElementById("companyOpenCommand").onclick = () => openCompanyCommand();
+    document.getElementById("companyBuildSave").onclick = async () => {
+      const name = document.getElementById("companyBuildName").value.trim();
+      const departments = document.getElementById("companyBuildDepts").value.split("\n").map((line) => line.trim()).filter(Boolean);
+      const deployed = await fetch("/v1/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, departments }),
+      });
+      const body = await deployed.json();
+      if (!deployed.ok) {
+        document.getElementById("companyNote").textContent = body.detail || "Không tạo được công ty.";
+        return;
+      }
+      companyState.companyId = body.company.companyId;
+      await openCompanyCommand();
+    };
+    document.getElementById("companyDelegate").onclick = async () => {
+      if (!companyState.companyId) return;
+      const note = document.getElementById("companyCeoNote");
+      note.textContent = "Đang giao việc…";
+      const created = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId) + "/objectives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: document.getElementById("companyObjective").value,
+          detail: document.getElementById("companyConstraints").value,
+        }),
+      });
+      const objective = await created.json();
+      if (!created.ok) {
+        note.textContent = objective.detail || "Không tạo được mục tiêu.";
+        return;
+      }
+      const delegated = await fetch("/v1/companies/" + encodeURIComponent(companyState.companyId) + "/delegate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objectiveId: objective.objective.objectiveId, runWorkforce: true }),
+      });
+      const body = await delegated.json();
+      if (!delegated.ok) {
+        note.textContent = body.detail || "Không giao được việc.";
+        return;
+      }
+      note.textContent = "Đã tạo " + ((body.company && body.company.tasks) || []).length + " việc phòng ban.";
+      await openCompanyCommand();
+    };
+
     /* —— Boot —— */
     showWelcome();
+    loadSessions();
+    if (state.sessionId) openSession(state.sessionId);
     refreshHealth();
     loadCfg().then(refreshStatus);
     refreshBrowser();

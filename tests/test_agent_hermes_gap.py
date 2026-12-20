@@ -343,6 +343,13 @@ class HermesLevelUpTests(unittest.TestCase):
         self.assertTrue(p["runAt"])
         self.assertIsNone(p["everyMinutes"])
 
+    def test_nl_cron_vietnamese_weekday(self):
+        from uap.nl_cron import parse_nl_schedule
+
+        p = parse_nl_schedule("mỗi thứ Hai tóm tắt việc đang mở")
+        self.assertEqual(p["everyMinutes"], 10080)
+        self.assertIn("tóm tắt", p["prompt"])
+
     def test_slash_parse(self):
         from uap.slash_commands import parse_slash
 
