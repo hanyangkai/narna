@@ -1,0 +1,23 @@
+# Remediation roadmap
+
+Fixes were not started in this audit. Effort is relative size, not a calendar estimate.
+
+| Priority | Feature | Problem | Root cause | Impact | Fix | Dependency | Effort | Acceptance test |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| P1 | SEC-002 | Workspace APIs and export work without an API key | Optional auth falls back to an anonymous org from IP and device header | Anonymous workspace data can be read and exported | Require a signed-in key for workspace read, write, and export | None | medium | Unauthenticated export and session list return 401 |
+| P1 | CONNECTION-002 | Gmail and other OAuth connects cannot start on production | Operator client id and secret are unset | No Google or other OAuth business flow | Configure provider OAuth apps and HTTPS callback URLs | Provider app approval | medium | Gmail authorize redirects, callback stores a verified account, search returns real mail |
+| P1 | WORKFLOW-006 | Runs finish `done` with a no-model fallback | Runtime fallback is stored as a successful step | Users can mistake a failed model run for completed work | Fail the run when no live model answers | Live model configuration | small | Missing model leaves the run failed, not done |
+| P1 | CHAT-002 | Local and any unconfigured account cannot send | Send depends on catalog `liveAvailable` | Chat stops when the catalog is empty or still loading | Keep the already built chat loading behavior and configure production models on every deployed API | Deploy | small | Send works after catalog load, and a missing catalog shows a recoverable error |
+| P2 | COMPANY-004 | Custom departments all receive Operations Manager | Custom deploy assigns one head role | Company org chart is wrong | Assign a role that matches the department, or leave the head empty until chosen | None | small | Marketing and Sales show distinct assigned agents |
+| P2 | COMPANY-007 | Delegated department tasks stay open after workforce done | Delegation creates tasks, workforce runs a separate role plan | Company work is not actually closed by the assigned agents | Make CEO delegation execute the department agents and update task status from real results | Live model | medium | Delegated task reaches a terminal status with the agent result |
+| P2 | COMPANY-003 | Company cannot be deleted | No delete route or control | Users cannot remove a company | Add authorized delete and UI confirmation | None | small | Deleted company disappears and reread returns 404 |
+| P2 | CHAT-010 | Archive missing from UI | Backend flag is unused by the menu | Users cannot archive | Add Archive beside Rename and Delete | None | small | Archived chat leaves the default list and can be restored |
+| P2 | AGENT-002 | Agent cannot be edited | Profile is read-only | Instructions cannot be corrected | Add edit and save | None | small | Changed instructions persist and are used on the next run |
+| P2 | WORKFLOW-002 | No builder, schedule, pause, retry, or cancel | UI only saves step lines | Workflow operations stop at create and run | Add the missing lifecycle controls against existing runtime behavior | Runtime support for each action | large | Each control changes persisted workflow state |
+| P2 | SHOP-001 | Production still says Shop workspace; branch still embeds shop UI | Production not updated; social business still hosts the shop shell | Product name and activation path stay inconsistent | Deploy the Social business shell and finish channel activation without a second login | Merge approval | medium | Production nav says Social business and activates only after a channel connects |
+| P2 | KNOWLEDGE-006 | Chat citation UI unverified | Retrieval proven only at API | Users may not see the source | Show returned sources in chat and test a cited answer | Live model | small | Chat answer displays the source document title |
+| P3 | SETTINGS-003 | Members, sessions, and deletion absent from settings | Settings page is a summary | Account administration is incomplete | Surface existing member, session, export, and deletion actions | None | medium | Each action is reachable and permission-checked |
+| P3 | KNOWLEDGE-002 | UI upload not verified | Audit did not use the file picker | Upload may still fail in the browser | Browser-test PDF and text upload | None | small | Uploaded file appears and is searchable |
+| P3 | CORE-011 | Audit hit 429 | Default 120 requests per minute | Rapid UI use can block company and catalog loads | Keep the limit, and make the UI recover without a stuck empty page | None | small | After 429, the page retries and shows the loaded data |
+
+Do not treat this list as permission to mark any item complete before the acceptance test is rerun.

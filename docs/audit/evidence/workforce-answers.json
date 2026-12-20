@@ -1,0 +1,72 @@
+{
+  "local": {
+    "status": "done",
+    "answers": [
+      {
+        "title": "Research Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: You are the Research Agent. Objective: Write a one sentence company report Research the objective. List facts, sources still missing, and assumptions. Shared context:"
+      },
+      {
+        "title": "Strategy Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: You are the Strategy Agent. Objective: Write a one sentence company report Turn the research into options, tradeoffs, and a recommended path. Shared context: Research"
+      },
+      {
+        "title": "Finance Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: You are the Finance Agent. Objective: Write a one sentence company report Check cost, budget pressure, and what cannot be known yet. Shared context: Research Agent: C"
+      },
+      {
+        "title": "Marketing Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: You are the Marketing Agent. Objective: Write a one sentence company report Identify the customer, message, and the next campaign action. Shared context: Research Age"
+      },
+      {
+        "title": "Verification Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: Verify these specialist outputs. List unsupported claims, missing evidence, and the finished report. ## Research Agent Chưa kết nối mô hình trực tiếp, nên đây là câu "
+      },
+      {
+        "title": "Reporting Agent",
+        "fallback": true,
+        "answer": "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử. Việc đã nhận: Write the finished report from the verified findings. Keep assumptions separate. # Write a one sentence company report ## Research Agent Chưa kết nối mô hình trực tiế"
+      }
+    ]
+  },
+  "prod": {
+    "status": "done",
+    "answers": [
+      {
+        "title": "Research Agent",
+        "fallback": false,
+        "answer": "**Objective Analysis & Research Report**\n\n### **1. Objective**\nReply with exactly the word \"pong\".\n\n---\n\n### **2. Assumptions**\n1. The user/system expects strict adherence to the exact output requested (\"pong\") or a research structured resp"
+      },
+      {
+        "title": "Strategy Agent",
+        "fallback": false,
+        "answer": "pong"
+      },
+      {
+        "title": "Finance Agent",
+        "fallback": false,
+        "answer": "pong"
+      },
+      {
+        "title": "Marketing Agent",
+        "fallback": false,
+        "answer": "pong"
+      },
+      {
+        "title": "Verification Agent",
+        "fallback": false,
+        "answer": "Here is the verification of the specialist outputs, detailing unsupported claims, missing evidence, and the finalized assessment.\n\n---\n\n### **1. Unsupported Claims in the Specialist Outputs**\n* **Strict \"Pong\" Adherence vs. Structured Analy"
+      },
+      {
+        "title": "Reporting Agent",
+        "fallback": false,
+        "answer": "# Final Verification & Decision Report\n\n## 1. Verified Findings & Analysis\n* **Strict Constraint Adherence:** The previous specialist outputs and user prompt instructions repeatedly mandate replying with the exact word `\"pong\"` or structuri"
+      }
+    ]
+  }
+}

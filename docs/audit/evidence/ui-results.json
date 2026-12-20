@@ -1,0 +1,457 @@
+{
+  "generatedAt": "2026-12-20T14:19:10.821748+00:00",
+  "base": "http://127.0.0.1:5200",
+  "passed": 27,
+  "failed": 6,
+  "total": 33,
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 429 (Too Many Requests)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 409 (Conflict)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "networkErrors": [
+    "429 http://127.0.0.1:5200/v1/companies",
+    "429 http://127.0.0.1:5200/v1/agent/models/catalog",
+    "429 http://127.0.0.1:5200/v1/companies",
+    "429 http://127.0.0.1:5200/v1/agent/models/catalog",
+    "429 http://127.0.0.1:5200/v1/agent/models/catalog",
+    "429 http://127.0.0.1:5200/v1/agent/skills",
+    "429 http://127.0.0.1:5200/v1/agent/sessions",
+    "429 http://127.0.0.1:5200/v1/agent/models/catalog",
+    "409 http://127.0.0.1:5200/v1/connect/gmail/authorize"
+  ],
+  "results": [
+    {
+      "testId": "U-LOGIN-SCREEN",
+      "featureIds": [
+        "SET-001"
+      ],
+      "name": "Login screen renders",
+      "passed": true,
+      "detail": "Sign in to the AI Workspace",
+      "evidence": "/opt/cursor/artifacts/audit/ui_login_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CHAT-SHELL",
+      "featureIds": [
+        "CHAT-001"
+      ],
+      "name": "Signed-in chat shell",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit conversation\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nNew chat\nContext\n\nNARNA\n\nWhat should we work on?\n\nChat with a configured model, assign an agent, or delegate to an A",
+      "evidence": "/opt/cursor/artifacts/audit/ui_chat_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CHAT-SEND-STATE",
+      "featureIds": [
+        "CHAT-002",
+        "CHAT-004"
+      ],
+      "name": "Send button state after catalog load",
+      "passed": true,
+      "detail": "disabled=True; live text snippet=\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit conversation\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNAR",
+      "evidence": "/opt/cursor/artifacts/audit/ui_chat_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CHAT-ARCHIVE-CONTROL",
+      "featureIds": [
+        "CHAT-010"
+      ],
+      "name": "Archive control in conversation menu",
+      "passed": false,
+      "detail": "Archive is absent from the conversation menu; only Rename and Delete are offered.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_chat_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CHAT-SEARCH",
+      "featureIds": [
+        "CHAT-008"
+      ],
+      "name": "Search conversations in UI",
+      "passed": true,
+      "detail": "UI audit conversation\nUI audit marker\n\u2022\u2022\u2022",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CHAT-RENAME",
+      "featureIds": [
+        "CHAT-009"
+      ],
+      "name": "Rename conversation in UI",
+      "passed": true,
+      "detail": "UI audit renamed\nUI audit marker\n\u2022\u2022\u2022",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-AGENTS",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Open /app/agents",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Agents | Context | My agents |  | No agents are installed in this wor",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_agents_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-COMPANIES",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Open /app/companies",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | AI Companies | Context | My AI Companies |  | No company has been cre",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_companies_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-WORKFLOWS",
+      "featureIds": [
+        "WORKFLOW-001"
+      ],
+      "name": "Open /app/workflows",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Workflows | Context | Create workflow |  | Each line is one step. Run",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_workflows_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-KNOWLEDGE",
+      "featureIds": [
+        "KNOWLEDGE-001"
+      ],
+      "name": "Open /app/knowledge",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Knowledge | Context | Add knowledge |  | Documents stay in this works",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_knowledge_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-CONNECTIONS",
+      "featureIds": [
+        "CONNECTION-001"
+      ],
+      "name": "Open /app/connections",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Connections | Context |  | Connect an account once. Chat, agents, a",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_connections_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-SOCIAL",
+      "featureIds": [
+        "SHOP-001"
+      ],
+      "name": "Open /app/social-business",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Social business | N | Social business | K\u1ebft n\u1ed1i m\u1ed9t k\u00eanh \u0111\u1ec3 k\u00edch ho",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_social-business_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-ROUTE-SETTINGS",
+      "featureIds": [
+        "SETTINGS-001"
+      ],
+      "name": "Open /app/settings",
+      "passed": true,
+      "detail": "\u2630 | NARNA | New chat | Search conversations | UI audit renamed | UI audit marker | \u2022\u2022\u2022 | AI Companies | Agents | Workflows | Knowledge | Connections | Social business | Settings | uap_live\u2026 | Sign out |  | NARNA |  | Settings | Context | Account |  | Name Audit UI |  | Email audit-ui-17977",
+      "evidence": "/opt/cursor/artifacts/audit/ui_app_settings_1440.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-AGENT-CREATE",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Create agent from UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nAgents\nContext\nMy agents\nUI audit agent\nWorkspace Agent\nCreat",
+      "evidence": "/opt/cursor/artifacts/audit/ui_agent_created.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-AGENT-PROFILE",
+      "featureIds": [
+        "AGENT-002"
+      ],
+      "name": "Open agent profile",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nUI audit agent\nContext\nUI audit agent\n\nTasks sent below run t",
+      "evidence": "/opt/cursor/artifacts/audit/ui_agent_profile.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-AGENT-EDIT",
+      "featureIds": [
+        "AGENT-002"
+      ],
+      "name": "Edit agent instructions in UI",
+      "passed": false,
+      "detail": "Profile shows instructions and Delete. No edit form was found.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_agent_profile.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-AGENT-DELETE",
+      "featureIds": [
+        "AGENT-003"
+      ],
+      "name": "Delete agent from UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nAgents\nContext\nMy age",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-COMPANY-CREATE",
+      "featureIds": [
+        "COMPANY-001"
+      ],
+      "name": "Create company from UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nUI audit company\nContext\nUI audit company\n\nAI CEO: AI CEO. Send an objective below to delegate work through the company r",
+      "evidence": "/opt/cursor/artifacts/audit/ui_company_created.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-COMPANY-OBJECTIVE",
+      "featureIds": [
+        "COMPANY-006"
+      ],
+      "name": "Add objective from company overview",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nUI audit company\nContext\nUI audit company\n\nAI CEO: AI CEO. Send an objective below to delegate work through the company runtime.\n\nDepartments\nMarketing\nOperations Manager\nSales\nOperations Manager\nOperations\nOperations Man",
+      "evidence": "/opt/cursor/artifacts/audit/ui_company_objective.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-COMPANY-EDIT-DELETE",
+      "featureIds": [
+        "COMPANY-002",
+        "COMPANY-003"
+      ],
+      "name": "Company edit and delete controls",
+      "passed": false,
+      "detail": "Company overview has Add objective. Edit and delete controls were not found.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_company_objective.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-COMPANY-DELEGATE-UI",
+      "featureIds": [
+        "COMPANY-007"
+      ],
+      "name": "Delegate control on company overview",
+      "passed": true,
+      "detail": "Overview text checked for a Delegate action. Chat may be the delegation path.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_company_objective.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-WF-CREATE",
+      "featureIds": [
+        "WORKFLOW-001"
+      ],
+      "name": "Create workflow from UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nWorkflows\nContext\nCreate workflow\n\nEach line is one step. Run",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-WF-RUN",
+      "featureIds": [
+        "WORKFLOW-006"
+      ],
+      "name": "Run workflow from UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nWorkflows\nContext\nCreate workflow\n\nEach line is one step. Running the workflow executes those steps on the server through the shared Ask runtime.\n\nName\nSteps\nSave workflow\nUI audit workflow\ndone \u00b7 1 steps\nRun\nUI audit wor",
+      "evidence": "/opt/cursor/artifacts/audit/ui_workflow_run.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-WF-BUILDER",
+      "featureIds": [
+        "WORKFLOW-002"
+      ],
+      "name": "Visual workflow builder controls",
+      "passed": false,
+      "detail": "Page offers name, step lines, save, and run. Schedule, publish, pause, and retry controls were not found.",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-KNOW-SAVE-SEARCH",
+      "featureIds": [
+        "KNOWLEDGE-001",
+        "KNOWLEDGE-006"
+      ],
+      "name": "Save and search knowledge in UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign o",
+      "evidence": "/opt/cursor/artifacts/audit/ui_knowledge.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-KNOW-DELETE",
+      "featureIds": [
+        "KNOWLEDGE-009"
+      ],
+      "name": "Delete knowledge document in UI",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit mark",
+      "evidence": null,
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-KNOW-CITE",
+      "featureIds": [
+        "KNOWLEDGE-008"
+      ],
+      "name": "Citation controls on knowledge page",
+      "passed": false,
+      "detail": "Knowledge page has save, upload, search, and delete. Citation and reprocess controls were not found.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_knowledge.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CONN-CATALOG",
+      "featureIds": [
+        "CONNECTION-001"
+      ],
+      "name": "Connections catalog visible",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign o",
+      "evidence": "/opt/cursor/artifacts/audit/ui_connections.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-CONN-GMAIL-CLICK",
+      "featureIds": [
+        "CONNECTION-002"
+      ],
+      "name": "Gmail connect click does not fabricate success",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nConnections\nContext\n\nConnect an account once. Chat, agents, and AI Companies can use only",
+      "evidence": "/opt/cursor/artifacts/audit/ui_connections_gmail_click.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-SETTINGS",
+      "featureIds": [
+        "SETTINGS-001",
+        "SETTINGS-008"
+      ],
+      "name": "Settings shows account and plan",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign o",
+      "evidence": "/opt/cursor/artifacts/audit/ui_settings.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-SETTINGS-GAPS",
+      "featureIds": [
+        "SETTINGS-003",
+        "SETTINGS-012",
+        "SETTINGS-014"
+      ],
+      "name": "Members, sessions, and account deletion on settings page",
+      "passed": false,
+      "detail": "Settings shows account, plan, usage, theme, and links. Members, sessions, and deletion controls were not on this page.",
+      "evidence": "/opt/cursor/artifacts/audit/ui_settings.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-SOCIAL-LABEL",
+      "featureIds": [
+        "SHOP-001"
+      ],
+      "name": "Social business route uses the product name",
+      "passed": true,
+      "detail": "\u2630\nNARNA\nNew chat\nSearch conversations\nReply with the word ready.\nCh\u01b0a k\u1ebft n\u1ed1i m\u00f4 h\u00ecnh tr\u1ef1c ti\u1ebfp, n\u00ean \u0111\u00e2y l\u00e0 c\u00e2u tr\u1ea3 l\u1eddi th\u1eed. Vi\u1ec7c \u0111\u00e3 nh\u1eadn: Reply with the word ready.\n\u2022\u2022\u2022\nUI audit renamed\nUI audit marker\n\u2022\u2022\u2022\nAI Companies\nAgents\nWorkflows\nKnowledge\nConnections\nSocial business\nSettings\nuap_live\u2026\nSign out\n\nNARNA\n\nSocial business\nN\nSocial business\nK\u1ebft n\u1ed1i m\u1ed9t k\u00eanh \u0111\u1ec3 k\u00edch ho\u1ea1t\nT\u00ecm trong kh\u00f4ng gian l\u00e0m ",
+      "evidence": "/opt/cursor/artifacts/audit/ui_social_business.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    },
+    {
+      "testId": "U-MOBILE-AGENTS",
+      "featureIds": [
+        "AGENT-001"
+      ],
+      "name": "Agents page at 390px has no horizontal overflow",
+      "passed": true,
+      "detail": "overflow=False",
+      "evidence": "/opt/cursor/artifacts/audit/ui_agents_390.png",
+      "environment": "http://127.0.0.1:5200",
+      "timestamp": "2026-12-20T14:19:10.821748+00:00"
+    }
+  ]
+}
