@@ -111,7 +111,13 @@ def allowed(role: str, method: str, path: str) -> bool:
         return True
     # staff
     if method == "GET":
-        return resource in _STAFF_READ or rest.startswith("conversations/") or rest.startswith("customers/") or rest.startswith("shipments/")
+        return (
+            resource in _STAFF_READ
+            or resource == "crm"
+            or rest.startswith("conversations/")
+            or rest.startswith("customers/")
+            or rest.startswith("shipments/")
+        )
     if resource == "notifications" and method == "POST":
         return True
     return any(rest.startswith(prefix) for prefix in _STAFF_WRITE_PREFIXES)

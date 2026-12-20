@@ -123,6 +123,12 @@ def test_member_login_enforces_staff_limits(make_shop, client):
     assert caps.status_code == 200, caps.text
     billing = client.get(shop.url("/billing/invoices"), headers=headers)
     assert billing.status_code == 403
+    customers = client.get(shop.url("/crm/customers"), headers=headers)
+    assert customers.status_code == 200, customers.text
+    skills = client.get(shop.url("/skills"), headers=headers)
+    assert skills.status_code == 403
+    note = client.post(shop.url("/crm/customers/1/notes"), json={"text": "không được"}, headers=headers)
+    assert note.status_code == 403
     denied = client.post("/v1/shop/shops", json={"name": "Shop khác"}, headers=headers)
     assert denied.status_code == 403
 

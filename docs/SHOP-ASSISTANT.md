@@ -234,11 +234,13 @@ who never pair a Desktop).
 
 | Shop screen | File (`apps/mobile-ios/NARNA/NARNA/Views/Shop/`) |
 |---|---|
-| Sign-in (create account / paste API key) and shop onboarding (Huyền Cơ preselected) | `ShopRootView.swift` |
-| Tabs: Tổng quan, Inbox, Đơn hàng, Thêm (Trợ lý Nana nằm trong Thêm) | `ShopMainView.swift` |
+| Sign-in (tạo tài khoản, mật khẩu, thành viên, hoặc API key `uap_live_` / `nana_m_`) and shop onboarding | `ShopRootView.swift` |
+| Tabs: Trang chủ, Agent, Công việc, Thêm. Các trang web còn lại nằm trong Thêm, theo đúng vai trò | `ShopMainView.swift` |
+| Trang chủ agent, Agent của tôi, Mẫu agent, Công việc, Điều phối, chi tiết agent | `ShopAgentViews.swift` |
+| Kỹ năng, luồng việc, duyệt, tồn kho, khách hàng và các trang workspace còn lại | `ShopModuleViews.swift` |
 | Trợ lý Nana (owner chat) | `ShopAssistantView.swift` |
-| Tổng quan (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
-| Inbox & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |
+| Không gian kinh doanh (quota, orders, handoffs, Page/Ads status, services) | `ShopOverviewView.swift` |
+| Hộp thư & bình luận (threads, takeover toggle, manual reply) | `ShopInboxView.swift` |
 | Đơn hàng (list + status) | `ShopOrdersView.swift` |
 | Page & bài đăng (connect, drafts, publish, schedule) | `ShopContentView.swift` |
 | Quảng cáo FB (read-only summary, PAUSED drafts only) | `ShopAdsView.swift` |
@@ -246,7 +248,7 @@ who never pair a Desktop).
 | Tiện ích (Telegram) | `ShopAddonsView.swift` |
 | Gói dịch vụ (VietQR + payment polling) | `ShopBillingView.swift` |
 
-Auth reuses the existing cloud API key (`POST /v1/auth/signup`, or paste a `uap_live_…` key); it is stored in the iOS Keychain
+Auth reuses the existing cloud credentials: `POST /v1/auth/signup`, `POST /v1/auth/login`, member login `POST /v1/shop/member-login`, or a pasted `uap_live_…` / `nana_m_…` key. The key is stored in the iOS Keychain
 and sent as `Authorization: Bearer`. The Shop talks to `https://api.narna.org` (override with the `shop_api_base_url` default);
 the older Desktop pairing URL used by the bot features is untouched. No backend change was needed.
 
@@ -254,7 +256,7 @@ the older Desktop pairing URL used by the bot features is untouched. No backend 
 app and into a SwiftPM package (`apps/mobile-ios/NARNA/Package.swift`) so it can be unit-tested without a simulator:
 
 ```bash
-cd apps/mobile-ios/NARNA && swift test      # 66 tests (Linux or macOS)
+cd apps/mobile-ios/NARNA && swift test      # 86 tests (Linux or macOS)
 ```
 
 The JSON fixtures those tests decode are generated from the **real backend** by
