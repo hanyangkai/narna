@@ -6,7 +6,8 @@
 
 - One Ask agent with tools, skills, memory, jobs, and nested `delegate_task`.
 - Delegate depth is capped. Child sessions are stored separately from the parent conversation list.
-- Role templates install editable skills. The user can then ask NARNA to follow that skill.
+- Role templates install editable skills. The business workspace adds those roles to the visible AI team.
+- Agent Builder saves a named skill with the user's instructions. That skill is the same SkillStore record Ask already uses.
 
 ## Templates in this slice
 

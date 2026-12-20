@@ -2401,6 +2401,88 @@ def agent_template_install(
     return {"ok": True, **out, "standard": "NGS-0029"}
 
 
+@app.post("/v1/agent/skills")
+def agent_skill_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_skills import SkillStore
+
+    name = str(body.get("name") or "").strip()
+    skill_body = str(body.get("body") or "").strip()
+    if not name or not skill_body:
+        raise HTTPException(status_code=400, detail="name and body are required")
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    tags = body.get("tags") if isinstance(body.get("tags"), list) else ["agent-builder"]
+    skill = SkillStore(tenant_workspace(resolved.id)).save(
+        name=name[:80],
+        body=skill_body[:20000],
+        tags=[str(tag)[:40] for tag in tags][:8],
+    )
+    return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+
+
+@app.get("/v1/agent/projects")
+def agent_projects_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_projects import ProjectStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    projects = ProjectStore(tenant_workspace(resolved.id)).list_projects()
+    return {"ok": True, "projects": projects, "count": len(projects)}
+
+
+@app.post("/v1/agent/projects")
+def agent_project_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_projects import ProjectStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    try:
+        project = ProjectStore(tenant_workspace(resolved.id)).create(
+            name=str(body.get("name") or ""),
+            goal=str(body.get("goal") or ""),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"ok": True, "project": project}
+
+
+@app.patch("/v1/agent/projects/{project_id}")
+def agent_project_update(
+    project_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_projects import ProjectStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    try:
+        project = ProjectStore(tenant_workspace(resolved.id)).update(
+            project_id,
+            name=str(body["name"]) if "name" in body else None,
+            goal=str(body["goal"]) if "goal" in body else None,
+            status=str(body["status"]) if "status" in body else None,
+            session_id=str(body["sessionId"]) if "sessionId" in body else None,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    return {"ok": True, "project": project}
+
+
 def _org_for_device_key(db: Session, device_key: str) -> Organization:
     import hashlib
 

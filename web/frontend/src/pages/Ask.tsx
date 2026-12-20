@@ -4,18 +4,14 @@ import {
   askNarna,
   deleteAgentSession,
   getAgentSession,
-  installAgentTemplate,
   listAgentSessions,
-  listAgentSkills,
-  listAgentTemplates,
   recordAgentOutcome,
   renameAgentSession,
   type AgentAskResponse,
   type AgentSessionSummary,
-  type AgentTemplate,
 } from "../api";
 import { AskMarkdown } from "../components/AskMarkdown";
-import { BRAND } from "../brand";
+import ExperienceNav from "../components/ExperienceNav";
 
 type ChatItem = {
   role: "user" | "assistant";
@@ -37,9 +33,9 @@ function readFileAsText(file: File): Promise<{ name: string; text: string }> {
 }
 
 function statusLabel(phase: string): string {
-  if (phase === "start") return "Understanding request";
-  if (phase === "reason") return "Planning and answering";
-  return "Working";
+  if (phase === "start") return "Đang đọc việc";
+  if (phase === "reason") return "Đang làm";
+  return "Đang làm";
 }
 
 function apiKey(): string | undefined {
@@ -59,21 +55,12 @@ export default function Ask() {
   const [status, setStatus] = useState("Working");
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
-  const [showModels, setShowModels] = useState(false);
   const [quota, setQuota] = useState<{ used?: number; hard?: number | null }>({});
   const [installHint, setInstallHint] = useState(false);
-  const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
-  const [templates, setTemplates] = useState<AgentTemplate[]>([]);
-  const [showSkills, setShowSkills] = useState(false);
-  const [showLlm, setShowLlm] = useState(() => !localStorage.getItem("narna_llm_key"));
-  const [llmProvider, setLlmProvider] = useState(
-    () => localStorage.getItem("narna_llm_provider") || "openrouter"
-  );
-  const [llmApiKey, setLlmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
-  const [llmModel, setLlmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
-  const [askMode, setAskMode] = useState(
-    () => localStorage.getItem("narna_ask_mode") || "cheap"
-  );
+  const [llmProvider] = useState(() => localStorage.getItem("narna_llm_provider") || "openrouter");
+  const [llmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
+  const [llmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
+  const [askMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -138,22 +125,18 @@ export default function Ask() {
   }, []);
 
   useEffect(() => {
-    listAgentSkills(apiKey())
-      .then(setSkills)
-      .catch(() => setSkills([]));
     refreshSessions();
   }, [items.length]);
 
   useEffect(() => {
-    listAgentTemplates()
-      .then(setTemplates)
-      .catch(() => setTemplates([]));
-  }, []);
-
-  useEffect(() => {
+    const draft = sessionStorage.getItem("narna_assign_draft");
+    if (draft) {
+      setInput(draft);
+      sessionStorage.removeItem("narna_assign_draft");
+    }
     const saved = localStorage.getItem(SESSION_KEY);
     if (saved) void openSession(saved);
-    // Restore the last conversation once on mount.
+    // Restore the last conversation and any assigned project once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -190,7 +173,6 @@ export default function Ask() {
     apiKey: apiKey(),
     sessionId,
     files,
-    showModels,
     challenge: false,
     mode: askMode,
     llmProvider: llmApiKey ? llmProvider : undefined,
@@ -255,18 +237,13 @@ export default function Ask() {
       setInput("");
       return;
     }
-    if (lower === "/skills") {
-      setShowSkills(true);
-      setInput("");
-      return;
-    }
     if (lower === "/help") {
       setItems((prev) => [
         ...prev,
         {
           role: "assistant",
           text:
-            "Slash commands: /help /new /clear /skills /tools /model [id] /provider [name] /memory [q] /jobs /cron <nl>",
+            "Lệnh: /help /new /clear /tools /memory /jobs /cron",
         },
       ]);
       setInput("");
@@ -284,38 +261,14 @@ export default function Ask() {
       setInput("");
       return;
     }
-    if (lower === "/model" || lower.startsWith("/model ")) {
-      const rest = message.slice(6).trim();
-      if (rest) {
-        setLlmModel(rest);
-        localStorage.setItem("narna_llm_model", rest);
-        setItems((prev) => [...prev, { role: "assistant", text: `Model set to ${rest}` }]);
-      } else {
-        setShowLlm(true);
-        setItems((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            text: `Current model: ${llmModel || "(provider default)"} · provider ${llmProvider}`,
-          },
-        ]);
-      }
-      setInput("");
-      return;
-    }
-    if (lower === "/provider" || lower.startsWith("/provider ")) {
-      const rest = message.slice(9).trim().toLowerCase();
-      if (rest && ["openrouter", "openai", "ollama", "mock"].includes(rest)) {
-        setLlmProvider(rest);
-        localStorage.setItem("narna_llm_provider", rest);
-        setItems((prev) => [...prev, { role: "assistant", text: `Provider set to ${rest}` }]);
-      } else {
-        setShowLlm(true);
-        setItems((prev) => [
-          ...prev,
-          { role: "assistant", text: `Provider: ${llmProvider}. Use /provider openrouter|openai|ollama|mock` },
-        ]);
-      }
+    if (lower === "/model" || lower.startsWith("/model ") || lower === "/provider" || lower.startsWith("/provider ")) {
+      setItems((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: "Model settings stay on the Models page. This screen is only for assigning work.",
+        },
+      ]);
       setInput("");
       return;
     }
@@ -344,7 +297,6 @@ export default function Ask() {
       await runAsk(`Schedule this with the schedule_job tool (natural language): ${nl}`);
       return;
     }
-    if (!llmApiKey) setShowLlm(true);
     setInput("");
     setItems((prev) => [...prev, { role: "user", text: message }]);
     await runAsk(message);
@@ -360,22 +312,6 @@ export default function Ask() {
     }
   };
 
-  const onTemplate = async (template: AgentTemplate) => {
-    try {
-      const installed = await installAgentTemplate(template.templateId, apiKey());
-      listAgentSkills(apiKey())
-        .then(setSkills)
-        .catch(() => undefined);
-      setInput(
-        `Use the ${installed.skill.name} skill. ${template.summary} Start by asking what you need from me.`
-      );
-      composerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-      composerRef.current?.focus();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
   const onCopy = async (idx: number, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -387,7 +323,7 @@ export default function Ask() {
   };
 
   const onRename = async (session: AgentSessionSummary) => {
-    const title = window.prompt("Conversation name", session.title);
+    const title = window.prompt("Tên cuộc trò chuyện", session.title);
     if (!title) return;
     try {
       await renameAgentSession(session.sessionId, title, apiKey());
@@ -398,7 +334,7 @@ export default function Ask() {
   };
 
   const onDelete = async (session: AgentSessionSummary) => {
-    if (!window.confirm(`Delete “${session.title}”?`)) return;
+    if (!window.confirm(`Xóa “${session.title}”?`)) return;
     try {
       await deleteAgentSession(session.sessionId, apiKey());
       if (sessionId === session.sessionId) startNewChat();
@@ -410,27 +346,28 @@ export default function Ask() {
 
   return (
     <div className="ask-page">
+      <ExperienceNav />
       <div className={`ask-layout ${historyOpen ? "ask-history-open" : ""}`}>
         <aside className="ask-history" aria-label="Conversations">
           <div className="ask-history-head">
-            <strong>Conversations</strong>
+            <strong>Lịch sử</strong>
             <button type="button" className="btn btn-secondary" onClick={startNewChat}>
-              New
+              Mới
             </button>
           </div>
           <label className="ask-history-search">
-            <span className="sr-only">Search conversations</span>
+            <span className="sr-only">Tìm cuộc trò chuyện</span>
             <input
               value={sessionQuery}
               onChange={(e) => {
                 setSessionQuery(e.target.value);
                 refreshSessions(e.target.value);
               }}
-              placeholder="Search"
+              placeholder="Tìm"
             />
           </label>
           <ul className="ask-history-list">
-            {sessions.length === 0 && <li className="ask-history-empty">No conversations yet.</li>}
+            {sessions.length === 0 && <li className="ask-history-empty">Chưa có cuộc trò chuyện.</li>}
             {sessions.map((session) => (
               <li key={session.sessionId}>
                 <button
@@ -443,10 +380,10 @@ export default function Ask() {
                 </button>
                 <div className="ask-history-actions">
                   <button type="button" onClick={() => void onRename(session)}>
-                    Rename
+                    Đổi tên
                   </button>
                   <button type="button" onClick={() => void onDelete(session)}>
-                    Delete
+                    Xóa
                   </button>
                 </div>
               </li>
@@ -455,129 +392,32 @@ export default function Ask() {
         </aside>
 
         <div className="ask-shell">
-          <header className="ask-header">
-            <p className="pill-label">Ask NARNA</p>
-            <h1>{BRAND.name}</h1>
-            <p>
-              An AI agent that scores its own decisions. Bring your own LLM key — NARNA adds ADQA,
-              Decision Traces, and outcome learning.
-            </p>
+          <header className="ask-header ask-header-simple">
+            <h1>Giao việc</h1>
+            <p>Viết việc cần làm. NARNA nhận việc và trả lời tại đây.</p>
             <div className="ask-header-actions">
               <button
                 type="button"
                 className="btn btn-secondary ask-history-toggle"
                 onClick={() => setHistoryOpen((v) => !v)}
               >
-                {historyOpen ? "Hide history" : "History"}
+                {historyOpen ? "Ẩn lịch sử" : "Lịch sử"}
               </button>
-              <label className="ask-mode-label">
-                Mode
-                <select value={askMode} onChange={(e) => setAskMode(e.target.value)}>
-                  <option value="cheap">Cheap · 1 model</option>
-                  <option value="quality">Quality · 2-model merge</option>
-                  <option value="critical">Critical · 3 + critic</option>
-                </select>
-              </label>
               {installHint && (
                 <button type="button" className="btn btn-secondary ask-install" onClick={onInstall}>
-                  Install on phone
+                  Cài trên điện thoại
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowLlm((v) => !v)}
-              >
-                {llmApiKey ? "LLM key ✓" : "Add LLM key"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setShowSkills((v) => !v)}
-              >
-                Skills ({skills.length})
-              </button>
               <button type="button" className="btn btn-secondary" onClick={startNewChat}>
-                New chat
+                Việc mới
               </button>
             </div>
-            {!llmApiKey && (
-              <div className="ask-byok-banner" role="status">
-                <strong>Bring your own LLM key</strong> — without a key, answers run in{" "}
-                <em>mock mode</em> (ADQA still scores). Paste OpenRouter / OpenAI / Ollama below.
-                <button type="button" className="btn btn-secondary ask-byok-btn" onClick={() => setShowLlm(true)}>
-                  Add key
-                </button>
-                <Link to="/download" className="ask-byok-link">
-                  Or use Desktop →
-                </Link>
-              </div>
-            )}
-            {showLlm && (
-              <div className="ask-llm-box">
-                <p className="ask-mobile-tip">
-                  Hermes-style BYOK — key stays in your browser localStorage, sent only with Ask
-                  requests (not stored on NARNA Free unless you save via Models settings).
-                </p>
-                <label>
-                  Provider
-                  <select value={llmProvider} onChange={(e) => setLlmProvider(e.target.value)}>
-                    <option value="openrouter">OpenRouter</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="ollama">Ollama</option>
-                  </select>
-                </label>
-                <label>
-                  API key
-                  <input
-                    type="password"
-                    value={llmApiKey}
-                    onChange={(e) => setLlmApiKey(e.target.value)}
-                    placeholder="sk-or-… / sk-…"
-                    className="mono"
-                  />
-                </label>
-                <label>
-                  Model (optional)
-                  <input
-                    value={llmModel}
-                    onChange={(e) => setLlmModel(e.target.value)}
-                    placeholder="openai/gpt-4o-mini"
-                    className="mono"
-                  />
-                </label>
-              </div>
-            )}
-            {showSkills && (
-              <ul className="ask-skills-list">
-                {skills.length === 0 && <li>No saved skills yet — strong answers auto-save.</li>}
-                {skills.slice(0, 12).map((s) => (
-                  <li key={s.skillId}>{s.name}</li>
-                ))}
-              </ul>
-            )}
           </header>
 
           <div className="ask-thread">
             {items.length === 0 && (
               <div className="ask-empty">
-                <p>Describe the outcome you want. NARNA plans, uses tools, and scores the answer.</p>
-                <p className="ask-mobile-tip">
-                  Without an LLM key, Ask runs in mock mode (still ADQA-scored). Add your key above.
-                </p>
-                <div className="ask-templates">
-                  {templates.slice(0, 8).map((template) => (
-                    <button
-                      key={template.templateId}
-                      type="button"
-                      className="ask-template"
-                      onClick={() => void onTemplate(template)}
-                    >
-                      <strong>{template.name}</strong>
-                      <span>{template.summary}</span>
-                    </button>
-                  ))}
-                </div>
+                <p>Chỉ cần một ô chat. Gõ việc, rồi bấm Giao việc.</p>
               </div>
             )}
             {items.map((item, idx) => (
@@ -634,9 +474,6 @@ export default function Ask() {
                       })}
                     {item.meta.skillSaved?.name && (
                       <span className="ask-skill">Saved skill: {item.meta.skillSaved.name}</span>
-                    )}
-                    {showModels && item.meta.modelsUsed?.length > 0 && (
-                      <span className="ask-models mono">{item.meta.modelsUsed.join(" · ")}</span>
                     )}
                     <div className="ask-feedback">
                       <button
@@ -704,9 +541,9 @@ export default function Ask() {
               ref={composerRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask NARNA anything…"
+              placeholder="Việc cần làm…"
               rows={3}
-              aria-label="Message"
+              aria-label="Việc cần làm"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -716,7 +553,7 @@ export default function Ask() {
             />
             <div className="ask-actions">
               <label className="btn btn-secondary ask-attach">
-                Attach text
+                Đính kèm
                 <input
                   type="file"
                   accept=".txt,.md,.csv,.json,.yaml,.yml"
@@ -725,28 +562,17 @@ export default function Ask() {
                   onChange={(e) => onFile(e.target.files)}
                 />
               </label>
-              <label className="ask-toggle">
-                <input
-                  type="checkbox"
-                  checked={showModels}
-                  onChange={(e) => setShowModels(e.target.checked)}
-                />
-                Show models
-              </label>
-              <Link to="/settings/models" className="btn btn-secondary ask-byo">
-                BYO LLM
-              </Link>
               {loading ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => abortRef.current?.abort()}
                 >
-                  Stop
+                  Dừng
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary" onClick={() => void onSend()}>
-                  Ask
+                  Giao việc
                 </button>
               )}
             </div>

@@ -6,6 +6,7 @@
 
 - Session ids are validated before they become filenames. Path-like ids are rejected.
 - Conversation list, read, rename, and delete use the same tenant resolution as Ask. One device or org cannot read another tenant's session by id.
+- Projects and newly created skills use that same tenant workspace.
 - `POST /v1/policy/evaluate` and `POST /v1/decision/evaluate` now use the request tenant workspace instead of `Path.cwd()`.
 
 ## Still true

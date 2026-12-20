@@ -719,6 +719,115 @@ export async function installAgentTemplate(
   return res.json();
 }
 
+export type AgentProject = {
+  projectId: string;
+  name: string;
+  goal: string;
+  status: string;
+  sessionId?: string | null;
+  updatedAt?: string;
+};
+
+export type DecisionTraceSummary = {
+  traceId: string;
+  decisionId?: string;
+  goal?: string;
+  dqs?: number | null;
+  createdAt?: string;
+};
+
+export async function listAgentProjects(apiKey?: string): Promise<AgentProject[]> {
+  const res = await fetch(`${API_BASE}/v1/agent/projects`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.projects || [];
+}
+
+export async function createAgentProject(
+  body: { name: string; goal?: string },
+  apiKey?: string
+): Promise<AgentProject> {
+  const res = await fetch(`${API_BASE}/v1/agent/projects`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.project;
+}
+
+export async function updateAgentProject(
+  projectId: string,
+  body: { status?: string; sessionId?: string },
+  apiKey?: string
+): Promise<AgentProject> {
+  const res = await fetch(`${API_BASE}/v1/agent/projects/${encodeURIComponent(projectId)}`, {
+    method: "PATCH",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.project;
+}
+
+export async function createAgentSkill(
+  body: { name: string; body: string },
+  apiKey?: string
+): Promise<{ skillId: string; name: string }> {
+  const res = await fetch(`${API_BASE}/v1/agent/skills`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.skill;
+}
+
+export async function listDecisionTraces(apiKey?: string): Promise<DecisionTraceSummary[]> {
+  const res = await fetch(`${API_BASE}/v1/decision/traces?limit=12`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.traces || [];
+}
+
+export async function listAgentJobs(apiKey?: string): Promise<
+  Array<{ jobId: string; prompt: string; enabled?: boolean; everyMinutes?: number | null }>
+> {
+  const res = await fetch(`${API_BASE}/v1/agent/jobs`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.jobs || [];
+}
+
+export async function createAgentJob(
+  body: { prompt: string; schedule?: string },
+  apiKey?: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/jobs`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function evaluatePolicy(
+  permission: string,
+  apiKey?: string
+): Promise<{ decision?: string; reasons?: string[] }> {
+  const res = await fetch(`${API_BASE}/v1/policy/evaluate`, {
+    method: "POST",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify({ permission, policyRef: "local-default@0.0.0" }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.decision || {};
+}
+
 export async function listAgentSkills(apiKey?: string): Promise<
   Array<{ skillId: string; name: string; tags?: string[] }>
 > {

@@ -68,6 +68,36 @@ def test_template_install_creates_skill(client):
     assert "Marketing Manager" in names
 
 
+def test_project_and_builder_skill(client):
+    headers = {"X-Narna-Device": "device-projects"}
+    created = client.post(
+        "/v1/agent/projects",
+        json={"name": "Báo cáo tuần", "goal": "Tóm tắt việc đã làm"},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    project_id = created.json()["project"]["projectId"]
+    listed = client.get("/v1/agent/projects", headers=headers)
+    assert any(row["projectId"] == project_id for row in listed.json()["projects"])
+    updated = client.patch(
+        f"/v1/agent/projects/{project_id}",
+        json={"status": "active"},
+        headers=headers,
+    )
+    assert updated.json()["project"]["status"] == "active"
+
+    skill = client.post(
+        "/v1/agent/skills",
+        json={"name": "Trợ lý báo cáo", "body": "Viết báo cáo từ số liệu đã cho."},
+        headers=headers,
+    )
+    assert skill.status_code == 200, skill.text
+    assert skill.json()["skill"]["name"] == "Trợ lý báo cáo"
+
+    other = client.get("/v1/agent/projects", headers={"X-Narna-Device": "device-projects-other"})
+    assert all(row["projectId"] != project_id for row in other.json()["projects"])
+
+
 def test_policy_and_decision_evaluate_use_request_tenant(client):
     headers = {"X-Narna-Device": "device-evaluate"}
     policy = client.post(

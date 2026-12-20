@@ -280,6 +280,55 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             raise HTTPException(status_code=404, detail="template not found") from e
         return {"ok": True, **out}
 
+    @app.post("/v1/agent/skills")
+    def agent_skill_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        name = str(body.get("name") or "").strip()
+        skill_body = str(body.get("body") or "").strip()
+        if not name or not skill_body:
+            raise HTTPException(status_code=400, detail="name and body are required")
+        skill = SkillStore(ws).save(name=name[:80], body=skill_body[:20000], tags=["agent-builder"])
+        return {"ok": True, "skill": skill}
+
+    @app.get("/v1/agent/projects")
+    def agent_projects_list() -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        projects = ProjectStore(ws).list_projects()
+        return {"ok": True, "projects": projects, "count": len(projects)}
+
+    @app.post("/v1/agent/projects")
+    def agent_project_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).create(
+                name=str(body.get("name") or ""),
+                goal=str(body.get("goal") or ""),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "project": project}
+
+    @app.patch("/v1/agent/projects/{project_id}")
+    def agent_project_update(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).update(
+                project_id,
+                name=str(body["name"]) if "name" in body else None,
+                goal=str(body["goal"]) if "goal" in body else None,
+                status=str(body["status"]) if "status" in body else None,
+                session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not project:
+            raise HTTPException(status_code=404, detail="project not found")
+        return {"ok": True, "project": project}
+
     @app.get("/v1/agent/status")
     def agent_status() -> dict[str, Any]:
         from uap.narna_config import make_agent
@@ -314,6 +363,23 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
 
         agent = make_agent(ws)
         return {"ok": True, "skills": agent.skills.list_skills()[:50]}
+
+    @app.post("/v1/policy/evaluate")
+    def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.policy import PolicyEngine
+
+        permission = str(body.get("permission") or "").strip()
+        if not permission:
+            raise HTTPException(status_code=400, detail="permission required")
+        decision = PolicyEngine(ws).evaluate(
+            policy_ref=str(body.get("policyRef") or "local-default@0.0.0"),
+            agent_permissions=body.get("grants") if isinstance(body.get("grants"), list) else [],
+            permission=permission,
+            parameters=body.get("parameters") if isinstance(body.get("parameters"), dict) else {},
+            agent_id=str(body.get("agentId") or "desktop"),
+            run_id=str(body.get("runId") or "desktop"),
+        )
+        return {"ok": True, "decision": decision}
 
     @app.get("/v1/agent/traces")
     def agent_traces(limit: int = 20) -> dict[str, Any]:

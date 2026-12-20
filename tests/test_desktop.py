@@ -102,6 +102,17 @@ class DesktopServerTests(unittest.TestCase):
             self.assertEqual(deleted.status_code, 200)
             page = client.get("/")
             self.assertIn("Conversations", page.text)
+            project = client.post("/v1/agent/projects", json={"name": "Báo cáo tuần", "goal": "Tóm tắt"})
+            self.assertEqual(project.status_code, 200)
+            skill = client.post(
+                "/v1/agent/skills",
+                json={"name": "Trợ lý báo cáo", "body": "Viết báo cáo ngắn."},
+            )
+            self.assertEqual(skill.status_code, 200)
+            policy = client.post("/v1/policy/evaluate", json={"permission": "memory.read"})
+            self.assertEqual(policy.status_code, 200)
+            self.assertIn("decision", policy.json()["decision"])
+            self.assertIn("Giao việc", page.text)
 
 
 if __name__ == "__main__":

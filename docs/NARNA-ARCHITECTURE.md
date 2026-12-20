@@ -35,11 +35,16 @@ Ask / Desktop UI
   -> GET/PATCH/DELETE /v1/agent/sessions
   -> GET /v1/agent/templates
   -> POST /v1/agent/templates/{id}/install
+  -> GET/POST/PATCH /v1/agent/projects
+  -> POST /v1/agent/skills
         |
         v
 AgentSessionStore.list/search/rename/delete
 agent_templates.install_template -> SkillStore
+ProjectStore (.uap/projects)
 ```
+
+Web routes `/ask`, `/work`, `/studio`, and `/govern` are views over those APIs plus existing jobs, traces, and policy evaluate.
 
 Policy and decision evaluate now resolve the caller the same way Ask does, then open `PolicyEngine` / `DecisionEngine` on that tenant workspace.
 

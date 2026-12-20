@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-20  
 **Baseline:** `origin/main` at `8081b80`  
-**This slice:** conversation workspace, role templates, tenant-scoped evaluate
+**This slice:** conversation workspace, role templates, tenant-scoped evaluate, and four experience levels
 
 This document is the living implementation record. It separates what the repository already does from what this change ships, and from what is still missing.
 
@@ -58,13 +58,13 @@ Verified against source, not only older docs.
 | Role templates | Missing | Shipped as installable skills |
 | Tenant policy/decision evaluate | Broken isolation | Fixed for those two routes |
 | Agent workforce dashboard | Missing | Not shipped |
-| Business OS | Missing | Not shipped |
+| Business OS | Missing | Projects, AI team from templates, and trace reports. No task board |
 | Knowledge OS beyond current memory | Partial | Not shipped |
 | Token streaming | Missing | Not shipped |
 
 ## Implementation order
 
-1. **Done in this slice:** audit docs, conversation APIs and UI, templates, tenant evaluate fix, tests.
+1. **Done in this slice:** audit docs, conversation APIs and UI, templates, tenant evaluate fix, tests, and the four experience levels: simple Ask, business projects, agent builder plus jobs, and governance checks.
 2. **Next:** pre-action tool policy for Ask, approval inbox for `needsApproval` results, remaining `Path.cwd()` tenant routes.
 3. **Then:** durable background Ask jobs, token streaming in the model router, conversation branch/edit.
 4. **Then:** project and task objects that Ask can create from natural language.

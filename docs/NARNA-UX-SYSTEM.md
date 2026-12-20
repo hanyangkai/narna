@@ -4,15 +4,20 @@
 
 ## Direction
 
-Keep the existing NARNA surfaces. Improve the work the user actually does: continue a conversation, start from a role, and read a structured answer.
+Four levels of the same product:
 
-This slice does not replace the marketing site, shop, or desktop visual system.
+- Người mới: `/ask` is one chat box and a **Giao việc** button. History stays closed until asked for.
+- Người kinh doanh: `/work` adds an AI team from role templates, projects, and reports from decision traces.
+- Người chuyên nghiệp: `/studio` saves an agent skill, creates a job workflow, and points to MCP and API docs.
+- Doanh nghiệp: `/govern` lists saved agents, evaluates a permission with the real policy engine, and links to the existing decision and guardian consoles.
+
+Desktop uses the same four labels. Existing Jobs, Tools, Memory, and Settings stay available.
 
 ## Ask web
 
-- Conversation list with search, rename, delete, and resume.
+- Conversation list with search, rename, delete, and resume. The list is hidden until Lịch sử is opened.
 - Last open conversation restores from `localStorage`.
-- Empty state offers role templates. Choosing one installs a skill and fills the composer.
+- Role templates moved to the business workspace. Choosing one installs a skill.
 - Assistant answers render headings, lists, code, and safe links.
 - Copy, retry, and stop sit next to the existing ADQA score, tools, and helpful/not helpful actions.
 - Status text uses the real stream phases `start` and `reason`. It does not invent later phases.
@@ -21,9 +26,9 @@ This slice does not replace the marketing site, shop, or desktop visual system.
 
 ## Desktop
 
-- Ask keeps the redesigned light/dark shell.
-- A conversation rail lists, searches, renames, deletes, and reopens local sessions.
-- Welcome chips can install a role template.
+- Ask keeps the redesigned light/dark shell. The default tab is Giao việc: one composer and a Giao việc button.
+- A conversation rail lists, searches, renames, deletes, and reopens local sessions. It stays closed until Lịch sử.
+- Kinh doanh, Chuyên nghiệp, and Doanh nghiệp tabs call the local project, skill, trace, job, and policy APIs.
 - The last desktop session restores after reload.
 
 ## Accessibility notes
@@ -35,4 +40,4 @@ This slice does not replace the marketing site, shop, or desktop visual system.
 
 ## Not yet redesigned
 
-Home dashboard, projects, tasks, workflow editor, artifact workspace, approval center, and mobile-specific navigation for those areas are still future work.
+Projects exist as named goals with open, active, and done status. There is still no task board, visual workflow editor, artifact workspace, approval center, or org-wide role editor. Enterprise permissions here are policy checks and the existing consoles, not a new identity system.
