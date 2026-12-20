@@ -109,6 +109,7 @@ export default function App() {
             <Route path="/app/workflows" element={<AppWorkspace />} />
             <Route path="/app/knowledge" element={<AppWorkspace />} />
             <Route path="/app/integrations" element={<AppWorkspace />} />
+            <Route path="/app/connections" element={<AppWorkspace />} />
             <Route path="/app/settings" element={<AppWorkspace />} />
             <Route path="/facebook-shop" element={<FacebookShopVi />} />
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />

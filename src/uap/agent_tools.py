@@ -1290,12 +1290,42 @@ class AgentToolbelt:
             "artifact_save": self._artifact_save,
             "artifact_list": self._artifact_list,
         }
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        for tool_name in TOOL_ACTIONS:
+            self._handlers[tool_name] = self._connect_tool(tool_name)
 
     def specs(self) -> list[dict[str, Any]]:
-        return list(TOOL_SPECS)
+        from .universal_connect.mcp_servers import tool_specs
+        from .universal_connect.runtime import TOOL_SPECS as CONNECT_TOOL_SPECS
+
+        return list(TOOL_SPECS) + list(CONNECT_TOOL_SPECS) + tool_specs(self.workspace)
+
+    def _connect_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .universal_connect.runtime import TOOL_ACTIONS, WRITE_ACTIONS, execute_action
+
+            action = TOOL_ACTIONS[tool_name]
+            # Write tools reach here only after the Ask approval gate allows them.
+            return execute_action(
+                self.workspace,
+                action,
+                args,
+                approved=action in WRITE_ACTIONS,
+                actor="agent",
+            )
+
+        return _run
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         fn = self._handlers.get(name)
+        if not fn and name.startswith("mcp_"):
+            def _mcp(args: dict[str, Any], tool_name: str = name) -> dict[str, Any]:
+                from .universal_connect.mcp_servers import call_tool
+
+                return call_tool(self.workspace, tool_name, args)
+
+            fn = _mcp
         if not fn:
             return {"ok": False, "error": f"unknown tool: {name}"}
         timeout = 25
@@ -1321,6 +1351,10 @@ class AgentToolbelt:
             timeout = 90
         if name == "http_request":
             timeout = 30
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        if name in TOOL_ACTIONS or name.startswith("mcp_"):
+            timeout = 40
         if name in {"grep_workspace", "read_url_head"}:
             timeout = 20
         if name == "parallel_delegate":

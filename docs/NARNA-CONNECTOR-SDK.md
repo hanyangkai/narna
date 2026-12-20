@@ -125,3 +125,13 @@ The UI shows, for each capability, whether it is supported, needs another permis
 6. Show the capability status in Integrations.
 
 Do not mark the connector live because the registry entry exists.
+
+## 8. Universal Connect workspace connectors
+
+`/app` uses a second registry in `src/uap/universal_connect/manifests.py`. It does not replace the shop commerce SDK.
+
+A workspace manifest declares provider id, name, category, auth type, implemented flag, scopes, and actions. `execute_action` in `runtime.py` calls the provider only after the workspace has a stored account and the required scope. Write actions also require approval.
+
+Implemented workspace connectors in this release include Gmail, Drive, Calendar, Docs, Sheets, Outlook, OneDrive, Microsoft Calendar, Teams, Excel, SharePoint, Slack, Notion, Linear, Asana, HubSpot, Salesforce, Trello, Shopify, and WooCommerce. Meta reports shop-page status and is connected in the shop workspace. Missing OAuth client credentials return HTTP 409. The account is stored only after the provider verifies the token or credential.
+
+Tokens are encrypted in the org workspace and are omitted from API responses. See `docs/NARNA-UNIVERSAL-CONNECT-ARCHITECTURE.md` and `docs/NARNA-OAUTH-AND-CREDENTIAL-SECURITY.md`.
