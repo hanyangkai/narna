@@ -1,8 +1,12 @@
-"""Self-serve signup — email → org + API key (no Stripe)."""
+"""Self-serve signup — email → org + API key (no Stripe).
+
+Also supports optional email+password login alongside magic-link / API-key auth.
+"""
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -18,9 +22,14 @@ from .mail import (
     send_welcome_email,
 )
 from .models import ApiKey, AuthToken, Organization, generate_api_key
+from .passwords import hash_password, validate_password, verify_password
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RECOVERY_TTL_HOURS = 1
+_logger = logging.getLogger("uap-cloud.account")
+
+# Uniform message — never distinguish missing account vs wrong password.
+_LOGIN_FAIL = "invalid email or password"
 
 
 def normalize_email(email: str) -> str:
@@ -44,15 +53,25 @@ def _issue_api_key(db: Session, org: Organization, *, label: str) -> str:
     return full
 
 
+def _password_hash_or_400(password: str | None) -> str | None:
+    if password is None or password == "":
+        return None
+    try:
+        return hash_password(password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def signup_account(
     *,
     db: Session,
     email: str,
     name: str | None = None,
+    password: str | None = None,
     send_email: bool = True,
     product: str = "",
 ) -> dict:
-    """Create free org + first API key. Email must be unique."""
+    """Create free org + first API key. Email must be unique. Password optional."""
     norm = normalize_email(email)
     if not norm or not _EMAIL_RE.match(norm):
         raise HTTPException(status_code=400, detail="valid email required")
@@ -68,8 +87,10 @@ def signup_account(
             ),
         )
 
+    pw_hash = _password_hash_or_400(password)
+
     display = (name or "").strip() or norm.split("@")[0]
-    org = Organization(name=display[:255], plan="free", email=norm)
+    org = Organization(name=display[:255], plan="free", email=norm, password_hash=pw_hash)
     db.add(org)
     db.flush()
 
@@ -95,6 +116,48 @@ def signup_account(
         "message": "Store this API key securely — it is shown only once.",
         "emailSent": emailed,
     }
+
+
+def login_with_password(*, db: Session, email: str, password: str) -> dict:
+    """Verify email+password and issue a fresh API key (same shape as recovery/claim)."""
+    norm = normalize_email(email)
+    if not norm or not _EMAIL_RE.match(norm):
+        raise HTTPException(status_code=400, detail="valid email required")
+    if not isinstance(password, str) or not password:
+        raise HTTPException(status_code=401, detail=_LOGIN_FAIL)
+
+    org = db.query(Organization).filter(Organization.email == norm).first()
+    stored = getattr(org, "password_hash", None) if org is not None else None
+    if org is None or not stored or not verify_password(password, stored):
+        # Do not log email/password; optional coarse metric only.
+        _logger.info("password login failed")
+        raise HTTPException(status_code=401, detail=_LOGIN_FAIL)
+
+    full = _issue_api_key(db, org, label="password-login")
+    db.commit()
+
+    return {
+        "ok": True,
+        "apiKey": full,
+        "email": org.email,
+        "plan": org.plan,
+        "name": org.name,
+        "orgId": org.id,
+        "message": "Signed in.",
+    }
+
+
+def set_account_password(*, db: Session, org: Organization, password: str) -> dict:
+    """Set or replace password for an authenticated org (API-key Bearer)."""
+    try:
+        validate_password(password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    org.password_hash = hash_password(password)
+    db.add(org)
+    db.commit()
+    return {"ok": True, "message": "Password updated."}
 
 
 def request_recovery(*, db: Session, email: str, product: str = "") -> dict:
@@ -188,4 +251,5 @@ def account_me(org: Organization) -> dict:
             org.plan_expires_at.isoformat() if getattr(org, "plan_expires_at", None) else None
         ),
         "smtpConfigured": mail_configured(),
+        "hasPassword": bool(getattr(org, "password_hash", None)),
     }
