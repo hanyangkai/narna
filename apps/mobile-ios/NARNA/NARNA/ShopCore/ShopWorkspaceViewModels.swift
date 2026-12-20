@@ -108,6 +108,50 @@ final class ShopAgentsViewModel: ShopWorkspaceViewModel {
 }
 
 @MainActor
+final class ShopAgentDetailViewModel: ShopWorkspaceViewModel {
+    @Published var permissionLine = ""
+    @Published var knowledgeLine = ""
+    @Published var memoryLine = ""
+    @Published var requireApproval = false
+    @Published var healthRows: [ShopModuleRow] = []
+
+    func setEnabled(_ agent: ShopCustomAgent, enabled: Bool) async {
+        guard canManage else { return }
+        do {
+            _ = try await client.patchAgent(shopId: shopId, agentId: agent.id, enabled: enabled)
+            await load()
+        } catch {
+            fail(error)
+        }
+    }
+
+    func load() async {
+        await loadWorkspace()
+        do {
+            let session = try await client.session(shopId: shopId)
+            role = session.role
+            requireApproval = session.requirePostApproval
+            permissionLine = (session.permissions[session.role] ?? []).joined(separator: ", ")
+            let knowledge = try await client.knowledge(shopId: shopId)
+            knowledgeLine = "\(knowledge.products.count) sản phẩm · \(knowledge.faq.count) FAQ"
+            if !session.isStaff {
+                let memory = try await client.shopJSON(shopId: shopId, path: "/memory")
+                let documents = memory["documents"]?.arrayValue?.count ?? 0
+                let decisions = memory["decisions"]?.arrayValue?.count ?? 0
+                memoryLine = "\(documents) tài liệu · \(decisions) quyết định"
+                let health = try await client.shopJSON(shopId: shopId, path: "/integrations/health")
+                healthRows = ShopModuleRender.sections(page: "health", payload: health).flatMap(\.rows)
+            } else {
+                memoryLine = ""
+                healthRows = []
+            }
+        } catch {
+            fail(error)
+        }
+    }
+}
+
+@MainActor
 final class ShopTasksViewModel: ShopWorkspaceViewModel {
     @Published var title = ""
     @Published var detail = ""

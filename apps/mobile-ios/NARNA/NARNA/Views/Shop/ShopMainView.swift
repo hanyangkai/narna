@@ -48,6 +48,7 @@ struct ShopMoreView: View {
     }
     @State private var confirmSignOut = false
     @State private var confirmDelete = false
+    @State private var role = "owner"
 
     var body: some View {
         NavigationView {
@@ -75,10 +76,12 @@ struct ShopMoreView: View {
                         NavigationLink(destination: ShopOrdersView(client: session.client, shopId: shop.id)) {
                             Label("Đơn hàng", systemImage: "shippingbox.fill")
                         }
-                        NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
-                            Label("Page & bài đăng", systemImage: "megaphone.fill")
+                        if role != "staff" {
+                            NavigationLink(destination: ShopContentView(client: session.client, shopId: shop.id)) {
+                                Label("Page & bài đăng", systemImage: "megaphone.fill")
+                            }
                         }
-                        if showFeature(\.ads) {
+                        if role != "staff", showFeature(\.ads) {
                             NavigationLink(destination: ShopAdsView(client: session.client, shopId: shop.id)) {
                                 Label("Quảng cáo FB", systemImage: "target")
                             }
@@ -86,13 +89,25 @@ struct ShopMoreView: View {
                         NavigationLink(destination: ShopKnowledgeView(client: session.client, shopId: shop.id)) {
                             Label("Kiến thức Shop", systemImage: "books.vertical.fill")
                         }
-                        if showFeature(\.addons) {
+                        if role != "staff", showFeature(\.addons) {
                             NavigationLink(destination: ShopAddonsView(client: session.client, shopId: shop.id)) {
                                 Label("Tiện ích mở rộng", systemImage: "puzzlepiece.extension.fill")
                             }
                         }
-                        NavigationLink(destination: ShopBillingView(client: session.client, shopId: shop.id)) {
-                            Label(AppEdition.appStoreShopOnly ? "Gói & hạn mức" : "Gói dịch vụ", systemImage: "gauge")
+                        if role == "owner" {
+                            NavigationLink(destination: ShopBillingView(client: session.client, shopId: shop.id)) {
+                                Label(AppEdition.appStoreShopOnly ? "Gói & hạn mức" : "Gói dịch vụ", systemImage: "gauge")
+                            }
+                        }
+                    }
+
+                    ForEach(ShopModuleCatalog.sections(role: role), id: \.0) { section, pages in
+                        Section(header: Text(section)) {
+                            ForEach(pages) { page in
+                                NavigationLink(destination: ShopModuleView(client: session.client, shopId: shop.id, page: page)) {
+                                    Text(page.label)
+                                }
+                            }
                         }
                     }
 
@@ -144,6 +159,11 @@ struct ShopMoreView: View {
                 }
                 .navigationTitle("Thêm")
                 .shopCloseButton()
+                .task {
+                    if let info = try? await session.client.session(shopId: shop.id) {
+                        role = info.role
+                    }
+                }
                 .confirmationDialog("Đăng xuất khỏi Nana Shop?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                     Button("Đăng xuất", role: .destructive) { session.signOut() }
                     Button("Hủy", role: .cancel) {}

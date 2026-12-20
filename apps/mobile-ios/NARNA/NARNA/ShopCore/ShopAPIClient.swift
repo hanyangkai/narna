@@ -372,4 +372,26 @@ final class ShopAPIClient {
     func skills(shopId: Int) async throws -> [ShopSkillRef] {
         (try await get(shopPath(shopId, "/skills")) as ShopSkillsResponse).skills
     }
+
+    func shopJSON(shopId: Int, path: String) async throws -> JSONValue {
+        try await get(shopPath(shopId, path))
+    }
+
+    func sendShopJSON(shopId: Int, method: String, path: String, body: JSONValue) async throws -> JSONValue {
+        try await send(method, shopPath(shopId, path), body: body)
+    }
+
+    func loginWithPassword(email: String, password: String) async throws -> String {
+        struct Body: Encodable { let email: String; let password: String }
+        struct Reply: Decodable { let apiKey: String }
+        let reply: Reply = try await send("POST", "/v1/auth/login", body: Body(email: email, password: password), authenticated: false)
+        return reply.apiKey
+    }
+
+    func loginMember(email: String, password: String) async throws -> String {
+        struct Body: Encodable { let email: String; let password: String }
+        struct Reply: Decodable { let apiKey: String }
+        let reply: Reply = try await send("POST", "/v1/shop/member-login", body: Body(email: email, password: password), authenticated: false)
+        return reply.apiKey
+    }
 }

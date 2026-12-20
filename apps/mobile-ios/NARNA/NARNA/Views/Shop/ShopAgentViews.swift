@@ -277,12 +277,12 @@ struct ShopTemplatesView: View {
 
 struct ShopAgentDetailView: View {
     @EnvironmentObject var session: ShopSession
-    @StateObject private var vm: ShopAgentsViewModel
+    @StateObject private var vm: ShopAgentDetailViewModel
     let builtinKey: String?
     let customId: Int?
 
     init(client: ShopAPIClient, shopId: Int, builtinKey: String?, customId: Int?) {
-        _vm = StateObject(wrappedValue: ShopAgentsViewModel(client: client, shopId: shopId))
+        _vm = StateObject(wrappedValue: ShopAgentDetailViewModel(client: client, shopId: shopId))
         self.builtinKey = builtinKey
         self.customId = customId
     }
@@ -306,6 +306,7 @@ struct ShopAgentDetailView: View {
                         ))
                     }
                 }
+                agentContextSection
                 Section(header: Text("Việc được giao")) {
                     let mine = vm.tasks.filter { $0.assigneeAgentId == custom.id }
                     if mine.isEmpty { Text("Chưa có việc.").foregroundColor(.secondary) }
@@ -326,6 +327,7 @@ struct ShopAgentDetailView: View {
                     Text("Không có cấu hình mô hình riêng cho từng agent.")
                         .font(.footnote).foregroundColor(.secondary)
                 }
+                agentContextSection
             }
             Section(header: Text("Lần chạy")) {
                 let skillKeys = Set(custom.map { [$0.skillKey] } ?? vm.skills.filter { $0.agent == builtinKey }.map(\.key))
@@ -345,6 +347,27 @@ struct ShopAgentDetailView: View {
         .task {
             vm.onAuthFailure = { session.handleAuthFailure() }
             await vm.load()
+        }
+    }
+
+    private var agentContextSection: some View {
+        Section(header: Text("Ngữ cảnh shop")) {
+            Text("Quyền vai trò: \(vm.permissionLine.isEmpty ? "Đang tải" : vm.permissionLine)")
+            Text(vm.requireApproval ? "Bài đăng cần duyệt trước." : "Bài đăng không bắt buộc duyệt.")
+            Text("Kiến thức shop: \(vm.knowledgeLine.isEmpty ? "Đang tải" : vm.knowledgeLine)")
+            if !vm.isStaff {
+                Text("Bộ nhớ workspace: \(vm.memoryLine.isEmpty ? "Đang tải" : vm.memoryLine)")
+                if vm.healthRows.isEmpty {
+                    Text("Kết nối: đang tải").foregroundColor(.secondary)
+                }
+                ForEach(vm.healthRows) { row in
+                    HStack {
+                        Text(row.title)
+                        Spacer()
+                        Text(row.badge).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
         }
     }
 }
