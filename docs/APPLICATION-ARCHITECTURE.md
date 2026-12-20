@@ -113,7 +113,7 @@ The shop already has dashboards, inbox, orders, and CRM. The gap was navigation 
 
 ## 3. Application navigation
 
-Default landing is **Tổng quan** (`?tab=` omitted or `overview`). Chat remains available:
+Default landing is **Trang chủ agent** (`?tab=` omitted or `home`). After sign-in the workspace opens on the AI team, not the business overview. `?tab=overview` still opens the business workspace. Chat remains available:
 
 - Header **Trợ lý** opens a dock on top of the current page
 - `?tab=assistant` still opens the full assistant page
@@ -122,16 +122,12 @@ Primary modules and pages:
 
 | Module | Pages (`tab`) |
 |---|---|
-| Tổng quan | `overview` |
-| Kinh doanh | `ops`, `tasks`, `projects`, `documents`, `team` |
-| Mạng xã hội | `accounts`, `social`, `calendar`, `inbox`, `comments`, `ads`, `social_stats` |
-| Thương mại | `stores`, `orders`, `products`, `inventory`, `customers`, `shipping`, `fulfillment` |
-| Đội ngũ AI | `agents`, `skills`, `runs` |
-| Tự động hóa | `automations` |
-| Phân tích | `business` (legacy id kept), `sales`, `marketing`, `finance` |
-| Kiến thức | `knowledge`, `faq`, `policies`, `memory` |
-| Tích hợp | `health`, `channels`, `addons` |
-| Cài đặt | `workspace`, `members`, `billing`, `approvals`, `security` |
+| Không gian AI | `home`, `agents`, `templates`, `skills`, `tasks`, `command`, `automations`, `runs`, `agent` |
+| Vận hành kinh doanh | `overview`, `ops`, `projects`, `documents`, `team`, social pages, commerce pages |
+| Phân tích | `business` (legacy id kept), `sales`, `marketing`, `finance`, `memory`, knowledge pages |
+| Nền tảng | `health`, `channels`, `addons`, `workspace`, `members`, `billing`, `approvals`, `security` |
+
+The sidebar keeps every existing page. Không gian AI is the first group. Business pages stay one click away and do not replace the landing screen.
 
 Aliases: `analytics`→`business`, `workforce`→`agents`, `integrations`→`health`, `settings`→`workspace`, `commerce`→`orders`.  
 `content` still opens the combined Page & Nội dung screen. `billing` stays a settings page.
@@ -166,4 +162,6 @@ cd web/backend && python -m pytest tests/test_shop_application_shell.py tests/te
 cd web/frontend && npm test && npm run build
 ```
 
-Manual: sign in at `/shop`, confirm the dashboard opens first, open each module, open the assistant dock, and open an old link such as `/shop?tab=orders` and `/shop?tab=content`.
+Manual: sign in at `/shop`, confirm Agent Home opens first, open an agent, assign a task with a due time, open Điều phối and assign one mission to the selected agents, open the business workspace at `/shop?tab=overview`, open the assistant dock, and open an old link such as `/shop?tab=orders` and `/shop?tab=content`.
+
+Agent Home reads existing `/agents`, `/tasks`, `/activity`, `/workforce`, `/skills`, and `/approvals`. Task status stays `open` or `done`. A due time already stored by the task API is shown, and an open task past that time is labeled overdue. Điều phối lets the signed-in owner or manager assign the same mission to selected shop agents; each agent still runs its own skill. Approvals are the existing post-approval queue. Agent detail shows the current role, shop knowledge counts, workspace memory counts, and connection health from existing APIs. It does not invent a marketplace, fabricated metrics, per-agent model settings, or a supervisor that splits one request across several agents. Desktop remains the local bot window. The iOS shop companion still opens Tổng quan because that client has no agents or tasks screens. This landing change is the seller web workspace.

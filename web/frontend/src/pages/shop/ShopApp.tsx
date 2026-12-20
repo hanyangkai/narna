@@ -46,6 +46,8 @@ import {
   SecurityPage,
   StoresPage,
 } from "./RemainingPages";
+import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
+import { CommandPage } from "./CommandPage";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -158,16 +160,16 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana Shop</strong>
-            <small>Không gian vận hành shop online</small>
+            <small>Đội ngũ AI trước, vận hành khi cần</small>
           </div>
         </div>
         <div>
-          <h2>Vận hành shop trong một chỗ.</h2>
-          <p>Hộp thư, đơn hàng, nội dung và trợ lý Nana nằm cùng một workspace.</p>
+          <h2>Đội ngũ AI sẵn sàng làm việc.</h2>
+          <p>Đăng nhập để gặp agent, giao việc và duyệt hành động. Không gian kinh doanh vẫn mở khi bạn cần.</p>
           <ul className="shop-auth-points">
-            <li>Trả lời khách trên Facebook, Instagram, Zalo và Threads</li>
-            <li>Theo dõi đơn, tồn kho và việc cần xử lý trong ngày</li>
-            <li>Bắt đầu với gói Free, không cần thẻ</li>
+            <li>Xem agent đang làm việc và việc đang mở</li>
+            <li>Tạo agent từ kỹ năng Nana đã có, rồi giao việc</li>
+            <li>Đơn hàng, hộp thư và nội dung vẫn nằm trong workspace</li>
           </ul>
         </div>
         <p>Dành cho chủ shop bán online tại Việt Nam.</p>
@@ -177,7 +179,7 @@ function Login({ onKey, error }: { onKey: (k: string, shopName?: string) => void
         <span className="shop-logo" aria-hidden>N</span>
         <div>
           <strong>Nana Shop</strong>
-          <small>Không gian vận hành shop online</small>
+          <small>Đội ngũ AI trước, vận hành khi cần</small>
         </div>
       </div>
       <Card>
@@ -415,7 +417,7 @@ export default function ShopApp() {
   const [assistantOpen, setAssistantOpen] = useState(false);
 
   useEffect(() => {
-    document.title = "Nana — Không gian vận hành shop";
+    document.title = "Nana — Không gian agent";
   }, []);
 
   const shops = useAsync(() => (key ? api<{ shops: ShopSummary[] }>("/shops") : Promise.resolve(null)), [key]);
@@ -432,6 +434,12 @@ export default function ShopApp() {
       return;
     }
     const nextParams: Record<string, string> = { tab: next };
+    if (params.get("mau") === "1") nextParams.mau = "1";
+    setParams(nextParams);
+  };
+
+  const openAgent = (ref: string) => {
+    const nextParams: Record<string, string> = { tab: "agent", agent: ref };
     if (params.get("mau") === "1") nextParams.mau = "1";
     setParams(nextParams);
   };
@@ -474,7 +482,7 @@ export default function ShopApp() {
   const visibleModules = MODULES.map((mod) => ({
     ...mod,
     pages: mod.pages.filter((item) => {
-      if (role === "staff") return ["overview", "tasks", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
+      if (role === "staff") return ["home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment"].includes(item.id);
       if (role === "manager") return item.id !== "billing" && item.id !== "security";
       return true;
     }),
@@ -486,7 +494,7 @@ export default function ShopApp() {
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana</strong>
-            <small>Không gian vận hành shop</small>
+            <small>Không gian agent</small>
           </div>
         </div>
         <div className="shop-topbar-right">
@@ -547,8 +555,13 @@ export default function ShopApp() {
 
       <div className="shop-body">
         <nav className={`shop-nav ${visibleModules.find((m) => m.id === activeModule)?.pages.length === 1 ? "shop-nav-single" : ""}`} aria-label="Điều hướng">
-          {visibleModules.map((mod) => (
-            <div key={mod.id} className={`shop-nav-group ${activeModule === mod.id ? "shop-nav-group-active" : ""}`}>
+          {visibleModules.map((mod, index) => {
+            const sectionLabel = mod.section === "operations" ? "Vận hành kinh doanh" : mod.section === "intelligence" ? "Phân tích" : mod.section === "platform" ? "Nền tảng" : "";
+            const showSection = Boolean(sectionLabel) && visibleModules[index - 1]?.section !== mod.section;
+            return (
+            <div key={mod.id} className={`shop-nav-block ${mod.section === "primary" ? "shop-nav-block-primary" : ""}`}>
+              {showSection && <div className="shop-nav-section">{sectionLabel}</div>}
+            <div className={`shop-nav-group ${activeModule === mod.id ? "shop-nav-group-active" : ""} ${mod.section === "primary" ? "shop-nav-group-primary" : ""}`}>
               <div className="shop-nav-label">{mod.label}</div>
               {mod.pages.map((item) => (
                 <button
@@ -564,7 +577,9 @@ export default function ShopApp() {
                 </button>
               ))}
             </div>
-          ))}
+            </div>
+            );
+          })}
           <div className="shop-nav-foot">
             <Link to="/privacy">Quyền riêng tư</Link> · <Link to="/terms">Điều khoản</Link> · <Link to="/data-deletion">Xóa dữ liệu</Link>
           </div>
@@ -600,6 +615,9 @@ export default function ShopApp() {
               overview={ov}
               goto={goto}
               reloadOverview={reloadOverview}
+              role={role}
+              agentRef={params.get("agent") || ""}
+              openAgent={openAgent}
             />
           )}
           {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
@@ -626,6 +644,9 @@ function ShopPage({
   overview,
   goto,
   reloadOverview,
+  role,
+  agentRef,
+  openAgent,
 }: {
   page: PageId;
   section: ReturnType<typeof contentSection>;
@@ -633,12 +654,19 @@ function ShopPage({
   overview: Overview;
   goto: (tab: string) => void;
   reloadOverview: () => void;
+  role?: string;
+  agentRef: string;
+  openAgent: (ref: string) => void;
 }) {
   if (page === "assistant") return <AssistantTab shop={shop} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
+  if (page === "home") return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
+  if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
+  if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
   if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
-  if (page === "tasks") return <TasksPage shop={shop} />;
+  if (page === "tasks") return <TasksPage shop={shop} role={role} goto={goto} />;
+  if (page === "command") return <CommandPage shop={shop} role={role} goto={goto} />;
   if (page === "projects") return <ProjectsPage shop={shop} />;
   if (page === "documents") return <DocumentsPage shop={shop} />;
   if (page === "team" || page === "members") return <TeamPage shop={shop} />;
@@ -653,15 +681,15 @@ function ShopPage({
   if (page === "channels") return <ChannelsTab shop={shop} goto={goto} />;
   if (page === "health") return <HealthPage shop={shop} goto={goto} />;
   if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} />;
-  if (page === "stores") return <StoresPage currentId={shop.id} onSelect={(id) => { localStorage.setItem(SHOP_STORAGE, String(id)); window.location.assign(`/shop?tab=overview`); }} goto={goto} />;
+  if (page === "stores") return <StoresPage currentId={shop.id} onSelect={(id) => { localStorage.setItem(SHOP_STORAGE, String(id)); window.location.assign("/shop"); }} goto={goto} />;
   if (page === "orders") return <OrdersTab shop={shop} />;
   if (page === "products") return <ProductsEditor shop={shop} />;
   if (page === "inventory") return <InventoryPage shop={shop} />;
   if (page === "shipping") return <ShippingTab shop={shop} />;
   if (page === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
   if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} />;
-  if (page === "agents") return <><AgentsPage shop={shop} goto={goto} /><CustomAgentsPanel shop={shop} /></>;
-  if (page === "runs") return <RunsPage shop={shop} />;
+  if (page === "agents") return <><AgentsRoster shop={shop} openAgent={openAgent} goto={goto} />{role !== "staff" && <AgentsPage shop={shop} goto={goto} />}<CustomAgentsPanel shop={shop} role={role} /></>;
+  if (page === "runs") return <><ActivityCard shop={shop} goto={goto} /><RunsPage shop={shop} /></>;
   if (page === "automations") return <><AutomationsPage shop={shop} goto={goto} /><AutomationRules shop={shop} /></>;
   if (page === "knowledge") return <KnowledgeTab shop={shop} />;
   if (page === "faq") return <FaqPage shop={shop} />;
@@ -672,5 +700,5 @@ function ShopPage({
   if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} />;
   if (page === "approvals") return <ApprovalsPage shop={shop} />;
   if (page === "security") return <SecurityPage shop={shop} />;
-  return <OverviewTab overview={overview} goto={goto} />;
+  return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
 }
