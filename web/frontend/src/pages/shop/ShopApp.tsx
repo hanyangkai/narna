@@ -48,6 +48,16 @@ import {
 } from "./RemainingPages";
 import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
 import { CommandPage } from "./CommandPage";
+import {
+  CompanyBuildPage,
+  CompanyCeoPage,
+  CompanyCommandPage,
+  CompanyHirePage,
+  CompanyInspectPage,
+  CompanyMinePage,
+  CompanyOrgPage,
+} from "./CompanyPages";
+import { HelperAgentsPage } from "./HelperAgentsPage";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -427,13 +437,13 @@ export default function ShopApp() {
   const session = useAsync(() => (current ? api<{ role: string }>(`/shops/${current.id}/session`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
-  const goto = (t: string) => {
+  const goto = (t: string, extra?: Record<string, string>) => {
     const next = resolvePage(t);
     if (next === "assistant") {
       setAssistantOpen(true);
       return;
     }
-    const nextParams: Record<string, string> = { tab: next };
+    const nextParams: Record<string, string> = { tab: next, ...(extra || {}) };
     if (params.get("mau") === "1") nextParams.mau = "1";
     setParams(nextParams);
   };
@@ -652,7 +662,7 @@ function ShopPage({
   section: ReturnType<typeof contentSection>;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   role?: string;
   agentRef: string;
@@ -661,6 +671,14 @@ function ShopPage({
   if (page === "assistant") return <AssistantTab shop={shop} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
   if (page === "home") return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;
+  if (page === "company") return <CompanyHirePage goto={goto} />;
+  if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
+  if (page === "company_build") return <CompanyBuildPage goto={goto} />;
+  if (page === "company_mine") return <CompanyMinePage goto={goto} />;
+  if (page === "company_command") return <CompanyCommandPage goto={goto} />;
+  if (page === "company_org") return <CompanyOrgPage goto={goto} />;
+  if (page === "company_ceo") return <CompanyCeoPage goto={goto} />;
+  if (page === "helpers") return <HelperAgentsPage shop={shop} goto={goto} />;
   if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
   if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;

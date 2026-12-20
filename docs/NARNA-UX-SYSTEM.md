@@ -4,7 +4,7 @@
 
 ## Direction
 
-Hybrid AI Company sits inside the application, beside the four existing levels. The public marketing website does not carry AI Company product copy. Web app users open `/companies` from the workspace to hire or build a company, then operate it in `/company`. Desktop has an AI Company tab on the local app. Existing Ask, Work, Studio, and Govern stay available and are not auto-migrated.
+The NARNA web app is one workspace at `/shop`. It includes AI Company, the social platform, and specialist helper agents. The public marketing website does not carry product copy for these modules. Old `/companies` and `/company` links open the same app. Desktop keeps an AI Company tab. Existing Ask, Work, Studio, and Govern stay available.
 
 Four levels of the same product:
 

@@ -1,22 +1,10 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
-import CompanyAppShell from "./components/CompanyAppShell";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
 
 const Ask = lazy(() => import("./pages/Ask"));
-const CompaniesHome = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompaniesHome })));
-const CompanyInspect = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompanyInspect })));
-const MyCompanies = lazy(() => import("./pages/Companies").then((m) => ({ default: m.MyCompanies })));
-const CompanyBuild = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompanyBuild })));
-const CompanyCommandCenter = lazy(() =>
-  import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyCommandCenter }))
-);
-const CompanyOrganization = lazy(() =>
-  import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyOrganization }))
-);
-const CompanyCeo = lazy(() => import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyCeo })));
 const Work = lazy(() => import("./pages/Work"));
 const Studio = lazy(() => import("./pages/Studio"));
 const Govern = lazy(() => import("./pages/Govern"));
@@ -69,13 +57,29 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
+function ShopTabRedirect({ tab }: { tab: string }) {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams();
+  next.set("tab", tab);
+  const id = params.get("id");
+  if (id) next.set("id", id);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
+function CompanyInspectRedirect() {
+  const { templateId } = useParams();
+  const next = new URLSearchParams();
+  next.set("tab", "company_inspect");
+  if (templateId) next.set("template", templateId);
+  return <Navigate to={`/shop?${next.toString()}`} replace />;
+}
+
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
   const { pathname } = useLocation();
   const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
-  const companyApp = pathname === "/companies" || pathname.startsWith("/companies/") || pathname === "/company" || pathname.startsWith("/company/");
-  const marketingChrome = !shopShell && !companyApp;
+  const marketingChrome = !shopShell;
   return (
     <>
       {marketingChrome && <Nav />}
@@ -94,62 +98,13 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
-            <Route
-              path="/companies"
-              element={
-                <CompanyAppShell>
-                  <CompaniesHome />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/companies/mine"
-              element={
-                <CompanyAppShell>
-                  <MyCompanies />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/companies/build"
-              element={
-                <CompanyAppShell>
-                  <CompanyBuild />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/companies/:templateId"
-              element={
-                <CompanyAppShell>
-                  <CompanyInspect />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/company"
-              element={
-                <CompanyAppShell>
-                  <CompanyCommandCenter />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/company/org"
-              element={
-                <CompanyAppShell>
-                  <CompanyOrganization />
-                </CompanyAppShell>
-              }
-            />
-            <Route
-              path="/company/ceo"
-              element={
-                <CompanyAppShell>
-                  <CompanyCeo />
-                </CompanyAppShell>
-              }
-            />
+            <Route path="/companies" element={<ShopTabRedirect tab="company" />} />
+            <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
+            <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
+            <Route path="/companies/:templateId" element={<CompanyInspectRedirect />} />
+            <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
+            <Route path="/company/org" element={<ShopTabRedirect tab="company_org" />} />
+            <Route path="/company/ceo" element={<ShopTabRedirect tab="company_ceo" />} />
             <Route path="/work" element={<Work />} />
             <Route path="/studio" element={<Studio />} />
             <Route path="/govern" element={<Govern />} />

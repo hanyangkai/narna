@@ -10,9 +10,8 @@ Missing before this slice: company template, company instance, org chart UI, Hir
 
 ## Shipped
 
-- `/companies`, `/companies/build`, `/companies/:templateId`, `/companies/mine`
-- `/company`, `/company/org`, `/company/ceo`
-- Web app shell for Hire / Build / Command Center / Organization / AI CEO
+- AI Company, social platform, and helper agents live in the same `/shop` app
+- `/companies` and `/company` redirect into that app
 - Desktop AI Company tab with the same local company APIs
 - Command Center with real department, task, approval, and workspace cost data
 - Organization chart without exposing internal skill ids
@@ -21,7 +20,7 @@ Missing before this slice: company template, company instance, org chart UI, Hir
 - `GET /v1/company-templates`
 - `POST/GET/PATCH /v1/companies`
 - objectives + delegate APIs
-- Existing `/ask`, `/work`, `/studio`, `/govern`, `/shop` unchanged in behavior
+- Existing Ask, Work, Studio, and Govern stay available. `/shop` is the unified NARNA app.
 
 ## Not claimed
 

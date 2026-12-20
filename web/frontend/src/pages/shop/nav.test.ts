@@ -57,8 +57,10 @@ describe("shop application navigation", () => {
   it("puts the AI workspace first and keeps business modules", () => {
     expect(MODULES.map((m) => m.id)).toEqual([
       "home",
-      "business",
+      "company",
+      "helpers",
       "social",
+      "business",
       "commerce",
       "analytics",
       "knowledge",
@@ -66,6 +68,9 @@ describe("shop application navigation", () => {
       "settings",
     ]);
     expect(MODULES[0].section).toBe("primary");
+    expect(MODULES.find((m) => m.id === "company")?.section).toBe("primary");
+    expect(MODULES.find((m) => m.id === "helpers")?.section).toBe("primary");
+    expect(MODULES.find((m) => m.id === "social")?.section).toBe("primary");
     expect(MODULES.find((m) => m.id === "business")?.section).toBe("operations");
     expect(MODULES[0].pages.map((page) => page.id)).toEqual([
       "home",
@@ -85,6 +90,9 @@ describe("shop application navigation", () => {
     expect(moduleFor("tasks")).toBe("home");
     expect(moduleFor("overview")).toBe("business");
     expect(moduleFor("calendar")).toBe("social");
+    expect(moduleFor("company_ceo")).toBe("company");
+    expect(moduleFor("helpers")).toBe("helpers");
+    expect(resolvePage("company")).toBe("company");
     expect(moduleFor("runs")).toBe("home");
     expect(moduleFor("skills")).toBe("home");
     expect(moduleFor("command")).toBe("home");
