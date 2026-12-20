@@ -263,7 +263,7 @@ export function MemoryPage({ shop }: { shop: ShopSummary }) {
   );
 }
 
-export function CustomAgentsPanel({ shop }: { shop: ShopSummary }) {
+export function CustomAgentsPanel({ shop, role }: { shop: ShopSummary; role?: string }) {
   const data = useAsync(() => api<AgentsPayload>(`/shops/${shop.id}/agents`), [shop.id]);
   const [name, setName] = useState("");
   const [skill, setSkill] = useState("consult_close");
@@ -286,6 +286,8 @@ export function CustomAgentsPanel({ shop }: { shop: ShopSummary }) {
     <Card title="Agent do shop tạo">
       <p className="shop-muted">Agent mới chạy kỹ năng đã có của Nana. Hướng dẫn là việc shop giao, không thay bộ kỹ năng.</p>
       {error && <Notice kind="error">{error}</Notice>}
+      {role !== "staff" && (
+        <>
       <div className="shop-form-row">
         <input aria-label="Tên agent" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tên agent" />
         <select aria-label="Kỹ năng agent" value={skill} onChange={(e) => setSkill(e.target.value)}>
@@ -294,6 +296,9 @@ export function CustomAgentsPanel({ shop }: { shop: ShopSummary }) {
       </div>
       <textarea aria-label="Hướng dẫn agent" rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Việc agent này phụ trách" />
       <button type="button" className="btn btn-primary" disabled={!name.trim()} onClick={create}>Tạo agent</button>
+        </>
+      )}
+      {role === "staff" && <p className="shop-muted">Nhân viên xem agent, không tạo agent mới.</p>}
       <ul className="shop-list">
         {data.data?.agents.map((agent) => (
           <li key={agent.id}>

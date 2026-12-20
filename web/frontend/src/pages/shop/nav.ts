@@ -1,12 +1,12 @@
-/** Application-first navigation for the Nana Shop workspace.
+/** Agent-first navigation for the Nana Shop workspace.
  *
  * Canonical `tab` values keep every existing deep link working
- * (`/shop?tab=orders`, `/shop?tab=business`, …). New module pages use
- * additional tab ids. Chat (`assistant`) stays reachable and is no longer
- * the default landing page.
+ * (`/shop?tab=orders`, `/shop?tab=business`, …). An omitted tab opens
+ * Agent Home. Chat (`assistant`) stays reachable and is not the landing page.
  */
 
 export type PageId =
+  | "home"
   | "overview"
   | "ops"
   | "tasks"
@@ -28,6 +28,8 @@ export type PageId =
   | "inventory"
   | "fulfillment"
   | "agents"
+  | "agent"
+  | "templates"
   | "skills"
   | "runs"
   | "automations"
@@ -51,16 +53,16 @@ export type PageId =
   | "content";
 
 export type ModuleId =
-  | "overview"
+  | "home"
   | "business"
   | "social"
   | "commerce"
-  | "workforce"
-  | "automations"
   | "analytics"
   | "knowledge"
   | "integrations"
   | "settings";
+
+export type NavSection = "primary" | "operations" | "intelligence" | "platform";
 
 export type NavPage = {
   id: PageId;
@@ -72,10 +74,11 @@ export type NavPage = {
 export type NavModule = {
   id: ModuleId;
   label: string;
+  section: NavSection;
   pages: NavPage[];
 };
 
-export const DEFAULT_PAGE: PageId = "overview";
+export const DEFAULT_PAGE: PageId = "home";
 
 /** Older or marketing aliases that must keep resolving. */
 export const TAB_ALIASES: Record<string, PageId> = {
@@ -88,16 +91,26 @@ export const TAB_ALIASES: Record<string, PageId> = {
 
 export const MODULES: NavModule[] = [
   {
-    id: "overview",
-    label: "Tổng quan",
-    pages: [{ id: "overview", label: "Bảng điều khiển", summary: "Hoạt động workspace, hạn mức và việc cần xử lý." }],
+    id: "home",
+    label: "Không gian AI",
+    section: "primary",
+    pages: [
+      { id: "home", label: "Trang chủ agent", summary: "Đội ngũ AI, việc đang mở và việc cần người duyệt." },
+      { id: "agents", label: "Agent của tôi", summary: "Agent sẵn có và agent shop tự tạo, gắn với kỹ năng đang có." },
+      { id: "templates", label: "Mẫu agent", summary: "Kỹ năng Nana đang có, dùng làm mẫu khi tạo agent." },
+      { id: "skills", label: "Kỹ năng", summary: "Bật kỹ năng bán hàng và chăm sóc, chỉnh mẫu câu." },
+      { id: "tasks", label: "Công việc", summary: "Việc nội bộ, người hoặc agent phụ trách, và hạn xử lý." },
+      { id: "automations", label: "Luồng việc", summary: "Sự kiện, điều kiện, lịch chạy và hành động của shop." },
+      { id: "runs", label: "Nhật ký", summary: "Lần chạy kỹ năng, câu trả lời bot và hoạt động workspace." },
+    ],
   },
   {
     id: "business",
-    label: "Kinh doanh",
+    label: "Vận hành",
+    section: "operations",
     pages: [
+      { id: "overview", label: "Không gian kinh doanh", summary: "Hạn mức, đơn hôm nay và việc cần người xử lý." },
       { id: "ops", label: "Việc cần làm", summary: "Nhắc việc CRM, việc nội bộ và lối tắt vận hành." },
-      { id: "tasks", label: "Công việc", summary: "Việc nội bộ của shop, người phụ trách và hạn xử lý." },
       { id: "projects", label: "Dự án", summary: "Dự án nội bộ và việc gắn với từng dự án." },
       { id: "documents", label: "Tài liệu", summary: "Quy trình, ghi chú và quyết định vận hành." },
       { id: "team", label: "Đội ngũ", summary: "Thành viên workspace và vai trò." },
@@ -106,6 +119,7 @@ export const MODULES: NavModule[] = [
   {
     id: "social",
     label: "Mạng xã hội",
+    section: "operations",
     pages: [
       { id: "accounts", label: "Tài khoản", summary: "Page và kênh mạng xã hội đã kết nối." },
       { id: "social", label: "Nội dung", summary: "Soạn, lên lịch và đăng bài lên Page đã kết nối." },
@@ -119,6 +133,7 @@ export const MODULES: NavModule[] = [
   {
     id: "commerce",
     label: "Thương mại",
+    section: "operations",
     pages: [
       { id: "stores", label: "Cửa hàng", summary: "Các shop trong workspace và shop đang mở." },
       { id: "orders", label: "Đơn hàng", summary: "Danh sách đơn, trạng thái và xuất CSV." },
@@ -130,42 +145,31 @@ export const MODULES: NavModule[] = [
     ],
   },
   {
-    id: "workforce",
-    label: "Đội ngũ AI",
-    pages: [
-      { id: "agents", label: "Agent", summary: "Agent bán hàng và chăm sóc cùng kỹ năng đang gắn." },
-      { id: "skills", label: "Kỹ năng", summary: "Bật kỹ năng bán hàng và chăm sóc, chỉnh mẫu câu." },
-      { id: "runs", label: "Theo dõi chạy", summary: "Lần chạy kỹ năng và câu trả lời bot gần đây." },
-    ],
-  },
-  {
-    id: "automations",
-    label: "Tự động hóa",
-    pages: [{ id: "automations", label: "Luồng tự động", summary: "Sự kiện, điều kiện, lịch chạy và hành động của shop." }],
-  },
-  {
     id: "analytics",
     label: "Phân tích",
+    section: "intelligence",
     pages: [
       { id: "business", label: "Hiệu suất", summary: "Doanh thu, chuyển đổi, kênh và khách hàng." },
       { id: "sales", label: "Bán hàng", summary: "Doanh thu, đơn và sản phẩm bán chạy." },
       { id: "marketing", label: "Marketing", summary: "Nội dung, bình luận, hộp thư và quảng cáo." },
       { id: "finance", label: "Tài chính", summary: "Doanh thu, tiền đã thu và khoản còn phải thu." },
+      { id: "memory", label: "Quyết định", summary: "Tài liệu, quyết định, lần chạy kỹ năng và lịch sử duyệt." },
     ],
   },
   {
     id: "knowledge",
     label: "Kiến thức",
+    section: "intelligence",
     pages: [
       { id: "knowledge", label: "Kiến thức shop", summary: "Sản phẩm, chính sách, FAQ và thử bot." },
       { id: "faq", label: "FAQ", summary: "Câu hỏi thường gặp bot dùng để trả lời." },
       { id: "policies", label: "Chính sách", summary: "Giờ mở cửa, vận chuyển, thanh toán và đổi trả." },
-      { id: "memory", label: "Bộ nhớ", summary: "Tài liệu, quyết định, lần chạy kỹ năng và lịch sử duyệt." },
     ],
   },
   {
     id: "integrations",
     label: "Tích hợp",
+    section: "platform",
     pages: [
       { id: "health", label: "Sức khỏe kết nối", summary: "Trạng thái kênh, sàn, vận chuyển và tiện ích." },
       { id: "channels", label: "Kênh", summary: "Kết nối mạng xã hội và sàn thương mại." },
@@ -175,6 +179,7 @@ export const MODULES: NavModule[] = [
   {
     id: "settings",
     label: "Cài đặt",
+    section: "platform",
     pages: [
       { id: "workspace", label: "Workspace", summary: "Tên shop, gói và chế độ vận hành." },
       { id: "members", label: "Thành viên", summary: "Thành viên, vai trò và quyền." },
@@ -190,12 +195,17 @@ const PAGE_INDEX: Record<PageId, { module: NavModule; page: NavPage }> = (() => 
   for (const mod of MODULES) {
     for (const page of mod.pages) index[page.id] = { module: mod, page };
   }
+  const ai = MODULES.find((m) => m.id === "home")!;
+  index.agent = {
+    module: ai,
+    page: { id: "agent", label: "Chi tiết agent", summary: "Vai trò, kỹ năng, việc được giao và lịch sử chạy." },
+  };
   index.content = {
     module: MODULES.find((m) => m.id === "social")!,
     page: { id: "content", label: "Page & Nội dung", summary: "Kết nối Page, hộp thư, bình luận và bài đăng." },
   };
   index.assistant = {
-    module: MODULES.find((m) => m.id === "overview")!,
+    module: ai,
     page: { id: "assistant", label: "Trợ lý Nana", summary: "Hỏi Nana về shop. Đây là cách tương tác hỗ trợ, không phải trang chính." },
   };
   return index;

@@ -11,10 +11,10 @@ import {
 } from "./nav";
 
 describe("shop application navigation", () => {
-  it("lands on the overview dashboard when no tab is given", () => {
-    expect(resolvePage(null)).toBe("overview");
-    expect(resolvePage("")).toBe("overview");
-    expect(DEFAULT_PAGE).toBe("overview");
+  it("lands on Agent Home when no tab is given", () => {
+    expect(resolvePage(null)).toBe("home");
+    expect(resolvePage("")).toBe("home");
+    expect(DEFAULT_PAGE).toBe("home");
   });
 
   it("keeps every legacy shop tab working", () => {
@@ -49,39 +49,51 @@ describe("shop application navigation", () => {
     expect(Object.keys(TAB_ALIASES).length).toBeGreaterThan(0);
   });
 
-  it("falls back to overview for unknown tabs", () => {
-    expect(resolvePage("not-a-page")).toBe("overview");
+  it("falls back to Agent Home for unknown tabs", () => {
+    expect(resolvePage("not-a-page")).toBe("home");
     expect(isKnownTab("not-a-page")).toBe(false);
   });
 
-  it("covers the ten application modules", () => {
+  it("puts the AI workspace first and keeps business modules", () => {
     expect(MODULES.map((m) => m.id)).toEqual([
-      "overview",
+      "home",
       "business",
       "social",
       "commerce",
-      "workforce",
-      "automations",
       "analytics",
       "knowledge",
       "integrations",
       "settings",
     ]);
+    expect(MODULES[0].section).toBe("primary");
+    expect(MODULES.find((m) => m.id === "business")?.section).toBe("operations");
+    expect(MODULES[0].pages.map((page) => page.id)).toEqual([
+      "home",
+      "agents",
+      "templates",
+      "skills",
+      "tasks",
+      "automations",
+      "runs",
+    ]);
   });
 
-  it("places analytics on the existing business dashboard tab", () => {
+  it("keeps analytics on the existing business dashboard tab", () => {
     expect(moduleFor("business")).toBe("analytics");
     expect(pageMeta("business").page.label).toBe("Hiệu suất");
-    expect(moduleFor("tasks")).toBe("business");
+    expect(moduleFor("tasks")).toBe("home");
+    expect(moduleFor("overview")).toBe("business");
     expect(moduleFor("calendar")).toBe("social");
-    expect(moduleFor("runs")).toBe("workforce");
+    expect(moduleFor("runs")).toBe("home");
+    expect(moduleFor("skills")).toBe("home");
     expect(moduleFor("health")).toBe("integrations");
     expect(moduleFor("members")).toBe("settings");
     expect(moduleFor("projects")).toBe("business");
     expect(moduleFor("inventory")).toBe("commerce");
     expect(moduleFor("finance")).toBe("analytics");
-    expect(moduleFor("memory")).toBe("knowledge");
+    expect(moduleFor("memory")).toBe("analytics");
     expect(moduleFor("security")).toBe("settings");
+    expect(pageMeta("agent").page.label).toBe("Chi tiết agent");
   });
 
   it("splits the old content tab into dedicated social pages", () => {

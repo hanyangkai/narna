@@ -5,16 +5,24 @@ import type { Dashboard } from "./crmApi";
 
 type Goto = (tab: string) => void;
 
-export function TasksPage({ shop }: { shop: ShopSummary }) {
+export function TasksPage({ shop, role, goto }: { shop: ShopSummary; role?: string; goto?: Goto }) {
   const tasks = useAsync(() => api<{ tasks: TaskRow[] }>(`/shops/${shop.id}/tasks`), [shop.id]);
   const members = useAsync(() => api<{ members: MemberRow[] }>(`/shops/${shop.id}/members`), [shop.id]);
   const agents = useAsync(() => api<{ agents: { id: number; name: string }[] }>(`/shops/${shop.id}/agents`), [shop.id]);
   const projects = useAsync(() => api<{ projects: { id: number; name: string }[] }>(`/shops/${shop.id}/projects`), [shop.id]);
+  const approvals = useAsync(
+    () => (role === "staff" ? Promise.resolve(null) : api<{ approvals: { id: number; title: string; status: string }[] }>(`/shops/${shop.id}/approvals`)),
+    [shop.id, role],
+  );
   const [title, setTitle] = useState("");
   const [assignee, setAssignee] = useState("");
   const [agentId, setAgentId] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [detail, setDetail] = useState("");
+  const [selected, setSelected] = useState<number | null>(null);
+  const [filter, setFilter] = useState<"all" | "unassigned" | "agent">("all");
   const [error, setError] = useState<string | null>(null);
+  const [runNote, setRunNote] = useState<string | null>(null);
 
   const create = async () => {
     setError(null);
@@ -23,12 +31,14 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
         method: "POST",
         json: {
           title,
+          detail,
           assignee_id: assignee ? Number(assignee) : null,
           assignee_agent_id: agentId ? Number(agentId) : null,
           project_id: projectId ? Number(projectId) : null,
         },
       });
       setTitle("");
+      setDetail("");
       tasks.reload();
     } catch (e) {
       setError(errMsg(e));
@@ -51,6 +61,7 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
         {error && <Notice kind="error">{error}</Notice>}
         <div className="shop-form-row">
           <input aria-label="Tên việc" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Việc cần làm" />
+          <input aria-label="Mô tả việc" value={detail} onChange={(e) => setDetail(e.target.value)} placeholder="Mô tả việc" />
           <select aria-label="Người phụ trách" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
             <option value="">Chưa giao</option>
             {members.data?.members.map((m) => (
@@ -72,14 +83,38 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
           <button type="button" className="btn btn-primary" disabled={!title.trim()} onClick={create}>Thêm việc</button>
         </div>
       </Card>
-      <Card title="Danh sách việc">
+      {role !== "staff" && (
+        <Card title="Chờ người duyệt" actions={goto ? <button type="button" className="btn btn-secondary" onClick={() => goto("approvals")}>Mở duyệt</button> : undefined}>
+          {(approvals.data?.approvals.filter((row) => row.status === "pending").length ?? 0) === 0 && <p className="shop-muted">Không có bài chờ duyệt. Việc nội bộ không có bước duyệt riêng.</p>}
+          <ul className="shop-list">
+            {approvals.data?.approvals.filter((row) => row.status === "pending").map((row) => (
+              <li key={row.id}>
+                <span>{row.title}</span>
+                <Badge tone="warn">Chờ duyệt</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <Card
+        title="Việc đang mở"
+        actions={
+          <div className="shop-pagehead-actions">
+            <button type="button" className={`btn btn-secondary ${filter === "all" ? "shop-filter-on" : ""}`} onClick={() => setFilter("all")}>Tất cả</button>
+            <button type="button" className={`btn btn-secondary ${filter === "unassigned" ? "shop-filter-on" : ""}`} onClick={() => setFilter("unassigned")}>Chưa giao agent</button>
+            <button type="button" className={`btn btn-secondary ${filter === "agent" ? "shop-filter-on" : ""}`} onClick={() => setFilter("agent")}>Đã giao agent</button>
+          </div>
+        }
+      >
         {tasks.error && <Notice kind="error">{tasks.error}</Notice>}
-        {tasks.data?.tasks.length === 0 && <p className="shop-muted">Chưa có việc nội bộ.</p>}
+        {error && <Notice kind="error">{error}</Notice>}
+        {runNote && <Notice kind="ok">{runNote}</Notice>}
+        {(tasks.data?.tasks.filter((task) => task.status !== "done").length ?? 0) === 0 && <p className="shop-muted">Chưa có việc đang mở.</p>}
         <ul className="shop-list">
-          {tasks.data?.tasks.map((task) => (
+          {tasks.data?.tasks.filter((task) => task.status !== "done" && (filter === "all" || (filter === "agent" ? Boolean(task.assignee_agent_id) : !task.assignee_agent_id))).map((task) => (
             <li key={task.id}>
               <span>
-                <strong>{task.title}</strong>
+                <button type="button" className="shop-link" onClick={() => setSelected(task.id)}>{task.title}</button>
                 <div className="shop-muted">{task.assignee_name || "Chưa giao"}{task.assignee_agent_id ? " · đã giao agent" : ""}{task.due_at ? ` · ${fmtTime(task.due_at)}` : ""}</div>
                 {task.detail && <div className="shop-muted">{task.detail}</div>}
               </span>
@@ -91,8 +126,10 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
                 {task.assignee_agent_id ? (
                   <button type="button" className="btn btn-secondary" onClick={async () => {
                     setError(null);
+                    setRunNote(null);
                     try {
                       await api(`/shops/${shop.id}/tasks/${task.id}/run-agent`, { method: "POST" });
+                      setRunNote("Agent đã chạy kỹ năng gắn với việc này. Kết quả được ghi vào mô tả việc.");
                       tasks.reload();
                     } catch (e) {
                       setError(errMsg(e));
@@ -104,6 +141,49 @@ export function TasksPage({ shop }: { shop: ShopSummary }) {
           ))}
         </ul>
       </Card>
+      <Card title="Việc đã xong">
+        {(tasks.data?.tasks.filter((task) => task.status === "done").length ?? 0) === 0 && <p className="shop-muted">Chưa có việc đã xong.</p>}
+        <ul className="shop-list">
+          {tasks.data?.tasks.filter((task) => task.status === "done").map((task) => (
+            <li key={task.id}>
+              <span>
+                <button type="button" className="shop-link" onClick={() => setSelected(task.id)}>{task.title}</button>
+                <div className="shop-muted">{task.assignee_name || "Chưa giao"}</div>
+              </span>
+              <button type="button" className="btn btn-secondary" onClick={() => setStatus(task.id, "open")}>Mở lại</button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {selected !== null && (() => {
+        const task = tasks.data?.tasks.find((row) => row.id === selected);
+        if (!task) return null;
+        return (
+          <Card title="Chi tiết việc" actions={<button type="button" className="btn btn-secondary" onClick={() => setSelected(null)}>Đóng</button>}>
+            <p><strong>{task.title}</strong></p>
+            <p className="shop-muted">{task.detail || "Không có mô tả."}</p>
+            <ul className="shop-list">
+              <li><span>Trạng thái</span><span>{task.status === "done" ? "Xong" : "Đang mở"}</span></li>
+              <li><span>Người phụ trách</span><span>{task.assignee_name || "Chưa giao"}</span></li>
+              <li><span>Agent</span><span>{task.assignee_agent_id ? agents.data?.agents.find((agent) => agent.id === task.assignee_agent_id)?.name || "Đã giao agent" : "Chưa giao agent"}</span></li>
+            </ul>
+            <p className="shop-muted">Hệ thống chỉ lưu việc đang mở hoặc đã xong. Lần chạy agent được ghi vào mô tả việc và nhật ký kỹ năng.</p>
+            {task.assignee_agent_id && task.status !== "done" && (
+              <button type="button" className="btn btn-secondary" onClick={async () => {
+                setError(null);
+                setRunNote(null);
+                try {
+                  await api(`/shops/${shop.id}/tasks/${task.id}/run-agent`, { method: "POST" });
+                  setRunNote("Agent đã chạy kỹ năng gắn với việc này.");
+                  tasks.reload();
+                } catch (e) {
+                  setError(errMsg(e));
+                }
+              }}>Chạy agent</button>
+            )}
+          </Card>
+        );
+      })()}
     </div>
   );
 }
