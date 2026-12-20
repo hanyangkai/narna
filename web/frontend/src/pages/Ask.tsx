@@ -2,14 +2,23 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   askNarna,
+  cancelAskTurn,
+  branchAgentSession,
+  decideApproval,
+  deleteAgentSession,
+  editAgentMessage,
+  getAgentSession,
+  listAgentSessions,
   listAgentSkills,
   recordAgentOutcome,
+  regenerateAgentSession,
+  organizeAgentSession,
+  renameAgentSession,
   type AgentAskResponse,
+  type AgentSessionSummary,
 } from "../api";
-import { renderAskMarkdown } from "../askMarkdown";
-import { BRAND } from "../brand";
-
-const THREAD_KEY = "narna_ask_thread";
+import { AskMarkdown } from "../components/AskMarkdown";
+import ExperienceNav from "../components/ExperienceNav";
 
 type ChatItem = {
   role: "user" | "assistant";
@@ -18,66 +27,123 @@ type ChatItem = {
   feedback?: "up" | "down";
 };
 
-function readFileAsText(file: File): Promise<{ name: string; text: string }> {
+const SESSION_KEY = "narna_ask_session";
+
+function readFileAsText(file: File): Promise<{ name: string; text: string; preview?: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    if (file.type.startsWith("image/")) {
+      reader.onload = () =>
+        resolve({
+          name: file.name,
+          text: `[image: ${file.name}]`,
+          preview: String(reader.result || ""),
+        });
+      reader.readAsDataURL(file);
+      return;
+    }
     reader.onload = () =>
       resolve({ name: file.name, text: String(reader.result || "").slice(0, 12000) });
-    reader.onerror = () => reject(reader.error);
     reader.readAsText(file);
   });
+}
+
+function statusLabel(phase: string): string {
+  if (phase === "start") return "Đang đọc việc";
+  if (phase === "reason") return "Đang làm";
+  return "Đang làm";
+}
+
+function apiKey(): string | undefined {
+  return localStorage.getItem("uap_api_key") || undefined;
 }
 
 export default function Ask() {
   const [input, setInput] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
-  const [sessionId, setSessionId] = useState<string | undefined>();
+  const [sessionId, setSessionId] = useState<string | undefined>(
+    () => localStorage.getItem(SESSION_KEY) || undefined
+  );
+  const [sessions, setSessions] = useState<AgentSessionSummary[]>([]);
+  const [sessionQuery, setSessionQuery] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState("Working");
   const [error, setError] = useState<string | null>(null);
-  const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
-  const [showModels, setShowModels] = useState(false);
+  const [files, setFiles] = useState<Array<{ name: string; text: string; preview?: string }>>([]);
   const [quota, setQuota] = useState<{ used?: number; hard?: number | null }>({});
   const [installHint, setInstallHint] = useState(false);
-  const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
-  const [showSkills, setShowSkills] = useState(false);
-  const [showLlm, setShowLlm] = useState(() => !localStorage.getItem("narna_llm_key"));
-  const [llmProvider, setLlmProvider] = useState(
-    () => localStorage.getItem("narna_llm_provider") || "openrouter"
-  );
-  const [llmApiKey, setLlmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
+  const [llmProvider] = useState(() => localStorage.getItem("narna_llm_provider") || "openrouter");
+  const [llmApiKey] = useState(() => localStorage.getItem("narna_llm_key") || "");
   const [llmModel, setLlmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
-  const [askMode, setAskMode] = useState(
-    () => localStorage.getItem("narna_ask_mode") || "cheap"
-  );
-  const [hydrated, setHydrated] = useState(false);
-  const [phase, setPhase] = useState("Thinking…");
+  const [askMode, setAskMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
+  const [jsonMode, setJsonMode] = useState(() => localStorage.getItem("narna_ask_json") === "1");
+  const [thinkingMode, setThinkingMode] = useState(() => localStorage.getItem("narna_ask_thinking") === "1");
+  const [showArchived, setShowArchived] = useState(false);
+  const turnRef = useRef<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [lastUserMessage, setLastUserMessage] = useState("");
+  const [streamText, setStreamText] = useState("");
+  const [timeline, setTimeline] = useState<string[]>([]);
+  const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
+  const [skillId, setSkillId] = useState("");
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const deferredPrompt = useRef<{ prompt: () => Promise<void> } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
+  const refreshSessions = (query = sessionQuery) => {
+    listAgentSessions(apiKey(), query, showArchived)
+      .then(setSessions)
+      .catch(() => setSessions([]));
+  };
+
+  const rememberSession = (id: string | undefined) => {
+    setSessionId(id);
+    if (id) localStorage.setItem(SESSION_KEY, id);
+    else localStorage.removeItem(SESSION_KEY);
+  };
+
+  const startNewChat = () => {
+    rememberSession(undefined);
+    setItems([]);
+    setError(null);
+    setHistoryOpen(false);
+  };
+
+  const openSession = async (id: string) => {
     try {
-      const raw = localStorage.getItem(THREAD_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw) as { sessionId?: string; items?: ChatItem[] };
-        if (Array.isArray(saved.items)) setItems(saved.items);
-        if (saved.sessionId) setSessionId(saved.sessionId);
+      const session = await getAgentSession(id, apiKey());
+      const next: ChatItem[] = [];
+      for (const message of session.messages || []) {
+        if (message.role !== "user" && message.role !== "assistant") continue;
+        const meta = message.meta as AgentAskResponse | undefined;
+        next.push({
+          role: message.role,
+          text: message.content,
+          meta: message.role === "assistant" && meta?.decisionId ? (meta as AgentAskResponse) : undefined,
+        });
       }
-    } catch {
-      localStorage.removeItem(THREAD_KEY);
+      rememberSession(session.sessionId);
+      setItems(next);
+      setError(null);
+      setHistoryOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
-    setHydrated(true);
+  };
+
+  useEffect(() => {
+    if (!items.length && !loading) return;
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [items, loading]);
+
+  useEffect(() => {
+    listAgentSkills(apiKey())
+      .then(setSkills)
+      .catch(() => setSkills([]));
   }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    localStorage.setItem(THREAD_KEY, JSON.stringify({ sessionId, items }));
-  }, [hydrated, sessionId, items]);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [items, loading, phase]);
 
   useEffect(() => {
     const onBip = (e: Event) => {
@@ -90,11 +156,20 @@ export default function Ask() {
   }, []);
 
   useEffect(() => {
-    const apiKey = localStorage.getItem("uap_api_key") || undefined;
-    listAgentSkills(apiKey)
-      .then(setSkills)
-      .catch(() => setSkills([]));
+    refreshSessions();
   }, [items.length]);
+
+  useEffect(() => {
+    const draft = sessionStorage.getItem("narna_assign_draft");
+    if (draft) {
+      setInput(draft);
+      sessionStorage.removeItem("narna_assign_draft");
+    }
+    const saved = localStorage.getItem(SESSION_KEY);
+    if (saved) void openSession(saved);
+    // Restore the last conversation and any assigned project once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onInstall = async () => {
     const p = deferredPrompt.current;
@@ -103,22 +178,21 @@ export default function Ask() {
     setInstallHint(false);
   };
 
-  const onFeedback = async (idx: number, status: "success" | "fail") => {
+  const onFeedback = async (idx: number, statusValue: "success" | "fail") => {
     const item = items[idx];
     if (!item?.meta?.decisionId || item.feedback) return;
     try {
-      const apiKey = localStorage.getItem("uap_api_key") || undefined;
       await recordAgentOutcome(item.meta.decisionId, {
-        apiKey,
-        status,
+        apiKey: apiKey(),
+        status: statusValue,
         lesson:
-          status === "success"
+          statusValue === "success"
             ? "User marked outcome helpful"
             : "User marked outcome not helpful — revise approach",
       });
       setItems((prev) =>
         prev.map((row, i) =>
-          i === idx ? { ...row, feedback: status === "success" ? "up" : "down" } : row
+          i === idx ? { ...row, feedback: statusValue === "success" ? "up" : "down" } : row
         )
       );
     } catch (e) {
@@ -126,27 +200,87 @@ export default function Ask() {
     }
   };
 
-  const resetThread = () => {
-    abortRef.current?.abort();
-    setSessionId(undefined);
-    setItems([]);
-    setFiles([]);
+  const askOptions = () => ({
+    apiKey: apiKey(),
+    sessionId,
+    files: files.map((file) => ({ name: file.name, text: file.text })),
+    challenge: false,
+    mode: askMode,
+    responseFormat: jsonMode ? "json" : undefined,
+    thinking: thinkingMode,
+    llmProvider: llmApiKey ? llmProvider : undefined,
+    llmApiKey: llmApiKey || undefined,
+    llmModel: llmApiKey && llmModel ? llmModel : undefined,
+    skillId: skillId || undefined,
+  });
+
+  const runAsk = async (message: string) => {
     setError(null);
-    setInput("");
-    localStorage.removeItem(THREAD_KEY);
+    setLastUserMessage(message);
+    setLoading(true);
+    setStreamText("");
+    setStatus("Understanding request");
+    setTimeline(["Đang đọc việc"]);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      localStorage.setItem("narna_llm_provider", llmProvider);
+      if (llmApiKey) localStorage.setItem("narna_llm_key", llmApiKey);
+      if (llmModel) localStorage.setItem("narna_llm_model", llmModel);
+      localStorage.setItem("narna_ask_mode", askMode);
+      localStorage.setItem("narna_ask_json", jsonMode ? "1" : "0");
+      localStorage.setItem("narna_ask_thinking", thinkingMode ? "1" : "0");
+      const resp = await askNarna(message, {
+        ...askOptions(),
+        signal: controller.signal,
+        onStatus: (phase) => {
+          const label = statusLabel(phase);
+          setStatus(label);
+          setTimeline((prev) => (prev.includes(label) ? prev : [...prev, label]));
+        },
+        onTurn: (turnId) => {
+          turnRef.current = turnId;
+        },
+        onToken: (text) => setStreamText((prev) => prev + text),
+      });
+      rememberSession(resp.sessionId);
+      setFiles([]);
+      setQuota({
+        used: resp.agentTurnsInPeriod,
+        hard: resp.agentTurnsHardCap ?? null,
+      });
+      setStreamText("");
+      setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
+      refreshSessions();
+    } catch (e) {
+      if (controller.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+        setError("Đã dừng lượt này.");
+      } else {
+        const text = e instanceof Error ? e.message : String(e);
+        setError(text);
+        if (text.includes("402") || text.toLowerCase().includes("quota")) {
+          setError(
+            "Plan quota reached. Use Desktop free (Mac/Windows) with your own LLM key — unlimited, no Pro needed."
+          );
+        }
+      }
+    } finally {
+      abortRef.current = null;
+      setLoading(false);
+    }
   };
 
-  const onSend = async (override?: string) => {
-    const message = (override ?? input).trim();
+  const onSend = async () => {
+    const message = input.trim();
     if (!message || loading) return;
-    // Hermes-like slash commands
     const lower = message.toLowerCase();
-    if (lower === "/new" || lower === "/reset" || lower === "/clear") {
-      resetThread();
+    if (lower === "/new" || lower === "/reset") {
+      startNewChat();
+      setInput("");
       return;
     }
-    if (lower === "/skills") {
-      setShowSkills(true);
+    if (lower === "/clear") {
+      setItems([]);
       setInput("");
       return;
     }
@@ -156,7 +290,7 @@ export default function Ask() {
         {
           role: "assistant",
           text:
-            "Slash commands: /help /new /clear /skills /tools /model [id] /provider [name] /memory [q] /jobs /cron <nl>",
+            "Lệnh: /help /new /clear /tools /memory /jobs /cron",
         },
       ]);
       setInput("");
@@ -174,44 +308,14 @@ export default function Ask() {
       setInput("");
       return;
     }
-    if (lower === "/model" || lower.startsWith("/model ")) {
-      const rest = message.slice(6).trim();
-      if (rest) {
-        setLlmModel(rest);
-        localStorage.setItem("narna_llm_model", rest);
-        setItems((prev) => [
-          ...prev,
-          { role: "assistant", text: `Model set to ${rest}` },
-        ]);
-      } else {
-        setShowLlm(true);
-        setItems((prev) => [
-          ...prev,
-          {
-            role: "assistant",
-            text: `Current model: ${llmModel || "(provider default)"} · provider ${llmProvider}`,
-          },
-        ]);
-      }
-      setInput("");
-      return;
-    }
-    if (lower === "/provider" || lower.startsWith("/provider ")) {
-      const rest = message.slice(9).trim().toLowerCase();
-      if (rest && ["openrouter", "openai", "ollama", "mock"].includes(rest)) {
-        setLlmProvider(rest);
-        localStorage.setItem("narna_llm_provider", rest);
-        setItems((prev) => [
-          ...prev,
-          { role: "assistant", text: `Provider set to ${rest}` },
-        ]);
-      } else {
-        setShowLlm(true);
-        setItems((prev) => [
-          ...prev,
-          { role: "assistant", text: `Provider: ${llmProvider}. Use /provider openrouter|openai|ollama|mock` },
-        ]);
-      }
+    if (lower === "/model" || lower.startsWith("/model ") || lower === "/provider" || lower.startsWith("/provider ")) {
+      setItems((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: "Model settings stay on the Models page. This screen is only for assigning work.",
+        },
+      ]);
       setInput("");
       return;
     }
@@ -219,27 +323,7 @@ export default function Ask() {
       const q = message.slice(7).trim() || "recent";
       setInput("");
       setItems((prev) => [...prev, { role: "user", text: message }]);
-      setLoading(true);
-      try {
-        const apiKey = localStorage.getItem("uap_api_key") || undefined;
-        const resp = await askNarna(
-          `Use memory_search tool with query "${q}" then summarize the top lessons for me.`,
-          {
-            apiKey,
-            sessionId,
-            mode: askMode,
-            llmProvider: llmApiKey ? llmProvider : undefined,
-            llmApiKey: llmApiKey || undefined,
-            llmModel: llmApiKey && llmModel ? llmModel : undefined,
-          }
-        );
-        setSessionId(resp.sessionId);
-        setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setLoading(false);
-      }
+      await runAsk(`Use memory_search tool with query "${q}" then summarize the top lessons for me.`);
       return;
     }
     if (lower === "/jobs") {
@@ -257,398 +341,488 @@ export default function Ask() {
       const nl = message.slice(6).trim();
       setInput("");
       setItems((prev) => [...prev, { role: "user", text: message }]);
-      setLoading(true);
-      try {
-        const apiKey = localStorage.getItem("uap_api_key") || undefined;
-        const resp = await askNarna(
-          `Schedule this with the schedule_job tool (natural language): ${nl}`,
-          {
-            apiKey,
-            sessionId,
-            mode: askMode,
-            llmProvider: llmApiKey ? llmProvider : undefined,
-            llmApiKey: llmApiKey || undefined,
-            llmModel: llmApiKey && llmModel ? llmModel : undefined,
-          }
-        );
-        setSessionId(resp.sessionId);
-        setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      } finally {
-        setLoading(false);
-      }
+      await runAsk(`Schedule this with the schedule_job tool (natural language): ${nl}`);
       return;
-    }
-    setError(null);
-    if (!llmApiKey) {
-      setShowLlm(true);
     }
     setInput("");
     setItems((prev) => [...prev, { role: "user", text: message }]);
-    setPhase("Thinking…");
-    setLoading(true);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      localStorage.setItem("narna_llm_provider", llmProvider);
-      if (llmApiKey) localStorage.setItem("narna_llm_key", llmApiKey);
-      if (llmModel) localStorage.setItem("narna_llm_model", llmModel);
-      localStorage.setItem("narna_ask_mode", askMode);
-      const apiKey = localStorage.getItem("uap_api_key") || undefined;
-      const resp = await askNarna(message, {
-        apiKey,
-        sessionId,
-        files,
-        showModels,
-        challenge: false,
-        mode: askMode,
-        llmProvider: llmApiKey ? llmProvider : undefined,
-        llmApiKey: llmApiKey || undefined,
-        llmModel: llmApiKey && llmModel ? llmModel : undefined,
-        signal: controller.signal,
-        onStatus: (next) => setPhase(next === "reason" ? "Working with tools…" : "Thinking…"),
-      });
-      setSessionId(resp.sessionId);
-      setFiles([]);
-      setQuota({
-        used: resp.agentTurnsInPeriod,
-        hard: resp.agentTurnsHardCap ?? null,
-      });
-      setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
-    } catch (e) {
-      if (controller.signal.aborted) {
-        setError("Stopped.");
-        return;
-      }
-      const text = e instanceof Error ? e.message : String(e);
-      setError(text);
-      if (text.includes("402") || text.toLowerCase().includes("quota")) {
-        setError(
-          "Plan quota reached. Use Desktop free (Mac/Windows) with your own LLM key — unlimited, no Pro needed."
-        );
-      }
-    } finally {
-      if (abortRef.current === controller) abortRef.current = null;
-      setLoading(false);
-    }
-  };
-
-  const onStop = () => {
-    abortRef.current?.abort();
-  };
-
-  const onRetry = () => {
-    const last = [...items].reverse().find((item) => item.role === "user");
-    if (last) void onSend(last.text);
-  };
-
-  const onCopy = async (idx: number, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedIdx(idx);
-    } catch {
-      setError("Could not copy that message");
-    }
+    await runAsk(message);
   };
 
   const onFile = async (list: FileList | null) => {
     if (!list?.length) return;
     try {
       const parsed = await Promise.all(Array.from(list).slice(0, 3).map(readFileAsText));
-      setFiles((prev) => [...prev, ...parsed].slice(0, 3));
+      setFiles(parsed);
     } catch {
       setError("Could not read file as text");
     }
   };
 
+  const onCopy = async (idx: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      window.setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1500);
+    } catch {
+      setError("Could not copy");
+    }
+  };
+
+  const onRename = async (session: AgentSessionSummary) => {
+    const title = window.prompt("Tên cuộc trò chuyện", session.title);
+    if (!title) return;
+    try {
+      await renameAgentSession(session.sessionId, title, apiKey());
+      refreshSessions();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const onDelete = async (session: AgentSessionSummary) => {
+    if (!window.confirm(`Xóa “${session.title}”?`)) return;
+    try {
+      await deleteAgentSession(session.sessionId, apiKey());
+      if (sessionId === session.sessionId) startNewChat();
+      refreshSessions();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
     <div className="ask-page">
-      <div className="ask-shell">
-        <header className="ask-header">
-          <p className="pill-label">Ask NARNA</p>
-          <h1>{BRAND.name}</h1>
-          <p>
-            An AI agent that scores its own decisions. Bring your own LLM key — NARNA adds ADQA,
-            Decision Traces, and outcome learning.
-          </p>
-          <div className="ask-header-actions">
-            <label className="ask-mode-label">
-              Mode
-              <select value={askMode} onChange={(e) => setAskMode(e.target.value)}>
-                <option value="cheap">Cheap · 1 model</option>
-                <option value="quality">Quality · 2-model merge</option>
-                <option value="critical">Critical · 3 + critic</option>
-              </select>
-            </label>
-            {installHint && (
-              <button type="button" className="btn btn-secondary ask-install" onClick={onInstall}>
-                Install on phone
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setShowLlm((v) => !v)}
-            >
-              {llmApiKey ? "LLM key ✓" : "Add LLM key"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setShowSkills((v) => !v)}
-            >
-              Skills ({skills.length})
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => resetThread()}
-            >
-              /new
+      <ExperienceNav />
+      <div className={`ask-layout ${historyOpen ? "ask-history-open" : ""}`}>
+        <aside className="ask-history" aria-label="Conversations">
+          <div className="ask-history-head">
+            <strong>Lịch sử</strong>
+            <button type="button" className="btn btn-secondary" onClick={startNewChat}>
+              Mới
             </button>
           </div>
-          {!llmApiKey && (
-            <div className="ask-byok-banner" role="status">
-              <strong>Bring your own LLM key</strong> — without a key, answers run in{" "}
-              <em>mock mode</em> (ADQA still scores). Paste OpenRouter / OpenAI / Ollama below.
-              <button type="button" className="btn btn-secondary ask-byok-btn" onClick={() => setShowLlm(true)}>
-                Add key
-              </button>
-              <Link to="/download" className="ask-byok-link">
-                Or use Desktop →
-              </Link>
-            </div>
-          )}
-          {showLlm && (
-            <div className="ask-llm-box">
-              <p className="ask-mobile-tip">
-                Hermes-style BYOK — key stays in your browser localStorage, sent only with Ask
-                requests (not stored on NARNA Free unless you save via Models settings).
-              </p>
-              <label>
-                Provider
-                <select value={llmProvider} onChange={(e) => setLlmProvider(e.target.value)}>
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="ollama">Ollama</option>
-                </select>
-              </label>
-              <label>
-                API key
-                <input
-                  type="password"
-                  value={llmApiKey}
-                  onChange={(e) => setLlmApiKey(e.target.value)}
-                  placeholder="sk-or-… / sk-…"
-                  className="mono"
-                />
-              </label>
-              <label>
-                Model (optional)
-                <input
-                  value={llmModel}
-                  onChange={(e) => setLlmModel(e.target.value)}
-                  placeholder="openai/gpt-4o-mini"
-                  className="mono"
-                />
-              </label>
-            </div>
-          )}
-          {showSkills && (
-            <ul className="ask-skills-list">
-              {skills.length === 0 && <li>No saved skills yet — strong answers auto-save.</li>}
-              {skills.slice(0, 12).map((s) => (
-                <li key={s.skillId}>{s.name}</li>
-              ))}
-            </ul>
-          )}
-        </header>
-
-        <div className="ask-thread">
-          {items.length === 0 && (
-            <div className="ask-empty">
-              <p>Try: “Should I sign this contract?” — or `/help` `/new` `/model` `/cron`.</p>
-              <p className="ask-mobile-tip">
-                Without an LLM key, Ask runs in mock mode (still ADQA-scored). Add your key above.
-              </p>
-            </div>
-          )}
-          {items.map((item, idx) => (
-            <div key={idx} className={`ask-bubble ask-${item.role}`}>
-              {item.role === "assistant" ? (
-                <div className="ask-bubble-body ask-md" dangerouslySetInnerHTML={{ __html: renderAskMarkdown(item.text) }} />
-              ) : (
-                <div className="ask-bubble-body">{item.text}</div>
-              )}
-              <div className="ask-msg-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => onCopy(idx, item.text)}>
-                  {copiedIdx === idx ? "Copied" : "Copy"}
+          <label className="ask-history-search">
+            <span className="sr-only">Tìm cuộc trò chuyện</span>
+            <input
+              value={sessionQuery}
+              onChange={(e) => {
+                setSessionQuery(e.target.value);
+                refreshSessions(e.target.value);
+              }}
+              placeholder="Tìm"
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => {
+                setShowArchived(e.target.checked);
+                listAgentSessions(apiKey(), sessionQuery, e.target.checked)
+                  .then(setSessions)
+                  .catch(() => setSessions([]));
+              }}
+            />
+            Hiện đã lưu trữ
+          </label>
+          <ul className="ask-history-list">
+            {sessions.length === 0 && <li className="ask-history-empty">Chưa có cuộc trò chuyện.</li>}
+            {sessions.map((session) => (
+              <li key={session.sessionId}>
+                <button
+                  type="button"
+                  className={session.sessionId === sessionId ? "active" : ""}
+                  onClick={() => void openSession(session.sessionId)}
+                >
+                  <span>{session.title}{session.folder ? ` · ${session.folder}` : ""}</span>
+                  <small>{session.preview}</small>
                 </button>
-                {item.role === "user" && idx === items.length - 1 && !loading && (
-                  <button type="button" className="btn btn-secondary" onClick={() => onSend(item.text)}>
-                    Retry
+                <div className="ask-history-actions">
+                  <button type="button" onClick={() => void onRename(session)}>
+                    Đổi tên
                   </button>
-                )}
-                {item.role === "assistant" && idx === items.length - 1 && !loading && (
-                  <button type="button" className="btn btn-secondary" onClick={onRetry}>
-                    Retry
+                  <button type="button" onClick={() => void onDelete(session)}>
+                    Xóa
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const folder = window.prompt("Thư mục", session.folder || "");
+                      if (folder == null) return;
+                      void organizeAgentSession(session.sessionId, { folder }, apiKey()).then(() => refreshSessions());
+                    }}
+                  >
+                    Thư mục
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void organizeAgentSession(session.sessionId, { archived: !session.archived }, apiKey()).then(() => refreshSessions());
+                    }}
+                  >
+                    {session.archived ? "Bỏ lưu trữ" : "Lưu trữ"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        <div className="ask-shell">
+          <header className="ask-header ask-header-simple">
+            <h1>Giao việc</h1>
+            <p>Viết việc cần làm. NARNA nhận việc và trả lời tại đây.</p>
+            <div className="ask-header-actions">
+              <button
+                type="button"
+                className="btn btn-secondary ask-history-toggle"
+                onClick={() => setHistoryOpen((v) => !v)}
+              >
+                {historyOpen ? "Ẩn lịch sử" : "Lịch sử"}
+              </button>
+              {installHint && (
+                <button type="button" className="btn btn-secondary ask-install" onClick={onInstall}>
+                  Cài trên điện thoại
+                </button>
+              )}
+              <button type="button" className="btn btn-secondary" onClick={startNewChat}>
+                Việc mới
+              </button>
+            </div>
+          </header>
+
+          <div className="ask-thread">
+            {items.length === 0 && (
+              <div className="ask-empty">
+                <p>Chỉ cần một ô chat. Gõ việc, rồi bấm Giao việc.</p>
               </div>
-              {item.meta && (
-                <div className="ask-meta">
-                  {item.meta.mockMode && (
-                    <span className="ask-mock-badge">
-                      Mock answer — add your LLM key for live models
+            )}
+            {items.map((item, idx) => (
+              <div key={idx} className={`ask-bubble ask-${item.role}`}>
+                <div className="ask-bubble-body">
+                  {item.role === "assistant" ? <AskMarkdown source={item.text} /> : item.text}
+                </div>
+                <div className="ask-msg-actions">
+                  {item.role === "user" && sessionId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = window.prompt("Sửa tin nhắn", item.text);
+                        if (!next || !sessionId) return;
+                        void editAgentMessage(sessionId, idx, next, apiKey())
+                          .then(() =>
+                            setItems((prev) => prev.map((row, i) => (i === idx ? { ...row, text: next } : row)))
+                          )
+                          .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                      }}
+                    >
+                      Sửa
+                    </button>
+                  )}
+                  {item.role === "assistant" && sessionId && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void regenerateAgentSession(sessionId, idx, apiKey())
+                            .then((regen) => {
+                              setItems((prev) => prev.slice(0, Math.max(0, idx - 1)));
+                              return runAsk(regen.message);
+                            })
+                            .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >
+                        Làm lại
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void branchAgentSession(sessionId, apiKey())
+                            .then((session) => {
+                              rememberSession(session.sessionId);
+                              refreshSessions();
+                            })
+                            .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >
+                        Tách nhánh
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={() => void onCopy(idx, item.text)}>
+                    {copiedIdx === idx ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                {item.meta && (
+                  <div className="ask-meta">
+                    {item.meta.mockMode && (
+                      <span className="ask-mock-badge">
+                        Chưa kết nối mô hình trực tiếp. Đây là câu trả lời thử.
+                      </span>
+                    )}
+                    {item.meta.hostedFree && !item.meta.mockMode && (
+                      <span className="ask-mock-badge">Đang dùng mô hình miễn phí trên máy chủ.</span>
+                    )}
+                    <span className="ask-dqs">
+                      Verified by ADQA · DQS {item.meta.dqs ?? "—"} · {item.meta.guardian}
+                      {item.meta.verdict ? ` · ${item.meta.verdict}` : ""}
                     </span>
-                  )}
-                  <span className="ask-dqs">
-                    Verified by ADQA · DQS {item.meta.dqs ?? "—"} · {item.meta.guardian}
-                    {item.meta.verdict ? ` · ${item.meta.verdict}` : ""}
-                  </span>
-                  {item.meta.traceId && (
-                    <span className="ask-tools mono">Trace: {item.meta.traceId}</span>
-                  )}
-                  {!!item.meta.toolsUsed?.length && (
-                    <details className="ask-tools">
-                      <summary>
+                    {item.meta.traceId && (
+                      <span className="ask-tools mono">Trace: {item.meta.traceId}</span>
+                    )}
+                    {!!item.meta.sources?.length && (
+                      <span className="ask-tools">
+                        Nguồn: {item.meta.sources.map((source) => source.name).filter(Boolean).join(", ")}
+                      </span>
+                    )}
+                    {item.meta.usage && (
+                      <span className="ask-tools">
+                        Token: {item.meta.usage.promptTokens ?? 0} vào · {item.meta.usage.completionTokens ?? 0} ra
+                        {item.meta.latencyMs != null ? ` · ${item.meta.latencyMs} ms` : ""}
+                      </span>
+                    )}
+                    {item.meta.contextTrimmed && (
+                      <span className="ask-tools">Ngữ cảnh dài đã được rút gọn trước khi gửi mô hình.</span>
+                    )}
+                    {item.meta.thinkingRequested && (
+                      <span className="ask-tools">
+                        {item.meta.thinkingApplied
+                          ? "Đã gửi yêu cầu suy nghĩ tới nhà cung cấp."
+                          : "Đã yêu cầu suy nghĩ. Mô hình hiện tại không chạy chế độ suy luận của nhà cung cấp."}
+                      </span>
+                    )}
+                    {item.meta.structuredValid === false && (
+                      <span className="ask-tools">Câu trả lời JSON chưa hợp lệ, đã giữ nguyên văn bản.</span>
+                    )}
+                    {item.meta.recommendedReason && (
+                      <span className="ask-tools">{item.meta.recommendedReason}</span>
+                    )}
+                    {!!item.meta.toolsUsed?.length && (
+                      <span className="ask-tools">
                         Tools: {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
-                      </summary>
-                      <ul>
-                        {item.meta.toolsUsed.map((tool, toolIdx) => (
-                          <li key={`${tool.tool}-${toolIdx}`}>
-                            <code>{tool.tool}</code>
-                            {tool.args ? ` ${JSON.stringify(tool.args)}` : ""}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  )}
-                  {!!item.meta.sources?.length && (
-                    <span className="ask-tools">
-                      Sources: {item.meta.sources.map((source) => source.name || source.type).join(", ")}
-                    </span>
-                  )}
-                  {item.meta.toolsUsed
-                    ?.filter((t) => t.result && (t.result as { needsApproval?: boolean }).needsApproval)
-                    .map((t, ti) => {
-                      const cmd = String(
-                        (t.result as { command?: string }).command ||
-                          (t.args as { command?: string } | undefined)?.command ||
-                          ""
-                      );
-                      return (
+                      </span>
+                    )}
+                    {(item.meta.pendingApprovals || []).map((pending) => (
+                      <span key={pending.approvalId} className="ask-tools">
                         <button
-                          key={`approve-${ti}`}
                           type="button"
                           className="btn btn-secondary"
                           onClick={() => {
-                            setInput(
-                              `Approve shell and re-run: tell NARNA to call shell_exec with approved=true for: ${cmd}`
+                            if (!pending.approvalId) return;
+                            void decideApproval(pending.approvalId, "approve", apiKey())
+                              .then(() => setError(null))
+                              .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                          }}
+                        >
+                          Duyệt {pending.approvalId}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            if (!pending.approvalId) return;
+                            void decideApproval(pending.approvalId, "deny", apiKey()).catch((e) =>
+                              setError(e instanceof Error ? e.message : String(e))
                             );
                           }}
                         >
-                          Approve shell: {cmd.slice(0, 48) || "command"}
+                          Từ chối
                         </button>
-                      );
-                    })}
-                  {item.meta.skillSaved?.name && (
-                    <span className="ask-skill">Saved skill: {item.meta.skillSaved.name}</span>
-                  )}
-                  {showModels && item.meta.modelsUsed?.length > 0 && (
-                    <span className="ask-models mono">{item.meta.modelsUsed.join(" · ")}</span>
-                  )}
-                  <div className="ask-feedback">
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!!item.feedback}
-                      onClick={() => onFeedback(idx, "success")}
-                    >
-                      {item.feedback === "up" ? "Helpful ✓" : "Helpful"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={!!item.feedback}
-                      onClick={() => onFeedback(idx, "fail")}
-                    >
-                      {item.feedback === "down" ? "Not helpful ✓" : "Not helpful"}
-                    </button>
+                      </span>
+                    ))}
+                    {item.meta.skillSaved?.name && (
+                      <span className="ask-skill">Saved skill: {item.meta.skillSaved.name}</span>
+                    )}
+                    <div className="ask-feedback">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!!item.feedback}
+                        onClick={() => onFeedback(idx, "success")}
+                      >
+                        {item.feedback === "up" ? "Helpful ✓" : "Helpful"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={!!item.feedback}
+                        onClick={() => onFeedback(idx, "fail")}
+                      >
+                        {item.feedback === "down" ? "Not helpful ✓" : "Not helpful"}
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
+              </div>
+            ))}
+            {loading && (
+              <div className="ask-bubble ask-assistant ask-pending" aria-live="polite">
+                {streamText ? <AskMarkdown source={streamText} /> : `${status}…`}
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {error && (
+            <div className="error ask-error">
+              {error}{" "}
+              {lastUserMessage && !loading && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setItems((prev) => [...prev, { role: "user", text: lastUserMessage }]);
+                    void runAsk(lastUserMessage);
+                  }}
+                >
+                  Retry
+                </button>
+              )}{" "}
+              {(error.includes("quota") || error.includes("402") || error.includes("fair-use")) && (
+                <Link to="/download">Download Desktop free →</Link>
               )}
             </div>
-          ))}
-          {loading && <div className="ask-bubble ask-assistant ask-pending">{phase}</div>}
-          <div ref={bottomRef} />
-        </div>
-
-        {error && (
-          <div className="error ask-error">
-            {error}{" "}
-            {error !== "Stopped." && (
-              <button type="button" className="btn btn-secondary" onClick={onRetry} disabled={loading}>
-                Retry
-              </button>
-            )}{" "}
-            {(error.includes("quota") || error.includes("402") || error.includes("fair-use")) && (
-              <Link to="/download">Download Desktop free →</Link>
-            )}
-          </div>
-        )}
-
-        <div className="ask-composer">
-          {files.length > 0 && (
-            <p className="ask-files">Attached: {files.map((f) => f.name).join(", ")}</p>
           )}
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask NARNA anything…"
-            rows={3}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
-              e.preventDefault();
-              onSend();
+
+          {quota.used != null && (
+            <p className="ask-quota">
+              Turns this period: {quota.used}
+              {quota.hard != null ? ` / ${quota.hard}` : ""}
+            </p>
+          )}
+
+          {timeline.length > 0 && (
+            <ol className="ask-timeline" aria-label="Tiến trình">
+              {timeline.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
+          <div
+            className="ask-composer"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              void onFile(event.dataTransfer.files);
             }}
-          />
-          <div className="ask-actions">
-            <label className="btn btn-secondary ask-attach">
-              Attach text
-              <input
-                type="file"
-                accept=".txt,.md,.csv,.json,.yaml,.yml"
-                hidden
-                multiple
-                onChange={(e) => {
-                  onFile(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <label className="ask-toggle">
-              <input
-                type="checkbox"
-                checked={showModels}
-                onChange={(e) => setShowModels(e.target.checked)}
-              />
-              Show models
-            </label>
-            <Link to="/settings/models" className="btn btn-secondary ask-byo">
-              BYO LLM
-            </Link>
-            {loading ? (
-              <button type="button" className="btn btn-secondary" onClick={onStop}>
-                Stop
-              </button>
-            ) : (
-              <button type="button" className="btn btn-primary" onClick={() => onSend()}>
-                Ask
-              </button>
+          >
+            {files.length > 0 && (
+              <div className="ask-files">
+                <p>Attached: {files.map((f) => f.name).join(", ")}</p>
+                {files.filter((file) => file.preview).map((file) => (
+                  <img key={file.name} src={file.preview} alt={file.name} className="ask-image-preview" />
+                ))}
+              </div>
             )}
+            <textarea
+              ref={composerRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Việc cần làm…"
+              rows={3}
+              aria-label="Việc cần làm"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  void onSend();
+                }
+              }}
+            />
+            <div className="ask-actions">
+              <select value={skillId} onChange={(e) => setSkillId(e.target.value)} aria-label="Agent">
+                <option value="">Agent mặc định</option>
+                {skills.map((skill) => (
+                  <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>
+                ))}
+              </select>
+              <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Chế độ">
+                <option value="auto">Tự chọn</option>
+                <option value="cheap">Nhanh</option>
+                <option value="quality">Chất lượng</option>
+                <option value="critical">Kiểm tra kỹ</option>
+              </select>
+              <label>
+                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} />
+                JSON
+              </label>
+              <label>
+                <input type="checkbox" checked={thinkingMode} onChange={(e) => setThinkingMode(e.target.checked)} />
+                Suy nghĩ
+              </label>
+              <input
+                value={llmModel}
+                onChange={(e) => setLlmModel(e.target.value)}
+                placeholder="Model"
+                aria-label="Model"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).webkitSpeechRecognition
+                    || (window as unknown as { SpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).SpeechRecognition;
+                  if (!Speech) {
+                    setError("Trình duyệt này chưa hỗ trợ nhập bằng giọng nói.");
+                    return;
+                  }
+                  const recognition = new Speech();
+                  recognition.lang = "vi-VN";
+                  recognition.onresult = (event) => {
+                    const said = event.results[0]?.[0]?.transcript || "";
+                    if (said) setInput((prev) => `${prev} ${said}`.trim());
+                  };
+                  recognition.start();
+                }}
+              >
+                Nói
+              </button>
+              <label className="btn btn-secondary ask-attach">
+                Đính kèm
+                <input
+                  type="file"
+                  accept=".txt,.md,.csv,.json,.yaml,.yml,image/png,image/jpeg,image/webp,image/gif"
+                  hidden
+                  multiple
+                  onChange={(e) => onFile(e.target.files)}
+                />
+              </label>
+              {loading ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    const turnId = turnRef.current;
+                    if (turnId) void cancelAskTurn(turnId, apiKey()).catch(() => undefined);
+                    abortRef.current?.abort();
+                  }}
+                >
+                  Dừng
+                </button>
+              ) : (
+                <button type="button" className="btn btn-primary" onClick={() => void onSend()}>
+                  Giao việc
+                </button>
+              )}
+            </div>
           </div>
+          <aside className="ask-context" aria-label="Ngữ cảnh">
+            <strong>Ngữ cảnh lượt gần nhất</strong>
+            {(() => {
+              const last = items.filter((item) => item.role === "assistant").slice(-1)[0]?.meta;
+              const sources = (last?.sources || []).map((source) => `${source.type}: ${source.name}`).filter(Boolean);
+              const tools = [...new Set((last?.toolsUsed || []).map((tool) => tool.tool))];
+              const approvals = (last?.pendingApprovals || []).map((item) => item.approvalId).filter(Boolean);
+              return (
+                <>
+                  <p>{sources.join(", ") || "Chưa có nguồn."}</p>
+                  <p>Công cụ: {tools.join(", ") || "không"}</p>
+                  <p>Duyệt: {approvals.join(", ") || "không"}</p>
+                  {last?.latencyMs != null && <p>{last.latencyMs} ms</p>}
+                </>
+              );
+            })()}
+          </aside>
         </div>
       </div>
     </div>

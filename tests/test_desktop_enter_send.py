@@ -11,7 +11,7 @@ class DesktopEnterSendTests(unittest.TestCase):
         html = (Path(__file__).resolve().parents[1] / "src" / "uap" / "desktop_static" / "index.html").read_text(
             encoding="utf-8"
         )
-        self.assertIn("Enter to send", html)
+        self.assertIn("Enter để giao việc", html)
         self.assertNotIn("Ctrl+Enter to send", html)
         self.assertIn('e.key !== "Enter" || e.shiftKey || e.isComposing', html)
         self.assertIn("e.preventDefault();", html)
