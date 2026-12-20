@@ -8,30 +8,32 @@
 | Item | Status | Evidence |
 | --- | --- | --- |
 | `/app` chat shell | Implemented on this branch line | Existing Ask stream, sessions, three modes |
-| Connections center | Implemented | `/app/connections`, catalog API |
+| Connections center | Implemented | `/app/connections` lists Google, Microsoft, Slack, Notion, Linear, Asana, HubSpot, Salesforce, Trello, Shopify, WooCommerce, and Meta shop status |
 | Connector vault | Implemented | Encrypted `accounts.json`, tokens omitted from API |
-| Google OAuth start | Implemented, blocked without operator credentials | HTTP 409 with missing env names |
-| Gmail, Drive, Calendar actions | Implemented in code | `tests/test_universal_connect.py` against a local Google stand-in |
-| Chat and agent tool registration | Implemented | `gmail_search` and related tools on `AgentToolbelt` |
-| Write approval | Implemented | HTTP action endpoint returns `approval_required`; Ask level 3 gate holds `gmail_send` and `calendar_create` |
-| Live Google account | Not verified | No Google OAuth client credentials in the environment |
+| OAuth start | Implemented, blocked without operator credentials | HTTP 409 with the missing env names for that provider |
+| Provider actions | Implemented in code | Gmail, Drive, Calendar, Docs, Sheets, Outlook, OneDrive, Microsoft Calendar, Teams, Excel, SharePoint, Slack, Notion, Linear, Asana, HubSpot, Salesforce, Trello, Shopify, WooCommerce |
+| Credential connectors | Implemented | Trello, Shopify, and WooCommerce store a credential only after a live provider call succeeds |
+| MCP servers | Implemented | A server is stored only after `initialize` and `tools/list` succeed |
+| Webhook inbox | Implemented | A posted event is recorded only when `X-Narna-Hook-Secret` matches. Creating a secret does not subscribe a provider |
+| Per-agent grants | Implemented | `/v1/connect/grants` and the Connections page. No saved grant means every connector is allowed |
+| Chat tool results | Implemented | Assistant turns show tool name, account, failure text, and a Connect link for `not_connected` |
+| Write approval | Implemented | HTTP actions never approve writes. Ask level 3 holds send, calendar create, Slack post, and HubSpot update |
+| Live provider account | Not verified | No Google, Microsoft, Slack, or other operator client credentials in the environment |
 | Live model reply in `/app` | Not verified | No Gemini or OpenRouter key in the local `/app` environment |
 
-## Not implemented
+## Not done
 
-- Google Docs and Sheets actions
-- Microsoft 365, Slack, Notion, Trello, Linear, HubSpot, Salesforce, Shopify
-- MCP client or user-managed MCP servers
-- Per-agent connector grants beyond the existing skill tool list and approval gate
-- Background sync and webhooks for Google
+- Automatic provider webhook subscriptions, such as Google Drive watch channels
+- Background sync of connected accounts
 - Production deploy of this branch
+- A live Connect → Use run against a real provider and a live model
 
-## Operator requirements for a live Gmail connection
+## Operator requirements
 
-1. Create a Google Cloud OAuth client.
-2. Enable Gmail API, Drive API, Calendar API, and the userinfo scope.
-3. Set `NARNA_GOOGLE_CLIENT_ID` and `NARNA_GOOGLE_CLIENT_SECRET`.
-4. Register the callback `https://<api-host>/v1/connect/oauth/callback`, or set `NARNA_CONNECT_REDIRECT` to that exact URI.
-5. Set `NARNA_APP_ORIGIN` to the web origin so the callback returns to `/app/connections`.
-6. Set `UAP_WORKSPACE_KEY` in production.
-7. Configure a live model key before expecting chat to call the tools.
+1. Set the client id and secret for each OAuth provider the workspace should offer. Google uses `NARNA_GOOGLE_CLIENT_ID` and `NARNA_GOOGLE_CLIENT_SECRET`. Microsoft uses `NARNA_MICROSOFT_CLIENT_ID` and `NARNA_MICROSOFT_CLIENT_SECRET`. The other OAuth providers use the `NARNA_<PROVIDER>_CLIENT_ID` and `NARNA_<PROVIDER>_CLIENT_SECRET` names shown on the connector card.
+2. Enable the provider APIs and scopes listed in the connector manifest.
+3. Register `https://<api-host>/v1/connect/oauth/callback`, or set `NARNA_CONNECT_REDIRECT` to that exact URI.
+4. Set `NARNA_APP_ORIGIN` to the web origin so the callback returns to `/app/connections`.
+5. Set `UAP_WORKSPACE_KEY` in production.
+6. Configure a live model key before expecting chat to call the tools.
+7. Trello can use `NARNA_TRELLO_API_KEY`, or the user can paste the API key with the token.

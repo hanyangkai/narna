@@ -88,6 +88,7 @@ class ConnectVault:
             "lastUsedAt": row.get("lastUsedAt"),
             "lastTestAt": row.get("lastTestAt"),
             "lastError": row.get("lastError") or "",
+            "meta": dict(row.get("meta") or {}),
         }
 
     def list_public(self) -> list[dict[str, Any]]:
@@ -110,6 +111,7 @@ class ConnectVault:
         account_id: str,
         account_label: str,
         status: str = "connected",
+        meta: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         data = self._read()
         previous = data.get(connector_id) if isinstance(data.get(connector_id), dict) else {}
@@ -126,6 +128,7 @@ class ConnectVault:
                 "accountLabel": account_label,
                 "status": status,
                 "lastError": "",
+                "meta": meta if meta is not None else dict(previous.get("meta") or {}),
                 "updatedAt": _now(),
             }
         else:
@@ -142,6 +145,7 @@ class ConnectVault:
                 "lastUsedAt": previous.get("lastUsedAt"),
                 "lastTestAt": previous.get("lastTestAt"),
                 "lastError": "",
+                "meta": meta if meta is not None else dict(previous.get("meta") or {}),
                 "updatedAt": _now(),
             }
         self._write(data)

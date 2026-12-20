@@ -9,12 +9,16 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from uap.universal_connect.manifests import CONNECTORS, manifest
+from uap.universal_connect.credentials import connect_credentials
+from uap.universal_connect.grants import load_grants, save_grants
+from uap.universal_connect.hooks import accept_hook, ensure_hook, rotate_hook
+from uap.universal_connect.mcp_servers import connect_server, disconnect_server, list_servers, test_server
 from uap.universal_connect.oauth import (
     app_origin,
-    begin_google_oauth,
-    finish_google_oauth,
+    begin_oauth,
+    finish_oauth,
     redirect_uri,
-    revoke_google,
+    revoke_connection,
 )
 from uap.universal_connect.runtime import activity, connection_catalog, execute_action, list_tools, test_connection
 
@@ -36,8 +40,34 @@ def _callback_url(request: Request) -> str:
 
 
 @router.get("/v1/connect/catalog")
-def connect_catalog(org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
-    return connection_catalog(_workspace(org))
+def connect_catalog(
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    payload = connection_catalog(_workspace(org))
+    from .shop.models import Shop, ShopPage
+
+    shop_ids = [row.id for row in db.query(Shop).filter(Shop.org_id == org.id).all()]
+    pages = []
+    if shop_ids:
+        pages = db.query(ShopPage).filter(ShopPage.shop_id.in_(shop_ids), ShopPage.status == "connected").all()
+    for row in payload["connectors"]:
+        if row["id"] != "meta":
+            continue
+        if pages:
+            row["status"] = "connected"
+            row["account"] = {
+                "connectorId": "meta",
+                "accountLabel": pages[0].name or pages[0].page_id,
+                "status": "connected",
+                "access": "shop",
+                "scopes": [],
+            }
+        else:
+            row["status"] = "managed_in_shop"
+    payload["mcpServers"] = list_servers(_workspace(org))
+    payload["webhook"] = ensure_hook(_workspace(org))
+    return payload
 
 
 @router.get("/v1/connect/accounts")
@@ -70,7 +100,7 @@ def connect_authorize(
         raise HTTPException(status_code=409, detail=f"{spec['name']} is not available to connect yet")
     access = str(body.get("access") or "read")
     try:
-        result = begin_google_oauth(
+        result = begin_oauth(
             _workspace(org),
             connector_id,
             access=access,
@@ -98,7 +128,7 @@ def connect_oauth_callback(code: str = "", state: str = "", error: str = "") -> 
     if error or not code or not state:
         return _finish("oauth=error")
     try:
-        result = finish_google_oauth(code=code, state=state)
+        result = finish_oauth(code=code, state=state)
     except Exception:
         return _finish("oauth=error")
     return _finish(f"oauth=ok&connector={result['connectorId']}")
@@ -115,7 +145,73 @@ def connect_test(connector_id: str, org: Organization = Depends(get_org_from_api
 def connect_disconnect(connector_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
     if connector_id not in CONNECTORS:
         raise HTTPException(status_code=404, detail="connector not found")
-    return revoke_google(_workspace(org), connector_id)
+    return revoke_connection(_workspace(org), connector_id)
+
+
+@router.post("/v1/connect/{connector_id}/credentials")
+def connect_credentials_route(
+    connector_id: str,
+    body: dict[str, Any],
+    org: Organization = Depends(get_org_from_api_key),
+) -> dict[str, Any]:
+    try:
+        result = connect_credentials(_workspace(org), connector_id, body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result.get("error") or "Provider rejected the credential")
+    return result
+
+
+@router.get("/v1/connect/grants")
+def connect_grants(org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    return load_grants(_workspace(org))
+
+
+@router.put("/v1/connect/grants")
+def connect_grants_save(body: dict[str, Any], org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    agents = body.get("agents") if isinstance(body.get("agents"), dict) else {}
+    return save_grants(_workspace(org), agents)
+
+
+@router.post("/v1/connect/mcp")
+def connect_mcp(body: dict[str, Any], org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    try:
+        server = connect_server(
+            _workspace(org),
+            str(body.get("name") or ""),
+            str(body.get("url") or ""),
+            str(body.get("token") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, "server": server}
+
+
+@router.post("/v1/connect/mcp/{server_id}/test")
+def connect_mcp_test(server_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    return test_server(_workspace(org), server_id)
+
+
+@router.post("/v1/connect/mcp/{server_id}/disconnect")
+def connect_mcp_disconnect(server_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    return disconnect_server(_workspace(org), server_id)
+
+
+@router.post("/v1/connect/webhook")
+def connect_webhook_rotate(org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
+    return rotate_hook(_workspace(org), reveal=True)
+
+
+@router.post("/v1/connect/hooks/{hook_id}")
+def connect_hook_receive(hook_id: str, body: dict[str, Any], request: Request) -> dict[str, Any]:
+    secret = request.headers.get("X-Narna-Hook-Secret") or ""
+    try:
+        return accept_hook(hook_id, secret, body if isinstance(body, dict) else {})
+    except PermissionError as exc:
+        raise HTTPException(status_code=401, detail="webhook secret rejected") from exc
 
 
 @router.post("/v1/connect/actions/{action}")

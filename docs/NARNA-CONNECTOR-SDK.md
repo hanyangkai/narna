@@ -132,6 +132,6 @@ Do not mark the connector live because the registry entry exists.
 
 A workspace manifest declares provider id, name, category, auth type, implemented flag, scopes, and actions. `execute_action` in `runtime.py` calls the provider only after the workspace has a stored account and the required scope. Write actions also require approval.
 
-Implemented workspace connectors in this release: Gmail, Google Drive, Google Calendar. Other catalog rows return `not_available` and cannot be connected. Missing Google OAuth client credentials return HTTP 409. The account is stored only after token exchange and a successful userinfo call.
+Implemented workspace connectors in this release include Gmail, Drive, Calendar, Docs, Sheets, Outlook, OneDrive, Microsoft Calendar, Teams, Excel, SharePoint, Slack, Notion, Linear, Asana, HubSpot, Salesforce, Trello, Shopify, and WooCommerce. Meta reports shop-page status and is connected in the shop workspace. Missing OAuth client credentials return HTTP 409. The account is stored only after the provider verifies the token or credential.
 
 Tokens are encrypted in the org workspace and are omitted from API responses. See `docs/NARNA-UNIVERSAL-CONNECT-ARCHITECTURE.md` and `docs/NARNA-OAUTH-AND-CREDENTIAL-SECURITY.md`.

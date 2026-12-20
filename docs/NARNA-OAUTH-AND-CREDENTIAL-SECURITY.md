@@ -1,7 +1,7 @@
 # NARNA OAuth and credential security
 
 **Date:** 2026-12-20  
-**Scope:** Universal Connect Google OAuth. Older Ask OAuth and shop channel OAuth are separate.
+**Scope:** Universal Connect OAuth, credential connectors, MCP tokens, and webhook secrets. Older Ask OAuth and shop channel OAuth are separate.
 
 ## Google flow
 
@@ -33,4 +33,8 @@ Disconnect posts the refresh or access token to Google revoke, then deletes the 
 - Ask prototype OAuth in `src/uap/oauth_connectors.py` is unchanged: no PKCE, optional plaintext storage, and no refresh.
 - BYOK model keys remain plaintext JSON on the organization row.
 - The browser still stores the org API key in `localStorage`.
-- `NARNA_CONNECT_GOOGLE_ORIGIN` redirects Google HTTP calls to another origin. It is for tests. Do not set it in production.
+- `NARNA_CONNECT_GOOGLE_ORIGIN` redirects Google HTTP calls to another origin. `NARNA_CONNECT_HTTP_ORIGIN` does the same for the other providers and for MCP tests. Do not set either variable in production.
+- Trello, Shopify, and WooCommerce credentials are verified with a live provider call before storage. WooCommerce store URLs must be public HTTPS hosts.
+- MCP bearer tokens are encrypted in `mcp-servers.json`. The catalog returns server name, URL, and tool names only.
+- Webhook secrets are stored as a SHA-256 hash. The plaintext secret is returned only when it is created or rotated.
+- Slack and Salesforce revoke is attempted on disconnect. Other providers remove the local credential and report that no revoke call was made.

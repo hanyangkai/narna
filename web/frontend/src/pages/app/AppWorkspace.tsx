@@ -717,7 +717,7 @@ export default function AppWorkspace() {
 
         {page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
-        {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} />}
+        {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             <div className="app-settings-card">
@@ -897,6 +897,21 @@ function ChatPane(props: {
           <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
             <p className="app-msg-role">{item.role === "user" ? "You" : "NARNA"}</p>
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
+            {item.role === "assistant" && item.meta?.toolsUsed?.length ? (
+              <div className="app-tool-results">
+                {item.meta.toolsUsed.map((tool, toolIndex) => {
+                  const result = tool.result && typeof tool.result === "object" ? tool.result as { ok?: boolean; error?: string; code?: string; connectPath?: string; accountLabel?: string } : null;
+                  return (
+                    <p key={`${tool.tool}-${toolIndex}`} className="app-muted">
+                      {tool.tool}
+                      {result?.accountLabel ? ` · ${result.accountLabel}` : ""}
+                      {result?.ok === false ? ` · ${result.error || "failed"}` : " · done"}
+                      {result?.code === "not_connected" ? <> · <Link to={result.connectPath || "/app/connections"}>Connect</Link></> : null}
+                    </p>
+                  );
+                })}
+              </div>
+            ) : null}
             {item.role === "assistant" && (
               <div className="app-msg-actions">
                 <button type="button" onClick={() => props.onCopy(item.text)}>Copy</button>

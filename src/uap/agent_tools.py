@@ -1296,9 +1296,10 @@ class AgentToolbelt:
             self._handlers[tool_name] = self._connect_tool(tool_name)
 
     def specs(self) -> list[dict[str, Any]]:
+        from .universal_connect.mcp_servers import tool_specs
         from .universal_connect.runtime import TOOL_SPECS as CONNECT_TOOL_SPECS
 
-        return list(TOOL_SPECS) + list(CONNECT_TOOL_SPECS)
+        return list(TOOL_SPECS) + list(CONNECT_TOOL_SPECS) + tool_specs(self.workspace)
 
     def _connect_tool(self, tool_name: str):
         def _run(args: dict[str, Any]) -> dict[str, Any]:
@@ -1318,6 +1319,13 @@ class AgentToolbelt:
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         fn = self._handlers.get(name)
+        if not fn and name.startswith("mcp_"):
+            def _mcp(args: dict[str, Any], tool_name: str = name) -> dict[str, Any]:
+                from .universal_connect.mcp_servers import call_tool
+
+                return call_tool(self.workspace, tool_name, args)
+
+            fn = _mcp
         if not fn:
             return {"ok": False, "error": f"unknown tool: {name}"}
         timeout = 25
@@ -1343,7 +1351,9 @@ class AgentToolbelt:
             timeout = 90
         if name == "http_request":
             timeout = 30
-        if name in {"gmail_search", "gmail_read", "gmail_send", "drive_search", "drive_read", "calendar_list", "calendar_create"}:
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        if name in TOOL_ACTIONS or name.startswith("mcp_"):
             timeout = 40
         if name in {"grep_workspace", "read_url_head"}:
             timeout = 20

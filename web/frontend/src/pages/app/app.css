@@ -535,6 +535,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-connect-activity { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; }
 .app-connect-activity li { display: grid; gap: 2px; font-size: 0.92rem; }
 .app-connect .app-card p { margin: 4px 0; }
+.app-connect-fields { display: grid; gap: 8px; margin-top: 8px; }
+.app-connect-fields input {
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-bg);
+  color: var(--app-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+.app-tool-results { margin-top: 8px; }
 @media (max-width: 520px) {
   .app-connect-filters { flex-direction: column; }
 }

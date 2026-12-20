@@ -308,5 +308,100 @@ def calendar_create(token: str, summary: str, start: str, end: str, description:
 
 
 # Imported by tests that need to know the override is environment-driven.
+def _doc_text(document: dict[str, Any]) -> str:
+    chunks: list[str] = []
+    for block in document.get("body", {}).get("content") or []:
+        paragraph = block.get("paragraph") if isinstance(block, dict) else None
+        if not isinstance(paragraph, dict):
+            continue
+        for element in paragraph.get("elements") or []:
+            text = ((element.get("textRun") or {}).get("content") if isinstance(element, dict) else "") or ""
+            if text:
+                chunks.append(text)
+        if sum(len(item) for item in chunks) > 12000:
+            break
+    return "".join(chunks)[:12000]
+
+
+def docs_search(token: str, query: str, limit: int) -> dict[str, Any]:
+    limit = max(1, min(int(limit or 10), 20))
+    text = str(query or "").strip().replace("\\", "\\\\").replace("'", "\\'")
+    clause = "mimeType = 'application/vnd.google-apps.document' and trashed = false"
+    if text:
+        clause += f" and name contains '{text}'"
+    params = urlencode({"q": clause, "pageSize": str(limit), "fields": "files(id,name,modifiedTime,webViewLink)"})
+    status, payload = _get(f"{_host('https://www.googleapis.com')}/drive/v3/files?{params}", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Docs search failed")
+    files = [
+        {"id": str(item.get("id") or ""), "name": str(item.get("name") or ""), "modifiedTime": str(item.get("modifiedTime") or "")}
+        for item in payload.get("files") or []
+        if isinstance(item, dict)
+    ]
+    return {"ok": True, "source": "docs", "files": files}
+
+
+def docs_read(token: str, document_id: str) -> dict[str, Any]:
+    document_id = str(document_id or "").strip()
+    if not document_id:
+        return {"ok": False, "code": "invalid_argument", "error": "document id is required"}
+    status, payload = _get(f"{_host('https://docs.googleapis.com')}/v1/documents/{document_id}", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Google Doc could not be read")
+    return {
+        "ok": True,
+        "source": "docs",
+        "document": {"id": document_id, "title": payload.get("title") or "", "text": _doc_text(payload)},
+    }
+
+
+def sheets_search(token: str, query: str, limit: int) -> dict[str, Any]:
+    limit = max(1, min(int(limit or 10), 20))
+    text = str(query or "").strip().replace("\\", "\\\\").replace("'", "\\'")
+    clause = "mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false"
+    if text:
+        clause += f" and name contains '{text}'"
+    params = urlencode({"q": clause, "pageSize": str(limit), "fields": "files(id,name,modifiedTime)"})
+    status, payload = _get(f"{_host('https://www.googleapis.com')}/drive/v3/files?{params}", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Sheets search failed")
+    files = [
+        {"id": str(item.get("id") or ""), "name": str(item.get("name") or "")}
+        for item in payload.get("files") or []
+        if isinstance(item, dict)
+    ]
+    return {"ok": True, "source": "sheets", "files": files}
+
+
+def sheets_read(token: str, spreadsheet_id: str, range_name: str) -> dict[str, Any]:
+    spreadsheet_id = str(spreadsheet_id or "").strip()
+    if not spreadsheet_id:
+        return {"ok": False, "code": "invalid_argument", "error": "spreadsheet id is required"}
+    chosen = str(range_name or "A1:Z50").strip() or "A1:Z50"
+    params = urlencode({"ranges": chosen})
+    status, payload = _get(
+        f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{spreadsheet_id}/values/{chosen}",
+        token,
+    )
+    if status != 200 or not isinstance(payload, dict):
+        # Range may contain characters that belong in the path; retry with query form only if the path form failed.
+        status, payload = _get(
+            f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{spreadsheet_id}/values:batchGet?{params}",
+            token,
+        )
+        if status != 200 or not isinstance(payload, dict):
+            return _error(status, payload, "Spreadsheet values could not be read")
+        ranges = payload.get("valueRanges") or []
+        values = ranges[0].get("values") if ranges and isinstance(ranges[0], dict) else []
+        return {"ok": True, "source": "sheets", "spreadsheetId": spreadsheet_id, "range": chosen, "values": values or []}
+    return {
+        "ok": True,
+        "source": "sheets",
+        "spreadsheetId": spreadsheet_id,
+        "range": payload.get("range") or chosen,
+        "values": payload.get("values") or [],
+    }
+
+
 def using_test_origin() -> bool:
     return bool(os.environ.get("NARNA_CONNECT_GOOGLE_ORIGIN"))

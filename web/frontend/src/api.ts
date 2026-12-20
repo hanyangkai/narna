@@ -1887,16 +1887,31 @@ export type ConnectConnector = {
   category: string;
   description: string;
   implemented: boolean;
+  authType: string;
   status: string;
   permissions: string[];
+  missing?: string[];
+  credentialFields?: Array<{ id: string; label: string; secret?: boolean; optional?: boolean }>;
   actions: Array<{ id: string; tool: string; access: string; summary: string }>;
   account?: ConnectAccount;
+};
+
+export type ConnectMcpServer = {
+  id: string;
+  name: string;
+  url: string;
+  serverName?: string;
+  status: string;
+  tools: Array<{ name: string; description?: string; readOnly?: boolean }>;
+  lastError?: string;
 };
 
 export type ConnectCatalog = {
   oauthConfigured: boolean;
   connectors: ConnectConnector[];
   accounts: ConnectAccount[];
+  mcpServers?: ConnectMcpServer[];
+  webhook?: { hookId: string; path: string; secretSet: boolean };
 };
 
 export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {
@@ -1920,6 +1935,44 @@ export async function testConnector(apiKey: string, connectorId: string): Promis
 
 export async function disconnectConnector(apiKey: string, connectorId: string): Promise<{ ok: boolean; providerRevoked?: boolean; revokeError?: string }> {
   return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/disconnect`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function connectWithCredentials(
+  apiKey: string,
+  connectorId: string,
+  body: Record<string, string>
+): Promise<{ ok: boolean; account?: ConnectAccount }> {
+  return osJson(`/v1/connect/${encodeURIComponent(connectorId)}/credentials`, apiKey, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchConnectGrants(apiKey: string): Promise<{ agents: Record<string, string[]> }> {
+  return osJson("/v1/connect/grants", apiKey);
+}
+
+export async function saveConnectGrants(apiKey: string, agents: Record<string, string[]>): Promise<{ agents: Record<string, string[]> }> {
+  return osJson("/v1/connect/grants", apiKey, { method: "PUT", body: JSON.stringify({ agents }) });
+}
+
+export async function connectMcpServer(
+  apiKey: string,
+  body: { name: string; url: string; token?: string }
+): Promise<{ ok: boolean; server: ConnectMcpServer }> {
+  return osJson("/v1/connect/mcp", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function testMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean; error?: string }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/test`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function disconnectMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/disconnect`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function rotateConnectWebhook(apiKey: string): Promise<{ hookId: string; path: string; secret?: string; secretSet: boolean }> {
+  return osJson("/v1/connect/webhook", apiKey, { method: "POST", body: "{}" });
 }
 
 export async function fetchConnectActivity(apiKey: string): Promise<Array<{ at: string; event: string; connectorId?: string; action?: string; ok?: boolean; accountLabel?: string }>> {

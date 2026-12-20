@@ -66,6 +66,36 @@ TOOL_LEVELS: dict[str, int] = {
     "calendar_list": 2,
     "gmail_send": 3,
     "calendar_create": 3,
+    "docs_search": 2,
+    "docs_read": 2,
+    "sheets_search": 2,
+    "sheets_read": 2,
+    "outlook_search": 2,
+    "outlook_read": 2,
+    "outlook_send": 3,
+    "onedrive_search": 2,
+    "onedrive_read": 2,
+    "ms_calendar_list": 2,
+    "ms_calendar_create": 3,
+    "teams_list": 2,
+    "excel_search": 2,
+    "excel_read": 2,
+    "sharepoint_search": 2,
+    "slack_channels": 2,
+    "slack_history": 2,
+    "slack_send": 3,
+    "notion_search": 2,
+    "notion_read": 2,
+    "linear_issues": 2,
+    "asana_tasks": 2,
+    "hubspot_contacts": 2,
+    "hubspot_update": 3,
+    "salesforce_contacts": 2,
+    "trello_boards": 2,
+    "trello_cards": 2,
+    "shopify_products": 2,
+    "shopify_orders": 2,
+    "woocommerce_orders": 2,
     "http_request": 3,
     "browser_click": 3,
     "browser_type": 3,
@@ -175,6 +205,10 @@ class ActionPolicy:
         overrides = data.get("toolOverrides") or {}
         if tool in overrides:
             return int(overrides[tool])
+        if tool.startswith("mcp_"):
+            from .universal_connect.mcp_servers import tool_is_read_only
+
+            return 2 if tool_is_read_only(self.workspace, tool) else 3
         return int(TOOL_LEVELS.get(tool, 2))
 
 

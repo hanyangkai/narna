@@ -518,11 +518,16 @@ class NarnaAgent:
                     if allowed_tools is not None and name not in allowed_tools:
                         out = {"ok": False, "error": f"tool {name} is outside this agent's tool list"}
                     else:
-                        out = self.tools.call(name, args)
+                        from .universal_connect.grants import agent_allows
+
+                        if not agent_allows(self.workspace, skill_id, name):
+                            out = {"ok": False, "code": "grant_denied", "error": f"tool {name} is not granted to this agent"}
+                        else:
+                            out = self.tools.call(name, args)
                 tool_trace.append({"tool": name, "args": args, "result": out})
                 if name == "web_fetch" and out.get("ok"):
                     sources.append({"type": "url", "name": str(args.get("url") or "")})
-                if name in {"gmail_search", "gmail_read", "drive_search", "drive_read", "calendar_list"} and out.get("ok"):
+                if out.get("ok") and out.get("source"):
                     sources.append(
                         {
                             "type": "connector",

@@ -118,21 +118,39 @@ def begin_google_oauth(
     redirect: str,
     principal: str,
 ) -> dict[str, Any]:
+    return begin_oauth(workspace, connector_id, access=access, redirect=redirect, principal=principal)
+
+
+def begin_oauth(
+    workspace: Path,
+    connector_id: str,
+    *,
+    access: str,
+    redirect: str,
+    principal: str,
+) -> dict[str, Any]:
     if connector_id not in CONNECTORS:
         raise KeyError("connector is not implemented")
+    spec = CONNECTORS[connector_id]
+    if spec["authType"] != "oauth2":
+        raise ValueError("this connector does not use browser OAuth")
     if access not in {"read", "read_write"}:
         raise ValueError("access must be read or read_write")
-    if access == "read_write" and not CONNECTORS[connector_id]["writeScopes"]:
+    if access == "read_write" and not spec["writeScopes"]:
         raise ValueError("this connector has no write permission in this release")
-    client_id, _secret, missing = client_credentials()
+    from .providers import oauth_credentials
+
+    provider = str(spec["provider"])
+    client_id, _secret, missing = oauth_credentials(provider)
     if missing:
+        label = "Google" if provider == "google" else provider
         return {
             "ok": False,
             "ready": False,
             "connectorId": connector_id,
             "missing": missing,
             "redirectUri": redirect,
-            "detail": "Google OAuth client credentials are not configured. Connection was not started.",
+            "detail": f"{label} OAuth client credentials are not configured. Connection was not started.",
         }
     verifier, challenge = _pkce()
     state = secrets.token_urlsafe(24)
@@ -155,20 +173,29 @@ def begin_google_oauth(
         "redirect_uri": redirect,
         "response_type": "code",
         "state": state,
-        "scope": " ".join(scopes),
-        "access_type": "offline",
-        "prompt": "consent",
-        "include_granted_scopes": "true",
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
     }
+    if scopes:
+        query["scope"] = " ".join(scopes) if provider != "slack" else ",".join(scopes)
+    if provider == "google":
+        query.update({"access_type": "offline", "prompt": "consent", "include_granted_scopes": "true"})
+    if provider == "notion":
+        query["owner"] = "user"
+    if spec.get("pkce"):
+        query["code_challenge"] = challenge
+        query["code_challenge_method"] = "S256"
+    if provider == "google":
+        start = authorize_url()
+    else:
+        from .providers import endpoint
+
+        start = endpoint(provider, "authorize")
     record(workspace, "oauth.started", {"connectorId": connector_id, "access": access, "principal": principal})
     return {
         "ok": True,
         "ready": False,
         "connectorId": connector_id,
-        "authorizeUrl": f"{authorize_url()}?{urlencode(query)}",
-        "detail": "The account stays disconnected until Google returns a token and the account identity is verified.",
+        "authorizeUrl": f"{start}?{urlencode(query)}",
+        "detail": "The account stays disconnected until the provider returns a token and the account identity is verified.",
     }
 
 
@@ -189,45 +216,66 @@ def _consume_state(state: str) -> dict[str, Any]:
 
 
 def finish_google_oauth(*, code: str, state: str) -> dict[str, Any]:
+    return finish_oauth(code=code, state=state)
+
+
+def finish_oauth(*, code: str, state: str) -> dict[str, Any]:
     pending = _consume_state(state)
     connector_id = str(pending.get("connectorId") or "")
     if connector_id not in CONNECTORS:
         raise ValueError("connector is not implemented")
     workspace = Path(str(pending.get("workspace") or ""))
-    client_id, secret, missing = client_credentials()
+    provider = str(CONNECTORS[connector_id]["provider"])
+    from .providers import endpoint, oauth_credentials
+
+    client_id, secret, missing = oauth_credentials(provider)
     if missing:
-        raise RuntimeError("Google OAuth client credentials are not configured")
+        raise RuntimeError("OAuth client credentials are not configured")
     verifier = unseal(str(pending.get("verifier") or ""))
-    status, payload = request_json(
-        "POST",
-        token_url(),
-        form={
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": str(pending.get("redirectUri") or ""),
-            "client_id": client_id,
-            "client_secret": secret,
-            "code_verifier": verifier,
-        },
-    )
-    if status != 200 or not isinstance(payload, dict):
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": str(pending.get("redirectUri") or ""),
+        "client_id": client_id,
+        "client_secret": secret,
+    }
+    if CONNECTORS[connector_id].get("pkce"):
+        form["code_verifier"] = verifier
+    token_endpoint = token_url() if provider == "google" else endpoint(provider, "token")
+    headers = None
+    payload_json = None
+    if provider == "notion":
+        import base64
+
+        basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+        headers = {"Authorization": f"Basic {basic}"}
+        payload_json = {"grant_type": "authorization_code", "code": code, "redirect_uri": form["redirect_uri"]}
+        form = None
+    status, payload = request_json("POST", token_endpoint, headers=headers, form=form, payload=payload_json)
+    if status != 200 or not isinstance(payload, dict) or payload.get("ok") is False:
         record(workspace, "oauth.failed", {"connectorId": connector_id, "status": status})
-        raise RuntimeError("Google token exchange failed")
+        raise RuntimeError("Provider token exchange failed")
     access_token = str(payload.get("access_token") or "").strip()
+    if not access_token and isinstance(payload.get("authed_user"), dict):
+        access_token = str(payload["authed_user"].get("access_token") or "").strip()
     if not access_token:
-        raise RuntimeError("Google did not return an access token")
+        raise RuntimeError("Provider did not return an access token")
     refresh_token = str(payload.get("refresh_token") or "").strip()
     expires_in = int(payload.get("expires_in") or 0)
-    expires_at = _iso(_now() + timedelta(seconds=max(expires_in, 0)))
-    granted = str(payload.get("scope") or "").split()
+    expires_at = _iso(_now() + timedelta(seconds=expires_in)) if expires_in else ""
+    granted_raw = str(payload.get("scope") or "")
+    granted = [item for item in granted_raw.replace(",", " ").split() if item]
     requested = [str(item) for item in (pending.get("scopes") or [])]
     scopes = granted or requested
-    from .google_api import account_identity
+    meta: dict[str, Any] = {}
+    if payload.get("instance_url"):
+        meta["instanceUrl"] = str(payload.get("instance_url"))
+    from .provider_api import identity_for
 
-    identity = account_identity(access_token)
+    identity = identity_for(provider, access_token, meta)
     if not identity.get("ok"):
         record(workspace, "oauth.identity_failed", {"connectorId": connector_id})
-        raise RuntimeError(str(identity.get("error") or "Google account identity could not be verified"))
+        raise RuntimeError(str(identity.get("error") or "Account identity could not be verified"))
     vault = ConnectVault(workspace)
     account = vault.save(
         connector_id,
@@ -239,6 +287,7 @@ def finish_google_oauth(*, code: str, state: str) -> dict[str, Any]:
         account_id=str(identity.get("accountId") or ""),
         account_label=str(identity.get("accountLabel") or ""),
         status="connected",
+        meta=meta,
     )
     record(
         workspace,
@@ -265,28 +314,34 @@ def refresh_access_token(workspace: Path, connector_id: str) -> str:
             fresh = deadline > _now() + timedelta(seconds=60)
         except Exception:
             fresh = False
-    if fresh:
+    if fresh or not expires:
         return tokens["accessToken"]
     if not tokens.get("refreshToken"):
         vault.mark(connector_id, status="error", lastError="Refresh token is missing. Reconnect the account.")
         raise RuntimeError("Refresh token is missing. Reconnect the account.")
-    client_id, secret, missing = client_credentials()
+    provider = str(CONNECTORS[connector_id]["provider"])
+    from .providers import endpoint, oauth_credentials
+
+    client_id, secret, missing = oauth_credentials(provider)
     if missing:
-        raise RuntimeError("Google OAuth client credentials are not configured")
+        raise RuntimeError("OAuth client credentials are not configured")
+    refresh_form = {
+        "grant_type": "refresh_token",
+        "refresh_token": tokens["refreshToken"],
+        "client_id": client_id,
+        "client_secret": secret,
+    }
+    if provider == "microsoft":
+        refresh_form["scope"] = " ".join(str(item) for item in (vault.public_account(connector_id) or {}).get("scopes") or [])
     status, payload = request_json(
         "POST",
-        token_url(),
-        form={
-            "grant_type": "refresh_token",
-            "refresh_token": tokens["refreshToken"],
-            "client_id": client_id,
-            "client_secret": secret,
-        },
+        token_url() if provider == "google" else endpoint(provider, "token"),
+        form=refresh_form,
     )
     if status != 200 or not isinstance(payload, dict) or not payload.get("access_token"):
-        vault.mark(connector_id, status="error", lastError="Google token refresh failed. Reconnect the account.")
+        vault.mark(connector_id, status="error", lastError="Token refresh failed. Reconnect the account.")
         record(workspace, "oauth.refresh_failed", {"connectorId": connector_id, "status": status})
-        raise RuntimeError("Google token refresh failed. Reconnect the account.")
+        raise RuntimeError("Token refresh failed. Reconnect the account.")
     expires_in = int(payload.get("expires_in") or 0)
     public = vault.public_account(connector_id) or {}
     vault.save(
@@ -307,17 +362,36 @@ def refresh_access_token(workspace: Path, connector_id: str) -> str:
 
 
 def revoke_google(workspace: Path, connector_id: str) -> dict[str, Any]:
+    return revoke_connection(workspace, connector_id)
+
+
+def revoke_connection(workspace: Path, connector_id: str) -> dict[str, Any]:
     vault = ConnectVault(workspace)
     tokens = vault.tokens(connector_id)
     revoked = False
     revoke_error = ""
-    if tokens:
+    provider = str((CONNECTORS.get(connector_id) or {}).get("provider") or "")
+    if tokens and provider == "google":
         token = tokens.get("refreshToken") or tokens.get("accessToken") or ""
         if token:
             status, _payload = request_json("POST", revoke_url(), form={"token": token})
             revoked = status in {200, 204}
             if not revoked:
                 revoke_error = f"Google revoke returned HTTP {status}"
+    elif tokens and provider in {"slack", "salesforce"}:
+        from .providers import endpoint, http_origin
+
+        token = tokens.get("accessToken") or ""
+        target = endpoint(provider, "revoke") if http_origin() or provider == "salesforce" else ""
+        if provider == "slack" and not http_origin():
+            target = "https://slack.com/api/auth.revoke"
+        if token and target:
+            status, payload = request_json("POST", target, form={"token": token})
+            revoked = status in {200, 204} and (not isinstance(payload, dict) or payload.get("ok", True))
+            if not revoked:
+                revoke_error = f"Provider revoke returned HTTP {status}"
+    elif tokens:
+        revoke_error = "This provider has no revoke call in this release. The local credential was removed."
     removed = vault.delete(connector_id)
     record(
         workspace,

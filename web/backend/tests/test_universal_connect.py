@@ -52,7 +52,7 @@ class GoogleStandIn(BaseHTTPRequestHandler):
                     "access_token": "access-live-token",
                     "refresh_token": "refresh-live-token",
                     "expires_in": 3600,
-                    "scope": "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.send",
+                    "scope": "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/documents.readonly https://www.googleapis.com/auth/spreadsheets.readonly",
                 },
             )
             return
@@ -102,7 +102,20 @@ class GoogleStandIn(BaseHTTPRequestHandler):
             )
             return
         if parsed.path == "/drive/v3/files":
+            query = parse_qs(parsed.query).get("q", [""])[0]
+            if "spreadsheet" in query:
+                self._json(200, {"files": [{"id": "sheet-1", "name": "Doanh thu"}]})
+                return
+            if "document" in query:
+                self._json(200, {"files": [{"id": "doc-1", "name": "Ke hoach"}]})
+                return
             self._json(200, {"files": [{"id": "file-1", "name": "Bao cao", "mimeType": "text/plain", "modifiedTime": "2026-12-20T00:00:00Z"}]})
+            return
+        if parsed.path == "/v1/documents/doc-1":
+            self._json(200, {"title": "Ke hoach", "body": {"content": [{"paragraph": {"elements": [{"textRun": {"content": "Noi dung tai lieu"}}]}}]}})
+            return
+        if parsed.path.startswith("/v4/spreadsheets/sheet-1/values/"):
+            self._json(200, {"values": [["Thang", "Doanh thu"], ["12", "10"]]})
             return
         if parsed.path == "/drive/v3/files/file-1" and "alt=media" in (parsed.query or ""):
             self._text(200, "Doanh thu thang 12")
@@ -152,8 +165,13 @@ def test_catalog_requires_key_and_does_not_fake_connection(client, owner, monkey
     catalog = client.get("/v1/connect/catalog", headers=owner["headers"]).json()
     gmail = next(row for row in catalog["connectors"] if row["id"] == "gmail")
     slack = next(row for row in catalog["connectors"] if row["id"] == "slack")
+    outlook = next(row for row in catalog["connectors"] if row["id"] == "outlook")
+    docs = next(row for row in catalog["connectors"] if row["id"] == "docs")
     assert gmail["status"] == "needs_operator_credentials"
-    assert slack["status"] == "not_available"
+    assert docs["status"] == "needs_operator_credentials"
+    assert slack["status"] == "needs_operator_credentials"
+    assert outlook["status"] == "needs_operator_credentials"
+    assert slack["implemented"] is True
     assert catalog["accounts"] == []
     blocked = client.post("/v1/connect/gmail/authorize", headers=owner["headers"], json={"access": "read"})
     assert blocked.status_code == 409
