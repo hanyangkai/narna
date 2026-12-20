@@ -1720,7 +1720,12 @@ def passport_verify(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/policy/evaluate")
-def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+def policy_evaluate(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     """NGS-0004 / NGS-0013 — evaluate a permission request (cloud stub + SDK PolicyEngine)."""
     permission = str(body.get("permission") or "").strip()
     if not permission:
@@ -1729,11 +1734,10 @@ def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
     policy_ref = str(body.get("policyRef") or "local-default@0.0.0")
     agent_id = str(body.get("agentId") or "anonymous")
     try:
-        from pathlib import Path
-
         from uap.policy import PolicyEngine
 
-        engine = PolicyEngine(Path.cwd())
+        resolved = _resolve_ask_org(request=request, org=org, db=db)
+        engine = PolicyEngine(tenant_workspace(resolved.id))
         decision = engine.evaluate(
             policy_ref=policy_ref,
             agent_permissions=body.get("grants") if isinstance(body.get("grants"), list) else [],
@@ -1758,7 +1762,12 @@ def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.post("/v1/decision/evaluate")
-def decision_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+def decision_evaluate(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     """NGS-0014 — Decision OS evaluate (risk + reasons + approvals + evidence)."""
     action = str(body.get("action") or "").strip()
     if not action:
@@ -1773,11 +1782,10 @@ def decision_evaluate(body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(evidence, list):
         evidence = []
     try:
-        from pathlib import Path
-
         from uap.decision import DecisionEngine
 
-        engine = DecisionEngine(Path.cwd())
+        resolved = _resolve_ask_org(request=request, org=org, db=db)
+        engine = DecisionEngine(tenant_workspace(resolved.id))
         result = engine.evaluate(
             action=action,
             question=str(question) if question else None,
@@ -2297,6 +2305,22 @@ def agent_skill_import_markdown(
     return {"ok": True, "skill": row, "standard": "agentskills.io"}
 
 
+@app.get("/v1/agent/sessions")
+def agent_sessions_list(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+    q: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    from uap.agent_session import AgentSessionStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    store = AgentSessionStore(tenant_workspace(resolved.id))
+    sessions = store.list_sessions(query=q, limit=limit)
+    return {"ok": True, "sessions": sessions, "count": len(sessions), "standard": "NGS-0029"}
+
+
 @app.get("/v1/agent/sessions/{session_id}")
 def agent_session_get(
     session_id: str,
@@ -2312,6 +2336,69 @@ def agent_session_get(
     if not row:
         raise HTTPException(status_code=404, detail="session not found")
     return {"ok": True, "session": row, "standard": "NGS-0029"}
+
+
+@app.patch("/v1/agent/sessions/{session_id}")
+def agent_session_rename(
+    session_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_session import AgentSessionStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    try:
+        row = AgentSessionStore(tenant_workspace(resolved.id)).rename(
+            session_id, str(body.get("title") or "")
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not row:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {"ok": True, "session": row, "standard": "NGS-0029"}
+
+
+@app.delete("/v1/agent/sessions/{session_id}")
+def agent_session_delete(
+    session_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_session import AgentSessionStore
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    deleted = AgentSessionStore(tenant_workspace(resolved.id)).delete(session_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {"ok": True, "sessionId": session_id, "standard": "NGS-0029"}
+
+
+@app.get("/v1/agent/templates")
+def agent_templates_list() -> dict[str, Any]:
+    from uap.agent_templates import list_templates
+
+    templates = list_templates()
+    return {"ok": True, "templates": templates, "count": len(templates), "standard": "NGS-0029"}
+
+
+@app.post("/v1/agent/templates/{template_id}/install")
+def agent_template_install(
+    template_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_templates import install_template
+
+    resolved = _resolve_ask_org(request=request, org=org, db=db)
+    try:
+        out = install_template(tenant_workspace(resolved.id), template_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="template not found") from e
+    return {"ok": True, **out, "standard": "NGS-0029"}
 
 
 def _org_for_device_key(db: Session, device_key: str) -> Organization:

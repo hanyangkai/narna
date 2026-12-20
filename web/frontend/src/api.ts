@@ -496,6 +496,8 @@ export async function askNarna(
     llmBaseUrl?: string;
     llmModel?: string;
     mode?: string;
+    signal?: AbortSignal;
+    onStatus?: (phase: string) => void;
   }
 ): Promise<AgentAskResponse> {
   const headers: Record<string, string> = {
@@ -528,6 +530,7 @@ export async function askNarna(
         method: "POST",
         headers,
         body: JSON.stringify(payload),
+        signal: opts?.signal,
       });
       if (res.ok && res.body) {
         const reader = res.body.getReader();
@@ -548,6 +551,14 @@ export async function askNarna(
               if (line.startsWith("event:")) event = line.slice(6).trim();
               if (line.startsWith("data:")) data += line.slice(5).trim();
             }
+            if (event === "status" && data) {
+              try {
+                const status = JSON.parse(data) as { phase?: string };
+                if (status.phase) opts?.onStatus?.(status.phase);
+              } catch {
+                // ignore malformed status frames
+              }
+            }
             if (event === "result" && data) {
               result = JSON.parse(data) as AgentAskResponse;
             }
@@ -559,7 +570,10 @@ export async function askNarna(
         }
         if (result) return result;
       }
-    } catch {
+    } catch (err) {
+      if (opts?.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        throw err;
+      }
       // fall through to non-stream Ask
     }
   }
@@ -568,6 +582,7 @@ export async function askNarna(
     method: "POST",
     headers,
     body: JSON.stringify(payload),
+    signal: opts?.signal,
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
@@ -595,6 +610,111 @@ export async function recordAgentOutcome(
       lesson: opts.lesson,
     }),
   });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export type AgentSessionSummary = {
+  sessionId: string;
+  title: string;
+  channel?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  messageCount?: number;
+  preview?: string;
+};
+
+export type AgentSessionDetail = {
+  sessionId: string;
+  title?: string;
+  messages: Array<{
+    role: string;
+    content: string;
+    meta?: Partial<AgentAskResponse>;
+    ts?: string;
+  }>;
+};
+
+export type AgentTemplate = {
+  templateId: string;
+  name: string;
+  category: string;
+  summary: string;
+  objectives: string[];
+  tools: string[];
+  successMetrics: string[];
+  disclaimer?: string;
+};
+
+function askHeaders(apiKey?: string): Record<string, string> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  return headers;
+}
+
+export async function listAgentSessions(
+  apiKey?: string,
+  query?: string
+): Promise<AgentSessionSummary[]> {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const res = await fetch(`${API_BASE}/v1/agent/sessions${suffix}`, {
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.sessions || [];
+}
+
+export async function getAgentSession(
+  sessionId: string,
+  apiKey?: string
+): Promise<AgentSessionDetail> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.session;
+}
+
+export async function renameAgentSession(
+  sessionId: string,
+  title: string,
+  apiKey?: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function deleteAgentSession(sessionId: string, apiKey?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "DELETE",
+    headers: askHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function listAgentTemplates(): Promise<AgentTemplate[]> {
+  const res = await fetch(`${API_BASE}/v1/agent/templates`);
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.templates || [];
+}
+
+export async function installAgentTemplate(
+  templateId: string,
+  apiKey?: string
+): Promise<{ skill: { skillId: string; name: string }; created: boolean }> {
+  const res = await fetch(
+    `${API_BASE}/v1/agent/templates/${encodeURIComponent(templateId)}/install`,
+    { method: "POST", headers: askHeaders(apiKey) }
+  );
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }

@@ -1,0 +1,109 @@
+import type { ReactNode } from "react";
+
+function inline(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let i = 0;
+  while ((match = pattern.exec(text))) {
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    const token = match[0];
+    const key = `${keyPrefix}-${i++}`;
+    if (token.startsWith("`")) {
+      nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
+    } else if (token.startsWith("**")) {
+      nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else {
+      const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      if (link) {
+        nodes.push(
+          <a key={key} href={link[2]} target="_blank" rel="noreferrer">
+            {link[1]}
+          </a>
+        );
+      } else {
+        nodes.push(token);
+      }
+    }
+    last = match.index + token.length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+/** Safe, dependency-free markdown for Ask answers. Raw HTML is never interpreted. */
+export function AskMarkdown({ source }: { source: string }) {
+  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0;
+  let key = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith("```")) {
+      const code: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith("```")) {
+        code.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      blocks.push(
+        <pre key={key++} className="ask-code">
+          <code>{code.join("\n")}</code>
+        </pre>
+      );
+      continue;
+    }
+    if (line.startsWith("### ")) {
+      blocks.push(<h3 key={key++}>{inline(line.slice(4), `h3-${key}`)}</h3>);
+      i++;
+      continue;
+    }
+    if (line.startsWith("## ")) {
+      blocks.push(<h2 key={key++}>{inline(line.slice(3), `h2-${key}`)}</h2>);
+      i++;
+      continue;
+    }
+    if (line.startsWith("# ")) {
+      blocks.push(<h1 key={key++}>{inline(line.slice(2), `h1-${key}`)}</h1>);
+      i++;
+      continue;
+    }
+    if (/^\s*[-*] /.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*] /, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++}>
+          {items.map((item, idx) => (
+            <li key={idx}>{inline(item, `li-${key}-${idx}`)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    const para: string[] = [line];
+    i++;
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].startsWith("#") &&
+      !lines[i].startsWith("```") &&
+      !/^\s*[-*] /.test(lines[i])
+    ) {
+      para.push(lines[i]);
+      i++;
+    }
+    blocks.push(<p key={key++}>{inline(para.join(" "), `p-${key}`)}</p>);
+  }
+
+  return <div className="ask-md">{blocks}</div>;
+}

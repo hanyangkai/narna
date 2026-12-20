@@ -221,8 +221,63 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 mode=body.mode or "cheap",
                 channel="desktop",
             )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        return {"ok": True, **out}
+
+    @app.get("/v1/agent/sessions")
+    def agent_sessions_list(q: str | None = None, limit: int = 50) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        sessions = AgentSessionStore(ws).list_sessions(query=q, limit=limit)
+        return {"ok": True, "sessions": sessions, "count": len(sessions)}
+
+    @app.get("/v1/agent/sessions/{session_id}")
+    def agent_session_get(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        row = AgentSessionStore(ws).get(session_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.patch("/v1/agent/sessions/{session_id}")
+    def agent_session_rename(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        try:
+            row = AgentSessionStore(ws).rename(session_id, str(body.get("title") or ""))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.delete("/v1/agent/sessions/{session_id}")
+    def agent_session_delete(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        if not AgentSessionStore(ws).delete(session_id):
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "sessionId": session_id}
+
+    @app.get("/v1/agent/templates")
+    def agent_templates_list() -> dict[str, Any]:
+        from uap.agent_templates import list_templates
+
+        templates = list_templates()
+        return {"ok": True, "templates": templates, "count": len(templates)}
+
+    @app.post("/v1/agent/templates/{template_id}/install")
+    def agent_template_install(template_id: str) -> dict[str, Any]:
+        from uap.agent_templates import install_template
+
+        try:
+            out = install_template(ws, template_id)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="template not found") from e
         return {"ok": True, **out}
 
     @app.get("/v1/agent/status")

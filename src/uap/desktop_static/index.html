@@ -315,6 +315,75 @@
     .tab.active { display: flex; }
 
     /* —— Chat —— */
+    .chat-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+    .chat-history {
+      border-right: 1px solid var(--border);
+      background: var(--bg-elevated);
+      padding: 12px;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chat-history-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .chat-history input {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 7px 8px;
+    }
+    .chat-history-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .chat-history-list button.session-open {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .chat-history-list button.session-open.active,
+    .chat-history-list button.session-open:hover {
+      background: var(--bg-hover);
+    }
+    .chat-history-list strong,
+    .chat-history-list span {
+      display: block;
+    }
+    .chat-history-list span {
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+    .session-actions {
+      display: flex;
+      gap: 6px;
+      padding: 0 8px 6px;
+    }
+    .session-actions button {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      padding: 0;
+    }
     .chat-shell {
       flex: 1;
       display: flex;
@@ -324,6 +393,25 @@
       width: 100%;
       margin: 0 auto;
       padding: 0 20px;
+    }
+    .template-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 16px;
+    }
+    .template-chip {
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    @media (max-width: 860px) {
+      .chat-layout { grid-template-columns: 1fr; }
+      .chat-history { display: none; }
+      .chat-history.open { display: flex; max-height: 220px; border-right: 0; border-bottom: 1px solid var(--border); }
     }
     .chat-log {
       flex: 1;
@@ -1017,6 +1105,15 @@
       <div class="workspace">
         <!-- ASK -->
         <section class="tab active" id="tab-chat">
+          <div class="chat-layout">
+          <aside class="chat-history" id="chatHistory" aria-label="Conversations">
+            <div class="chat-history-head">
+              <strong>Conversations</strong>
+              <button type="button" class="btn btn-ghost btn-sm" id="historyNew">New</button>
+            </div>
+            <input id="sessionSearch" type="search" placeholder="Search conversations" aria-label="Search conversations" />
+            <ul class="chat-history-list" id="sessionList"><li class="empty-list">No conversations yet.</li></ul>
+          </aside>
           <div class="chat-shell">
             <div class="chat-log" id="log" aria-live="polite"></div>
             <div class="typing" id="typing">
@@ -1034,6 +1131,7 @@
                       <option value="critical">Critical</option>
                     </select>
                     <button type="button" class="btn btn-ghost btn-sm" id="newSession" title="New session">New</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="toggleHistory" title="Conversations">History</button>
                     <span class="hint-key">Enter to send · Shift+Enter newline</span>
                   </div>
                   <div class="composer-right">
@@ -1044,6 +1142,7 @@
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </section>
 
@@ -1319,11 +1418,17 @@
 
   <script>
     const state = {
-      sessionId: null,
+      sessionId: localStorage.getItem("narna_desktop_session") || null,
       tab: "chat",
       empty: true,
       update: null,
     };
+
+    function rememberSession(id) {
+      state.sessionId = id || null;
+      if (state.sessionId) localStorage.setItem("narna_desktop_session", state.sessionId);
+      else localStorage.removeItem("narna_desktop_session");
+    }
 
     const TITLES = {
       chat: "Ask",
@@ -1505,7 +1610,7 @@
           "<strong>" + escapeHtml(s.title) + "</strong>" +
           "<span>" + escapeHtml(s.prompt.slice(0, 72)) + (s.prompt.length > 72 ? "…" : "") + "</span></button>"
         ).join("") +
-        "</div></div>";
+        '</div><div class="template-row" id="templateRow"></div></div>';
       logEl.querySelectorAll(".suggestion").forEach((btn) => {
         btn.onclick = () => {
           promptEl.value = btn.getAttribute("data-prompt") || "";
@@ -1513,6 +1618,99 @@
           autoResize();
         };
       });
+      loadTemplates();
+    }
+
+    async function loadTemplates() {
+      const row = document.getElementById("templateRow");
+      if (!row) return;
+      try {
+        const j = await (await fetch("/v1/agent/templates")).json();
+        const templates = (j.templates || []).slice(0, 8);
+        row.innerHTML = templates.map((t) =>
+          '<button type="button" class="template-chip" data-template="' + escapeHtml(t.templateId) + '">' +
+          escapeHtml(t.name) + "</button>"
+        ).join("");
+        row.querySelectorAll("[data-template]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-template") || "";
+            const installed = await (await fetch("/v1/agent/templates/" + encodeURIComponent(id) + "/install", { method: "POST" })).json();
+            const name = (installed.skill && installed.skill.name) || btn.textContent;
+            promptEl.value = "Use the " + name + " skill. Start by asking what you need from me.";
+            promptEl.focus();
+            autoResize();
+          };
+        });
+      } catch {
+        row.innerHTML = "";
+      }
+    }
+
+    async function loadSessions(query) {
+      const list = document.getElementById("sessionList");
+      try {
+        const params = query ? ("?q=" + encodeURIComponent(query)) : "";
+        const j = await (await fetch("/v1/agent/sessions" + params)).json();
+        const sessions = j.sessions || [];
+        if (!sessions.length) {
+          list.innerHTML = "<li class='empty-list'>No conversations yet.</li>";
+          return;
+        }
+        list.innerHTML = sessions.map((s) =>
+          "<li><button type='button' class='session-open" + (s.sessionId === state.sessionId ? " active" : "") +
+          "' data-session='" + escapeHtml(s.sessionId) + "'><strong>" + escapeHtml(s.title || "Conversation") +
+          "</strong><span>" + escapeHtml(s.preview || "") + "</span></button>" +
+          "<div class='session-actions'><button type='button' data-rename='" + escapeHtml(s.sessionId) + "'>Rename</button>" +
+          "<button type='button' data-delete='" + escapeHtml(s.sessionId) + "'>Delete</button></div></li>"
+        ).join("");
+        list.querySelectorAll("[data-session]").forEach((btn) => {
+          btn.onclick = () => openSession(btn.getAttribute("data-session"));
+        });
+        list.querySelectorAll("[data-rename]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-rename");
+            const title = window.prompt("Conversation name");
+            if (!title) return;
+            await fetch("/v1/agent/sessions/" + encodeURIComponent(id), {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title }),
+            });
+            loadSessions(document.getElementById("sessionSearch").value);
+          };
+        });
+        list.querySelectorAll("[data-delete]").forEach((btn) => {
+          btn.onclick = async () => {
+            const id = btn.getAttribute("data-delete");
+            if (!window.confirm("Delete this conversation?")) return;
+            await fetch("/v1/agent/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+            if (state.sessionId === id) {
+              rememberSession(null);
+              showWelcome();
+            }
+            loadSessions(document.getElementById("sessionSearch").value);
+          };
+        });
+      } catch {
+        list.innerHTML = "<li class='empty-list'>Could not load conversations</li>";
+      }
+    }
+
+    async function openSession(id) {
+      if (!id) return;
+      const r = await fetch("/v1/agent/sessions/" + encodeURIComponent(id));
+      const j = await r.json();
+      if (!r.ok) return;
+      rememberSession(j.session.sessionId);
+      logEl.innerHTML = "";
+      state.empty = false;
+      (j.session.messages || []).forEach((m) => {
+        if (m.role === "user" || m.role === "assistant") {
+          addMsg(m.role === "user" ? "user" : "bot", m.content || "");
+        }
+      });
+      if (!(j.session.messages || []).length) showWelcome();
+      loadSessions(document.getElementById("sessionSearch").value);
     }
 
     function clearWelcome() {
@@ -1666,13 +1864,22 @@
     document.getElementById("wizSkip").onclick = () => {
       localStorage.setItem("narna_wizard_done", "1");
       wizard.classList.add("hidden");
-      addMsg("bot", "Running in **mock mode**. Add a key in Settings for real LLM responses.");
+      if (state.empty) showWelcome();
+      else addMsg("bot", "Running in **mock mode**. Add a key in Settings for real LLM responses.");
     };
 
     document.getElementById("newSession").onclick = () => {
-      state.sessionId = null;
+      rememberSession(null);
       showWelcome();
+      loadSessions();
     };
+    document.getElementById("historyNew").onclick = () => document.getElementById("newSession").click();
+    document.getElementById("toggleHistory").onclick = () => {
+      document.getElementById("chatHistory").classList.toggle("open");
+    };
+    document.getElementById("sessionSearch").addEventListener("input", (e) => {
+      loadSessions(e.target.value);
+    });
 
     async function loadTools() {
       const ul = document.getElementById("toolsList");
@@ -1935,7 +2142,8 @@
         });
         const j = await r.json();
         if (!r.ok) throw new Error(j.detail || r.statusText);
-        state.sessionId = j.sessionId || state.sessionId;
+        rememberSession(j.sessionId || state.sessionId);
+        loadSessions(document.getElementById("sessionSearch").value);
         const tools = (j.toolsUsed || []).map((t) => t.tool).filter(Boolean);
         const meta =
           '<span class="dqs">DQS ' + escapeHtml(String(j.dqs ?? "—")) + "</span>" +
@@ -2061,6 +2269,8 @@
 
     /* —— Boot —— */
     showWelcome();
+    loadSessions();
+    if (state.sessionId) openSession(state.sessionId);
     refreshHealth();
     loadCfg().then(refreshStatus);
     refreshBrowser();
