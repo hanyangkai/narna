@@ -35,7 +35,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
-from .account import account_me, claim_recovery, request_recovery, signup_account
+from .account import (
+    account_me,
+    claim_recovery,
+    login_with_password,
+    request_recovery,
+    set_account_password,
+    signup_account,
+)
 from .account_deletion import delete_account
 from .cloud_sync import sync_pull, sync_push, sync_status
 from .auth import get_org_from_api_key, get_org_optional
@@ -130,6 +137,10 @@ from .schemas import (
     SessionSummary,
     SignupRequest,
     SignupResponse,
+    LoginRequest,
+    LoginResponse,
+    SetPasswordRequest,
+    SetPasswordResponse,
     AccountMeResponse,
     RecoveryRequest,
     RecoveryResponse,
@@ -532,11 +543,35 @@ def metrics_slo() -> dict[str, Any]:
 
 @app.post("/v1/auth/signup", response_model=SignupResponse)
 def auth_signup(body: SignupRequest, db: Session = Depends(get_db)) -> SignupResponse:
-    """Self-serve signup — returns API key once (no Stripe)."""
+    """Self-serve signup — returns API key once (no Stripe). Optional password for email login."""
     if os.environ.get("UAP_SIGNUP_DISABLED", "").lower() in {"1", "true", "yes"}:
         raise HTTPException(status_code=503, detail="signup temporarily disabled")
-    out = signup_account(db=db, email=body.email, name=body.name or None, product=body.product)
+    out = signup_account(
+        db=db,
+        email=body.email,
+        name=body.name or None,
+        password=body.password,
+        product=body.product,
+    )
     return SignupResponse(**out)
+
+
+@app.post("/v1/auth/login", response_model=LoginResponse)
+def auth_login(body: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
+    """Email + password → API key (same session credential as magic-link / access-code)."""
+    out = login_with_password(db=db, email=body.email, password=body.password)
+    return LoginResponse(**out)
+
+
+@app.post("/v1/auth/set-password", response_model=SetPasswordResponse)
+def auth_set_password(
+    body: SetPasswordRequest,
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> SetPasswordResponse:
+    """Authenticated: set or update password (e.g. after signing in with uap_live_… access code)."""
+    out = set_account_password(db=db, org=org, password=body.password)
+    return SetPasswordResponse(**out)
 
 
 @app.get("/v1/auth/me", response_model=AccountMeResponse)

@@ -89,6 +89,22 @@ export type AccountMe = {
   createdAt: string | null;
   planExpiresAt: string | null;
   smtpConfigured?: boolean;
+  hasPassword?: boolean;
+};
+
+export type LoginResponse = {
+  ok: boolean;
+  apiKey: string;
+  email: string | null;
+  plan: string;
+  name?: string;
+  orgId?: number | null;
+  message: string;
+};
+
+export type SetPasswordResponse = {
+  ok: boolean;
+  message: string;
 };
 
 export type AuthConfig = {
@@ -260,19 +276,68 @@ export async function fetchBillingStatus(apiKey: string): Promise<BillingStatus>
   return res.json();
 }
 
-export async function signupAccount(email: string, name?: string, product?: "shop"): Promise<SignupResponse> {
+export async function signupAccount(
+  email: string,
+  name?: string,
+  product?: "shop",
+  password?: string,
+): Promise<SignupResponse> {
   const res = await fetch(`${API_BASE}/v1/auth/signup`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, name: name || "", product: product || "" }),
+    body: JSON.stringify({
+      email,
+      name: name || "",
+      product: product || "",
+      ...(password ? { password } : {}),
+    }),
   });
   if (!res.ok) {
     const text = await res.text();
     try {
       const j = JSON.parse(text) as { detail?: string };
       throw new Error(j.detail || text);
-    } catch {
-      throw new Error(text);
+    } catch (e) {
+      if (e instanceof SyntaxError) throw new Error(text);
+      throw e;
+    }
+  }
+  return res.json();
+}
+
+export async function loginWithPassword(email: string, password: string): Promise<LoginResponse> {
+  const res = await fetch(`${API_BASE}/v1/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    try {
+      const j = JSON.parse(text) as { detail?: string };
+      throw new Error(j.detail || text);
+    } catch (e) {
+      if (e instanceof SyntaxError) throw new Error(text);
+      throw e;
+    }
+  }
+  return res.json();
+}
+
+export async function setAccountPassword(apiKey: string, password: string): Promise<SetPasswordResponse> {
+  const res = await fetch(`${API_BASE}/v1/auth/set-password`, {
+    method: "POST",
+    headers: authHeaders(apiKey),
+    body: JSON.stringify({ password }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    try {
+      const j = JSON.parse(text) as { detail?: string };
+      throw new Error(j.detail || text);
+    } catch (e) {
+      if (e instanceof SyntaxError) throw new Error(text);
+      throw e;
     }
   }
   return res.json();
