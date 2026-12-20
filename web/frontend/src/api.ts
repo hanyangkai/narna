@@ -1220,6 +1220,10 @@ export async function uploadKnowledgeFile(
   await osJson("/v1/agent/knowledge/upload", apiKey, { method: "POST", body: JSON.stringify(body) });
 }
 
+export async function deleteKnowledgeDoc(docId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/knowledge/documents/${encodeURIComponent(docId)}`, apiKey, { method: "DELETE" });
+}
+
 export async function listDepartments(apiKey?: string): Promise<Array<{ departmentId: string; name: string }>> {
   const data = await osJson<{ departments?: Array<{ departmentId: string; name: string }> }>("/v1/agent/departments", apiKey);
   return data.departments || [];
@@ -1241,8 +1245,21 @@ export type WorkflowNode = {
   otherwise?: string;
 };
 
-export async function listWorkflows(apiKey?: string): Promise<Array<{ workflowId: string; name: string; status?: string; nodes?: WorkflowNode[] }>> {
-  const data = await osJson<{ workflows?: Array<{ workflowId: string; name: string; status?: string; nodes?: WorkflowNode[] }> }>("/v1/agent/workflows", apiKey);
+export type WorkflowRecord = {
+  workflowId: string;
+  name: string;
+  status?: string;
+  nodes?: WorkflowNode[];
+  runs?: Array<{
+    runId: string;
+    status?: string;
+    finishedAt?: string;
+    outputs?: Array<{ title?: string; type?: string; answer?: string; error?: string }>;
+  }>;
+};
+
+export async function listWorkflows(apiKey?: string): Promise<WorkflowRecord[]> {
+  const data = await osJson<{ workflows?: WorkflowRecord[] }>("/v1/agent/workflows", apiKey);
   return data.workflows || [];
 }
 
@@ -1262,8 +1279,9 @@ export async function updateWorkflow(
   await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) });
 }
 
-export async function runWorkflow(workflowId: string, apiKey?: string): Promise<void> {
-  await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/run`, apiKey, { method: "POST" });
+export async function runWorkflow(workflowId: string, apiKey?: string): Promise<WorkflowRecord> {
+  const data = await osJson<{ workflow: WorkflowRecord }>(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/run`, apiKey, { method: "POST" });
+  return data.workflow;
 }
 
 export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string; kind?: string; sessionId?: string | null; projectId?: string | null }>> {

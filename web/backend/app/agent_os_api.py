@@ -494,6 +494,27 @@ def knowledge_docs_ingest(
     return {"ok": True, "document": {k: v for k, v in row.items() if k not in {"text", "vector", "chunks"}}}
 
 
+@router.delete("/v1/agent/knowledge/documents/{doc_id}")
+def knowledge_docs_delete(
+    doc_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_departments import DepartmentStore
+    from uap.knowledge_docs import KnowledgeDocStore
+
+    _, ws, principal = _require(request, org, db, "knowledge.write")
+    store = KnowledgeDocStore(ws)
+    row = store.get(doc_id)
+    departments = DepartmentStore(ws).departments_for(principal)
+    if not row or not store.can_read(row, principal=principal, departments=departments):
+        raise HTTPException(status_code=404, detail="document not found")
+    store.delete(doc_id)
+    _audit(ws, "knowledge.deleted", {"docId": doc_id, "principal": principal})
+    return {"ok": True, "docId": doc_id}
+
+
 @router.get("/v1/agent/artifacts")
 def artifacts_list(
     request: Request,

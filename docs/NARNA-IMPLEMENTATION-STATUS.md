@@ -287,3 +287,24 @@ Missing before this slice: company template, company instance, org chart UI, Hir
 - Automatic migration of existing users
 - Android companion app still covers pairing, bots, chat, and inbox. It does not host the shop workspace.
 
+## `/app` module actions on `cursor/narna-ai-os-modules-c97e`
+
+**Date:** 2026-12-20
+
+This branch starts from the Social business workspace and the chat loading fix.
+
+Implemented:
+
+- Agents can be created, installed from a template, opened, and deleted.
+- Companies can be created from a template or from a name and departments. The company page shows departments and objectives, and can add an objective.
+- Workflows can be saved from step lines, run on the server, and show the returned outputs.
+- Knowledge can save text, upload a supported file, search, and delete a document.
+- Settings shows account, plan, and usage from the server.
+
+Not claimed:
+
+- Visual workflow canvas
+- Live connector OAuth without operator credentials
+- Production deploy of this branch
+- A separate background worker for workflow runs
+
