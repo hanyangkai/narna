@@ -2212,6 +2212,7 @@ def agent_ask(
             principal=principal,
             skill_id=body.skillId,
             response_format=body.responseFormat,
+            thinking=bool(body.thinking),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -2219,13 +2220,14 @@ def agent_ask(
         raise HTTPException(status_code=502, detail=str(e)) from e
 
     bump_agent_turns(org=resolved, db=db)
+    from uap.ask_audit import ask_completed_payload
     from uap.audit_chain import AuditChain
     from uap.cost_ledger import record_ask_cost
 
     record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
     AuditChain(ws).append(
         kind="ask.completed",
-        payload={"sessionId": out.get("sessionId"), "principal": principal, "dqs": out.get("dqs")},
+        payload=ask_completed_payload(out, principal=principal),
     )
     out["plan"] = normalize_plan(resolved.plan)
     out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
@@ -2395,12 +2397,14 @@ def agent_sessions_list(
     db: Session = Depends(get_db),
     q: str | None = None,
     limit: int = 50,
+    archived: bool = False,
+    folder: str | None = None,
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
     resolved = _require_agent_permission(request, org, db, "workspace.read")
     store = AgentSessionStore(tenant_workspace(resolved.id))
-    sessions = store.list_sessions(query=q, limit=limit)
+    sessions = store.list_sessions(query=q, limit=limit, include_archived=archived, folder=folder)
     return {"ok": True, "sessions": sessions, "count": len(sessions), "standard": "NGS-0029"}
 
 
@@ -2432,10 +2436,19 @@ def agent_session_rename(
     from uap.agent_session import AgentSessionStore
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    store = AgentSessionStore(tenant_workspace(resolved.id))
     try:
-        row = AgentSessionStore(tenant_workspace(resolved.id)).rename(
-            session_id, str(body.get("title") or "")
-        )
+        row = None
+        if "title" in body:
+            row = store.rename(session_id, str(body.get("title") or ""))
+        if "archived" in body or "folder" in body:
+            row = store.organize(
+                session_id,
+                archived=bool(body.get("archived")) if "archived" in body else None,
+                folder=str(body.get("folder") or "") if "folder" in body else None,
+            )
+        if row is None and "title" not in body and "archived" not in body and "folder" not in body:
+            raise ValueError("title, archived, or folder is required")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     if not row:
@@ -3449,6 +3462,7 @@ def agent_ask_stream(
                     turn_id=turn_id,
                     skill_id=body.skillId,
                     response_format=body.responseFormat,
+                    thinking=bool(body.thinking),
                 )
                 events.put(("result", out))
             except Exception as e:
@@ -3467,6 +3481,7 @@ def agent_ask_stream(
             out = payload
             break
         bump_agent_turns(org=resolved, db=db)
+        from uap.ask_audit import ask_completed_payload
         from uap.audit_chain import AuditChain
         from uap.cost_ledger import record_ask_cost
 
@@ -3474,7 +3489,7 @@ def agent_ask_stream(
         record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
         AuditChain(ws).append(
             kind="ask.completed",
-            payload={"sessionId": out.get("sessionId"), "principal": principal, "dqs": out.get("dqs")},
+            payload=ask_completed_payload(out, principal=principal),
         )
         out["plan"] = normalize_plan(resolved.plan)
         out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)

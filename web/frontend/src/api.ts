@@ -479,6 +479,8 @@ export type AgentAskResponse = {
   mockMode?: boolean;
   hostedFree?: boolean;
   pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>;
+  thinkingRequested?: boolean;
+  thinkingApplied?: boolean;
 };
 
 export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
@@ -515,6 +517,7 @@ export async function askNarna(
     mode?: string;
   skillId?: string;
   responseFormat?: string;
+  thinking?: boolean;
   signal?: AbortSignal;
     onStatus?: (phase: string) => void;
     onTurn?: (turnId: string) => void;
@@ -536,6 +539,7 @@ export async function askNarna(
   if (opts?.mode) payload.mode = opts.mode;
   if (opts?.skillId) payload.skillId = opts.skillId;
   if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
+  if (opts?.thinking) payload.thinking = true;
   if (opts?.llmApiKey) {
     payload.llmApiKey = opts.llmApiKey;
     payload.llmProvider = opts.llmProvider || "openrouter";
@@ -654,6 +658,8 @@ export type AgentSessionSummary = {
   updatedAt?: string;
   messageCount?: number;
   preview?: string;
+  archived?: boolean;
+  folder?: string;
 };
 
 export type AgentSessionDetail = {
@@ -686,10 +692,12 @@ function askHeaders(apiKey?: string): Record<string, string> {
 
 export async function listAgentSessions(
   apiKey?: string,
-  query?: string
+  query?: string,
+  archived = false
 ): Promise<AgentSessionSummary[]> {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
+  if (archived) params.set("archived", "true");
   const suffix = params.toString() ? `?${params.toString()}` : "";
   const res = await fetch(`${API_BASE}/v1/agent/sessions${suffix}`, {
     headers: askHeaders(apiKey),
@@ -720,6 +728,19 @@ export async function renameAgentSession(
     method: "PATCH",
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function organizeAgentSession(
+  sessionId: string,
+  body: { archived?: boolean; folder?: string },
+  apiKey?: string
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "PATCH",
+    headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(await res.text());
 }
@@ -1181,7 +1202,7 @@ export async function runWorkflow(workflowId: string, apiKey?: string): Promise<
   await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/run`, apiKey, { method: "POST" });
 }
 
-export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }>> {
+export async function listArtifacts(apiKey?: string): Promise<Array<{ artifactId: string; title: string; kind?: string; sessionId?: string | null; projectId?: string | null }>> {
   const data = await osJson<{ artifacts?: Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }> }>("/v1/agent/artifacts", apiKey);
   return data.artifacts || [];
 }
@@ -1229,8 +1250,31 @@ export async function fetchEvaluations(apiKey?: string): Promise<{
   taskCompletionRate?: number | null;
   humanInterventionRate?: number | null;
   costPerTask?: number | null;
+  averageLatencyMs?: number | null;
+  userFeedback?: { helpful?: number; notHelpful?: number; rated?: number };
+  verifiedOutcomes?: number;
 }> {
   return osJson("/v1/agent/evaluations", apiKey);
+}
+
+export async function fetchPins(apiKey?: string): Promise<{ agents: string[]; projects: string[] }> {
+  const data = await osJson<{ pins: { agents: string[]; projects: string[] } }>("/v1/agent/pins", apiKey);
+  return data.pins;
+}
+
+export async function savePins(
+  pins: { agents?: string[]; projects?: string[] },
+  apiKey?: string
+): Promise<{ agents: string[]; projects: string[] }> {
+  const data = await osJson<{ pins: { agents: string[]; projects: string[] } }>("/v1/agent/pins", apiKey, {
+    method: "PUT",
+    body: JSON.stringify(pins),
+  });
+  return data.pins;
+}
+
+export async function fetchSecurity(apiKey?: string): Promise<{ encryptionAtRest: boolean; encryptionNote: string }> {
+  return osJson("/v1/agent/security", apiKey);
 }
 
 export async function fetchAudit(apiKey?: string): Promise<{
@@ -1548,10 +1592,14 @@ export async function fetchActionPolicy(apiKey?: string): Promise<{ requireAppro
   return data.policy;
 }
 
-export async function saveActionPolicy(requireApprovalFrom: number, apiKey?: string): Promise<void> {
+export async function saveActionPolicy(
+  requireApprovalFrom: number,
+  apiKey?: string,
+  limitedAutonomy?: { enabled: boolean; allowedTools: string[]; budgetUsd: number; maxLevel?: number; dataSensitivityMax?: string }
+): Promise<void> {
   await osJson("/v1/agent/action-policy", apiKey, {
     method: "PUT",
-    body: JSON.stringify({ requireApprovalFrom }),
+    body: JSON.stringify({ requireApprovalFrom, ...(limitedAutonomy ? { limitedAutonomy } : {}) }),
   });
 }
 

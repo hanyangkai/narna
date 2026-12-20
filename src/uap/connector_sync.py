@@ -58,6 +58,55 @@ class ConnectorSyncStore:
         return row
 
 
+def _campaign_metrics(payload: Any) -> dict[str, float]:
+    if not isinstance(payload, dict):
+        return {}
+    metrics: dict[str, float] = {}
+    for key in ("roas", "ctr", "conversionRate", "spend", "revenue"):
+        value = payload.get(key)
+        if isinstance(value, (int, float)):
+            metrics[key] = float(value)
+    nested = payload.get("metrics") if isinstance(payload.get("metrics"), dict) else {}
+    for key in ("roas", "ctr", "conversionRate", "spend", "revenue"):
+        value = nested.get(key)
+        if isinstance(value, (int, float)):
+            metrics[key] = float(value)
+    return metrics
+
+
+def _ingest_snapshot(workspace: str | Path, row: dict[str, Any]) -> None:
+    if row.get("status") != "synced":
+        return
+    summary = str(row.get("summary") or "").strip()
+    if not summary:
+        return
+    try:
+        from .knowledge_docs import KnowledgeDocStore
+
+        KnowledgeDocStore(workspace).ingest(
+            title=f"Connector {row.get('connectorId')}",
+            text=summary,
+            visibility="tenant",
+            source=f"connector:{row.get('connectorId')}",
+        )
+    except Exception:
+        return
+
+
+def campaign_alerts(workspace: str | Path) -> list[dict[str, Any]]:
+    alerts: list[dict[str, Any]] = []
+    for row in ConnectorSyncStore(workspace).list_snapshots():
+        metrics = row.get("metrics") if isinstance(row.get("metrics"), dict) else {}
+        connector = str(row.get("connectorId") or "connector")
+        roas = metrics.get("roas")
+        conversion = metrics.get("conversionRate")
+        if isinstance(roas, (int, float)) and float(roas) < 1:
+            alerts.append({"kind": "campaign", "text": f"{connector}: ROAS {roas} dưới ngưỡng 1"})
+        if isinstance(conversion, (int, float)) and float(conversion) < 0.02:
+            alerts.append({"kind": "campaign", "text": f"{connector}: tỷ lệ chuyển đổi {conversion} dưới 2%"})
+    return alerts
+
+
 def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
     token = OAuthTokenStore(workspace).token(connector_id)
     if not token:
@@ -113,6 +162,7 @@ def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
             "summary": None,
         }
         return ConnectorSyncStore(workspace).save(row)
+    metrics = _campaign_metrics(payload)
     label = payload.get(label_key) if isinstance(payload, dict) else None
     if isinstance(label, dict):
         label = label.get("displayName") or label.get("emailAddress") or label.get("name")
@@ -124,5 +174,8 @@ def sync_connector(workspace: str | Path, connector_id: str) -> dict[str, Any]:
         "detail": "Đã đọc dữ liệu từ nhà cung cấp",
         "syncedAt": _now(),
         "summary": str(label or "đã đồng bộ")[:200],
+        "metrics": metrics,
     }
-    return ConnectorSyncStore(workspace).save(row)
+    saved = ConnectorSyncStore(workspace).save(row)
+    _ingest_snapshot(workspace, saved)
+    return saved

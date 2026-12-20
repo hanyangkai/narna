@@ -62,6 +62,7 @@ class AskBody(BaseModel):
     model: str | None = None
     skillId: str | None = None
     responseFormat: str | None = None
+    thinking: bool = False
 
 
 class ConfigBody(BaseModel):
@@ -225,26 +226,28 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 principal="desktop",
                 skill_id=body.skillId,
                 response_format=body.responseFormat,
+                thinking=bool(body.thinking),
             )
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        from uap.ask_audit import ask_completed_payload
         from uap.audit_chain import AuditChain
         from uap.cost_ledger import record_ask_cost
 
         record_ask_cost(ws, out, provider=str(getattr(agent.router, "provider", "") or "mock"))
         AuditChain(ws).append(
             kind="ask.completed",
-            payload={"sessionId": out.get("sessionId"), "principal": "desktop", "dqs": out.get("dqs")},
+            payload=ask_completed_payload(out, principal="desktop"),
         )
         return {"ok": True, **out}
 
     @app.get("/v1/agent/sessions")
-    def agent_sessions_list(q: str | None = None, limit: int = 50) -> dict[str, Any]:
+    def agent_sessions_list(q: str | None = None, limit: int = 50, archived: bool = False, folder: str | None = None) -> dict[str, Any]:
         from uap.agent_session import AgentSessionStore
 
-        sessions = AgentSessionStore(ws).list_sessions(query=q, limit=limit)
+        sessions = AgentSessionStore(ws).list_sessions(query=q, limit=limit, include_archived=archived, folder=folder)
         return {"ok": True, "sessions": sessions, "count": len(sessions)}
 
     @app.get("/v1/agent/sessions/{session_id}")
@@ -260,8 +263,19 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
     def agent_session_rename(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
         from uap.agent_session import AgentSessionStore
 
+        store = AgentSessionStore(ws)
         try:
-            row = AgentSessionStore(ws).rename(session_id, str(body.get("title") or ""))
+            row = None
+            if "title" in body:
+                row = store.rename(session_id, str(body.get("title") or ""))
+            if "archived" in body or "folder" in body:
+                row = store.organize(
+                    session_id,
+                    archived=bool(body.get("archived")) if "archived" in body else None,
+                    folder=str(body.get("folder") or "") if "folder" in body else None,
+                )
+            if row is None and "title" not in body and "archived" not in body and "folder" not in body:
+                raise ValueError("title, archived, or folder is required")
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
         if not row:

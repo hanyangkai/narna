@@ -27,6 +27,8 @@ import {
   listDecisionTraces,
   listDepartments,
   listKnowledgeDocs,
+  fetchPins,
+  savePins,
   updateAgentProject,
   updateAgentTask,
   fetchOrganization,
@@ -91,6 +93,7 @@ export default function Work() {
   const [orgTimezone, setOrgTimezone] = useState("UTC");
   const [orgBudget, setOrgBudget] = useState("");
   const [reportNote, setReportNote] = useState<string | null>(null);
+  const [pinnedProjects, setPinnedProjects] = useState<string[]>([]);
 
   const reload = () => {
     const key = apiKey();
@@ -105,8 +108,10 @@ export default function Work() {
       fetchCommandCenter(key),
       listScopedMemory(key),
       fetchOrganization(key),
+      fetchPins(key),
     ])
-      .then(([nextTemplates, nextSkills, nextProjects, nextTraces, nextTasks, nextDepartments, nextDocs, nextCommand, nextMemories, nextOrg]) => {
+      .then(([nextTemplates, nextSkills, nextProjects, nextTraces, nextTasks, nextDepartments, nextDocs, nextCommand, nextMemories, nextOrg, nextPins]) => {
+        setPinnedProjects(nextPins.projects || []);
         setOrgName(nextOrg.name || "");
         setOrgIndustry(nextOrg.industry || "");
         setOrgAbout(nextOrg.about || "");
@@ -357,7 +362,19 @@ export default function Work() {
           <ul className="workspace-list">
             {projects.map((project) => (
               <li key={project.projectId}>
-                <strong>{project.name}</strong>
+                <strong>{project.name}{pinnedProjects.includes(project.projectId) ? " · đã ghim" : ""}</strong>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    const next = pinnedProjects.includes(project.projectId)
+                      ? pinnedProjects.filter((id) => id !== project.projectId)
+                      : [...pinnedProjects, project.projectId];
+                    void savePins({ projects: next }, apiKey()).then((pins) => setPinnedProjects(pins.projects));
+                  }}
+                >
+                  {pinnedProjects.includes(project.projectId) ? "Bỏ ghim" : "Ghim"}
+                </button>
                 <span>{project.goal || "Chưa có mục tiêu"} · {project.status}</span>
                 <button type="button" className="btn btn-secondary" onClick={() => assign(project)}>
                   Giao việc

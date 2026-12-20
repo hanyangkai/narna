@@ -2809,6 +2809,21 @@ table.data-table th {
 .ask-code .tok-keyword { color: #7dd3fc; }
 .ask-code .tok-string { color: #86efac; }
 .ask-code .tok-comment { color: #94a3b8; }
+.ask-code .tok-number { color: #fcd34d; }
+
+.ask-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.6rem 0;
+  font-size: 0.95rem;
+}
+
+.ask-table th,
+.ask-table td {
+  border: 1px solid #cbd5e1;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}
 
 .ask-msg-actions {
   display: flex;

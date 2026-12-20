@@ -32,7 +32,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   return nodes;
 }
 
-const CODE_TOKEN = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:const|let|var|function|return|if|else|for|while|class|import|from|export|async|await|try|catch|def|in|True|False|None|true|false|null)\b)/g;
+const CODE_TOKEN = /(#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b(?:const|let|var|function|return|if|else|for|while|class|import|from|export|async|await|try|catch|def|in|True|False|None|true|false|null|elif|except|finally|with|lambda|yield|pass|break|continue|switch|case|new|this|public|private|static|void|int|str|bool)\b)/g;
 
 function highlightCode(source: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -43,11 +43,13 @@ function highlightCode(source: string): ReactNode[] {
   while ((match = CODE_TOKEN.exec(source))) {
     if (match.index > last) nodes.push(source.slice(last, match.index));
     const token = match[0];
-    const kind = token.startsWith("//") || token.startsWith("/*")
+    const kind = token.startsWith("//") || token.startsWith("/*") || token.startsWith("#")
       ? "tok-comment"
       : token.startsWith("\"") || token.startsWith("'")
         ? "tok-string"
-        : "tok-keyword";
+        : /^\d/.test(token)
+          ? "tok-number"
+          : "tok-keyword";
     nodes.push(
       <span key={`tok-${i++}`} className={kind}>
         {token}
@@ -98,6 +100,29 @@ export function AskMarkdown({ source }: { source: string }) {
       i++;
       continue;
     }
+    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
+      const rows: string[][] = [];
+      const split = (value: string) => value.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim());
+      rows.push(split(line));
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        rows.push(split(lines[i]));
+        i++;
+      }
+      blocks.push(
+        <table key={key++} className="ask-table">
+          <thead>
+            <tr>{rows[0].map((cell, idx) => <th key={idx}>{inline(cell, `th-${key}-${idx}`)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.slice(1).map((row, rowIdx) => (
+              <tr key={rowIdx}>{row.map((cell, idx) => <td key={idx}>{inline(cell, `td-${key}-${rowIdx}-${idx}`)}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      );
+      continue;
+    }
     if (/^\s*[-*] /.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
@@ -124,7 +149,8 @@ export function AskMarkdown({ source }: { source: string }) {
       lines[i].trim() &&
       !lines[i].startsWith("#") &&
       !lines[i].startsWith("```") &&
-      !/^\s*[-*] /.test(lines[i])
+      !/^\s*[-*] /.test(lines[i]) &&
+      !(lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1]))
     ) {
       para.push(lines[i]);
       i++;

@@ -60,6 +60,38 @@ def _require(
     return resolved, ws, principal
 
 
+def _average_latency(ws) -> float | None:
+    from uap.cost_ledger import CostLedger
+
+    values = [int(row["latencyMs"]) for row in CostLedger(ws).list_entries(limit=100) if row.get("latencyMs") is not None]
+    if not values:
+        return None
+    return round(sum(values) / len(values), 1)
+
+
+def _feedback_summary(ws, org_id: int) -> dict[str, Any]:
+    from uap.decision_memory import DecisionMemory
+
+    rows = DecisionMemory(ws, tenant_id=tenant_id_for_org(org_id)).query(limit=100)
+    helpful = 0
+    unhelpful = 0
+    for row in rows:
+        status = str((row.get("outcome") or {}).get("status") or "")
+        if status in {"success", "ok"}:
+            helpful += 1
+        elif status in {"failure", "fail", "not_helpful"}:
+            unhelpful += 1
+    total = helpful + unhelpful
+    return {"helpful": helpful, "notHelpful": unhelpful, "rated": total}
+
+
+def _verified_outcomes(ws, org_id: int) -> int:
+    from uap.decision_memory import DecisionMemory
+
+    rows = DecisionMemory(ws, tenant_id=tenant_id_for_org(org_id)).query(limit=100)
+    return sum(1 for row in rows if row.get("outcome"))
+
+
 def _audit(ws, kind: str, payload: dict[str, Any]) -> None:
     from uap.audit_chain import AuditChain
 
@@ -186,6 +218,57 @@ def action_policy_put(
     policy = ActionPolicy(ws).save(body)
     _audit(ws, "policy.updated", {"principal": principal})
     return {"ok": True, "policy": policy}
+
+
+@router.get("/v1/agent/pins")
+def pins_get(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_pins import PinStore
+
+    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    return {"ok": True, "pins": PinStore(ws).get()}
+
+
+@router.put("/v1/agent/pins")
+def pins_put(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_pins import PinStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    pins = PinStore(ws).save(
+        agents=body.get("agents") if isinstance(body.get("agents"), list) else None,
+        projects=body.get("projects") if isinstance(body.get("projects"), list) else None,
+    )
+    _audit(ws, "pins.updated", {"principal": principal})
+    return {"ok": True, "pins": pins}
+
+
+@router.get("/v1/agent/security")
+def security_status(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_crypto import encryption_enabled
+
+    _, _ws, _principal_id = _require(request, org, db, "workspace.read")
+    enabled = encryption_enabled()
+    return {
+        "ok": True,
+        "encryptionAtRest": enabled,
+        "encryptionNote": (
+            "Bản ghi workspace được mã hóa khi UAP_WORKSPACE_KEY được đặt."
+            if enabled
+            else "Mã hóa lúc lưu chưa bật vì UAP_WORKSPACE_KEY chưa được đặt."
+        ),
+    }
 
 
 @router.get("/v1/agent/audit")
@@ -590,6 +673,9 @@ def evaluations(
         "humanInterventionRate": round(len(decided) / len(approvals), 3) if approvals else None,
         "estimatedUsd": costs.get("estimatedUsd"),
         "costPerTask": round(float(costs.get("estimatedUsd") or 0) / len(tasks), 6) if tasks else None,
+        "averageLatencyMs": _average_latency(ws),
+        "userFeedback": _feedback_summary(ws, resolved.id),
+        "verifiedOutcomes": _verified_outcomes(ws, resolved.id),
     }
 
 
@@ -1062,6 +1148,9 @@ def command_center(
     failed = [row for row in workflows if row.get("status") == "error"]
     if failed:
         alerts.append({"kind": "workflow", "text": f"{len(failed)} workflow lỗi"})
+    from uap.connector_sync import campaign_alerts
+
+    alerts.extend(campaign_alerts(ws))
     layout_path = ws / ".uap" / "command-center.json"
     layout = {"widgets": ["alerts", "tasks", "approvals", "agents", "costs"]}
     if layout_path.exists():
@@ -1167,6 +1256,22 @@ def workforce_start(
     if idem:
         IdempotencyStore(ws).remember(idem, payload)
     return payload
+
+
+@router.get("/v1/agent/workforce/{run_id}/checkpoint")
+def workforce_checkpoint(
+    run_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workforce import WorkforceStore
+
+    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    row = WorkforceStore(ws).checkpoint(run_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="workforce run not found")
+    return {"ok": True, "checkpoint": row}
 
 
 @router.get("/v1/agent/workforce/{run_id}")

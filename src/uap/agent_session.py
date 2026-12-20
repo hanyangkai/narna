@@ -148,6 +148,8 @@ class AgentSessionStore:
             "updatedAt": row.get("updatedAt"),
             "messageCount": len(messages),
             "preview": _preview_from_messages(messages),
+            "archived": bool(row.get("archived")),
+            "folder": str(row.get("folder") or ""),
         }
 
     def list_sessions(
@@ -156,6 +158,8 @@ class AgentSessionStore:
         query: str | None = None,
         limit: int = 50,
         include_children: bool = False,
+        include_archived: bool = False,
+        folder: str | None = None,
     ) -> list[dict[str, Any]]:
         needle = (query or "").strip().lower()
         rows: list[dict[str, Any]] = []
@@ -170,6 +174,10 @@ class AgentSessionStore:
             if not include_children and (
                 channel in _HIDDEN_CHANNELS or row.get("parentSessionId")
             ):
+                continue
+            if not include_archived and row.get("archived"):
+                continue
+            if folder and str(row.get("folder") or "") != folder:
                 continue
             summary = self.summarize(row)
             if needle:
@@ -196,6 +204,23 @@ class AgentSessionStore:
         if not cleaned:
             raise ValueError("title is required")
         row["title"] = cleaned
+        self._write(row)
+        return row
+
+    def organize(
+        self,
+        session_id: str,
+        *,
+        archived: bool | None = None,
+        folder: str | None = None,
+    ) -> dict[str, Any] | None:
+        row = self.get(session_id)
+        if not row:
+            return None
+        if archived is not None:
+            row["archived"] = bool(archived)
+        if folder is not None:
+            row["folder"] = " ".join(str(folder).split())[:40]
         self._write(row)
         return row
 

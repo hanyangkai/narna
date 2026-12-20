@@ -253,16 +253,22 @@ class KnowledgeDocStore:
                     freshness = 0.0
             score = keyword + semantic + title_boost + phrase_boost + freshness
             snippet_source = " ".join((best_chunk or str(row.get("text") or "")).split())
+            rerank = score
+            if phrase and phrase in snippet_source.lower():
+                rerank += 1.5
+            if needle and needle <= _tokens(best_chunk or hay_text):
+                rerank += 0.8
             snippet = _snippet(snippet_source, needle)
             hits.append(
                 (
-                    score,
+                    rerank,
                     {
                         "docId": row.get("docId"),
                         "title": row.get("title"),
                         "visibility": row.get("visibility"),
                         "snippet": snippet,
                         "score": round(score, 3),
+                        "rerankScore": round(rerank, 3),
                         "version": row.get("version") or 1,
                         "updatedAt": row.get("updatedAt"),
                         "source": row.get("source"),

@@ -269,6 +269,7 @@ class AgentAskRequest(BaseModel):
     mode: str | None = None
     skillId: str | None = None
     responseFormat: str | None = None
+    thinking: bool = False
 
 
 class AgentOutcomeRequest(BaseModel):

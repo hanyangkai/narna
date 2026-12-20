@@ -810,3 +810,43 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
 
         ran = WorkflowStore(ws).fire_event(str(hook.get("event") or ""), ask_fn=_ask)
         return {"ok": True, "event": hook.get("event"), "count": len(ran)}
+
+    @app.get("/v1/agent/pins")
+    def pins_get() -> dict[str, Any]:
+        from uap.workspace_pins import PinStore
+
+        return {"ok": True, "pins": PinStore(ws).get()}
+
+    @app.put("/v1/agent/pins")
+    def pins_put(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.workspace_pins import PinStore
+
+        pins = PinStore(ws).save(
+            agents=body.get("agents") if isinstance(body.get("agents"), list) else None,
+            projects=body.get("projects") if isinstance(body.get("projects"), list) else None,
+        )
+        return {"ok": True, "pins": pins}
+
+    @app.get("/v1/agent/security")
+    def security_status() -> dict[str, Any]:
+        from uap.workspace_crypto import encryption_enabled
+
+        enabled = encryption_enabled()
+        return {
+            "ok": True,
+            "encryptionAtRest": enabled,
+            "encryptionNote": (
+                "Bản ghi workspace được mã hóa khi UAP_WORKSPACE_KEY được đặt."
+                if enabled
+                else "Mã hóa lúc lưu chưa bật vì UAP_WORKSPACE_KEY chưa được đặt."
+            ),
+        }
+
+    @app.get("/v1/agent/workforce/{run_id}/checkpoint")
+    def workforce_checkpoint(run_id: str) -> dict[str, Any]:
+        from uap.workforce import WorkforceStore
+
+        row = WorkforceStore(ws).checkpoint(run_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="workforce run not found")
+        return {"ok": True, "checkpoint": row}

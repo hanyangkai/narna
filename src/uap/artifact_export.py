@@ -79,7 +79,13 @@ def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str
         return _pptx(title, text), "application/vnd.openxmlformats-officedocument.presentationml.presentation", f"{title}.pptx"
     if kind in {"svg", "chart"}:
         return chart_svg(title, text), "image/svg+xml", f"{title}.svg"
-    raise ValueError("format must be md, html, csv, pdf, docx, xlsx, pptx, or svg")
+    if kind == "diagram":
+        return diagram_svg(title, text), "image/svg+xml", f"{title}.svg"
+    if kind == "dashboard":
+        return dashboard_html(title, text), "text/html; charset=utf-8", f"{title}.html"
+    if kind in {"zip", "code"}:
+        return code_zip(title, text), "application/zip", f"{title}.zip"
+    raise ValueError("format must be md, html, csv, pdf, docx, xlsx, pptx, svg, diagram, dashboard, or zip")
 
 
 def chart_svg(title: str, text: str) -> bytes:
@@ -111,6 +117,81 @@ def chart_svg(title: str, text: str) -> bytes:
         + "</svg>"
     )
     return svg.encode("utf-8")
+
+
+def diagram_svg(title: str, text: str) -> bytes:
+    edges: list[tuple[str, str]] = []
+    for line in str(text or "").splitlines():
+        if "->" not in line:
+            continue
+        left, right = line.split("->", 1)
+        start = " ".join(left.split())[:24]
+        end = " ".join(right.split())[:24]
+        if start and end:
+            edges.append((start, end))
+    if not edges:
+        edges = [("Bắt đầu", " ".join(str(text or title).split())[:24] or "Bước")]
+    height = 48 + len(edges[:8]) * 36
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="520" height="{height}">',
+        f'<text x="16" y="24" font-size="16">{html.escape(title)}</text>',
+    ]
+    for index, (start, end) in enumerate(edges[:8]):
+        y = 48 + index * 36
+        parts.append(f'<rect x="16" y="{y}" width="180" height="28" rx="4" fill="#e2e8f0"/>')
+        parts.append(f'<text x="24" y="{y + 18}" font-size="12">{html.escape(start)}</text>')
+        parts.append(f'<text x="210" y="{y + 18}" font-size="12">→</text>')
+        parts.append(f'<rect x="240" y="{y}" width="180" height="28" rx="4" fill="#dbeafe"/>')
+        parts.append(f'<text x="248" y="{y + 18}" font-size="12">{html.escape(end)}</text>')
+    parts.append("</svg>")
+    return "".join(parts).encode("utf-8")
+
+
+def dashboard_html(title: str, text: str) -> bytes:
+    rows = []
+    for line in str(text or "").splitlines():
+        cells = [html.escape(part.strip()) for part in line.split("|") if part.strip()]
+        if cells:
+            rows.append("<tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr>")
+    table = "<table border='1' cellpadding='6'>" + "".join(rows or ["<tr><td>Chưa có số liệu</td></tr>"]) + "</table>"
+    chart = chart_svg(title, text).decode("utf-8")
+    body = (
+        "<!doctype html><html><head><meta charset='utf-8'><title>"
+        + html.escape(title)
+        + "</title></head><body><h1>"
+        + html.escape(title)
+        + "</h1>"
+        + table
+        + chart
+        + "</body></html>"
+    )
+    return body.encode("utf-8")
+
+
+def code_zip(title: str, text: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("README.md", f"# {title}\n\n{text}\n")
+        current = "main.txt"
+        block: list[str] = []
+        in_block = False
+        for line in str(text or "").splitlines():
+            if line.startswith("```"):
+                if in_block:
+                    archive.writestr(current, "\n".join(block) + "\n")
+                    block = []
+                    in_block = False
+                else:
+                    lang = line.strip("`").strip() or "txt"
+                    current = f"snippet.{lang[:12]}"
+                    in_block = True
+                continue
+            if in_block:
+                block.append(line)
+        if in_block and block:
+            archive.writestr(current, "\n".join(block) + "\n")
+    return buffer.getvalue()
+
 
 
 def _zip(files: dict[str, str]) -> bytes:

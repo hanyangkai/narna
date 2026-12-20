@@ -49,6 +49,7 @@ class CostLedger:
         agent_id: str | None = None,
         actual_usd: float | None = None,
         kind: str = "ask",
+        latency_ms: int | None = None,
     ) -> dict[str, Any]:
         estimated = estimate_usd(provider, int(prompt_tokens or 0), int(completion_tokens or 0))
         row = {
@@ -62,6 +63,7 @@ class CostLedger:
             "actualUsd": actual_usd,
             "sessionId": session_id,
             "agentId": agent_id,
+            "latencyMs": int(latency_ms) if latency_ms is not None else None,
             "ts": _now(),
         }
         with self.path.open("a", encoding="utf-8") as handle:
@@ -130,4 +132,5 @@ def record_ask_cost(
         agent_id=agent_id or str(result.get("skillId") or "") or None,
         actual_usd=float(actual) if actual is not None else None,
         kind="ask",
+        latency_ms=int(result["latencyMs"]) if result.get("latencyMs") is not None else None,
     )

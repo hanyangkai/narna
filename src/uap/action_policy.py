@@ -73,7 +73,54 @@ DEFAULT_POLICY = {
     "requireApprovalFrom": 3,
     "preActionAdqaFrom": 3,
     "toolOverrides": {},
+    "limitedAutonomy": {
+        "enabled": False,
+        "maxLevel": 3,
+        "allowedTools": [],
+        "budgetUsd": 0,
+        "dataSensitivityMax": "internal",
+    },
 }
+
+
+def _clean_autonomy(raw: dict[str, Any] | None) -> dict[str, Any]:
+    data = dict(DEFAULT_POLICY["limitedAutonomy"])
+    if not isinstance(raw, dict):
+        return data
+    data["enabled"] = bool(raw.get("enabled"))
+    data["maxLevel"] = max(0, min(3, int(raw.get("maxLevel") or 3)))
+    tools = raw.get("allowedTools") if isinstance(raw.get("allowedTools"), list) else []
+    data["allowedTools"] = [str(item).strip() for item in tools if str(item).strip()][:40]
+    try:
+        data["budgetUsd"] = max(0.0, float(raw.get("budgetUsd") or 0))
+    except (TypeError, ValueError):
+        data["budgetUsd"] = 0.0
+    sensitivity = str(raw.get("dataSensitivityMax") or "internal").strip().lower()
+    data["dataSensitivityMax"] = sensitivity if sensitivity in {"public", "internal", "confidential"} else "internal"
+    return data
+
+
+def _autonomy_allows(
+    workspace: str | Path,
+    autonomy: dict[str, Any],
+    *,
+    tool: str,
+    level: int,
+    args: dict[str, Any],
+) -> bool:
+    if not autonomy.get("enabled") or level >= 4 or level > int(autonomy.get("maxLevel") or 0):
+        return False
+    allowed = {str(item) for item in (autonomy.get("allowedTools") or [])}
+    if tool not in allowed:
+        return False
+    sensitivity = str(args.get("sensitivity") or "internal").strip().lower()
+    order = {"public": 0, "internal": 1, "confidential": 2}
+    if order.get(sensitivity, 1) > order.get(str(autonomy.get("dataSensitivityMax") or "internal"), 1):
+        return False
+    from .cost_ledger import CostLedger
+
+    spent = float(CostLedger(workspace).summary().get("estimatedUsd") or 0)
+    return spent <= float(autonomy.get("budgetUsd") or 0)
 
 
 class ActionPolicy:
@@ -94,6 +141,8 @@ class ActionPolicy:
                     data["toolOverrides"] = {
                         str(k): int(v) for k, v in raw["toolOverrides"].items()
                     }
+                if isinstance(raw.get("limitedAutonomy"), dict):
+                    data["limitedAutonomy"] = _clean_autonomy(raw.get("limitedAutonomy"))
         return data
 
     def save(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -108,6 +157,8 @@ class ActionPolicy:
             data["toolOverrides"] = {
                 str(k): max(0, min(4, int(v))) for k, v in patch["toolOverrides"].items()
             }
+        if isinstance(patch.get("limitedAutonomy"), dict):
+            data["limitedAutonomy"] = _clean_autonomy(patch.get("limitedAutonomy"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return data
@@ -127,6 +178,7 @@ def evaluate_tool_action(
     args: dict[str, Any] | None = None,
     session_id: str | None = None,
     approved_id: str | None = None,
+    require_approval_from: int | None = None,
 ) -> dict[str, Any]:
     """Return allow, hold, or deny before a tool runs."""
     args = dict(args or {})
@@ -134,6 +186,8 @@ def evaluate_tool_action(
     level = policy.level_for(tool)
     cfg = policy.load()
     require_from = int(cfg.get("requireApprovalFrom") or 3)
+    if require_approval_from is not None:
+        require_from = max(0, min(4, int(require_approval_from)))
     adqa_from = int(cfg.get("preActionAdqaFrom") or 3)
     store = ApprovalStore(workspace)
     audit = AuditChain(workspace)
@@ -177,6 +231,9 @@ def evaluate_tool_action(
     needs_approval = level >= require_from or (
         adqa is not None and str(adqa.get("guardian") or "").lower() in {"review", "ask", "escalate"}
     )
+    autonomy = cfg.get("limitedAutonomy") if isinstance(cfg.get("limitedAutonomy"), dict) else {}
+    if needs_approval and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
+        needs_approval = False
     if needs_approval and not args.get("approved"):
         held = store.create(
             tool=tool,

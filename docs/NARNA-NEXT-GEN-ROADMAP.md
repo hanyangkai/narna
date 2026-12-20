@@ -84,6 +84,22 @@ Verified against source, not only older docs.
 - Workspace export downloads a zip and leaves OAuth tokens and model config out. An inbound webhook fires a workflow event only when the stored secret matches.
 - Connector sync retries once after HTTP 429. Ask code blocks highlight keywords, strings, and comments without a new dependency. Section navigation can collapse. Artifacts show conversation and project links when those ids were saved.
 
+### Shipped after the owed-spec pass
+
+- Ask renders markdown tables. Code highlighting also marks numbers and a wider keyword set.
+- Ask can request provider thinking. The router sends Anthropic thinking or `reasoning_effort` only when the selected model supports it. Mock mode records the request and reports that provider reasoning did not run.
+- Auto recommendation also considers tool use, recent cost, recent latency, and the workspace default mode.
+- Model capabilities set the context budget. A provider that does not support tools does not receive tool schemas.
+- Workforce runs write a checkpoint file. Resume continues from a saved plan even when no specialist output exists yet.
+- A selected agent enforces `permissionScope` and `executionLimits` during Ask.
+- `ask.completed` audit records the agent, models, tools, sources, approvals, and success.
+- Evaluations include average latency, feedback counts, and verified outcome counts.
+- Conversations can be filed in a folder and archived. Agents and projects can be pinned in the workspace.
+- Limited autonomy can pre-authorize listed tools under a budget and sensitivity cap. Level 4 tools still wait for approval.
+- Connector snapshots become tenant knowledge documents. Campaign alerts appear only when a snapshot contains ROAS or conversion metrics below the threshold.
+- Artifacts can be saved as dashboards, workflow diagrams, or code zips, and those formats can be previewed or exported.
+- Govern shows whether workspace encryption at rest is enabled. Encryption still requires `UAP_WORKSPACE_KEY`.
+
 ### Still not claimed
 
 - This VM has no live Gemini, OpenRouter, or Anthropic key, so hosted model answers were not proven here.
@@ -113,6 +129,7 @@ Verified against source, not only older docs.
 | Chunk search, auto mode, JSON Ask, latency | Shipped |
 | Approval detail, audit redaction, workspace export | Shipped |
 | Inbound workflow webhook with a secret | Shipped |
+| Markdown tables, thinking request, agent scope, checkpoints | Shipped |
 | Live hosted model proof on this VM | Not available |
 
 ## Honesty rule

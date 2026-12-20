@@ -65,6 +65,30 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
 
 GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
+PROVIDER_CAPABILITIES: dict[str, dict[str, Any]] = {
+    "mock": {"contextChars": 24000, "tools": True, "thinking": False, "json": True},
+    "openai": {"contextChars": 48000, "tools": True, "thinking": True, "json": True},
+    "openrouter": {"contextChars": 48000, "tools": True, "thinking": True, "json": True},
+    "anthropic": {"contextChars": 80000, "tools": True, "thinking": True, "json": False},
+    "gemini": {"contextChars": 48000, "tools": True, "thinking": False, "json": True},
+    "deepseek": {"contextChars": 32000, "tools": True, "thinking": True, "json": True},
+    "qwen": {"contextChars": 32000, "tools": True, "thinking": False, "json": True},
+    "ollama": {"contextChars": 16000, "tools": False, "thinking": False, "json": False},
+}
+
+
+def capabilities_for(provider: str, model: str = "") -> dict[str, Any]:
+    caps = dict(PROVIDER_CAPABILITIES.get(str(provider or "").lower()) or PROVIDER_CAPABILITIES["mock"])
+    name = str(model or "").lower()
+    reasoning_model = any(token in name for token in ("o1", "o3", "o4", "reasoner", "gpt-5", "claude"))
+    if str(provider or "").lower() == "anthropic":
+        caps["thinking"] = True
+    else:
+        caps["thinking"] = bool(caps.get("thinking") and reasoning_model)
+    caps["provider"] = str(provider or "mock")
+    caps["model"] = model
+    return caps
+
 
 @dataclass
 class RouterResult:
@@ -75,6 +99,8 @@ class RouterResult:
     usage: dict[str, int]
     tool_calls: list[dict[str, Any]] | None = None
     latency_ms: int | None = None
+    thinking_requested: bool = False
+    thinking_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -174,6 +200,9 @@ class ModelRouter:
         defaults = DEFAULT_MODELS.get(self.provider) or DEFAULT_MODELS["mock"]
         return defaults.get(tag) or defaults["reason"]
 
+    def capabilities(self, task: str = "reason") -> dict[str, Any]:
+        return capabilities_for(self.provider, self.pick_model(task))
+
     def complete(
         self,
         *,
@@ -184,6 +213,7 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         response_format: str | None = None,
+        thinking: bool = False,
     ) -> RouterResult:
         tag = normalize_task(task)
         model = self.pick_model(tag)
@@ -191,6 +221,8 @@ class ModelRouter:
         if self.provider == "mock":
             result = self._mock_complete(messages=messages, model=model, task=tag, response_format=response_format)
             result.latency_ms = int((time.monotonic() - started) * 1000)
+            result.thinking_requested = bool(thinking)
+            result.thinking_applied = False
             return result
         from .reliability import provider_breaker
 
@@ -206,6 +238,7 @@ class ModelRouter:
                     temperature=temperature,
                     max_tokens=max_tokens,
                     tools=tools,
+                    thinking=thinking,
                 )
             return self._openai_compat_complete(
                 messages=messages,
@@ -216,6 +249,7 @@ class ModelRouter:
                 tools=tools,
                 tool_choice=tool_choice,
                 response_format=response_format,
+                thinking=thinking,
             )
 
         try:
@@ -236,13 +270,16 @@ class ModelRouter:
                 tools=tools,
                 tool_choice=tool_choice,
                 response_format=response_format,
+                thinking=thinking,
             )
             if fallback is None:
                 raise
             fallback.latency_ms = int((time.monotonic() - started) * 1000)
+            fallback.thinking_requested = bool(thinking)
             return fallback
         breaker.success(self.provider)
         result.latency_ms = int((time.monotonic() - started) * 1000)
+        result.thinking_requested = bool(thinking)
         return result
 
     def _fallback_complete(self, **kwargs: Any) -> RouterResult | None:
@@ -295,6 +332,7 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         response_format: str | None = None,
+        thinking: bool = False,
     ) -> RouterResult:
         """Cheap (1 model) · quality (2-model merge) · critical (3 + critic)."""
         m = (mode or "cheap").strip().lower()
@@ -308,6 +346,7 @@ class ModelRouter:
                 tools=tools,
                 tool_choice=tool_choice,
                 response_format=response_format,
+                thinking=thinking,
             )
 
         # Quality: two drafts, then synthesize
@@ -319,6 +358,7 @@ class ModelRouter:
             tools=tools if m == "quality" else None,
             tool_choice=tool_choice if m == "quality" else None,
             response_format=response_format,
+            thinking=thinking,
         )
         b = self.complete(
             messages=messages,
@@ -326,6 +366,7 @@ class ModelRouter:
             temperature=min(0.4, temperature + 0.1),
             max_tokens=max_tokens,
             tools=None,
+            thinking=thinking,
         )
         drafts = [a, b]
         if m == "critical":
@@ -350,6 +391,7 @@ class ModelRouter:
             temperature=0.2,
             max_tokens=max_tokens,
             response_format=response_format,
+            thinking=thinking,
         )
         # Preserve first-pass tool_calls if any (quality path with tools)
         if a.tool_calls and not merged.tool_calls:
@@ -372,6 +414,8 @@ class ModelRouter:
             },
             tool_calls=merged.tool_calls,
             latency_ms=int((time.monotonic() - started) * 1000),
+            thinking_requested=bool(thinking),
+            thinking_applied=bool(merged.thinking_applied or a.thinking_applied),
         )
 
     def _mock_complete(
@@ -423,6 +467,7 @@ class ModelRouter:
         temperature: float = 0.2,
         max_tokens: int = 1024,
         response_format: str | None = None,
+        thinking: bool = False,
     ):
         """Yield answer tokens for the final model response."""
         if self.provider == "mock":
@@ -432,6 +477,7 @@ class ModelRouter:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 response_format=response_format,
+                thinking=thinking,
             )
             for word in (result.content or "").split(" "):
                 if word:
@@ -484,17 +530,21 @@ class ModelRouter:
         temperature: float,
         max_tokens: int,
         tools: list[dict[str, Any]] | None = None,
+        thinking: bool = False,
     ) -> RouterResult:
         key = self._resolve_key()
         if not key:
             raise RuntimeError("anthropic API key not configured")
         system, converted = self._anthropic_messages(messages)
+        applied = bool(thinking and capabilities_for("anthropic", model).get("thinking"))
         body: dict[str, Any] = {
             "model": model,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
+            "max_tokens": max(max_tokens, 2048) if applied else max_tokens,
+            "temperature": 1 if applied else temperature,
             "messages": converted,
         }
+        if applied:
+            body["thinking"] = {"type": "enabled", "budget_tokens": 1024}
         if system:
             body["system"] = system
         if tools:
@@ -555,6 +605,8 @@ class ModelRouter:
                 "completionTokens": int(usage_raw.get("output_tokens") or 0),
             },
             tool_calls=native_calls or None,
+            thinking_requested=bool(thinking),
+            thinking_applied=applied,
         )
 
     def _openai_compat_stream(
@@ -687,6 +739,7 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         response_format: str | None = None,
+        thinking: bool = False,
     ) -> RouterResult:
         base = self._resolve_base()
         key = self._resolve_key()
@@ -706,6 +759,9 @@ class ModelRouter:
             body["tool_choice"] = tool_choice or "auto"
         if str(response_format or "").strip().lower() == "json" and not tools:
             body["response_format"] = {"type": "json_object"}
+        thinking_applied = bool(thinking and capabilities_for(self.provider, model).get("thinking"))
+        if thinking_applied and self.provider in {"openai", "openrouter", "deepseek"}:
+            body["reasoning_effort"] = "medium"
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "narna-model-router/0.1",
@@ -765,6 +821,8 @@ class ModelRouter:
             task=task,
             usage=usage,
             tool_calls=native_calls or None,
+            thinking_requested=bool(thinking),
+            thinking_applied=thinking_applied,
         )
 
 
@@ -816,6 +874,12 @@ class FallbackRouter:
 
     def pick_model(self, task: str) -> str:
         return self.routers[0].pick_model(task)
+
+    def capabilities(self, task: str = "reason") -> dict[str, Any]:
+        router = self.routers[0]
+        if hasattr(router, "capabilities"):
+            return router.capabilities(task)
+        return capabilities_for(getattr(router, "provider", "mock"), "")
 
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None

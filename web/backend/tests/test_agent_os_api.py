@@ -259,3 +259,41 @@ def test_auto_json_export_webhook_and_deadlines(client):
     listed = client.get("/v1/agent/webhooks", headers=headers)
     assert listed.status_code == 200
     assert "secret" not in listed.json()["webhooks"][0]
+
+
+def test_owed_pins_archive_security_and_thinking(client):
+    headers = {"X-Narna-Device": "os-device-owed"}
+    asked = client.post("/v1/agent/ask", json={"message": "xin chào", "thinking": True}, headers=headers)
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["thinkingRequested"] is True
+    assert asked.json()["thinkingApplied"] is False
+
+    session_id = asked.json()["sessionId"]
+    organized = client.patch(
+        f"/v1/agent/sessions/{session_id}",
+        json={"folder": "Q1", "archived": True},
+        headers=headers,
+    )
+    assert organized.status_code == 200, organized.text
+    hidden = client.get("/v1/agent/sessions", headers=headers)
+    assert all(row["sessionId"] != session_id for row in hidden.json()["sessions"])
+    shown = client.get("/v1/agent/sessions", params={"archived": True, "folder": "Q1"}, headers=headers)
+    assert any(row["sessionId"] == session_id for row in shown.json()["sessions"])
+
+    pins = client.put("/v1/agent/pins", json={"agents": ["skill_a"], "projects": ["proj_a"]}, headers=headers)
+    assert pins.status_code == 200, pins.text
+    assert pins.json()["pins"]["projects"] == ["proj_a"]
+
+    security = client.get("/v1/agent/security", headers=headers)
+    assert security.status_code == 200, security.text
+    assert "encryptionAtRest" in security.json()
+
+    evaluation = client.get("/v1/agent/evaluations", headers=headers)
+    assert evaluation.status_code == 200, evaluation.text
+    assert "verifiedOutcomes" in evaluation.json()
+    assert "averageLatencyMs" in evaluation.json()
+
+    audit = client.get("/v1/agent/audit", headers=headers)
+    events = [row for row in audit.json()["events"] if row.get("kind") == "ask.completed"]
+    assert events
+    assert "tools" in (events[-1].get("payload") or {})

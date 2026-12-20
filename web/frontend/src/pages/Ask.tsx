@@ -12,6 +12,7 @@ import {
   listAgentSkills,
   recordAgentOutcome,
   regenerateAgentSession,
+  organizeAgentSession,
   renameAgentSession,
   type AgentAskResponse,
   type AgentSessionSummary,
@@ -78,6 +79,8 @@ export default function Ask() {
   const [llmModel, setLlmModel] = useState(() => localStorage.getItem("narna_llm_model") || "");
   const [askMode, setAskMode] = useState(() => localStorage.getItem("narna_ask_mode") || "cheap");
   const [jsonMode, setJsonMode] = useState(() => localStorage.getItem("narna_ask_json") === "1");
+  const [thinkingMode, setThinkingMode] = useState(() => localStorage.getItem("narna_ask_thinking") === "1");
+  const [showArchived, setShowArchived] = useState(false);
   const turnRef = useRef<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [lastUserMessage, setLastUserMessage] = useState("");
@@ -91,7 +94,7 @@ export default function Ask() {
   const abortRef = useRef<AbortController | null>(null);
 
   const refreshSessions = (query = sessionQuery) => {
-    listAgentSessions(apiKey(), query)
+    listAgentSessions(apiKey(), query, showArchived)
       .then(setSessions)
       .catch(() => setSessions([]));
   };
@@ -204,6 +207,7 @@ export default function Ask() {
     challenge: false,
     mode: askMode,
     responseFormat: jsonMode ? "json" : undefined,
+    thinking: thinkingMode,
     llmProvider: llmApiKey ? llmProvider : undefined,
     llmApiKey: llmApiKey || undefined,
     llmModel: llmApiKey && llmModel ? llmModel : undefined,
@@ -225,6 +229,7 @@ export default function Ask() {
       if (llmModel) localStorage.setItem("narna_llm_model", llmModel);
       localStorage.setItem("narna_ask_mode", askMode);
       localStorage.setItem("narna_ask_json", jsonMode ? "1" : "0");
+      localStorage.setItem("narna_ask_thinking", thinkingMode ? "1" : "0");
       const resp = await askNarna(message, {
         ...askOptions(),
         signal: controller.signal,
@@ -408,6 +413,19 @@ export default function Ask() {
               placeholder="Tìm"
             />
           </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={showArchived}
+              onChange={(e) => {
+                setShowArchived(e.target.checked);
+                listAgentSessions(apiKey(), sessionQuery, e.target.checked)
+                  .then(setSessions)
+                  .catch(() => setSessions([]));
+              }}
+            />
+            Hiện đã lưu trữ
+          </label>
           <ul className="ask-history-list">
             {sessions.length === 0 && <li className="ask-history-empty">Chưa có cuộc trò chuyện.</li>}
             {sessions.map((session) => (
@@ -417,7 +435,7 @@ export default function Ask() {
                   className={session.sessionId === sessionId ? "active" : ""}
                   onClick={() => void openSession(session.sessionId)}
                 >
-                  <span>{session.title}</span>
+                  <span>{session.title}{session.folder ? ` · ${session.folder}` : ""}</span>
                   <small>{session.preview}</small>
                 </button>
                 <div className="ask-history-actions">
@@ -426,6 +444,24 @@ export default function Ask() {
                   </button>
                   <button type="button" onClick={() => void onDelete(session)}>
                     Xóa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const folder = window.prompt("Thư mục", session.folder || "");
+                      if (folder == null) return;
+                      void organizeAgentSession(session.sessionId, { folder }, apiKey()).then(() => refreshSessions());
+                    }}
+                  >
+                    Thư mục
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void organizeAgentSession(session.sessionId, { archived: !session.archived }, apiKey()).then(() => refreshSessions());
+                    }}
+                  >
+                    {session.archived ? "Bỏ lưu trữ" : "Lưu trữ"}
                   </button>
                 </div>
               </li>
@@ -548,6 +584,13 @@ export default function Ask() {
                     )}
                     {item.meta.contextTrimmed && (
                       <span className="ask-tools">Ngữ cảnh dài đã được rút gọn trước khi gửi mô hình.</span>
+                    )}
+                    {item.meta.thinkingRequested && (
+                      <span className="ask-tools">
+                        {item.meta.thinkingApplied
+                          ? "Đã gửi yêu cầu suy nghĩ tới nhà cung cấp."
+                          : "Đã yêu cầu suy nghĩ. Mô hình hiện tại không chạy chế độ suy luận của nhà cung cấp."}
+                      </span>
                     )}
                     {item.meta.structuredValid === false && (
                       <span className="ask-tools">Câu trả lời JSON chưa hợp lệ, đã giữ nguyên văn bản.</span>
@@ -703,6 +746,10 @@ export default function Ask() {
                 <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} />
                 JSON
               </label>
+              <label>
+                <input type="checkbox" checked={thinkingMode} onChange={(e) => setThinkingMode(e.target.checked)} />
+                Suy nghĩ
+              </label>
               <input
                 value={llmModel}
                 onChange={(e) => setLlmModel(e.target.value)}
@@ -761,12 +808,20 @@ export default function Ask() {
           </div>
           <aside className="ask-context" aria-label="Ngữ cảnh">
             <strong>Ngữ cảnh lượt gần nhất</strong>
-            <p>
-              {(items.filter((item) => item.role === "assistant").slice(-1)[0]?.meta?.sources || [])
-                .map((source: { name: string }) => source.name)
-                .filter(Boolean)
-                .join(", ") || "Chưa có nguồn."}
-            </p>
+            {(() => {
+              const last = items.filter((item) => item.role === "assistant").slice(-1)[0]?.meta;
+              const sources = (last?.sources || []).map((source) => `${source.type}: ${source.name}`).filter(Boolean);
+              const tools = [...new Set((last?.toolsUsed || []).map((tool) => tool.tool))];
+              const approvals = (last?.pendingApprovals || []).map((item) => item.approvalId).filter(Boolean);
+              return (
+                <>
+                  <p>{sources.join(", ") || "Chưa có nguồn."}</p>
+                  <p>Công cụ: {tools.join(", ") || "không"}</p>
+                  <p>Duyệt: {approvals.join(", ") || "không"}</p>
+                  {last?.latencyMs != null && <p>{last.latencyMs} ms</p>}
+                </>
+              );
+            })()}
           </aside>
         </div>
       </div>

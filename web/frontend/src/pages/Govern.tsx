@@ -26,6 +26,7 @@ import {
   exportWorkspaceData,
   saveModelPolicy,
   fetchActionPolicy,
+  fetchSecurity,
   saveActionPolicy,
   type DecisionTraceSummary,
 } from "../api";
@@ -44,7 +45,10 @@ export default function Govern() {
   const [control, setControl] = useState<Array<{ skillId: string; name: string; paused?: boolean; assignedTasks?: number; completedTasks?: number; failedTasks?: number; successRate?: number | null; promptTokens?: number; estimatedUsd?: number; currentExecution?: string | null }>>([]);
   const [approvalFrom, setApprovalFrom] = useState("3");
   const [policyProviders, setPolicyProviders] = useState("");
-  const [evaluation, setEvaluation] = useState<{ count: number; averageDqs: number | null; taskCompletionRate?: number | null; humanInterventionRate?: number | null; costPerTask?: number | null } | null>(null);
+  const [evaluation, setEvaluation] = useState<{ count: number; averageDqs: number | null; taskCompletionRate?: number | null; humanInterventionRate?: number | null; costPerTask?: number | null; averageLatencyMs?: number | null; userFeedback?: { rated?: number }; verifiedOutcomes?: number } | null>(null);
+  const [securityNote, setSecurityNote] = useState("");
+  const [autonomyTool, setAutonomyTool] = useState("http_request");
+  const [autonomyBudget, setAutonomyBudget] = useState("1");
   const [audit, setAudit] = useState<{ ok: boolean; count: number; events: Array<{ eventId: string; kind: string }> } | null>(null);
   const [members, setMembers] = useState<Array<{ principal: string; name: string; role: string }>>([]);
   const [inviteRole, setInviteRole] = useState("member");
@@ -66,8 +70,10 @@ export default function Govern() {
       fetchMembers(key),
       fetchCosts(key),
       fetchActionPolicy(key),
+      fetchSecurity(key),
     ])
-      .then(([nextSkills, nextTraces, nextApprovals, nextControl, nextEval, nextAudit, nextMembers, nextCosts, nextPolicy]) => {
+      .then(([nextSkills, nextTraces, nextApprovals, nextControl, nextEval, nextAudit, nextMembers, nextCosts, nextPolicy, nextSecurity]) => {
+        setSecurityNote(nextSecurity.encryptionNote);
         setApprovalFrom(String(nextPolicy.requireApprovalFrom ?? 3));
         setSkills(nextSkills);
         setTraces(nextTraces);
@@ -203,7 +209,7 @@ export default function Govern() {
         <h2>Đánh giá</h2>
         <p>
           {evaluation
-            ? `${evaluation.count} quyết định · DQS trung bình ${evaluation.averageDqs ?? "—"} · hoàn thành việc ${evaluation.taskCompletionRate ?? "—"} · can thiệp ${evaluation.humanInterventionRate ?? "—"} · chi phí mỗi việc ${evaluation.costPerTask ?? "—"}`
+            ? `${evaluation.count} quyết định · DQS trung bình ${evaluation.averageDqs ?? "—"} · hoàn thành việc ${evaluation.taskCompletionRate ?? "—"} · can thiệp ${evaluation.humanInterventionRate ?? "—"} · chi phí mỗi việc ${evaluation.costPerTask ?? "—"} · độ trễ ${evaluation.averageLatencyMs ?? "—"} ms · phản hồi ${evaluation.userFeedback?.rated ?? 0} · kết quả đã xác minh ${evaluation.verifiedOutcomes ?? 0}`
             : "Chưa có số liệu đánh giá."}
         </p>
       </section>
@@ -311,6 +317,28 @@ export default function Govern() {
             Lưu mức duyệt
           </button>
         </div>
+        <div className="workspace-form">
+          <input value={autonomyTool} onChange={(e) => setAutonomyTool(e.target.value)} aria-label="Công cụ tự chủ" />
+          <input value={autonomyBudget} onChange={(e) => setAutonomyBudget(e.target.value)} aria-label="Ngân sách tự chủ" />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              void saveActionPolicy(Number(approvalFrom) || 3, apiKey(), {
+                enabled: true,
+                allowedTools: autonomyTool.split(",").map((item) => item.trim()).filter(Boolean),
+                budgetUsd: Number(autonomyBudget) || 0,
+                maxLevel: 3,
+                dataSensitivityMax: "internal",
+              })
+                .then(() => setOpsNote("Đã lưu tự chủ có giới hạn."))
+                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Lưu tự chủ giới hạn
+          </button>
+        </div>
+        <p>{securityNote || "Chưa tải trạng thái mã hóa."}</p>
       </section>
 
       <section className="workspace-section" id="activity">

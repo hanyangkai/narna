@@ -24,7 +24,9 @@ import {
   exportBuiltAgent,
   syncIntegration,
   createWebhook,
+  fetchPins,
   listWebhooks,
+  savePins,
   type WorkflowNode,
 } from "../api";
 
@@ -43,7 +45,7 @@ export default function Studio() {
   const [notice, setNotice] = useState<string | null>(null);
   const [workflows, setWorkflows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
   const [workflowName, setWorkflowName] = useState("");
-  const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string; sessionId?: string | null; projectId?: string | null }>>([]);
+  const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string; kind?: string; sessionId?: string | null; projectId?: string | null }>>([]);
   const [webhooks, setWebhooks] = useState<Array<{ webhookId: string; name: string; event: string; path?: string }>>([]);
   const [hookName, setHookName] = useState("");
   const [hookEvent, setHookEvent] = useState("");
@@ -73,6 +75,7 @@ export default function Studio() {
   const [nodeSchedule, setNodeSchedule] = useState("");
   const [nodeTimezone, setNodeTimezone] = useState("Asia/Saigon");
   const [artifactKind, setArtifactKind] = useState("note");
+  const [pinnedAgents, setPinnedAgents] = useState<string[]>([]);
   const [nodes, setNodes] = useState<WorkflowNode[]>([
     { type: "trigger", title: "Khi chạy", prompt: "manual" },
     { type: "action", title: "Làm việc", prompt: "" },
@@ -81,8 +84,9 @@ export default function Studio() {
 
   const reload = () => {
     const key = apiKey();
-    Promise.all([listAgentSkills(key), listAgentJobs(key), listWorkflows(key), listArtifacts(key), fetchMarketplace(key), listWebhooks(key)])
-      .then(([nextSkills, nextJobs, nextWorkflows, nextArtifacts, nextConnectors, nextHooks]) => {
+    Promise.all([listAgentSkills(key), listAgentJobs(key), listWorkflows(key), listArtifacts(key), fetchMarketplace(key), listWebhooks(key), fetchPins(key)])
+      .then(([nextSkills, nextJobs, nextWorkflows, nextArtifacts, nextConnectors, nextHooks, nextPins]) => {
+        setPinnedAgents(nextPins.agents || []);
         setSkills(nextSkills);
         setJobs(nextJobs);
         setWorkflows(nextWorkflows);
@@ -229,7 +233,19 @@ export default function Studio() {
         <ul className="workspace-list">
           {skills.map((skill) => (
             <li key={skill.skillId}>
-              <span>{skill.name}</span>
+              <span>{skill.name}{pinnedAgents.includes(skill.skillId) ? " · đã ghim" : ""}</span>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  const next = pinnedAgents.includes(skill.skillId)
+                    ? pinnedAgents.filter((id) => id !== skill.skillId)
+                    : [...pinnedAgents, skill.skillId];
+                  void savePins({ agents: next }, apiKey()).then((pins) => setPinnedAgents(pins.agents));
+                }}
+              >
+                {pinnedAgents.includes(skill.skillId) ? "Bỏ ghim" : "Ghim"}
+              </button>
               <button type="button" className="btn btn-secondary" onClick={() => void duplicateAgent(skill.skillId, apiKey()).then(reload)}>
                 Nhân bản
               </button>
@@ -460,6 +476,8 @@ export default function Studio() {
             <option value="note">Tài liệu</option>
             <option value="code">Mã nguồn</option>
             <option value="report">Báo cáo</option>
+            <option value="dashboard">Dashboard</option>
+            <option value="diagram">Sơ đồ</option>
           </select>
           <button
             type="button"
@@ -486,7 +504,20 @@ export default function Studio() {
                 className="btn btn-secondary"
                 onClick={() => {
                   void fetchArtifact(artifact.artifactId, apiKey())
-                    .then((row) => setPreview(row.text || ""))
+                    .then((row) => {
+                      if (artifact.kind === "diagram" || artifact.kind === "dashboard") {
+                        const base = import.meta.env.VITE_API_URL || "";
+                        const device = localStorage.getItem("narna_device_id") || "";
+                        const format = artifact.kind === "diagram" ? "diagram" : "dashboard";
+                        return fetch(`${base}/v1/agent/artifacts/${artifact.artifactId}/export?format=${format}`, {
+                          headers: { "X-Narna-Device": device },
+                        }).then(async (res) => {
+                          if (!res.ok) throw new Error(await res.text());
+                          setPreview(await res.text());
+                        });
+                      }
+                      setPreview(row.text || "");
+                    })
                     .catch((e) => setError(e instanceof Error ? e.message : String(e)));
                 }}
               >

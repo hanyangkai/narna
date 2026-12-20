@@ -42,11 +42,47 @@ class WorkforceStore:
             raise ValueError("invalid workforce run id")
         return self.root / f"{run_id}.json"
 
+    def _checkpoint_path(self, run_id: str) -> Path:
+        return self.root / f"{run_id}.checkpoint.json"
+
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
         self._path(str(row["runId"])).write_text(
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
+        self._save_checkpoint(row)
+
+    def _save_checkpoint(self, row: dict[str, Any]) -> dict[str, Any]:
+        outputs = list(row.get("outputs") or [])
+        checkpoint = {
+            "runId": row.get("runId"),
+            "status": row.get("status"),
+            "stage": "done" if row.get("status") == "done" else ("planned" if row.get("plan") else "started"),
+            "completedRoles": [item.get("role") for item in outputs if item.get("role")],
+            "turnsUsed": row.get("turnsUsed") or 0,
+            "updatedAt": row.get("updatedAt") or _now(),
+        }
+        if outputs:
+            checkpoint["stage"] = "specialists" if row.get("status") != "done" else "done"
+        self._checkpoint_path(str(row["runId"])).write_text(
+            json.dumps(checkpoint, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        row["checkpoint"] = checkpoint
+        return checkpoint
+
+    def checkpoint(self, run_id: str) -> dict[str, Any] | None:
+        row = self.get(run_id)
+        if not row:
+            return None
+        path = self._checkpoint_path(run_id)
+        if path.exists():
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                saved = None
+            if isinstance(saved, dict):
+                return saved
+        return self._save_checkpoint(row)
 
     def get(self, run_id: str) -> dict[str, Any] | None:
         try:
@@ -123,7 +159,7 @@ class WorkforceStore:
         row["startedAt"] = row.get("startedAt") or _now()
         self._progress(row, "Đang lập kế hoạch")
         skills = SkillStore(self.workspace).list_skills()
-        if row.get("plan") and row.get("outputs"):
+        if row.get("plan"):
             return self._continue(row, ask_fn=ask_fn)
         self._guard(row)
         planner = ask_fn(

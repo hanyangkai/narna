@@ -52,6 +52,22 @@ def _parse_tool_calls(text: str) -> list[dict[str, Any]]:
     return calls[:4]
 
 
+def _scope_allows(scope: list[str], tool: str, level: int) -> bool:
+    names = {str(item).strip() for item in scope if str(item).strip()}
+    if not names:
+        return True
+    if tool in names or f"tool:{tool}" in names:
+        return True
+    explicit = [item for item in names if item.startswith("tool:")]
+    if explicit:
+        return level <= 0 and "workspace.read" in names
+    if level <= 0:
+        return "workspace.read" in names
+    if level == 1:
+        return "workspace.write" in names
+    return "tools.network" in names or "workspace.write" in names
+
+
 def _merge_tool_calls(
     native: list[dict[str, Any]] | None,
     parsed: list[dict[str, Any]],
@@ -147,6 +163,7 @@ class NarnaAgent:
         turn_id: str | None = None,
         skill_id: str | None = None,
         response_format: str | None = None,
+        thinking: bool = False,
     ) -> dict[str, Any]:
         msg = (message or "").strip()
         if not msg:
@@ -188,11 +205,15 @@ class NarnaAgent:
             f"- {s.get('skillId')}: {s.get('name')}" for s in self.skills.list_skills()[:8]
         ]
         allowed_tools: set[str] | None = None
+        permission_scope: list[str] = []
+        approval_from: int | None = None
+        tool_rounds = self.max_tool_rounds
         if skill_id:
             from .agent_builder import AgentSpecStore
             from .agent_control import AgentControlStore
 
-            if AgentControlStore(self.workspace).is_paused(skill_id):
+            control = AgentControlStore(self.workspace).get(skill_id)
+            if control.get("paused"):
                 raise ValueError("agent is paused")
             selected = self.skills.get(skill_id)
             if not selected:
@@ -202,6 +223,14 @@ class NarnaAgent:
             tools = spec.get("tools") if isinstance(spec.get("tools"), list) else selected.get("tools")
             if isinstance(tools, list) and tools:
                 allowed_tools = {str(item) for item in tools if str(item).strip()}
+            permission_scope = [str(item) for item in (control.get("permissionScope") or spec.get("permissionScope") or []) if str(item).strip()]
+            limits = spec.get("executionLimits") if isinstance(spec.get("executionLimits"), dict) else {}
+            if limits.get("maxToolRounds") is not None:
+                tool_rounds = max(0, min(self.max_tool_rounds, int(limits.get("maxToolRounds") or 0)))
+            if limits.get("maxDelegationDepth") is not None:
+                self.max_delegate_depth = max(0, min(3, int(limits.get("maxDelegationDepth") or 0)))
+            if limits.get("requireApprovalFrom") is not None:
+                approval_from = max(0, min(4, int(limits.get("requireApprovalFrom") or 0)))
             sources.append({"type": "agent", "name": str(selected.get("name") or skill_id)})
         from .workspace_lifecycle import ModelPolicyStore
 
@@ -270,9 +299,23 @@ class NarnaAgent:
         tool_catalog = json.dumps(self.tools.specs(), ensure_ascii=False)
         history = self.sessions.history_for_prompt(sid, limit=10)
         ask_mode = (mode or "cheap").strip().lower()
+        from .cost_ledger import CostLedger
+        from .workspace_lifecycle import ModelPolicyStore as _Policy
         from .workspace_ops import recommend_model
 
-        recommendation = recommend_model(msg)
+        recent_costs = CostLedger(self.workspace).list_entries(limit=8)
+        recent_latency = None
+        latencies = [int(row.get("latencyMs") or 0) for row in recent_costs if row.get("latencyMs") is not None]
+        if latencies:
+            recent_latency = int(sum(latencies) / len(latencies))
+        tools_needed = any(word in msg.lower() for word in ("tìm", "search", "web", "file", "tài liệu", "tai lieu"))
+        recommendation = recommend_model(
+            msg,
+            tools_needed=tools_needed,
+            estimated_usd=float(CostLedger(self.workspace).summary().get("estimatedUsd") or 0),
+            latency_ms=recent_latency,
+            preferred_mode=str(_Policy(self.workspace).get().get("defaultMode") or ""),
+        )
         if ask_mode == "auto":
             recommended = str(recommendation.get("mode") or "cheap").strip().lower()
             ask_mode = recommended if recommended in {"cheap", "quality", "critical"} else "cheap"
@@ -323,7 +366,11 @@ class NarnaAgent:
         messages.extend(history[:-1])  # history already includes latest user; avoid dup
         messages.append({"role": "user", "content": user_blob})
         context_trimmed = False
-        context_budget = 24000
+        caps = self.router.capabilities("reason") if hasattr(self.router, "capabilities") else {"contextChars": 24000, "tools": True, "thinking": False}
+        context_budget = int(caps.get("contextChars") or 24000)
+        if use_tools and caps.get("tools") is False:
+            use_tools = False
+        want_thinking = bool(thinking)
         while (
             sum(len(str(item.get("content") or "")) for item in messages) > context_budget
             and len(messages) > 2
@@ -341,12 +388,13 @@ class NarnaAgent:
         draft = ""
         usage = {"promptTokens": 0, "completionTokens": 0}
         latency_ms = 0
+        thinking_applied = False
         from .ask_cancel import TurnCancelStore
 
         cancel_store = TurnCancelStore(self.workspace)
         openai_tools = openai_tools_schema(self.tools.specs()) if use_tools else None
 
-        rounds = self.max_tool_rounds if use_tools else 0
+        rounds = tool_rounds if use_tools else 0
         for _ in range(rounds + 1):
             if cancel_store.cancelled(turn_id):
                 draft = "Đã dừng lượt này theo yêu cầu."
@@ -358,6 +406,7 @@ class NarnaAgent:
                     mode=ask_mode,
                     tools=openai_tools,
                     response_format="json" if want_json else None,
+                    thinking=want_thinking,
                 )
             else:
                 result = self.router.complete(
@@ -365,6 +414,7 @@ class NarnaAgent:
                     task="reason",
                     tools=openai_tools,
                     response_format="json" if want_json else None,
+                    thinking=want_thinking,
                 )
             models_used.append(result.model)
             draft = result.content
@@ -372,6 +422,7 @@ class NarnaAgent:
             usage["promptTokens"] += int(raw_usage.get("promptTokens") or 0)
             usage["completionTokens"] += int(raw_usage.get("completionTokens") or 0)
             latency_ms += int(getattr(result, "latency_ms", 0) or 0)
+            thinking_applied = thinking_applied or bool(getattr(result, "thinking_applied", False))
             calls = (
                 _merge_tool_calls(result.tool_calls, _parse_tool_calls(draft))
                 if use_tools
@@ -407,7 +458,14 @@ class NarnaAgent:
                     tool=name,
                     args=args,
                     session_id=sid,
+                    require_approval_from=approval_from,
                 )
+                if permission_scope and not _scope_allows(permission_scope, name, int(gate.get("level") or 0)):
+                    gate = {
+                        "decision": "deny",
+                        "level": gate.get("level"),
+                        "error": f"tool {name} is outside this agent's permission scope",
+                    }
                 if gate.get("decision") != "allow":
                     out = {
                         "ok": False,
@@ -519,6 +577,7 @@ class NarnaAgent:
                         messages=messages,
                         task="reason",
                         response_format="json" if want_json else None,
+                        thinking=want_thinking,
                     ):
                         pieces.append(str(token))
                         on_token(str(token))
@@ -705,6 +764,9 @@ class NarnaAgent:
             "latencyMs": latency_ms,
             "contextTrimmed": context_trimmed,
             "responseFormat": "json" if want_json else "text",
+            "thinkingRequested": want_thinking,
+            "thinkingApplied": thinking_applied,
+            "modelCapabilities": caps,
             "structured": structured,
             "structuredValid": structured_valid,
             "sessionId": sid,

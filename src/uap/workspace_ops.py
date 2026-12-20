@@ -88,19 +88,39 @@ class NotificationStore:
         return list(reversed(rows[-max(1, min(int(limit or 30), 100)) :]))
 
 
-def recommend_model(message: str) -> dict[str, Any]:
+def recommend_model(
+    message: str,
+    *,
+    tools_needed: bool = False,
+    estimated_usd: float | None = None,
+    latency_ms: int | None = None,
+    preferred_mode: str | None = None,
+) -> dict[str, Any]:
     text = " ".join(str(message or "").split())
     lowered = text.lower()
     length = len(text)
+    preference = str(preferred_mode or "").strip().lower()
     if any(word in lowered for word in ("pháp lý", "legal", "hợp đồng", "rủi ro cao", "critical")) or length > 1200:
         mode = "critical"
         reason = "Việc dài hoặc hệ trọng. Dùng chế độ kiểm tra kỹ."
     elif any(word in lowered for word in ("chiến lược", "chien luoc", "strategy", "phân tích", "phan tich", "analyze", "báo cáo", "bao cao")) or length > 280:
         mode = "quality"
         reason = "Việc cần phân tích. Dùng chế độ chất lượng."
+    elif tools_needed or any(word in lowered for word in ("tìm", "tim ", "search", "duyệt web", "duyet web", "mở trang")):
+        mode = "quality"
+        reason = "Việc cần công cụ. Dùng chế độ chất lượng."
     else:
         mode = "cheap"
         reason = "Việc ngắn. Dùng chế độ nhanh."
+    if preference in {"cheap", "quality", "critical"} and mode == "cheap" and preference != "cheap" and length > 40:
+        mode = preference
+        reason = "Theo chế độ mặc định của workspace."
+    if mode != "critical" and estimated_usd is not None and estimated_usd > 1 and length < 280 and not tools_needed:
+        mode = "cheap"
+        reason = "Chi phí gần đây đã cao. Việc ngắn dùng chế độ nhanh."
+    if mode == "cheap" and latency_ms is not None and latency_ms > 8000 and length > 280:
+        mode = "quality"
+        reason = "Độ trễ gần đây cao trên việc dài. Dùng chế độ chất lượng."
     return {"mode": mode, "reason": reason, "model": "workspace-default"}
 
 
