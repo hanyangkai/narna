@@ -4909,6 +4909,286 @@ table.data-table th {
   }
 }
 
+.company-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.company-page-wide {
+  max-width: 1240px;
+}
+
+.company-nav {
+  display: grid;
+  gap: 0.7rem;
+  margin-bottom: 1.25rem;
+}
+
+.company-nav-group {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.company-nav-group > span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.company-nav-group > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.company-nav a {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.3rem 0.75rem;
+  color: var(--navy);
+  background: #fff;
+  font-size: 0.9rem;
+}
+
+.company-nav a.active {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
+.company-landing,
+.company-hero {
+  padding: 1.5rem 0 1rem;
+}
+
+.company-landing {
+  background:
+    radial-gradient(ellipse 70% 80% at 0% 0%, #ecfeff 0%, transparent 55%),
+    linear-gradient(180deg, #f8fafc 0%, #ffffff 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 2.4rem 0 2rem;
+}
+
+.company-kicker {
+  margin: 0 0 0.4rem;
+  color: var(--accent-hover);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.company-start-kicker {
+  margin: 0 0 0.35rem;
+  color: var(--navy);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.company-hero h1,
+.company-landing h1 {
+  margin: 0 0 0.6rem;
+  color: var(--navy);
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+}
+
+.company-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.company-paths,
+.company-split {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  margin-top: 1.1rem;
+}
+
+.company-path,
+.company-card,
+.company-panel,
+.company-task {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.05rem 1.15rem;
+}
+
+.company-path h2,
+.company-card h2,
+.company-panel h2,
+.company-section h2 {
+  margin: 0.2rem 0 0.5rem;
+  color: var(--navy);
+}
+
+.company-card-featured {
+  border-color: #99e6ef;
+  box-shadow: 0 10px 30px rgba(8, 145, 178, 0.08);
+}
+
+.company-summary {
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.company-muted {
+  color: var(--muted);
+}
+
+.company-section {
+  margin-top: 1.5rem;
+}
+
+.company-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.7rem 0;
+}
+
+.company-chip-list li {
+  background: var(--accent-light);
+  color: var(--navy);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.82rem;
+}
+
+.company-lifecycle {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+.company-lifecycle li {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.company-panel {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.company-panel label,
+.company-picker {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.company-panel input,
+.company-panel textarea,
+.company-picker select {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.company-metrics {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: 1rem 0;
+}
+
+.company-metrics article {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.company-metrics strong {
+  font-size: 1.4rem;
+  color: var(--navy);
+}
+
+.company-org-ceo,
+.company-org-dept {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.8rem;
+  background: #f8fafc;
+}
+
+.company-org-ceo {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
+.company-org-ceo span,
+.company-org-ceo .company-muted {
+  display: block;
+  color: #dbeafe;
+  margin-top: 0.25rem;
+}
+
+.company-org-stem {
+  width: 2px;
+  height: 1.1rem;
+  background: #99e6ef;
+  margin: 0 auto;
+}
+
+.company-org-depts {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin-top: 0.75rem;
+}
+
+.company-org-dept ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.company-task {
+  margin-top: 0.6rem;
+}
+
+.company-task span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.company-footer-links {
+  margin-top: 1.2rem;
+}
+
+.company-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  margin-top: 1.25rem;
+}
+
+@media (min-width: 860px) {
+  .company-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* Landing: Nana Shop hero comes first, developer agent below */
 .land-shop-demo { align-self: center; max-width: 520px; width: 100%; justify-self: end; }
 .land-dev-intro { padding-top: 2.5rem; padding-bottom: 0; }

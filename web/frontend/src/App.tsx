@@ -5,6 +5,17 @@ import Nav from "./components/Nav";
 import Landing from "./pages/Landing";
 
 const Ask = lazy(() => import("./pages/Ask"));
+const CompaniesHome = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompaniesHome })));
+const CompanyInspect = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompanyInspect })));
+const MyCompanies = lazy(() => import("./pages/Companies").then((m) => ({ default: m.MyCompanies })));
+const CompanyBuild = lazy(() => import("./pages/Companies").then((m) => ({ default: m.CompanyBuild })));
+const CompanyCommandCenter = lazy(() =>
+  import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyCommandCenter }))
+);
+const CompanyOrganization = lazy(() =>
+  import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyOrganization }))
+);
+const CompanyCeo = lazy(() => import("./pages/CompanyCommand").then((m) => ({ default: m.CompanyCeo })));
 const Work = lazy(() => import("./pages/Work"));
 const Studio = lazy(() => import("./pages/Studio"));
 const Govern = lazy(() => import("./pages/Govern"));
@@ -80,6 +91,13 @@ export default function App() {
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/how-it-works" element={<HowItWorks />} />
             <Route path="/ask" element={<Ask />} />
+            <Route path="/companies" element={<CompaniesHome />} />
+            <Route path="/companies/mine" element={<MyCompanies />} />
+            <Route path="/companies/build" element={<CompanyBuild />} />
+            <Route path="/companies/:templateId" element={<CompanyInspect />} />
+            <Route path="/company" element={<CompanyCommandCenter />} />
+            <Route path="/company/org" element={<CompanyOrganization />} />
+            <Route path="/company/ceo" element={<CompanyCeo />} />
             <Route path="/work" element={<Work />} />
             <Route path="/studio" element={<Studio />} />
             <Route path="/govern" element={<Govern />} />

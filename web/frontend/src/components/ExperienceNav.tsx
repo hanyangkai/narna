@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { activateOrganization, listOrganizations } from "../api";
 
 const LEVELS = [
+  { to: "/companies", label: "AI Company" },
   { to: "/ask", label: "Giao việc" },
   { to: "/work", label: "Kinh doanh" },
   { to: "/studio", label: "Chuyên nghiệp" },

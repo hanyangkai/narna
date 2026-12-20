@@ -4,6 +4,8 @@
 
 ## Direction
 
+Hybrid AI Company sits beside the four existing levels. New users can start at `/companies` to hire or build a company, then operate it in `/company`. The landing page opens with Hire AI Company and Build My Company. Existing Ask, Work, Studio, and Govern stay available and are not auto-migrated.
+
 Four levels of the same product:
 
 - Người mới: `/ask` is one chat box and a **Giao việc** button. History stays closed until asked for.
