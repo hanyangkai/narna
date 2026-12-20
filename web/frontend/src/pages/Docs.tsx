@@ -102,7 +102,7 @@ GET  /v1/health  /v1/ready  /v1/metrics/slo`,
       },
       {
         heading: "Plans",
-        body: "Free (ADQA hard cap 500) · Cloud $20 · Team $99/seat. Soft-cap warnings on Cloud/Team.",
+        body: "Free (ADQA soft cap 50, hard cap 100) · Cloud $20 · Team $99/seat. Soft-cap warnings on Cloud/Team.",
       },
     ],
   },
