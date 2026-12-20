@@ -16,6 +16,11 @@ struct ShopModulePage: Equatable, Identifiable {
 
 enum ShopModuleCatalog {
     static let pages: [ShopModulePage] = [
+        .init(id: "company", label: "Thuê công ty", section: "Công ty AI", staffVisible: false),
+        .init(id: "company_mine", label: "Công ty của tôi", section: "Công ty AI", staffVisible: false),
+        .init(id: "company_command", label: "Trung tâm điều hành", section: "Công ty AI", staffVisible: false),
+        .init(id: "company_ceo", label: "AI CEO", section: "Công ty AI", staffVisible: false),
+        .init(id: "helpers", label: "Agent chuyên môn", section: "Agent phụ", staffVisible: false),
         .init(id: "skills", label: "Kỹ năng", section: "Không gian AI", staffVisible: false),
         .init(id: "automations", label: "Luồng việc", section: "Không gian AI", staffVisible: false),
         .init(id: "runs", label: "Nhật ký", section: "Không gian AI", staffVisible: false),
@@ -26,7 +31,9 @@ enum ShopModuleCatalog {
         .init(id: "documents", label: "Tài liệu", section: "Vận hành", staffVisible: false),
         .init(id: "team", label: "Đội ngũ", section: "Vận hành", staffVisible: true),
         .init(id: "accounts", label: "Tài khoản", section: "Mạng xã hội", staffVisible: false),
+        .init(id: "social", label: "Nội dung", section: "Mạng xã hội", staffVisible: false),
         .init(id: "calendar", label: "Lịch đăng", section: "Mạng xã hội", staffVisible: false),
+        .init(id: "inbox", label: "Hộp thư", section: "Mạng xã hội", staffVisible: true),
         .init(id: "comments", label: "Bình luận", section: "Mạng xã hội", staffVisible: true),
         .init(id: "social_stats", label: "Hiệu quả", section: "Mạng xã hội", staffVisible: false),
         .init(id: "stores", label: "Cửa hàng", section: "Thương mại", staffVisible: true),
@@ -51,7 +58,7 @@ enum ShopModuleCatalog {
 
     static func visible(role: String) -> [ShopModulePage] {
         if role == "staff" {
-            let allowed = Set(["comments", "inventory", "customers", "fulfillment"])
+            let allowed = Set(["inbox", "comments", "inventory", "customers", "fulfillment"])
             return pages.filter { allowed.contains($0.id) }
         }
         if role == "manager" {
@@ -101,14 +108,17 @@ enum ShopModuleRender {
 
     static func row(from value: JSONValue, fallback: String) -> ShopModuleRow {
         let object = value.objectValue ?? [:]
-        let title = first(object, ["title", "name", "display_name", "from_name", "customer_name", "product_name", "label", "key", "skill_key", "page_name", "provider"])
-        let detail = first(detailKeys: ["detail", "body", "message", "note", "trigger", "reply", "input_text", "phone", "address", "reason", "kind", "email", "tracking_code"], in: object)
-        var badge = first(object, ["status", "role", "shipment_status"])
+        let title = first(object, ["title", "name", "display_name", "from_name", "customer_name", "product_name", "label", "key", "skill_key", "page_name", "provider", "templateId"])
+        let detail = first(detailKeys: ["detail", "summary", "body", "message", "note", "trigger", "reply", "input_text", "phone", "address", "reason", "kind", "email", "tracking_code"], in: object)
+        var badge = first(object, ["status", "role", "shipment_status", "category"])
+        if badge.isEmpty, case .bool(let deployable) = object["deployable"] {
+            badge = deployable ? "deployable" : "preview"
+        }
         if badge.isEmpty, case .bool(let enabled) = object["enabled"] {
             badge = enabled ? "Đang bật" : "Tắt"
         }
         badge = healthLabel(badge)
-        let id = first(object, ["id", "order_id", "key", "customer_id"])
+        let id = first(object, ["id", "companyId", "templateId", "skillId", "order_id", "key", "customer_id"])
         return ShopModuleRow(
             id: id.isEmpty ? fallback : id,
             title: title.isEmpty ? fallback : title,
@@ -208,7 +218,7 @@ enum ShopModuleRender {
                 .init(id: "orders", title: "Đơn hôm nay", detail: text(object["today_orders"]), badge: ""),
             ])]
         default:
-            let listKeys = ["skills", "automations", "runs", "approvals", "notifications", "reminders", "tasks", "projects", "documents", "members", "pages", "comments", "customers", "products", "moves", "connections", "shipments", "items", "decisions"]
+            let listKeys = ["templates", "companies", "departments", "skills", "automations", "runs", "approvals", "notifications", "reminders", "tasks", "projects", "documents", "members", "pages", "posts", "conversations", "comments", "customers", "products", "moves", "connections", "shipments", "items", "decisions"]
             var sections: [ShopModuleSection] = []
             for key in listKeys {
                 if let items = object[key]?.arrayValue {

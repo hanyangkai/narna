@@ -50,6 +50,17 @@ import {
 } from "./RemainingPages";
 import { AgentDetailPage, AgentHome, AgentsRoster, TemplatesPage } from "./AgentWorkspace";
 import { CommandPage } from "./CommandPage";
+import {
+  CompanyBuildPage,
+  CompanyCeoPage,
+  CompanyCommandPage,
+  CompanyHirePage,
+  CompanyInspectPage,
+  CompanyMinePage,
+  CompanyOrgPage,
+} from "./CompanyPages";
+import { HelperAgentsPage } from "./HelperAgentsPage";
+import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
@@ -57,7 +68,9 @@ import { contentSection, resolvePage, type PageId } from "./nav";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
 
 const TAB_EN: Record<string, string> = {
-  home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
+  chat: "New chat", home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
+  company: "Hire a company", company_mine: "My companies", company_build: "Build a company", company_inspect: "Company details",
+  company_command: "Command center", company_org: "Org chart", company_ceo: "AI CEO", helpers: "Helper agents",
   customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
   ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
   "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
@@ -75,7 +88,9 @@ const TAB_EN: Record<string, string> = {
 };
 
 const PAGE_VI: Record<string, string> = {
-  home: "Trang chủ", assistant: "Trợ lý", skills: "Kỹ năng", overview: "Vận hành shop", business: "Tổng quan kinh doanh",
+  chat: "Chat mới", home: "Trang chủ", assistant: "Trợ lý", skills: "Kỹ năng", overview: "Vận hành shop", business: "Tổng quan kinh doanh",
+  company: "Thuê công ty", company_mine: "Công ty của tôi", company_build: "Dựng công ty", company_inspect: "Chi tiết công ty",
+  company_command: "Trung tâm điều hành", company_org: "Sơ đồ tổ chức", company_ceo: "AI CEO", helpers: "Agent phụ",
   customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
   ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
   "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
@@ -95,7 +110,9 @@ const PAGE_VI: Record<string, string> = {
 type Section = { id: string; vi: string; en: string; icon: string; home: string; pages: string[] };
 
 const SECTIONS: Section[] = [
-  { id: "overview", vi: "Tổng quan", en: "Overview", icon: "🏠", home: "home", pages: ["home"] },
+  { id: "overview", vi: "Tổng quan", en: "Overview", icon: "🏠", home: "chat", pages: ["chat", "home"] },
+  { id: "company", vi: "Công ty AI", en: "AI Company", icon: "🏢", home: "company", pages: ["company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo"] },
+  { id: "helpers", vi: "Agent phụ", en: "Helper agents", icon: "🧩", home: "helpers", pages: ["helpers"] },
   { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "ops", "customers", "shipping", "projects", "documents", "team"] },
   { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
   { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "stores", "sc-products", "products", "orders", "sc-orders", "inventory", "sc-inventory", "sc-customers", "fulfillment"] },
@@ -108,6 +125,7 @@ const SECTIONS: Section[] = [
 ];
 
 const MOBILE_PRIMARY = ["overview", "social", "commerce", "workforce"];
+const STAFF_PAGES = new Set(["chat", "home", "agents", "tasks", "command", "overview", "inbox", "comments", "orders", "inventory", "customers", "fulfillment", "sc-inbox", "sc-orders", "sc-inventory", "sc-customers"]);
 
 function sectionFor(tab: string): Section {
   return SECTIONS.find((section) => section.pages.includes(tab)) ?? SECTIONS[0];
@@ -469,8 +487,9 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
 export default function ShopApp() {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
-  const rawTab = params.get("tab") || "home";
-  const tab = rawTab === "assistant" || !PAGE_VI[rawTab] ? "home" : rawTab;
+  const rawTab = params.get("tab") || "";
+  const resolvedTab = rawTab === "assistant" ? "chat" : resolvePage(rawTab || null);
+  const tab = PAGE_VI[resolvedTab] ? resolvedTab : "chat";
   const assistantOpen = rawTab === "assistant" || params.get("assistant") === "1";
   const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
   const [query, setQuery] = useState("");
@@ -494,14 +513,19 @@ export default function ShopApp() {
   const session = useAsync(() => (current ? api<{ role: string }>(`/shops/${current.id}/session`) : Promise.resolve(null)), [current?.id]);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
 
-  const goto = (t: string) => {
+  const goto = (t: string, extra?: Record<string, string>) => {
     const next = new URLSearchParams();
     if (t === "assistant") {
       next.set("tab", tab);
       next.set("assistant", "1");
     } else {
-      next.set("tab", PAGE_VI[t] ? t : "home");
+      const pageId = PAGE_VI[t] ? t : resolvePage(t);
+      next.set("tab", pageId);
+      if (extra) {
+        for (const [key, value] of Object.entries(extra)) next.set(key, value);
+      }
       if (assistantOpen) next.set("assistant", "1");
+      if (params.get("mau") === "1") next.set("mau", "1");
     }
     setParams(next);
     setMoreOpen(false);
@@ -513,12 +537,6 @@ export default function ShopApp() {
     next.set("tab", tab);
     setParams(next);
   };
-
-  const searchHits = query.trim().length < 1 ? [] : SECTIONS.flatMap((item) =>
-    item.pages
-      .filter((page) => `${sectionLabel(item)} ${labelOf(page)}`.toLowerCase().includes(query.trim().toLowerCase()))
-      .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
-  ).slice(0, 8);
 
   if (!key || (shops.error && !shops.data)) {
     return (
@@ -552,6 +570,21 @@ export default function ShopApp() {
 
   const ov = overview.data;
   const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
+  const role = session.data?.role;
+  const visibleSections = SECTIONS.map((item) => ({
+    ...item,
+    pages: item.pages.filter((pageId) => {
+      if (role === "staff") return STAFF_PAGES.has(pageId);
+      if (role === "manager") return pageId !== "billing" && pageId !== "security";
+      return true;
+    }),
+  })).filter((item) => item.pages.length > 0);
+  const visibleSection = visibleSections.find((item) => item.id === section.id) ?? section;
+  const searchHits = query.trim().length < 1 ? [] : visibleSections.flatMap((item) =>
+    item.pages
+      .filter((page) => `${sectionLabel(item)} ${labelOf(page)}`.toLowerCase().includes(query.trim().toLowerCase()))
+      .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
+  ).slice(0, 8);
   return (
     <div className="shop-app shop-shell">
       <header className="shop-topbar">
@@ -559,7 +592,7 @@ export default function ShopApp() {
           <span className="shop-logo" aria-hidden>N</span>
           <div>
             <strong>Nana</strong>
-            <small>Không gian agent</small>
+            <small>AI Workspace</small>
           </div>
         </div>
         <div className="shop-search">
@@ -637,13 +670,19 @@ export default function ShopApp() {
       <div className={`shop-body ${assistantOpen ? "with-assistant" : ""}`}>
         <nav className="shop-nav" aria-label={lang === "en" ? "Workspace" : "Điều hướng"}>
           <div className="shop-nav-section">{lang === "en" ? "Workspace" : "Không gian"}</div>
-          {SECTIONS.map((item) => (
+          {visibleSections.map((item) => (
             <button
               key={item.id}
               type="button"
               aria-current={section.id === item.id ? "page" : undefined}
               className={`shop-nav-item ${section.id === item.id ? "active" : ""}`}
-              onClick={() => goto(item.home)}
+              onClick={() => {
+                if (item.home === "chat") {
+                  sessionStorage.setItem("narna_new_chat", "1");
+                  window.dispatchEvent(new Event("narna-new-chat"));
+                }
+                goto(item.pages.includes(item.home) ? item.home : item.pages[0]);
+              }}
             >
               <span aria-hidden>{item.icon}</span>
               <span>{sectionLabel(item)}</span>
@@ -656,18 +695,32 @@ export default function ShopApp() {
           </div>
         </nav>
 
-        <main className="shop-main">
-          {section.pages.length > 1 && (
-            <div className="shop-subnav" role="tablist" aria-label={sectionLabel(section)}>
-              {section.pages.map((page) => (
-                <button key={page} type="button" role="tab" aria-selected={tab === page} className={tab === page ? "on" : ""} onClick={() => goto(page)}>
+        <main className={tab === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
+          {tab !== "chat" && visibleSection.pages.length > 1 && (
+            <div className="shop-subnav" role="tablist" aria-label={sectionLabel(visibleSection)}>
+              {visibleSection.pages.map((page) => (
+                <button
+                  key={page}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === page}
+                  className={tab === page ? "on" : ""}
+                  onClick={() => {
+                    if (page === "chat") {
+                      sessionStorage.setItem("narna_new_chat", "1");
+                      window.dispatchEvent(new Event("narna-new-chat"));
+                    }
+                    goto(page);
+                  }}
+                >
                   {labelOf(page)}
                 </button>
               ))}
             </div>
           )}
-          {overview.error && <Notice kind="error">{overview.error}</Notice>}
-          {current && ov && (
+          {overview.error && tab !== "chat" && <Notice kind="error">{overview.error}</Notice>}
+          {current && tab === "chat" && <WorkspaceChat goto={goto} />}
+          {current && tab !== "chat" && ov && (
             <>
               {tab === "home" && <WorkspaceHome shop={current} lang={lang} goto={goto} />}
               {tab === "skills" && <SkillsTab shop={current} />}
@@ -705,7 +758,7 @@ export default function ShopApp() {
               )}
             </>
           )}
-          {!ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
+          {tab !== "chat" && !ov && !overview.error && <p className="shop-muted">Đang tải…</p>}
         </main>
 
         {assistantOpen && current && (
@@ -721,8 +774,8 @@ export default function ShopApp() {
       </div>
 
       <nav className="shop-bottom" aria-label={lang === "en" ? "Primary" : "Điều hướng chính"}>
-        {SECTIONS.filter((item) => MOBILE_PRIMARY.includes(item.id)).map((item) => (
-          <button key={item.id} type="button" className={section.id === item.id ? "active" : ""} onClick={() => goto(item.home)}>
+        {visibleSections.filter((item) => MOBILE_PRIMARY.includes(item.id)).map((item) => (
+          <button key={item.id} type="button" className={section.id === item.id ? "active" : ""} onClick={() => goto(item.pages.includes(item.home) ? item.home : item.pages[0])}>
             <span aria-hidden>{item.icon}</span>
             <span>{sectionLabel(item)}</span>
           </button>
@@ -734,8 +787,8 @@ export default function ShopApp() {
       </nav>
       {moreOpen && (
         <div className="shop-more" role="dialog" aria-label={lang === "en" ? "More modules" : "Thêm module"}>
-          {SECTIONS.filter((item) => !MOBILE_PRIMARY.includes(item.id)).map((item) => (
-            <button key={item.id} type="button" onClick={() => goto(item.home)}>{sectionLabel(item)}</button>
+          {visibleSections.filter((item) => !MOBILE_PRIMARY.includes(item.id)).map((item) => (
+            <button key={item.id} type="button" onClick={() => goto(item.pages.includes(item.home) ? item.home : item.pages[0])}>{sectionLabel(item)}</button>
           ))}
         </div>
       )}
@@ -759,7 +812,7 @@ function ShopPage({
   section: ReturnType<typeof contentSection>;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   role?: string;
   agentRef: string;
@@ -770,6 +823,14 @@ function ShopPage({
   if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
   if (page === "skills") return <SkillsTab shop={shop} />;
   if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
+  if (page === "company") return <CompanyHirePage goto={goto} />;
+  if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
+  if (page === "company_build") return <CompanyBuildPage goto={goto} />;
+  if (page === "company_mine") return <CompanyMinePage goto={goto} />;
+  if (page === "company_command") return <CompanyCommandPage goto={goto} />;
+  if (page === "company_org") return <CompanyOrgPage goto={goto} />;
+  if (page === "company_ceo") return <CompanyCeoPage goto={goto} />;
+  if (page === "helpers") return <HelperAgentsPage shop={shop} goto={goto} />;
   if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
   if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
   if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;

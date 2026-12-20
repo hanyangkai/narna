@@ -201,3 +201,41 @@ Known limitations: Ask and Shop still call separate model providers. Pending con
 ### Application shell
 
 The shop workspace navigation now follows the cross-platform spec: Overview, Business, Social and Content, Commerce, AI Workforce, Automations, Analytics, Knowledge and Memory, Integrations, Settings. Existing `tab` links still open the same pages. The assistant opens in a side panel and keeps the current module. Desktop widths use a sidebar, tablet widths collapse labels, and mobile widths use a bottom bar. The desktop Python window still loads the local agent UI. It does not yet share the shop workspace login.
+
+A visit with no tab opens the chat workspace. AI Company and helper agents stay reachable in that same shell.
+
+## 8. Hybrid AI Company status from main
+
+Updated: 2026-12-20
+
+This section records the company slice that landed on `main` after the P0 audit. The audit sections above still describe the repository as it was inspected. Later code can move a row without rewriting that audit.
+
+### Audit summary
+
+Reusable: tenant workspaces, NarnaAgent, skills, departments, goals, tasks, workforce, approvals, cost ledger, Shop.
+
+Missing before this slice: company template, company instance, org chart UI, Hire/Build landing.
+
+### Shipped
+
+- AI Company, social platform, and helper agents live in the same `/shop` app
+- `/companies` and `/company` redirect into that app
+- Desktop has Công ty AI, Agent phụ, and Mạng xã hội, using the local company and agent APIs plus Cloud shop social routes when linked
+- iOS shop lists Công ty AI, Agent phụ, and the social pages, including content and inbox
+- Command Center with real department, task, approval, and workspace cost data
+- Organization chart without exposing internal skill ids
+- AI CEO workspace that records an objective, department tasks, and workforce evidence
+- Public marketing landing unchanged; company UI is not placed on the website home page
+- `GET /v1/company-templates`
+- `POST/GET/PATCH /v1/companies`
+- objectives + delegate APIs
+- Existing Ask, Work, Studio, and Govern stay available. `/shop` is the unified NARNA app.
+
+### Not claimed
+
+- Open marketplace
+- Six fully working companies
+- Fabricated performance dashboards
+- Automatic migration of existing users
+- Android companion app still covers pairing, bots, chat, and inbox. It does not host the shop workspace.
+
