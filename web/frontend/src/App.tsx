@@ -33,6 +33,7 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
+const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 const FacebookShopVi = lazy(() =>
   import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
 );
@@ -57,6 +58,16 @@ function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
 }
 
+function NotFound() {
+  return (
+    <div className="layout-wide" style={{ padding: "3rem 1rem" }}>
+      <h1>Page not found</h1>
+      <p>This address is not a NARNA page.</p>
+      <p><a href="/">Home</a> · <a href="/app">AI Workspace</a></p>
+    </div>
+  );
+}
+
 function ShopTabRedirect({ tab }: { tab: string }) {
   const [params] = useSearchParams();
   const next = new URLSearchParams();
@@ -79,7 +90,8 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 export default function App() {
   const { pathname } = useLocation();
   const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
-  const marketingChrome = !shopShell;
+  const appShell = pathname === "/app" || pathname.startsWith("/app/");
+  const marketingChrome = !shopShell && !appShell;
   return (
     <>
       {marketingChrome && <Nav />}
@@ -88,6 +100,16 @@ export default function App() {
           <Routes>
             <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
             <Route path="/shop" element={<ShopApp />} />
+            <Route path="/app" element={<AppWorkspace />} />
+            <Route path="/app/chat/:conversationId" element={<AppWorkspace />} />
+            <Route path="/app/agents" element={<AppWorkspace />} />
+            <Route path="/app/agents/:agentId" element={<AppWorkspace />} />
+            <Route path="/app/companies" element={<AppWorkspace />} />
+            <Route path="/app/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/app/workflows" element={<AppWorkspace />} />
+            <Route path="/app/knowledge" element={<AppWorkspace />} />
+            <Route path="/app/integrations" element={<AppWorkspace />} />
+            <Route path="/app/settings" element={<AppWorkspace />} />
             <Route path="/facebook-shop" element={<FacebookShopVi />} />
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/business" element={<BusinessVi />} />
@@ -135,6 +157,7 @@ export default function App() {
             <Route path="/console/guardian" element={<GuardianConsole />} />
             <Route path="/console/runs/:runId" element={<RunDetail />} />
             <Route path="/console/sessions/:sessionId" element={<SessionDetail />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>

@@ -2075,6 +2075,20 @@ def _require_agent_permission(
     return resolved
 
 
+def _ask_model_override(body: Any) -> dict[str, Any] | None:
+    if not (body.llmApiKey or body.llmProvider or body.llmBaseUrl or body.llmModel):
+        return None
+    provider = body.llmProvider
+    if body.llmApiKey and not provider:
+        provider = "openrouter"
+    return {
+        "apiKey": body.llmApiKey,
+        "provider": provider,
+        "baseUrl": body.llmBaseUrl,
+        "modelReason": body.llmModel,
+    }
+
+
 def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None):
     import json as _json
 
@@ -2104,8 +2118,15 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
     api_key = str(cfg.get("apiKey") or "").strip()
     # User BYOK wins. With no user key, Ask uses the hosted free model when configured.
     if not api_key:
-        from uap.hosted_free import hosted_free_router
+        from uap.hosted_free import hosted_free_router, hosted_router_for
 
+        requested_provider = str((override or {}).get("provider") or "").strip().lower()
+        requested_model = str((override or {}).get("modelReason") or "").strip()
+        if requested_provider or requested_model:
+            hosted = hosted_router_for(requested_provider or None, requested_model or None)
+            if hosted is None:
+                raise HTTPException(status_code=400, detail="requested model is not available")
+            return hosted
         hosted = hosted_free_router()
         if hosted is not None:
             return hosted
@@ -2189,14 +2210,7 @@ def agent_ask(
         # Allow challenge on free for product demo but still one turn; soft note
         challenge = True
 
-    override = None
-    if body.llmApiKey or body.llmProvider or body.llmBaseUrl or body.llmModel:
-        override = {
-            "apiKey": body.llmApiKey,
-            "provider": body.llmProvider or "openrouter",
-            "baseUrl": body.llmBaseUrl,
-            "modelReason": body.llmModel,
-        }
+    override = _ask_model_override(body)
 
     ws = tenant_workspace(resolved.id)
     principal = (request.headers.get("x-narna-device") or "").strip() or tenant_id_for_org(resolved.id)
@@ -2459,6 +2473,51 @@ def agent_session_rename(
         raise HTTPException(status_code=400, detail=str(e)) from e
     if not row:
         raise HTTPException(status_code=404, detail="session not found")
+    return {"ok": True, "session": row, "standard": "NGS-0029"}
+
+
+@app.post("/v1/agent/sessions")
+def agent_session_create(
+    body: dict[str, Any],
+    org: Organization = Depends(get_org_from_api_key),
+) -> dict[str, Any]:
+    """Create an empty conversation the workspace can append to."""
+    from uap.agent_session import AgentSessionStore
+
+    channel = str(body.get("channel") or "web").strip() or "web"
+    if channel not in {"web", "app", "app-company"}:
+        raise HTTPException(status_code=400, detail="unsupported session channel")
+    store = AgentSessionStore(tenant_workspace(org.id))
+    row = store.get_or_create(channel=channel)
+    title = str(body.get("title") or "").strip()
+    if title:
+        row = store.rename(str(row["sessionId"]), title)
+    return {"ok": True, "session": row, "standard": "NGS-0029"}
+
+
+@app.post("/v1/agent/sessions/{session_id}/messages")
+def agent_session_append(
+    session_id: str,
+    body: dict[str, Any],
+    org: Organization = Depends(get_org_from_api_key),
+) -> dict[str, Any]:
+    """Append a user or assistant message to a conversation owned by this workspace."""
+    from uap.agent_session import AgentSessionStore, valid_session_id
+
+    if not valid_session_id(session_id):
+        raise HTTPException(status_code=400, detail="invalid session id")
+    role = str(body.get("role") or "").strip()
+    content = str(body.get("content") or "").strip()
+    if role not in {"user", "assistant"}:
+        raise HTTPException(status_code=400, detail="role must be user or assistant")
+    if not content:
+        raise HTTPException(status_code=400, detail="content is required")
+    meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
+    store = AgentSessionStore(tenant_workspace(org.id))
+    existing = store.get(session_id)
+    if existing is None and not body.get("create"):
+        raise HTTPException(status_code=404, detail="session not found")
+    row = store.append(session_id, role=role, content=content, meta=meta)
     return {"ok": True, "session": row, "standard": "NGS-0029"}
 
 
@@ -3422,14 +3481,8 @@ def agent_ask_stream(
         )
     challenge = bool(body.challenge)
     ws = tenant_workspace(resolved.id)
-    override = None
-    if body.llmApiKey or body.llmProvider or body.llmBaseUrl or body.llmModel:
-        override = {
-            "apiKey": body.llmApiKey,
-            "provider": body.llmProvider or "openrouter",
-            "baseUrl": body.llmBaseUrl,
-            "modelReason": body.llmModel,
-        }
+    override = _ask_model_override(body)
+    router = _router_for_org(resolved, override=override)
 
     def gen():
         import queue
@@ -3441,7 +3494,6 @@ def agent_ask_stream(
         yield f"event: status\ndata: {_json.dumps({'phase': 'start', 'turnId': turn_id})}\n\n"
         from uap.narna_agent import NarnaAgent
 
-        router = _router_for_org(resolved, override=override)
         agent = NarnaAgent(
             workspace=ws,
             tenant_id=tenant_id_for_org(resolved.id),
@@ -3632,6 +3684,60 @@ def agent_outcome(
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return {"ok": True, "record": row, "standard": "NGS-0029"}
+
+
+@app.get("/v1/agent/models/catalog")
+def agent_models_catalog(
+    org: Organization = Depends(get_org_from_api_key),
+) -> dict[str, Any]:
+    """Models this account can actually call. Unavailable providers are omitted."""
+    import json as _json
+
+    from uap.hosted_free import hosted_model_catalog
+
+    models: list[dict[str, Any]] = []
+    raw = getattr(org, "llm_config_json", None)
+    cfg: dict[str, Any] = {}
+    if raw and plan_allows_byo_llm(org.plan):
+        try:
+            cfg = _json.loads(raw)
+        except Exception:
+            cfg = {}
+    byok_key = str(cfg.get("apiKey") or "").strip()
+    if byok_key:
+        provider = str(cfg.get("provider") or "openrouter").lower()
+        seen: set[str] = set()
+        for field in ("modelReason", "modelCheap", "modelChallenge"):
+            model = str(cfg.get(field) or "").strip()
+            if not model or model in seen:
+                continue
+            seen.add(model)
+            models.append({
+                "id": f"byok:{provider}:{model}",
+                "provider": provider,
+                "model": model,
+                "label": f"{provider} · {model}",
+                "source": "byok",
+                "live": True,
+            })
+        if not seen:
+            models.append({
+                "id": f"byok:{provider}:default",
+                "provider": provider,
+                "model": "",
+                "label": f"{provider} · provider default",
+                "source": "byok",
+                "live": True,
+            })
+    else:
+        for row in hosted_model_catalog():
+            models.append({**row, "live": True})
+    return {
+        "ok": True,
+        "models": models,
+        "liveAvailable": bool(models),
+        "mockFallback": not models,
+    }
 
 
 @app.get("/v1/agent/models")
