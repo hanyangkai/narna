@@ -113,6 +113,9 @@ export default defineConfig({
       },
     },
   },
+  test: {
+    exclude: ["e2e/**", "node_modules/**", "dist/**", "storybook-static/**"],
+  },
   server: {
     port: 5173,
     proxy: {

@@ -42,6 +42,11 @@ redis_data/
 .DS_Store
 Thumbs.db
 
+# Frontend UI tooling
+web/frontend/storybook-static/
+web/frontend/test-results/
+web/frontend/playwright-report/
+
 # Test / coverage
 .coverage
 htmlcov/
