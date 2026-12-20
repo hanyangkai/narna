@@ -75,11 +75,17 @@ def parse_nl_schedule(text: str) -> dict[str, Any]:
     patterns: list[tuple[re.Pattern[str], int]] = [
         (re.compile(r"\bevery\s+(\d+)\s*(minutes?|mins?)\b", re.I), 0),
         (re.compile(r"\bevery\s+(\d+)\s*(hours?|hrs?)\b", re.I), 0),
+        (re.compile(r"\bmỗi\s+(\d+)\s*(phút)\b", re.I), 0),
+        (re.compile(r"\bmỗi\s+(\d+)\s*(giờ)\b", re.I), 0),
         (re.compile(r"\bevery\s+hour\b", re.I), 60),
         (re.compile(r"\bhourly\b", re.I), 60),
+        (re.compile(r"\bmỗi\s+giờ\b", re.I), 60),
         (re.compile(r"\bevery\s+day\b|\bdaily\b", re.I), 1440),
+        (re.compile(r"\bmỗi\s+ngày\b|\bhàng\s+ngày\b", re.I), 1440),
         (re.compile(r"\bevery\s+week\b|\bweekly\b", re.I), 10080),
+        (re.compile(r"\bmỗi\s+tuần\b|\bhàng\s+tuần\b", re.I), 10080),
         (re.compile(r"\bevery\s+monday\b", re.I), 10080),
+        (re.compile(r"\bmỗi\s+thứ\s+(hai|ba|tư|năm|sáu|bảy)\b|\bmỗi\s+chủ\s*nhật\b", re.I), 10080),
     ]
 
     for pat, fixed in patterns:
@@ -90,8 +96,8 @@ def parse_nl_schedule(text: str) -> dict[str, Any]:
             every = fixed
         else:
             n = int(m.group(1))
-            unit = m.group(2).lower()
-            every = n * 60 if unit.startswith("h") else n
+            unit = (m.group(2) or "").lower() if m.lastindex and m.lastindex >= 2 else ""
+            every = n * 60 if unit.startswith("h") or unit == "giờ" else n
         prompt = (body[: m.start()] + body[m.end() :]).strip()
         break
 
