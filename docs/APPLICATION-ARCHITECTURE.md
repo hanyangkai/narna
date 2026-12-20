@@ -82,7 +82,7 @@ Products are a JSON list inside `shop_knowledge.data_json` (`name`, `price`, `st
 These surfaces treat chat as the product, not a supporting tool:
 
 - Web `/shop` opened on **Trợ lý Nana**.
-- iOS Shop tabs now start with **Tổng quan**. Trợ lý Nana remains available under **Thêm**.
+- iOS Shop tabs start with **Trang chủ**, then **Agent** and **Công việc**. Không gian kinh doanh, hộp thư, and đơn hàng stay under **Thêm**.
 - Product copy and store screenshots (`apps/store-assets/screenshots/04-chat.png`) lead with chat.
 - The public README still describes NARNA as a Desktop agent bot with phone chat remote.
 
@@ -151,7 +151,7 @@ Shared chrome: `ShopApp` + `nav.ts` + existing `shop.css` tokens.
 
 ## 5. Implementation plan
 
-1. **Done:** audit, shell, default dashboard, grouped nav, assistant dock, dedicated module pages, additive workspace APIs, iOS landing on overview, tests, docs.
+1. **Done:** audit, shell, default dashboard, grouped nav, assistant dock, dedicated module pages, additive workspace APIs, iOS landing on the agent home, tests, docs.
 2. **Done in the follow-up:** projects, documents, inventory ledger, fulfillment, shop-defined agents, visual automation steps with conditions and schedules, finance, memory, notifications, post approvals, and member sign-in with role checks.
 3. **Do not:** rewrite the backend, change the iOS knowledge JSON, or mark planned Facebook services as available.
 
@@ -164,4 +164,4 @@ cd web/frontend && npm test && npm run build
 
 Manual: sign in at `/shop`, confirm Agent Home opens first, open an agent, assign a task with a due time, open Điều phối and assign one mission to the selected agents, open the business workspace at `/shop?tab=overview`, open the assistant dock, and open an old link such as `/shop?tab=orders` and `/shop?tab=content`.
 
-Agent Home reads existing `/agents`, `/tasks`, `/activity`, `/workforce`, `/skills`, and `/approvals`. Task status stays `open` or `done`. A due time already stored by the task API is shown, and an open task past that time is labeled overdue. Điều phối lets the signed-in owner or manager assign the same mission to selected shop agents; each agent still runs its own skill. Approvals are the existing post-approval queue. Agent detail shows the current role, shop knowledge counts, workspace memory counts, and connection health from existing APIs. It does not invent a marketplace, fabricated metrics, per-agent model settings, or a supervisor that splits one request across several agents. Desktop remains the local bot window. The iOS shop companion still opens Tổng quan because that client has no agents or tasks screens. This landing change is the seller web workspace.
+Agent Home reads existing `/agents`, `/tasks`, `/activity`, `/workforce`, `/skills`, and `/approvals`. Task status stays `open` or `done`. A due time already stored by the task API is shown, and an open task past that time is labeled overdue. Điều phối lets the signed-in owner or manager assign the same mission to selected shop agents; each agent still runs its own skill. Approvals are the existing post-approval queue. Agent detail shows the current role, shop knowledge counts, workspace memory counts, and connection health from existing APIs. It does not invent a marketplace, fabricated metrics, per-agent model settings, or a supervisor that splits one request across several agents. Desktop remains the local bot window. The Android companion is the Nana bot app and has no shop workspace. The iOS shop area opens Trang chủ agent after sign-in, with the same agent, task, and Điều phối data as the seller web app. Thêm lists the remaining seller-web pages that already have `/v1/shop` routes, including approvals the owner can decide, and agent detail shows role permissions, knowledge counts, memory counts, and connection health. Staff only see the pages that role can open. Hộp thư, đơn hàng, and Không gian kinh doanh stay available under Thêm.
