@@ -153,6 +153,8 @@ function Inbox({ shop }: { shop: ShopSummary }) {
   const [sel, setSel] = useState<number | null>(null);
   const [reply, setReply] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
   const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
   const thread = useAsync(
@@ -161,14 +163,39 @@ function Inbox({ shop }: { shop: ShopSummary }) {
   );
   const conv = thread.data?.conversation;
 
-  const act = async (fn: () => Promise<unknown>) => {
+  const act = async (fn: () => Promise<unknown>, success?: string) => {
     setError(null);
+    setOk(null);
     try {
       await fn();
       thread.reload();
       convs.reload();
+      if (success) setOk(success);
     } catch (e) {
       setError(errMsg(e));
+    }
+  };
+
+  const draftReply = async () => {
+    if (!conv) return;
+    setDraftBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const out = await api<{ draft: string; needs_human: boolean; reason: string }>(
+        `/shops/${shop.id}/conversations/${conv.id}/draft`,
+        { method: "POST" },
+      );
+      if (out.draft) {
+        setReply(out.draft);
+        setOk("Đã soạn nháp AI — bạn có thể sửa rồi gửi");
+      } else {
+        setOk(out.reason ? `Cần người xử lý: ${out.reason}` : "AI đề xuất chuyển người xử lý");
+      }
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setDraftBusy(false);
     }
   };
 
@@ -177,7 +204,7 @@ function Inbox({ shop }: { shop: ShopSummary }) {
       title="Hộp thư thống nhất"
       actions={
         <>
-          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label="Lọc hội thoại theo kênh" only={["facebook", "instagram", "zalo"]} />
+          <ChannelFilter value={channel} onChange={(v) => { setChannel(v); setSel(null); }} label="Lọc hội thoại theo kênh" only={["facebook", "instagram", "zalo", "tiktok_shop"]} />
           <select aria-label="Lọc hội thoại" value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="">Tất cả</option>
             <option value="needs_human">Cần người xử lý</option>
@@ -187,6 +214,7 @@ function Inbox({ shop }: { shop: ShopSummary }) {
       }
     >
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      {ok && <Notice kind="ok" onClose={() => setOk(null)}>{ok}</Notice>}
       <div className="shop-inbox">
         <ul className="shop-convs">
           {convs.data?.conversations.map((c) => (
@@ -201,10 +229,10 @@ function Inbox({ shop }: { shop: ShopSummary }) {
               </button>
             </li>
           ))}
-          {convs.data?.conversations.length === 0 && <li className="shop-muted">Chưa có hội thoại. Threads không có tin nhắn riêng — bình luận Threads nằm ở tab «Bình luận».</li>}
+          {convs.data?.conversations.length === 0 && <li className="shop-muted">Chưa có hội thoại. Ở chế độ thử nghiệm, mở «Tổng quan kinh doanh» → tải dữ liệu mẫu, hoặc gọi seed hộp thư hỗ trợ.</li>}
         </ul>
         <div className="shop-thread">
-          {!conv && <p className="shop-muted">Chọn một hội thoại để xem.</p>}
+          {!conv && <p className="shop-muted">Chọn một hội thoại để xem tin nhắn và trả lời khách.</p>}
           {conv && thread.data && (
             <>
               <div className="shop-thread-head">
@@ -228,15 +256,21 @@ function Inbox({ shop }: { shop: ShopSummary }) {
                   </div>
                 ))}
               </div>
+              <div className="shop-post-actions" style={{ marginBottom: 8 }}>
+                <button type="button" className="btn btn-secondary" disabled={draftBusy} onClick={draftReply}>
+                  {draftBusy ? "Đang soạn…" : "Soạn nháp AI"}
+                </button>
+              </div>
               <form
                 className="shop-chat-input"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!reply.trim()) return;
+                  const text = reply.trim();
                   act(async () => {
-                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text: reply } });
+                    await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text } });
                     setReply("");
-                  });
+                  }, "Đã gửi trả lời");
                 }}
               >
                 <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Trả lời khách (bot sẽ tạm dừng)…" aria-label="Trả lời khách" />

@@ -247,13 +247,25 @@ def connection_for_tiktok_shop(db: Session, tiktok_shop_id: str) -> TikTokConnec
     return db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == str(tiktok_shop_id)).first()
 
 
+def _ts_iso(ts: int | None) -> str | None:
+    if not ts:
+        return None
+    return datetime.fromtimestamp(int(ts), tz=timezone.utc).isoformat()
+
+
 def connection_dict(conn: TikTokConnection) -> dict:
     return {
         "id": conn.id, "tiktok_shop_id": conn.tiktok_shop_id, "shop_name": conn.shop_name, "region": conn.region,
         "status": conn.status, "customer_service_enabled": cs_available(conn),
-        "granted_scopes": scopes_of(conn), "access_expires_at": conn.access_expires_at,
+        "granted_scopes": scopes_of(conn),
+        "access_expires_at": conn.access_expires_at,
+        "access_expires_at_iso": _ts_iso(conn.access_expires_at),
         "authorization_expires_at": conn.authorization_expires_at,
-        "last_order_sync_at": conn.last_order_sync_at, "last_product_sync_at": conn.last_product_sync_at,
+        "authorization_expires_at_iso": _ts_iso(conn.authorization_expires_at),
+        "last_order_sync_at": conn.last_order_sync_at,
+        "last_order_sync_at_iso": _ts_iso(conn.last_order_sync_at),
+        "last_product_sync_at": conn.last_product_sync_at,
+        "last_product_sync_at_iso": _ts_iso(conn.last_product_sync_at),
         "last_error": conn.last_error,
     }
 

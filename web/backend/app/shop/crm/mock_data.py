@@ -28,11 +28,65 @@ FIRST = ["Lan", "Hùng", "Mai", "Tuấn", "Hoa", "Nam", "Thảo", "Dũng", "Linh
 PRODUCTS = [("Trà thảo mộc mẫu A", 85_000), ("Bánh gạo mẫu B", 45_000), ("Nến thơm mẫu C", 189_000),
             ("Combo quà tặng mẫu D", 450_000), ("Khăn lụa mẫu E", 320_000), ("Hộp quà Tết mẫu F", 990_000),
             ("Mỹ phẩm thiên nhiên mẫu G", 260_000), ("Túi vải mẫu H", 120_000)]
-CHAT_CHANNELS = (["messenger"] * 11) + (["instagram"] * 3) + (["zalo_oa"] * 3)
+CHAT_CHANNELS = (["messenger"] * 11) + (["instagram"] * 3) + (["zalo"] * 3)
 MARKET_CHANNELS = ["tiktok_shop", "shopee", "shopee", "lazada"]
 OPENERS = ["Cho mình hỏi {p} còn hàng không ạ?", "Shop ơi {p} giá sao vậy?", "Mình muốn đặt {p}"]
 BOT_REPLIES = ["Dạ {p} còn hàng ạ, bạn cho mình xin tên, SĐT và địa chỉ nhận hàng nhé.", "Dạ giá {p} đang có ưu đãi ạ."]
 CLOSERS = ["Lấy {q} {p} nhé. Tên {n}, SĐT {ph}, địa chỉ: Số {a} Đường Mẫu, Quận Demo"]
+
+# Curated buyer threads for App Review / TikTok Shop Go Live (stock, sizing, shipping).
+# Seeded idempotently so reviewers always see a realistic Customer Support inbox.
+SUPPORT_THREADS: list[dict[str, Any]] = [
+    {
+        "psid": "demo-support-stock-001",
+        "channel": "messenger",
+        "customer_name": "Lan (mẫu) CS01",
+        "status": "needs_human",
+        "handoff_reason": "Khách hỏi tồn kho size cụ thể",
+        "messages": [
+            ("customer", "Shop ơi tã quần size XXL còn hàng không ạ?"),
+            ("bot", "Dạ shop còn hàng size XXL ạ. Bạn cần lấy mấy bịch và giao khu vực nào ạ?"),
+            ("customer", "Mình lấy 2 bịch, giao Quận 7. Có ship trong ngày không?"),
+        ],
+    },
+    {
+        "psid": "demo-support-size-002",
+        "channel": "instagram",
+        "customer_name": "Minh (mẫu) CS02",
+        "status": "open",
+        "handoff_reason": "",
+        "messages": [
+            ("customer", "Con mình nặng 12kg thì mặc size nào shop?"),
+            ("bot", "Dạ với bé ~12kg thường dùng size L–XL ạ. Shop gửi bảng size chi tiết giúp bạn nhé."),
+            ("customer", "Ok shop gửi bảng size với giá từng size luôn ạ."),
+            ("bot", "Dạ size L 285.000đ, XL 295.000đ, XXL 305.000đ (giá mẫu). Bạn chọn size nào ạ?"),
+        ],
+    },
+    {
+        "psid": "demo-support-ship-003",
+        "channel": "zalo",
+        "customer_name": "Hà (mẫu) CS03",
+        "status": "needs_human",
+        "handoff_reason": "Khách hỏi phí ship / đổi địa chỉ",
+        "messages": [
+            ("customer", "Đơn hôm qua mình muốn đổi địa chỉ nhận hàng được không?"),
+            ("bot", "Dạ shop chuyển người xử lý giúp bạn về đổi địa chỉ / phí ship ạ."),
+            ("customer", "Mình chuyển từ Q.1 sang Thủ Đức, phí ship có đổi không ạ?"),
+        ],
+    },
+    {
+        "psid": "demo-support-tiktok-004",
+        "channel": "tiktok_shop",
+        "customer_name": "Vy (mẫu) CS04",
+        "status": "open",
+        "handoff_reason": "",
+        "messages": [
+            ("customer", "Shop ơi sữa chua uống mẫu A còn hàng trên TikTok Shop không?"),
+            ("bot", "Dạ còn hàng ạ. Bạn đặt trên TikTok Shop, shop sẽ đóng gói và bàn giao đơn vị vận chuyển sớm nhất."),
+            ("customer", "Ship về Đà Nẵng mất mấy ngày và phí bao nhiêu ạ?"),
+        ],
+    },
+]
 
 
 def _is_demo_conv(c: ShopConversation) -> bool:
@@ -64,10 +118,53 @@ def clear_demo(db: Session, shop_id: int) -> dict[str, int]:
     return {"orders": len(oids), "conversations": len(cids), "customers": len(demo_customers)}
 
 
+def seed_support_inbox(db: Session, shop: Shop, now: datetime | None = None) -> dict[str, Any]:
+    """Idempotent curated Customer Support threads (stock / sizing / shipping) for reviewers.
+
+    Safe to call repeatedly: existing `demo-support-*` conversations are left alone.
+    Works in mock mode without a live TikTok Shop CS connection.
+    """
+    now = now or datetime.now(timezone.utc)
+    created_c, created_m = 0, 0
+    for i, thread in enumerate(SUPPORT_THREADS):
+        existing = (db.query(ShopConversation)
+                    .filter(ShopConversation.shop_id == shop.id, ShopConversation.psid == thread["psid"])
+                    .first())
+        if existing is not None:
+            continue
+        t0 = now - timedelta(hours=2 + i, minutes=15)
+        conv = ShopConversation(
+            shop_id=shop.id, psid=thread["psid"], channel=thread["channel"],
+            customer_name=thread["customer_name"], status=thread["status"],
+            bot_paused=thread["status"] == "needs_human",
+            handoff_reason=thread.get("handoff_reason") or "",
+            created_at=t0, last_message_at=t0, last_customer_at=t0,
+            paused_until=(now + timedelta(hours=4)) if thread["status"] == "needs_human" else None,
+        )
+        db.add(conv)
+        db.flush()
+        created_c += 1
+        for j, (role, text) in enumerate(thread["messages"]):
+            at = t0 + timedelta(minutes=j * 3)
+            db.add(ShopMessage(conversation_id=conv.id, role=role, text=text, created_at=at))
+            created_m += 1
+            conv.last_message_at = at
+            if role == "customer":
+                conv.last_customer_at = at
+    if created_c:
+        db.commit()
+    return {"seeded": created_c > 0, "conversations": created_c, "messages": created_m}
+
+
 def seed_demo(db: Session, shop: Shop, now: datetime | None = None, reset: bool = False, seed: int = 20260101) -> dict[str, Any]:
     if has_demo(db, shop.id):
         if not reset:
-            return {"seeded": False, "reason": "already_seeded"}
+            # Still ensure curated support threads exist for App Review / TikTok CS demos.
+            support = seed_support_inbox(db, shop, now=now)
+            out: dict[str, Any] = {"seeded": False, "reason": "already_seeded"}
+            if support.get("conversations"):
+                out["support_inbox"] = support
+            return out
         clear_demo(db, shop.id)
     now = now or datetime.now(timezone.utc)
     rnd = random.Random(seed)
@@ -107,7 +204,7 @@ def seed_demo(db: Session, shop: Shop, now: datetime | None = None, reset: bool 
         r = rnd.random()
         n_orders = 0 if r < 0.12 else 1 if r < 0.40 else 2 if r < 0.62 else rnd.randint(3, 6) if r < 0.92 else rnd.randint(7, 12)
         chat = rnd.choice(CHAT_CHANNELS)
-        second_chat = rnd.choice([c for c in ("messenger", "instagram", "zalo_oa") if c != chat]) if i % 7 == 0 else ""
+        second_chat = rnd.choice([c for c in ("messenger", "instagram", "zalo") if c != chat]) if i % 7 == 0 else ""
         start_days = rnd.uniform(1, HISTORY_DAYS)
         t = now - timedelta(days=start_days, hours=rnd.uniform(0, 10))
         if n_orders == 0:
@@ -177,6 +274,9 @@ def seed_demo(db: Session, shop: Shop, now: datetime | None = None, reset: bool 
     stuck = [c for c in convs.values() if c.channel == "messenger"][:3]
     for c in stuck:
         c.status, c.bot_paused, c.handoff_reason, c.paused_until = "needs_human", True, "Khách yêu cầu gặp người", now + timedelta(hours=4)
+    support = seed_support_inbox(db, shop, now=now)
+    stats["conversations"] += support.get("conversations", 0)
+    stats["messages"] += support.get("messages", 0)
     db.flush()
 
     people = sync_shop(db, shop.id)

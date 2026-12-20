@@ -346,6 +346,15 @@ def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get
     return mock_data.seed_demo(db, shop, reset=reset)
 
 
+@router.post("/shops/{shop_id}/crm/support-inbox-demo")
+def seed_support_inbox(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Mock mode only: idempotent curated buyer threads (stock/sizing/shipping) for the Customer Support inbox."""
+    shop = _shop(db, org, shop_id)
+    _require_mock()
+    return mock_data.seed_support_inbox(db, shop)
+
+
 @router.delete("/shops/{shop_id}/crm/demo-data")
 def clear_demo(shop_id: int, org: Organization = Depends(get_org_from_api_key),
                db: Session = Depends(get_db)) -> dict[str, Any]:
