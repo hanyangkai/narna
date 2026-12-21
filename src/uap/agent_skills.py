@@ -293,48 +293,90 @@ def skill_catalog(store: "SkillStore", message: str, *, active_skill_id: str | N
         body = str(skill.get("body") or "").strip()
         if not body:
             continue
-        lines.append(f"Loaded skill {skill.get('name')}:\n{body[:2000]}")
+        preview = body[:2000]
+        if len(body) > 2000:
+            preview += f"\nCall skill_get with skillId {skill.get('skillId')} for the full instructions."
+        lines.append(f"Loaded skill {skill.get('name')}:\n{preview}")
         sources.append({"type": "skill", "name": str(skill.get("name") or skill.get("skillId"))})
         loaded += 1
     return lines, sources
 
 
-def import_skill_markdown(store: "SkillStore", markdown: str) -> dict[str, Any]:
-    from .skill_md import markdown_to_skill
+def import_skill_markdown(
+    store: "SkillStore",
+    markdown: str,
+    *,
+    references: list[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    from .skill_intake import adapt_skill_markdown, skill_slug
 
-    parsed = markdown_to_skill(markdown)
-    body = str(parsed.get("body") or "").strip()
-    if not body:
-        raise ValueError("skill body is required")
-    tags = parsed.get("tags") if isinstance(parsed.get("tags"), list) else []
+    parsed = adapt_skill_markdown(markdown, references=references)
+    skill_id = f"imp-{skill_slug(str(parsed.get('name') or 'skill'))}"
     return store.save(
+        skill_id=skill_id,
         name=str(parsed.get("name") or "imported")[:80],
-        body=body[:20000],
-        tags=[str(tag)[:40] for tag in tags][:8],
+        body=str(parsed.get("body") or "")[:20000],
+        tags=[str(tag)[:40] for tag in (parsed.get("tags") or [])][:8],
         description=str(parsed.get("description") or ""),
         when_to_use=str(parsed.get("whenToUse") or parsed.get("description") or ""),
     )
 
 
+def _safe_zip_name(name: str) -> bool:
+    return bool(name) and ".." not in name and not name.startswith("/") and not name.startswith("\\")
+
+
 def import_skill_zip(store: "SkillStore", payload: bytes) -> list[dict[str, Any]]:
     import io
     import zipfile
+    from pathlib import PurePosixPath
 
-    if len(payload) > 2_000_000:
+    if len(payload) > 8_000_000:
         raise ValueError("skill package is too large")
     imported: list[dict[str, Any]] = []
+    read_bytes = 0
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        for name in archive.namelist():
-            lowered = name.lower()
-            if lowered.endswith("/") or ".." in name or name.startswith("/"):
+        names = [name for name in archive.namelist() if _safe_zip_name(name) and not name.endswith("/")]
+        skill_files = [name for name in names if PurePosixPath(name).name.lower() == "skill.md"]
+        if not skill_files:
+            skill_files = [
+                name
+                for name in names
+                if name.lower().endswith(".md")
+                and not name.lower().endswith("readme.md")
+                and "/references/" not in name.lower()
+            ]
+        for name in skill_files:
+            info = archive.getinfo(name)
+            if info.file_size > 400_000:
                 continue
-            if not (lowered.endswith("skill.md") or lowered.endswith(".md")):
-                continue
-            if lowered.endswith("readme.md"):
-                continue
+            read_bytes += info.file_size
+            if read_bytes > 8_000_000:
+                break
             raw = archive.read(name).decode("utf-8", errors="replace")
+            folder = str(PurePosixPath(name).parent)
+            references: list[tuple[str, str]] = []
+            prefix = "" if folder in {"", "."} else folder.rstrip("/") + "/references/"
+            if prefix:
+                for ref_name in names:
+                    if not ref_name.startswith(prefix):
+                        continue
+                    if not ref_name.lower().endswith((".md", ".txt")):
+                        continue
+                    ref_info = archive.getinfo(ref_name)
+                    if ref_info.file_size > 200_000:
+                        continue
+                    read_bytes += ref_info.file_size
+                    if read_bytes > 8_000_000:
+                        break
+                    references.append(
+                        (
+                            PurePosixPath(ref_name).name,
+                            archive.read(ref_name).decode("utf-8", errors="replace"),
+                        )
+                    )
             try:
-                imported.append(import_skill_markdown(store, raw))
+                imported.append(import_skill_markdown(store, raw, references=references))
             except ValueError:
                 continue
             if len(imported) >= 40:

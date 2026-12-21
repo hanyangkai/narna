@@ -100,6 +100,9 @@ def prepare_workspace(
         restore_workspace(db, org_id, workspace)
         company = CompanyStore(workspace).ensure_default(name=account_name, principal=principal)
         ensure_base_skills(workspace)
+        from uap.practice_skills import ensure_practice_skills
+
+        ensure_practice_skills(workspace)
         install_shop_skills(workspace, _shop_flags(db, org_id))
         ensure_connector_skills(workspace, _connector_statuses(workspace))
         sync_workspace(db, org_id, workspace)
@@ -118,5 +121,8 @@ def remember_ask_result(db: Session, org_id: int, workspace: Path, message: str,
         company_name=str(company.get("name") or "company"),
         result=result,
     )
-    if saved:
+    from uap.harness_lessons import record_lesson
+
+    recorded = record_lesson(workspace, message, result)
+    if saved or recorded:
         sync_workspace(db, org_id, workspace)

@@ -205,6 +205,15 @@ class NarnaAgent:
 
         skill_lines, skill_sources = skill_catalog(self.skills, msg, active_skill_id=skill_id)
         sources.extend(skill_sources)
+        try:
+            from .harness_lessons import lesson_lines
+
+            learned = lesson_lines(self.workspace, msg)
+        except Exception:
+            learned = []
+        if learned:
+            skill_lines.append("Lessons from earlier tasks in this workspace:")
+            skill_lines.extend(learned)
         allowed_tools: set[str] | None = None
         permission_scope: list[str] = []
         approval_from: int | None = None
