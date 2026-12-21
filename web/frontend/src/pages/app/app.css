@@ -718,6 +718,108 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 520px) {
   .app-connect-filters { flex-direction: column; }
 }
+.app-company-toolbar, .app-company-header, .app-company-header-actions, .app-company-identity {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.app-company-toolbar { margin: 0 0 16px; }
+.app-company-toolbar input, .app-company-toolbar select, .app-company-header select, .app-company-body input, .app-company-body select, .app-org-dept select {
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+  color: var(--app-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+.app-company-toolbar input { flex: 1; min-width: 0; }
+.app-company-grid { list-style: none; padding: 0; margin: 0 0 24px; display: grid; gap: 12px; }
+.app-company-card { display: grid; gap: 10px; }
+.app-company-shell { padding: 8px 24px 12px; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.app-main:has(.app-company-shell) .app-chat {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--app-bg);
+  border-top: 1px solid var(--app-line);
+}
+.app-main:has(.app-company-shell) .app-log { flex: 0 0 auto; max-height: 148px; padding-top: 8px; background: var(--app-bg); }
+.app-main:has(.app-company-shell) .app-chat.is-empty .app-log { display: none; }
+.app-main:has(.app-company-shell) .app-composer { padding-top: 4px; padding-bottom: 12px; }
+.app-main:has(.app-company-shell) .app-welcome { margin: 4px auto 8px; }
+.app-main:has(.app-company-shell) .app-welcome h2 { font-size: 1.05rem; }
+.app-main:has(.app-company-shell) .app-welcome p { margin: 4px 0; }
+.app-company-header { justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.app-company-header h2 { margin: 0; font-size: 1.25rem; }
+.app-company-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--app-accent);
+  color: #fff;
+  font-weight: 700;
+}
+.app-company-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.app-company-nav button {
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-text);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.app-company-nav button.active { background: var(--app-accent-soft); border-color: var(--app-accent); }
+.app-company-body { display: grid; gap: 18px; max-width: 1080px; }
+.app-company-body h3, .app-company-body h4 { margin: 0 0 8px; }
+.app-org-ceo, .app-org-dept {
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  border-radius: var(--app-radius);
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+.app-kanban {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(180px, 1fr));
+  gap: 10px;
+  overflow: auto;
+}
+.app-kanban section {
+  background: var(--app-bg);
+  border: 1px solid var(--app-line);
+  border-radius: 14px;
+  padding: 10px;
+  min-height: 160px;
+}
+.app-kanban-card {
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.app-kanban-card p { margin: 0; color: var(--app-muted); font-size: 12px; }
+@media (max-width: 900px) {
+  .app-company-header, .app-company-toolbar { flex-direction: column; align-items: stretch; }
+  .app-kanban { grid-template-columns: 1fr 1fr; }
+  .app-company-shell { padding-left: 16px; padding-right: 16px; }
+}
+@media (max-width: 520px) {
+  .app-kanban { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar { transition: none; }
 }

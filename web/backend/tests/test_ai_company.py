@@ -79,3 +79,50 @@ def test_custom_company_builder(client):
     company = created.json()["company"]
     assert company["custom"] is True
     assert [dept["name"] for dept in company["departments"]] == ["Ops", "Support"]
+
+
+def test_company_department_assignment_and_delete_stay_inside_the_tenant(client):
+    owner = _account(client, "company-org-owner")
+    other = _account(client, "company-org-other")
+    company = client.post("/v1/companies/ensure", headers=owner).json()["company"]
+    company_id = company["companyId"]
+    created = client.post(
+        f"/v1/companies/{company_id}/departments",
+        json={"name": "Customer Support"},
+        headers=owner,
+    )
+    assert created.status_code == 200, created.text
+    department_id = created.json()["department"]["departmentId"]
+    skill_id = company["departments"][0]["agentIds"][0]
+    assigned = client.patch(
+        f"/v1/companies/{company_id}/departments/{department_id}",
+        json={"agentIds": [skill_id], "headSkillId": skill_id, "name": "Support"},
+        headers=owner,
+    )
+    assert assigned.status_code == 200, assigned.text
+    support = next(row for row in assigned.json()["company"]["departments"] if row["departmentId"] == department_id)
+    assert support["name"] == "Support"
+    assert skill_id in support["agentIds"]
+    assert support["headSkillId"] == skill_id
+
+    hidden = client.patch(
+        f"/v1/companies/{company_id}/departments/{department_id}",
+        json={"name": "Stolen"},
+        headers=other,
+    )
+    assert hidden.status_code == 404
+
+    removed = client.delete(f"/v1/companies/{company_id}/departments/{department_id}", headers=owner)
+    assert removed.status_code == 200, removed.text
+    assert all(row["departmentId"] != department_id for row in removed.json()["company"]["departments"])
+
+    blocked = client.delete(f"/v1/companies/{company_id}", headers=owner)
+    assert blocked.status_code == 400
+
+    extra = client.post("/v1/companies", json={"name": "Second desk", "departments": ["Ops"]}, headers=owner).json()["company"]
+    deleted = client.delete(f"/v1/companies/{extra['companyId']}", headers=owner)
+    assert deleted.status_code == 200, deleted.text
+    missing = client.get(f"/v1/companies/{extra['companyId']}", headers=owner)
+    assert missing.status_code == 404
+    foreign = client.delete(f"/v1/companies/{company_id}", headers=other)
+    assert foreign.status_code == 404

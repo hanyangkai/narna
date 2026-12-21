@@ -298,6 +298,90 @@ class CompanyStore:
         self._write(row)
         return row
 
+    def delete(self, company_id: str) -> bool:
+        row = self.get(company_id)
+        if not row:
+            return False
+        if row.get("default"):
+            raise ValueError("default company cannot be deleted")
+        self._path(company_id).unlink()
+        return True
+
+    def add_department(
+        self,
+        company_id: str,
+        *,
+        name: str,
+        principal: str | None = None,
+    ) -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        members = [principal] if principal else []
+        dept = DepartmentStore(self.workspace).create(name=name, members=members)
+        departments = list(row.get("departments") or [])
+        if len(departments) >= 12:
+            DepartmentStore(self.workspace).delete(str(dept["departmentId"]))
+            raise ValueError("a company can have at most 12 departments")
+        departments.append(
+            {
+                "departmentId": dept["departmentId"],
+                "name": dept["name"],
+                "headSkillId": None,
+                "agentIds": [],
+                "responsibilities": [],
+            }
+        )
+        row["departments"] = departments
+        self._write(row)
+        return dept
+
+    def update_department(
+        self,
+        company_id: str,
+        department_id: str,
+        *,
+        name: str | None = None,
+        agent_ids: list[str] | None = None,
+        head_skill_id: str | None = None,
+    ) -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        departments = list(row.get("departments") or [])
+        match = next((item for item in departments if str(item.get("departmentId")) == department_id), None)
+        if match is None:
+            raise KeyError(department_id)
+        stored = DepartmentStore(self.workspace).update(
+            department_id,
+            name=name,
+            agent_ids=agent_ids,
+        )
+        if stored is None:
+            raise KeyError(department_id)
+        if name is not None:
+            match["name"] = stored.get("name")
+        if agent_ids is not None:
+            match["agentIds"] = list(stored.get("agentIds") or [])
+        if head_skill_id is not None:
+            cleaned = str(head_skill_id).strip()
+            match["headSkillId"] = cleaned or None
+        row["departments"] = departments
+        self._write(row)
+        snapshot = self.snapshot(company_id) or row
+        return next(item for item in snapshot.get("departments") or [] if str(item.get("departmentId")) == department_id)
+
+    def remove_department(self, company_id: str, department_id: str) -> None:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        departments = list(row.get("departments") or [])
+        if not any(str(item.get("departmentId")) == department_id for item in departments):
+            raise KeyError(department_id)
+        row["departments"] = [item for item in departments if str(item.get("departmentId")) != department_id]
+        self._write(row)
+        DepartmentStore(self.workspace).delete(department_id)
+
     def add_objective(self, company_id: str, *, title: str, detail: str = "") -> dict[str, Any]:
         row = self.get(company_id)
         if not row:
