@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from uap.agent_skills import SkillStore
-from uap.agent_templates import install_template, list_templates
+from uap.agent_templates import TEMPLATES, ensure_all_templates, install_template, list_templates
 
 
 class AgentTemplateTests(unittest.TestCase):
@@ -28,6 +28,21 @@ class AgentTemplateTests(unittest.TestCase):
             self.assertIn("agent-template", skills[0]["tags"])
             body = SkillStore(td).get(first["skill"]["skillId"])
             self.assertIn("Do not invent facts", body["body"])
+
+    def test_ensure_all_templates_installs_catalog(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            first = ensure_all_templates(td)
+            second = ensure_all_templates(td)
+            self.assertEqual(len(first), len(TEMPLATES))
+            self.assertTrue(all(row["created"] for row in first))
+            self.assertTrue(all(not row["created"] for row in second))
+            tags = {
+                tag
+                for skill in SkillStore(td).list_skills()
+                for tag in (skill.get("tags") or [])
+            }
+            for template in TEMPLATES:
+                self.assertIn(f"template:{template['templateId']}", tags)
 
     def test_unknown_template(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:

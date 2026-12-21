@@ -102,7 +102,7 @@ export function HelperAgentsPage({ shop, goto }: { shop: ShopSummary; goto: Goto
       {note && <Notice kind="ok">{note}</Notice>}
       <Card title="Agent phụ đang chạy cùng công ty AI và mạng xã hội">
         <p className="shop-muted">
-          Mỗi agent là một vai trò chuyên môn thật: nghiên cứu, nội dung, bán hàng, chăm sóc, phân tích. Thuê agent sẽ lưu skill vào workspace. Giao việc sẽ tạo việc shop và chạy agent đó.
+          Mỗi agent là một vai trò chuyên môn thật: nghiên cứu, nội dung, bán hàng, chăm sóc, phân tích. Workspace đã gắn sẵn toàn bộ mẫu vai trò khi bạn mở app — chọn và giao việc là dùng được. Giao việc sẽ tạo việc shop và chạy agent đó.
         </p>
         <div className="shop-pagehead-actions">
           <button type="button" className="btn btn-secondary" onClick={() => goto("company_command")}>Công ty AI</button>
