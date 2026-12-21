@@ -32,7 +32,7 @@
 
 1. Set the client id and secret for each OAuth provider the workspace should offer. Google uses `NARNA_GOOGLE_CLIENT_ID` and `NARNA_GOOGLE_CLIENT_SECRET`. Microsoft uses `NARNA_MICROSOFT_CLIENT_ID` and `NARNA_MICROSOFT_CLIENT_SECRET`. The other OAuth providers use the `NARNA_<PROVIDER>_CLIENT_ID` and `NARNA_<PROVIDER>_CLIENT_SECRET` names shown on the connector card.
 2. Enable the provider APIs and scopes listed in the connector manifest.
-3. Register `https://<api-host>/v1/connect/oauth/callback`, or set `NARNA_CONNECT_REDIRECT` to that exact URI.
+3. Google connectors reuse `https://<api-host>/v1/auth/oauth/google/callback`. Register `https://<api-host>/v1/connect/oauth/callback` for Microsoft, Slack, Notion, and the other non-Google OAuth apps.
 4. Set `NARNA_APP_ORIGIN` to the web origin so the callback returns to `/app/connections`.
 5. Set `UAP_WORKSPACE_KEY` in production.
 6. Configure a live model key before expecting chat to call the tools.

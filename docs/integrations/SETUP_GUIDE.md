@@ -7,7 +7,8 @@
 - User UI: `https://narna.org/connections`
 - Local UI used for this change: the signed-in `/connections` page
 - Setup checklist: `/connections/setup` and `/admin/integrations`
-- Callback path: `/v1/connect/oauth/callback`
+- Callback path for Microsoft, Slack, Notion, Linear, Asana, HubSpot, and Salesforce: `/v1/connect/oauth/callback`
+- Google connectors reuse the sign-in callback already registered on the Google client: `/v1/auth/oauth/google/callback`. Set `NARNA_CONNECT_REDIRECT` only when the Google client also lists that exact connect callback.
 
 ## Operator variables
 

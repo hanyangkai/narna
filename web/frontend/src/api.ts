@@ -2072,6 +2072,7 @@ export type ConnectCatalog = {
   mcpServers?: ConnectMcpServer[];
   webhook?: { hookId: string; path: string; secretSet: boolean };
   callbackUrl?: string;
+  googleCallbackUrl?: string;
 };
 
 export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {

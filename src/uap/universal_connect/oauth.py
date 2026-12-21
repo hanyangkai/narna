@@ -201,6 +201,18 @@ def begin_oauth(
     }
 
 
+def pending_connect_state(state: str) -> bool:
+    pending = _load_states().get(str(state or ""))
+    return isinstance(pending, dict)
+
+
+def drop_connect_state(state: str) -> None:
+    states = _load_states()
+    if str(state or "") in states:
+        states.pop(str(state), None)
+        _save_states(states)
+
+
 def _consume_state(state: str) -> dict[str, Any]:
     states = _load_states()
     pending = states.pop(str(state or ""), None)
