@@ -1,31 +1,24 @@
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { fetchAccountMe, requestRecovery } from "../api";
+import { loginWithPassword, requestRecovery } from "../api";
 
 export default function Account() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem("uap_api_key") || "");
-  const [plan, setPlan] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useState<"key" | "email">("email");
+  const [tab, setTab] = useState<"password" | "email">("password");
 
-  const onSignIn = async () => {
+  const onSignIn = async (event: FormEvent) => {
+    event.preventDefault();
     setError(null);
     setLoading(true);
-    const key = apiKey.trim();
-    if (!key.startsWith("uap_live_")) {
-      setError("Paste a valid uap_live_… API key");
-      setLoading(false);
-      return;
-    }
     try {
-      localStorage.setItem("uap_api_key", key);
-      const me = await fetchAccountMe(key);
-      setPlan(me.plan);
-      navigate("/billing");
+      const result = await loginWithPassword(email.trim(), password);
+      localStorage.setItem("uap_api_key", result.apiKey);
+      navigate("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -53,12 +46,19 @@ export default function Account() {
         <p className="pill-label">Account</p>
         <h1>Sign in</h1>
         <p>
-          No password. Use your API key or get a one-time email link. New here?{" "}
-          <Link to="/settings">Get Pro</Link> or <Link to="/signup">Sign up free</Link>.
+          Use your email and password, or get a one-time email link. New here?{" "}
+          <Link to="/">Create an account</Link>.
         </p>
       </header>
 
       <div className="checkout-tabs">
+        <button
+          type="button"
+          className={`btn ${tab === "password" ? "btn-primary" : "btn-secondary"}`}
+          onClick={() => setTab("password")}
+        >
+          Password
+        </button>
         <button
           type="button"
           className={`btn ${tab === "email" ? "btn-primary" : "btn-secondary"}`}
@@ -66,17 +66,40 @@ export default function Account() {
         >
           Email link
         </button>
-        <button
-          type="button"
-          className={`btn ${tab === "key" ? "btn-primary" : "btn-secondary"}`}
-          onClick={() => setTab("key")}
-        >
-          API key
-        </button>
       </div>
 
       {error && <div className="error">{error}</div>}
       {info && <div className="card signup-info">{info}</div>}
+
+      {tab === "password" && (
+        <form className="card signup-card" onSubmit={(event) => void onSignIn(event)}>
+          <label>
+            Email
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@company.com"
+              autoComplete="email"
+              required
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+              minLength={8}
+            />
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={loading}>
+            {loading ? "…" : "Sign in"}
+          </button>
+        </form>
+      )}
 
       {tab === "email" && (
         <div className="card signup-card">
@@ -96,29 +119,6 @@ export default function Account() {
             onClick={onEmailRecovery}
           >
             {loading ? "…" : "Email me a sign-in link"}
-          </button>
-        </div>
-      )}
-
-      {tab === "key" && (
-        <div className="card signup-card">
-          <label>
-            API key
-            <input
-              type="password"
-              className="mono"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="uap_live_…"
-            />
-          </label>
-          {plan && (
-            <p>
-              Plan: <strong>{plan}</strong>
-            </p>
-          )}
-          <button type="button" className="btn btn-primary" disabled={loading} onClick={onSignIn}>
-            {loading ? "…" : "Continue to billing"}
           </button>
         </div>
       )}
