@@ -69,6 +69,12 @@ jobs:
               "${{ secrets.NARNA_GOOGLE_CLIENT_SECRET }}" \
               >> web/deploy/selfhost/.deploy-oauth-env
           fi
+          # Log key names only (never values) so we can see whether Actions secrets were present.
+          if [ -s web/deploy/selfhost/.deploy-oauth-env ]; then
+            echo "oauth overlay keys: $(cut -d= -f1 web/deploy/selfhost/.deploy-oauth-env | paste -sd, -)"
+          else
+            echo "oauth overlay keys: (none) — set GITHUB_CLIENT_ID/SECRET and/or NARNA_GOOGLE_CLIENT_ID/SECRET in repo Actions secrets"
+          fi
 
           tar -czf /tmp/narna-prod-sync.tar.gz \
             --exclude=.git --exclude=node_modules --exclude=.deploy-secrets \
