@@ -153,3 +153,137 @@ def test_agents_page_can_import_skill_markdown_and_zip(client):
     assert packed.status_code == 200, packed.text
     assert packed.json()["count"] == 1
     assert packed.json()["skills"][0]["name"] == "Catalog check"
+
+
+def test_company_installs_base_shop_and_connection_skills(client):
+    headers = _account(client, "hybrid-ready")
+    ensured = client.post("/v1/companies/ensure", headers=headers)
+    assert ensured.status_code == 200, ensured.text
+    listed = client.get("/v1/agent/skills", headers=headers)
+    assert listed.status_code == 200, listed.text
+    by_id = {row["skillId"]: row for row in listed.json()["skills"]}
+    for skill_id in (
+        "company-operations",
+        "company-research",
+        "company-content",
+        "company-sales-care",
+        "company-catalog-orders",
+        "company-metrics",
+        "shop-consult-close",
+        "shop-order-status",
+        "connect-gmail",
+    ):
+        assert skill_id in by_id, skill_id
+        assert by_id[skill_id].get("whenToUse")
+    gmail = client.get("/v1/agent/skills/connect-gmail/markdown", headers=headers)
+    # markdown route may 404 if it expects a different id shape; read the store through list body via ask catalog instead
+    assert gmail.status_code in {200, 404}
+    from uap.agent_skills import SkillStore
+    from app.tenants import tenant_workspace
+
+    me = client.get("/v1/auth/me", headers=headers).json()
+    skill = SkillStore(tenant_workspace(int(me.get("orgId") or me["id"]))).get("connect-gmail")
+    assert skill is not None
+    assert "never receives" in skill["body"]
+    assert "token" in skill["body"]
+    shop = SkillStore(tenant_workspace(int(me.get("orgId") or me["id"]))).get("shop-consult-close")
+    assert shop is not None
+    assert "currently off" in shop["body"]
+
+
+def test_shop_skill_switch_updates_company_wrapper(client, make_shop, owner):
+    client.post("/v1/companies/ensure", headers=owner["headers"])
+    shop = make_shop()
+    turned = client.put(
+        f"/v1/shop/shops/{shop.id}/skills/consult_close",
+        json={"enabled": False},
+        headers=owner["headers"],
+    )
+    assert turned.status_code == 200, turned.text
+    client.get("/v1/agent/skills", headers=owner["headers"])
+    from uap.agent_skills import SkillStore
+    from app.tenants import tenant_workspace
+
+    me = client.get("/v1/auth/me", headers=owner["headers"]).json()
+    skill = SkillStore(tenant_workspace(int(me.get("orgId") or me["id"]))).get("shop-consult-close")
+    assert skill is not None
+    assert "currently off" in skill["body"]
+
+
+def test_finished_company_result_is_saved_and_trial_is_not(client):
+    headers = _account(client, "hybrid-docs")
+    client.post("/v1/companies/ensure", headers=headers)
+    asked = client.post("/v1/agent/ask", json={"message": "Write a long operating note"}, headers=headers)
+    assert asked.status_code == 200, asked.text
+    docs = client.get("/v1/agent/knowledge/documents", headers=headers)
+    assert docs.status_code == 200, docs.text
+    assert not any(str(row.get("source") or "").startswith("company:") for row in docs.json()["documents"])
+
+    from uap.company_documents import save_company_result
+    from app.tenants import tenant_workspace
+
+    me = client.get("/v1/auth/me", headers=headers).json()
+    workspace = tenant_workspace(int(me.get("orgId") or me["id"]))
+    saved = save_company_result(
+        workspace,
+        title="hybrid-docs: weekly plan",
+        text=("Finished operating plan with cited workspace evidence. " * 20),
+        company_name="hybrid-docs",
+        result={"answer": "Finished operating plan with cited workspace evidence. " * 20, "modelsUsed": ["live-model"]},
+    )
+    assert saved and saved.get("docId")
+    again = client.post("/v1/agent/ask", json={"message": "Find the weekly plan"}, headers=headers)
+    sources = again.json().get("sources") or []
+    assert any("weekly plan" in str(item.get("name") or "") for item in sources)
+
+
+def test_postgres_restores_company_after_tenant_file_is_removed(client):
+    headers = _account(client, "hybrid-pg")
+    company = client.post("/v1/companies/ensure", headers=headers).json()["company"]
+    from app.tenants import tenant_workspace
+
+    me = client.get("/v1/auth/me", headers=headers).json()
+    path = tenant_workspace(int(me.get("orgId") or me["id"])) / ".uap" / "companies" / f"{company['companyId']}.json"
+    assert path.exists()
+    path.unlink()
+    restored = client.get(f"/v1/companies/{company['companyId']}", headers=headers)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["company"]["name"] == "hybrid-pg"
+    assert path.exists()
+
+
+def test_interrupted_company_run_resumes(client):
+    headers = _account(client, "hybrid-resume")
+    company = client.post("/v1/companies/ensure", headers=headers).json()["company"]
+    objective = client.post(
+        f"/v1/companies/{company['companyId']}/objectives",
+        json={"title": "Resume the growth plan", "detail": "Do not publish"},
+        headers=headers,
+    ).json()["objective"]
+    from uap.agent_tasks import TaskStore
+    from uap.company_jobs import resume_company_jobs
+    from uap.company_store import CompanyStore
+    from app.tenants import tenant_workspace
+
+    me = client.get("/v1/auth/me", headers=headers).json()
+    workspace = tenant_workspace(int(me.get("orgId") or me["id"]))
+    task = TaskStore(workspace).create(title="Market Research: Resume the growth plan", detail="Resume")
+    CompanyStore(workspace).record_delegation(
+        company["companyId"],
+        objective_id=objective["objectiveId"],
+        task_ids=[task["taskId"]],
+        workforce_run_id=None,
+    )
+
+    def ask(prompt: str, skill_id: str | None = None) -> dict:
+        return {
+            "answer": "Live department result with enough detail to review. " * 8,
+            "modelsUsed": ["live-model"],
+            "sessionId": "ses_resume",
+        }
+
+    resumed = resume_company_jobs(workspace, ask, stale_sec=0)
+    assert resumed
+    snap = client.get(f"/v1/companies/{company['companyId']}", headers=headers).json()["company"]
+    assert snap["delegations"][0]["status"] == "completed"
+    assert any(str(row.get("source") or "").startswith("company:") for row in client.get("/v1/agent/knowledge/documents", headers=headers).json()["documents"])

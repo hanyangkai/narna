@@ -41,11 +41,19 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
         if not path.is_dir():
             continue
         jobs_dir = path / ".uap" / "agent-jobs"
-        if not jobs_dir.exists():
+        companies_dir = path / ".uap" / "companies"
+        if not jobs_dir.exists() and not companies_dir.exists():
             continue
         summary["tenants"] += 1
         try:
             agent = NarnaAgent(workspace=path, tenant_id=path.name)
+            from uap.company_jobs import resume_company_jobs
+
+            def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
+                return agent.ask(prompt, channel="company-ceo", capture_skill=False, skill_id=skill_id)
+
+            resumed = resume_company_jobs(path, _ask)
+            summary["ran"] += len(resumed)
             due = agent.jobs.due_jobs()
             if not due:
                 continue

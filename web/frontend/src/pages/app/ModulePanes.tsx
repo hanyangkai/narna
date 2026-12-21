@@ -92,16 +92,30 @@ export function AgentsPane({
     <div className="app-panel"><div className="app-panel-inner">
       <h2>My agents</h2>
       {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
-      <ul className="app-cards">
-        {skills.map((skill) => (
-          <li key={skill.skillId}>
-            <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
-              <strong>{skill.name}</strong>
-              <span className="app-badge">{skill.whenToUse || skill.description || (skill.tags || []).filter((tag) => tag !== "agent-builder").join(" · ") || "Workspace agent"}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {([
+        ["Company", (skill: { tags?: string[] }) => (skill.tags || []).includes("company") || (skill.tags || []).includes("agent-template")],
+        ["Social business", (skill: { tags?: string[] }) => (skill.tags || []).includes("social-business")],
+        ["Connections", (skill: { tags?: string[] }) => (skill.tags || []).includes("connection")],
+        ["Added skills", (skill: { tags?: string[] }) => !(skill.tags || []).some((tag) => ["company", "agent-template", "social-business", "connection"].includes(tag))],
+      ] as const).map(([title, match]) => {
+        const rows = skills.filter(match);
+        if (rows.length === 0) return null;
+        return (
+          <section key={title}>
+            <h3>{title}</h3>
+            <ul className="app-cards">
+              {rows.map((skill) => (
+                <li key={skill.skillId}>
+                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
+                    <strong>{skill.name}</strong>
+                    <span className="app-badge">{skill.whenToUse || skill.description || "Workspace agent"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
 
       <h2>Create agent</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
@@ -295,6 +309,22 @@ export function CompanyOverview({
             : " · Facebook is not connected, so public posts stay blocked."}
         </p>
         {company.business?.note && <p className="app-muted">{company.business.note}</p>}
+        {company.delegations?.[0] && (
+          <p className="app-muted">Latest company work: {company.delegations[0].status || "delegated"}.</p>
+        )}
+        {(company.documents || []).length > 0 && (
+          <>
+            <h3>Company documents</h3>
+            <ul className="app-plain-list">
+              {(company.documents || []).map((doc) => (
+                <li key={doc.docId || doc.title}>
+                  <strong>{doc.title}</strong>
+                  <span>Saved from finished company work. Chat can find it later.</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <h3>Departments</h3>
         {company.departments.length === 0 && <p className="app-muted">No departments yet.</p>}
         <ul className="app-plain-list">
@@ -460,7 +490,7 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>Add knowledge</h2>
-      <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later. Memory in the context panel is separate from these files.</p>
+      <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later, including long results saved from finished company work. Memory in the context panel is separate from these files.</p>
       <form className="app-form" onSubmit={(event) => void saveText(event)}>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
         <label>Text<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>

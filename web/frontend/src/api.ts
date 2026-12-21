@@ -1877,6 +1877,7 @@ export type CompanySnapshot = {
     blockedReason?: string | null;
     outputs?: Array<{ title?: string; role?: string; answer?: string; blockedReason?: string | null }>;
   }>;
+  documents?: Array<{ docId?: string; title?: string; source?: string; updatedAt?: string }>;
   business?: {
     workspaceReady?: boolean;
     facebookConnected?: boolean;

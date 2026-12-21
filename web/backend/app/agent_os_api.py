@@ -487,6 +487,9 @@ def knowledge_docs_ingest(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "knowledge.ingested", {"docId": row["docId"], "principal": principal})
+    from .workspace_records import sync_workspace
+
+    sync_workspace(db, resolved.id, ws)
     return {"ok": True, "document": {k: v for k, v in row.items() if k not in {"text", "vector", "chunks"}}}
 
 
@@ -507,6 +510,10 @@ def knowledge_docs_delete(
     if not row or not store.can_read(row, principal=principal, departments=departments):
         raise HTTPException(status_code=404, detail="document not found")
     store.delete(doc_id)
+    from .workspace_records import forget_document
+
+    resolved, _, _ = _require(request, org, db, "knowledge.write")
+    forget_document(db, resolved.id, doc_id)
     _audit(ws, "knowledge.deleted", {"docId": doc_id, "principal": principal})
     return {"ok": True, "docId": doc_id}
 

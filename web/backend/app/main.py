@@ -2318,6 +2318,9 @@ def agent_ask(
     if warn:
         out["quota"] = warn
     _annotate_router_mode(out, router)
+    from .company_ready import remember_ask_result
+
+    remember_ask_result(db, resolved.id, ws, body.message, out)
     # Hide model ids for free UX unless power header set
     if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
         if normalize_plan(resolved.plan) == "free":
@@ -2334,6 +2337,9 @@ def agent_skills_list(
     from uap.agent_skills import SkillStore
 
     resolved = _require_agent_permission(request, org, db, "workspace.read")
+    from .company_ready import prepare_workspace
+
+    prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""))
     ws = tenant_workspace(resolved.id)
     skills = SkillStore(ws).list_skills()
     return {"ok": True, "skills": skills, "count": len(skills), "standard": "NGS-0029-skills"}
@@ -2468,6 +2474,9 @@ def agent_skill_import_markdown(
         row = import_skill_markdown(SkillStore(tenant_workspace(resolved.id)), body.markdown)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    from .workspace_records import sync_workspace
+
+    sync_workspace(db, resolved.id, tenant_workspace(resolved.id))
     return {"ok": True, "skill": row, "standard": "agentskills.io"}
 
 
@@ -2494,6 +2503,9 @@ def agent_skill_import_zip(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=400, detail="skill package could not be read") from e
+    from .workspace_records import sync_workspace
+
+    sync_workspace(db, resolved.id, tenant_workspace(resolved.id))
     return {"ok": True, "skills": rows, "count": len(rows)}
 
 
@@ -2671,6 +2683,9 @@ def agent_skill_create(
         description=str(body.get("description") or body.get("whenToUse") or "")[:240],
         when_to_use=str(body.get("whenToUse") or body.get("description") or "")[:240],
     )
+    from .workspace_records import sync_workspace
+
+    sync_workspace(db, resolved.id, tenant_workspace(resolved.id))
     return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
 
 
@@ -2686,6 +2701,9 @@ def agent_skill_delete(
     resolved = _require_agent_permission(request, org, db, "agent.control")
     if not SkillStore(tenant_workspace(resolved.id)).delete(skill_id):
         raise HTTPException(status_code=404, detail="skill not found")
+    from .workspace_records import forget_skill
+
+    forget_skill(db, resolved.id, skill_id)
     return {"ok": True, "skillId": skill_id}
 
 
@@ -3653,6 +3671,14 @@ def agent_ask_stream(
         if warn:
             out["quota"] = warn
         _annotate_router_mode(out, router)
+        from .company_ready import remember_ask_result
+        from .database import SessionLocal
+
+        save_db = SessionLocal()
+        try:
+            remember_ask_result(save_db, resolved.id, ws, body.message, out)
+        finally:
+            save_db.close()
         if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
             if normalize_plan(resolved.plan) == "free":
                 out["modelsUsed"] = []

@@ -65,12 +65,16 @@ class CompanyStore:
     def ensure_default(self, *, name: str = "", principal: str | None = None) -> dict[str, Any]:
         existing = self.list_companies()
         marked = next((row for row in existing if row.get("default")), None)
+        from .company_skills import ensure_base_skills
+
         if marked:
+            ensure_base_skills(self.workspace)
             return marked
         if existing:
             chosen = min(existing, key=lambda item: str(item.get("createdAt") or item.get("updatedAt") or ""))
             chosen["default"] = True
             self._write(chosen)
+            ensure_base_skills(self.workspace)
             return chosen
         label = " ".join(str(name or "").split())[:120]
         row = self.deploy_from_template(
@@ -80,6 +84,7 @@ class CompanyStore:
         )
         row["default"] = True
         self._write(row)
+        ensure_base_skills(self.workspace)
         return row
 
     def deploy_from_template(
@@ -265,6 +270,9 @@ class CompanyStore:
             "updatedAt": _now(),
         }
         self._write(row)
+        from .company_skills import ensure_base_skills
+
+        ensure_base_skills(self.workspace)
         return row
 
     def update_context(
@@ -332,6 +340,25 @@ class CompanyStore:
         }
         objective["status"] = "delegated"
         row.setdefault("delegations", []).insert(0, delegation)
+        self._write(row)
+        return delegation
+
+    def mark_delegation_running(self, company_id: str, delegation_id: str) -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        delegation = next((item for item in row.get("delegations") or [] if item.get("delegationId") == delegation_id), None)
+        if delegation is None:
+            raise ValueError("delegation not found")
+        if delegation.get("status") in {"completed", "blocked", "failed"}:
+            return delegation
+        delegation["status"] = "running"
+        objective = next(
+            (item for item in row.get("objectives") or [] if item.get("objectiveId") == delegation.get("objectiveId")),
+            None,
+        )
+        if objective is not None:
+            objective["status"] = "running"
         self._write(row)
         return delegation
 

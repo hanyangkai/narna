@@ -4,9 +4,23 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    key = str(path.resolve())
+    with _LOCKS_GUARD:
+        lock = _LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _LOCKS[key] = lock
+        return lock
 
 from .ids import new_id
 
@@ -29,14 +43,45 @@ class SkillStore:
         self.root = self.workspace / ".uap" / "skills"
         self.root.mkdir(parents=True, exist_ok=True)
         self.index = self.root / "index.json"
+        self._lock = _lock_for(self.root)
 
     def _read_index(self) -> dict[str, Any]:
         if not self.index.exists():
             return {"skills": []}
-        return json.loads(self.index.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(self.index.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("skills"), list):
+            return data
+        skills = []
+        for path in self.root.glob("*.json"):
+            if path.name == "index.json":
+                continue
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(row, dict) and row.get("skillId"):
+                skills.append(
+                    {
+                        "skillId": row.get("skillId"),
+                        "slug": row.get("slug"),
+                        "name": row.get("name"),
+                        "description": row.get("description") or "",
+                        "whenToUse": row.get("whenToUse") or "",
+                        "tags": row.get("tags") or [],
+                        "updatedAt": row.get("updatedAt"),
+                    }
+                )
+        rebuilt = {"skills": skills}
+        self._write_index(rebuilt)
+        return rebuilt
 
     def _write_index(self, data: dict[str, Any]) -> None:
-        self.index.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp = self.index.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.index)
 
     def list_skills(self) -> list[dict[str, Any]]:
         return list(self._read_index().get("skills") or [])
@@ -69,6 +114,28 @@ class SkillStore:
         description: str | None = None,
         when_to_use: str | None = None,
     ) -> dict[str, Any]:
+        with self._lock:
+            return self._save_locked(
+                name=name,
+                body=body,
+                tags=tags,
+                skill_id=skill_id,
+                improve_note=improve_note,
+                description=description,
+                when_to_use=when_to_use,
+            )
+
+    def _save_locked(
+        self,
+        *,
+        name: str,
+        body: str,
+        tags: list[str] | None,
+        skill_id: str | None,
+        improve_note: str | None,
+        description: str | None,
+        when_to_use: str | None,
+    ) -> dict[str, Any]:
         sid = skill_id or new_id("skill")
         existing = self.get(sid)
         uses = int((existing or {}).get("uses") or 0)
@@ -88,7 +155,10 @@ class SkillStore:
             "improveNote": improve_note,
             "standard": "NGS-0029-skills",
         }
-        (self.root / f"{sid}.json").write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        target = self.root / f"{sid}.json"
+        tmp = target.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(target)
         idx = self._read_index()
         skills = [s for s in (idx.get("skills") or []) if s.get("skillId") != sid]
         skills.append(
@@ -107,6 +177,10 @@ class SkillStore:
         return row
 
     def delete(self, skill_id: str) -> bool:
+        with self._lock:
+            return self._delete_locked(skill_id)
+
+    def _delete_locked(self, skill_id: str) -> bool:
         row = self.get(skill_id)
         if not row:
             return False

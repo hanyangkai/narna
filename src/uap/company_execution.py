@@ -28,10 +28,14 @@ def execute_company_objective(
     delegation_id: str,
     ask_fn: AskFn,
 ) -> dict[str, Any]:
+    from .company_jobs import touch_lease
+
     store = CompanyStore(workspace)
     company = store.get(company_id)
     if company is None:
         raise KeyError(company_id)
+    store.mark_delegation_running(company_id, delegation_id)
+    touch_lease(workspace, delegation_id)
     tasks = TaskStore(workspace)
     outputs: list[dict[str, Any]] = []
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
@@ -72,6 +76,7 @@ def execute_company_objective(
             ),
             skill_id=skill_id,
         )
+        touch_lease(workspace, delegation_id)
         blocked = execution_block_reason(result) or plan_block
         answer = str(result.get("answer") or "")
         current = tasks.get(task_id) or {}
@@ -122,10 +127,27 @@ def execute_company_objective(
     )
     blocked = next((item.get("blockedReason") for item in outputs if item.get("blockedReason")), None)
     status = "blocked" if blocked else "completed"
-    return store.finish_delegation(
+    finished = store.finish_delegation(
         company_id,
         delegation_id,
         status=status,
         outputs=outputs,
         blocked_reason=blocked,
     )
+    if status == "completed":
+        from .company_documents import save_company_result
+
+        text = "\n\n".join(
+            f"{item.get('title')}\n{item.get('answer') or ''}".strip() for item in outputs
+        )
+        save_company_result(
+            workspace,
+            title=f"{company.get('name')}: {objective.get('title')}",
+            text=text,
+            company_name=str(company.get("name") or company_id),
+            result={"answer": text, "modelsUsed": review.get("modelsUsed") or []},
+        )
+    from .company_jobs import clear_lease
+
+    clear_lease(workspace, delegation_id)
+    return finished

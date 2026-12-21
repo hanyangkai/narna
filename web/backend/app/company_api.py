@@ -42,7 +42,10 @@ def companies_list(
 ) -> dict[str, Any]:
     from uap.company_store import CompanyStore
 
-    _, ws, _principal = _require(request, org, db, "workspace.read")
+    resolved, ws, principal = _require(request, org, db, "workspace.read")
+    from .company_ready import prepare_workspace
+
+    prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
     rows = CompanyStore(ws).list_companies()
     return {"ok": True, "companies": rows, "count": len(rows)}
 
@@ -56,9 +59,11 @@ def company_ensure(
     from uap.company_store import CompanyStore
 
     resolved, ws, principal = _require(request, org, db, "workspace.write")
+    from .company_ready import prepare_workspace
+
     store = CompanyStore(ws)
     before = {str(row.get("companyId")) for row in store.list_companies()}
-    company = store.ensure_default(name=str(resolved.name or "").strip(), principal=principal)
+    company = prepare_workspace(db, resolved.id, account_name=str(resolved.name or "").strip(), principal=principal)
     snapshot = store.snapshot(str(company["companyId"])) or company
     from .business_context import business_status
 
@@ -75,7 +80,7 @@ def company_deploy(
 ) -> dict[str, Any]:
     from uap.company_store import CompanyStore
 
-    _, ws, principal = _require(request, org, db, "workspace.write")
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
     store = CompanyStore(ws)
     try:
         if body.get("templateId"):
@@ -100,6 +105,9 @@ def company_deploy(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "company.deployed", {"companyId": row["companyId"], "principal": principal})
+    from .company_ready import prepare_workspace
+
+    prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
     snapshot = store.snapshot(row["companyId"]) or row
     return {"ok": True, "company": snapshot}
 
@@ -113,13 +121,19 @@ def company_get(
 ) -> dict[str, Any]:
     from uap.company_store import CompanyStore
 
-    resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    resolved, ws, principal = _require(request, org, db, "workspace.read")
+    from .company_ready import prepare_workspace
+
+    prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
     snapshot = CompanyStore(ws).snapshot(company_id)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="company not found")
     from .business_context import business_status
 
     snapshot["business"] = business_status(db, resolved.id)
+    from uap.company_documents import company_documents
+
+    snapshot["documents"] = company_documents(ws, str(snapshot.get("name") or ""))
     return {"ok": True, "company": snapshot}
 
 
@@ -233,6 +247,9 @@ def company_delegate(
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     if body.get("runWorkforce", True):
+        from uap.company_jobs import touch_lease
+
+        touch_lease(ws, str(delegation["delegationId"]))
         files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
 
         def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
@@ -252,6 +269,9 @@ def company_delegate(
 
         def _run() -> None:
             try:
+                from uap.company_jobs import touch_lease
+
+                touch_lease(ws, str(delegation["delegationId"]))
                 execute_company_objective(
                     ws,
                     company_id,
@@ -260,6 +280,14 @@ def company_delegate(
                     delegation_id=str(delegation["delegationId"]),
                     ask_fn=_ask,
                 )
+                from .database import SessionLocal
+                from .workspace_records import sync_workspace
+
+                sync_db = SessionLocal()
+                try:
+                    sync_workspace(sync_db, resolved.id, ws)
+                finally:
+                    sync_db.close()
             except Exception:
                 try:
                     store.finish_delegation(

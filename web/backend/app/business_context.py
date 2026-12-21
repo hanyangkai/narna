@@ -58,6 +58,12 @@ def ask_files_for_org(
 ) -> list[dict[str, Any]]:
     extra: list[dict[str, str]] = []
     try:
+        from .company_ready import prepare_workspace
+
+        prepare_workspace(db, org_id, account_name=account_name, principal=principal)
+    except Exception:
+        pass
+    try:
         extra.extend(business_context_files(db, org_id))
     except Exception:
         pass

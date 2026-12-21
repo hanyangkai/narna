@@ -594,7 +594,7 @@ export default function AppWorkspace() {
   };
 
   const pollCompany = async (companyId: string) => {
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < 120; i += 1) {
       const company = await fetchCompany(companyId, apiKey);
       const delegation = company.delegations?.[0];
       const status = delegation?.status || "delegated";
@@ -611,7 +611,9 @@ export default function AppWorkspace() {
     const lines = (delegation?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
     const blocked = delegation?.status === "blocked" || delegation?.status === "failed";
     return [
-      `Company execution ended with status ${delegation?.status || "unknown"}.`,
+      delegation?.status === "running" || delegation?.status === "delegated"
+        ? "Company execution is still running. It continues if this page is closed."
+        : `Company execution ended with status ${delegation?.status || "unknown"}.`,
       blocked ? (delegation?.blockedReason || "A department result was blocked and was not stored as completed work.") : "",
       ...lines,
     ].filter(Boolean).join("\n\n");

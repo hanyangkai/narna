@@ -24,6 +24,10 @@ NARNA sells an AI Company as the main product. Social business is the operating 
 
 Each signed-in workspace has a default AI Growth Company. The company has an AI CEO, departments, agents, objectives, and tasks.
 
+Creating the company installs base skills for operations, research, content, sales and care, catalog and orders, and metrics. The six Social business skills are wrapped as company skills and still follow the shop on/off switches. Each Universal Connect app has a how-to skill. Those skills never include tokens.
+
+Long results from finished work are saved as company documents. Company, skill, and document metadata is stored in Postgres, and the older tenant files are still read. A company run keeps going if the page is closed, and an interrupted run is resumed by the job ticker.
+
 A task record is not execution. Delegation runs the department agent through the shared Ask runtime and stores the real result. If no live model answers, the task is `blocked`, not `done`.
 
 ## Business operations
@@ -43,5 +47,7 @@ Completed work requires a real model result and, for external actions, a verifie
 3. Social business MVP on a verified Facebook Page workflow.
 4. Analytics, usage, billing, and acceptance.
 5. Additional connectors only after credentials, approval, and a live test.
+
+The current deploy still keeps the API, Postgres, and tenant directories. It does not give each person a separate virtual machine.
 
 The independent audit in PR #83 remains the baseline. This document does not mark any audited feature complete.
