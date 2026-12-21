@@ -11,6 +11,8 @@ export default function Recover() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(token));
 
+  const nextPath = params.get("next") || "";
+
   useEffect(() => {
     if (!token) return;
     setLoading(true);
@@ -18,11 +20,17 @@ export default function Recover() {
       .then((out) => {
         setApiKey(out.apiKey);
         localStorage.setItem("uap_api_key", out.apiKey);
-        navigate(nextShop ? "/social-business" : "/", { replace: true });
+        const dest =
+          nextShop || nextPath === "shop"
+            ? "/social-business"
+            : nextPath.startsWith("/") && !nextPath.startsWith("//")
+              ? nextPath
+              : "/app";
+        navigate(dest, { replace: true });
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
-  }, [token]);
+  }, [token, nextPath, nextShop, navigate]);
 
   if (!token) {
     return (

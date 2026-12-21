@@ -153,12 +153,19 @@ class RecoveryClaimResponse(BaseModel):
     message: str
 
 
+class AuthSocialProvider(BaseModel):
+    id: str
+    name: str
+    available: bool = False
+
+
 class AuthConfigResponse(BaseModel):
     ok: bool = True
     smtpConfigured: bool = False
     siteUrl: str = "https://narna.org"
     paymentRail: str = "usdc_usdt"
     proUsd: float = 20.0
+    socialProviders: list[AuthSocialProvider] = Field(default_factory=list)
 
 
 class BillingCheckoutRequest(BaseModel):

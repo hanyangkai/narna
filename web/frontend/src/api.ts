@@ -107,13 +107,26 @@ export type SetPasswordResponse = {
   message: string;
 };
 
+export type AuthSocialProvider = {
+  id: string;
+  name: string;
+  available: boolean;
+};
+
 export type AuthConfig = {
   ok: boolean;
   smtpConfigured: boolean;
   siteUrl: string;
   paymentRail: string;
   proUsd: number;
+  socialProviders?: AuthSocialProvider[];
 };
+
+export function socialLoginStartUrl(provider: string, next = "/app", product = ""): string {
+  const q = new URLSearchParams({ next });
+  if (product) q.set("product", product);
+  return `${API_BASE}/v1/auth/oauth/${encodeURIComponent(provider)}/start?${q.toString()}`;
+}
 
 export type RecoveryResponse = {
   ok: boolean;

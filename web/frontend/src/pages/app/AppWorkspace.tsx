@@ -34,6 +34,7 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
+import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
 import { AgentProfile, AgentsPane, CompaniesPane, CompanyOverview, KnowledgePane, WorkflowsPane } from "./ModulePanes";
@@ -1042,6 +1043,7 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
         <p className="app-kicker">NARNA</p>
         <h1>Sign in to NARNA</h1>
         <p className="app-muted">Give the agent a task. It can use workspace tools and connected apps.</p>
+        <SocialLoginButtons next="/app" className="app-social-login" />
         <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}

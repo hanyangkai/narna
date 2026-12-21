@@ -31,6 +31,15 @@ Optional channel bot tokens (only if you run NARNA’s shared Telegram/Discord b
 | `FB_PAGE_ACCESS_TOKEN` / `FB_VERIFY_TOKEN` | Facebook Messenger |
 | `IG_PAGE_ACCESS_TOKEN` | Instagram Messaging (Meta) |
 | `YOUTUBE_API_KEY` / `YOUTUBE_OAUTH_TOKEN` | YouTube comment replies |
+| `NARNA_GOOGLE_CLIENT_ID` / `NARNA_GOOGLE_CLIENT_SECRET` | Google OAuth — Universal Connect **and** “Sign in with Google” (add auth callback URI) |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | “Sign in with GitHub” |
+| `NARNA_AUTH_GOOGLE_CLIENT_ID` / `NARNA_AUTH_GOOGLE_CLIENT_SECRET` | Optional Google client dedicated to account login |
+| `NARNA_AUTH_OAUTH_REDIRECT` | Optional; use `https://api.narna.org/v1/auth/oauth/{provider}/callback` |
+
+Auth callback URIs to register at Google/GitHub:
+
+- `https://api.narna.org/v1/auth/oauth/google/callback`
+- `https://api.narna.org/v1/auth/oauth/github/callback`
 
 Webhook URLs: `./scripts/vps_social_webhooks.sh`
 
