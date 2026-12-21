@@ -120,7 +120,7 @@ def connect_oauth_callback(code: str = "", state: str = "", error: str = "") -> 
 
     def _finish(query: str) -> Any:
         if origin:
-            return RedirectResponse(f"{origin}/app/connections?{query}", status_code=302)
+            return RedirectResponse(f"{origin}/connections?{query}", status_code=302)
         ok = "oauth=ok" in query
         text = "Đã kết nối tài khoản. Quay lại NARNA Connections." if ok else "Kết nối chưa hoàn tất."
         return HTMLResponse(f"<p>{text}</p>", status_code=200 if ok else 400)

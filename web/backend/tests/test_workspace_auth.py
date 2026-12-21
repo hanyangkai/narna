@@ -41,6 +41,7 @@ def test_anonymous_workspace_apis_are_rejected(client):
         _assert_unauthenticated(client.get(path))
     _assert_unauthenticated(client.post("/v1/agent/tasks", json={"title": "nope"}))
     _assert_unauthenticated(client.post("/v1/companies", json={"name": "Nope"}))
+    _assert_unauthenticated(client.post("/v1/agent/ask", json={"message": "nope"}))
 
 
 def test_anonymous_workspace_export_is_rejected(client):
