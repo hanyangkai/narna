@@ -135,7 +135,7 @@ function sectionFor(tab: string): Section {
   return SECTIONS.find((section) => section.pages.includes(tab)) ?? SECTIONS[0];
 }
 
-type LoginMode = "signup" | "login" | "magic" | "key" | "member";
+type LoginMode = "signup" | "login" | "magic" | "member";
 
 function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: string) => void; error?: string | null; lang: "vi" | "en"; onLang: (lang: "vi" | "en") => void }) {
   const en = lang === "en";
@@ -143,7 +143,6 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [shopName, setShopName] = useState("");
-  const [key, setKeyInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -189,7 +188,7 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
     } catch (e) {
       const msg = errMsg(e);
       if (/invalid email or password/i.test(msg)) {
-        setErr(en ? "Email or password is incorrect. Try again, or use an email link or access key." : "Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập / mã truy cập.");
+        setErr(en ? "Email or password is incorrect. Try again, or use an email link." : "Email hoặc mật khẩu không đúng. Thử lại, hoặc dùng link đăng nhập.");
       } else {
         setErr(msg);
       }
@@ -331,8 +330,6 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
             <p className="shop-muted shop-auth-foot">
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("magic")}>{en ? "Email me a sign-in link" : "Gửi link đăng nhập qua email"}</button>
               {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Sign in with an access key" : "Đăng nhập bằng mã truy cập"}</button>
-              {" · "}
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("member")}>{en ? "Team member" : "Thành viên"}</button>
             </p>
           </form>
@@ -350,8 +347,6 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
             </button>
             <p className="shop-muted shop-auth-foot">
               <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
-              {" · "}
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("key")}>{en ? "Access key" : "Mã truy cập"}</button>
             </p>
           </form>
         )}
@@ -362,29 +357,6 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
           </Notice>
         )}
 
-        {mode === "key" && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const k = key.trim();
-              if (k) {
-                localStorage.setItem(KEY_STORAGE, k);
-                onKey(k);
-              }
-            }}
-          >
-            <label className="shop-field">
-              <span className="shop-field-label">{en ? "Access key" : "Mã truy cập (API key)"}</span>
-              <input type="password" autoComplete="off" value={key} onChange={(e) => setKeyInput(e.target.value)} placeholder="uap_live_…" />
-            </label>
-            <button className="btn btn-primary shop-auth-submit" type="submit" disabled={!key.trim()}>
-              {en ? "Open NARNA" : "Vào Nana"}
-            </button>
-            <p className="shop-muted shop-auth-foot">
-              <button type="button" className="shop-linkbtn" onClick={() => switchTo("login")}>{en ? "← Sign in with password" : "← Đăng nhập bằng mật khẩu"}</button>
-            </p>
-          </form>
-        )}
       </Card>
       <p className="shop-muted shop-auth-help">
         {en ? "Need help? Write to " : "Cần hỗ trợ? Viết cho "}<a href="mailto:ed@narna.org">ed@narna.org</a> · <Link to="/business">{en ? "What can NARNA do?" : "Nana làm được gì?"}</Link>
