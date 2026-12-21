@@ -153,7 +153,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-height: 140px;
+  min-height: 72px;
 }
 .app-history-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .app-history-row button:first-child {
@@ -221,11 +221,17 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 0 1 auto;
-  max-height: min(38vh, 320px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+@media (max-height: 720px) {
+  .app-links {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 .app-nav-group { margin: 10px 8px 2px; color: var(--app-sidebar-muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
 .app-links a {
