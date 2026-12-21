@@ -57,10 +57,11 @@ jobs:
           # Optional: merge social-login OAuth clients into VPS .env (values never printed).
           mkdir -p web/deploy/selfhost
           : > web/deploy/selfhost/.deploy-oauth-env
-          if [ -n "${{ secrets.GITHUB_CLIENT_ID }}" ] && [ -n "${{ secrets.GITHUB_CLIENT_SECRET }}" ]; then
-            printf 'GITHUB_CLIENT_ID=%s\nGITHUB_CLIENT_SECRET=%s\n' \
-              "${{ secrets.GITHUB_CLIENT_ID }}" \
-              "${{ secrets.GITHUB_CLIENT_SECRET }}" \
+          # GitHub Actions forbids secret names starting with GITHUB_ — use NARNA_CLIENT_*.
+          if [ -n "${{ secrets.NARNA_CLIENT_ID }}" ] && [ -n "${{ secrets.NARNA_CLIENT_SECRET }}" ]; then
+            printf 'NARNA_CLIENT_ID=%s\nNARNA_CLIENT_SECRET=%s\n' \
+              "${{ secrets.NARNA_CLIENT_ID }}" \
+              "${{ secrets.NARNA_CLIENT_SECRET }}" \
               >> web/deploy/selfhost/.deploy-oauth-env
           fi
           if [ -n "${{ secrets.NARNA_GOOGLE_CLIENT_ID }}" ] && [ -n "${{ secrets.NARNA_GOOGLE_CLIENT_SECRET }}" ]; then
@@ -73,7 +74,7 @@ jobs:
           if [ -s web/deploy/selfhost/.deploy-oauth-env ]; then
             echo "oauth overlay keys: $(cut -d= -f1 web/deploy/selfhost/.deploy-oauth-env | paste -sd, -)"
           else
-            echo "oauth overlay keys: (none) — set GITHUB_CLIENT_ID/SECRET and/or NARNA_GOOGLE_CLIENT_ID/SECRET in repo Actions secrets"
+            echo "oauth overlay keys: (none) — set NARNA_CLIENT_ID/SECRET and/or NARNA_GOOGLE_CLIENT_ID/SECRET in repo Actions secrets"
           fi
 
           tar -czf /tmp/narna-prod-sync.tar.gz \

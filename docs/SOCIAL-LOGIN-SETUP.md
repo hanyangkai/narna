@@ -75,8 +75,8 @@ Nếu bạn **đã có** client Google cho Universal Connect (Gmail/Drive): mở
 
 | Name | Value |
 |------|--------|
-| `GITHUB_CLIENT_ID` | Client ID từ GitHub OAuth App |
-| `GITHUB_CLIENT_SECRET` | Client secret từ GitHub OAuth App |
+| `NARNA_CLIENT_ID` | Client ID từ GitHub OAuth App (`Ov23…`) — **không** đặt tên `GITHUB_*` (Actions cấm) |
+| `NARNA_CLIENT_SECRET` | Client secret từ GitHub OAuth App |
 | `NARNA_GOOGLE_CLIENT_ID` | (nếu có) Client ID Google |
 | `NARNA_GOOGLE_CLIENT_SECRET` | (nếu có) Client secret Google |
 
@@ -93,8 +93,8 @@ Thêm:
 ```bash
 NARNA_GOOGLE_CLIENT_ID=xxxxx.apps.googleusercontent.com
 NARNA_GOOGLE_CLIENT_SECRET=GOCSPX-xxxxx
-GITHUB_CLIENT_ID=Ov23...
-GITHUB_CLIENT_SECRET=...
+NARNA_CLIENT_ID=Ov23...
+NARNA_CLIENT_SECRET=...
 ```
 
 Rồi:

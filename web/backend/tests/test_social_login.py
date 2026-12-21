@@ -28,6 +28,8 @@ def test_auth_config_lists_social_providers(client, monkeypatch):
     monkeypatch.delenv("NARNA_GOOGLE_CLIENT_SECRET", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GITHUB_CLIENT_ID", raising=False)
+    monkeypatch.delenv("NARNA_CLIENT_ID", raising=False)
+    monkeypatch.delenv("NARNA_CLIENT_SECRET", raising=False)
     cfg = client.get("/v1/auth/config")
     assert cfg.status_code == 200
     body = cfg.json()
@@ -37,8 +39,8 @@ def test_auth_config_lists_social_providers(client, monkeypatch):
 
     monkeypatch.setenv("NARNA_GOOGLE_CLIENT_ID", "g-client")
     monkeypatch.setenv("NARNA_GOOGLE_CLIENT_SECRET", "g-secret")
-    monkeypatch.setenv("GITHUB_CLIENT_ID", "gh-client")
-    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "gh-secret")
+    monkeypatch.setenv("NARNA_CLIENT_ID", "gh-client")
+    monkeypatch.setenv("NARNA_CLIENT_SECRET", "gh-secret")
     cfg2 = client.get("/v1/auth/config")
     ids2 = {row["id"]: row for row in cfg2.json()["socialProviders"]}
     assert ids2["google"]["available"] is True
@@ -123,8 +125,8 @@ def test_google_oauth_start_and_callback_creates_account(client, monkeypatch):
 
 
 def test_github_oauth_uses_verified_email(client, monkeypatch):
-    monkeypatch.setenv("GITHUB_CLIENT_ID", "gh-client")
-    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "gh-secret")
+    monkeypatch.setenv("NARNA_CLIENT_ID", "gh-client")
+    monkeypatch.setenv("NARNA_CLIENT_SECRET", "gh-secret")
     monkeypatch.setenv("UAP_SITE_URL", "https://narna.org")
 
     start = client.get("/v1/auth/oauth/github/start?next=/social-business&product=shop", follow_redirects=False)

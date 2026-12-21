@@ -58,11 +58,14 @@ def provider_credentials(provider: str) -> tuple[str, str, list[str]]:
         ]
         missing = ["NARNA_GOOGLE_CLIENT_ID", "NARNA_GOOGLE_CLIENT_SECRET"]
     elif provider == "github":
+        # Actions secrets cannot be named GITHUB_* — use NARNA_CLIENT_ID / NARNA_CLIENT_SECRET.
         pairs = [
+            ("NARNA_CLIENT_ID", "NARNA_CLIENT_SECRET"),
             ("NARNA_AUTH_GITHUB_CLIENT_ID", "NARNA_AUTH_GITHUB_CLIENT_SECRET"),
+            ("NARNA_GITHUB_CLIENT_ID", "NARNA_GITHUB_CLIENT_SECRET"),
             ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"),
         ]
-        missing = ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]
+        missing = ["NARNA_CLIENT_ID", "NARNA_CLIENT_SECRET"]
     else:
         raise HTTPException(status_code=404, detail="unsupported provider")
     for id_name, secret_name in pairs:
