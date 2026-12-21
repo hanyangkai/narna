@@ -96,7 +96,8 @@ export function AgentsPane({
         ["Company", (skill: { tags?: string[] }) => (skill.tags || []).includes("company") || (skill.tags || []).includes("agent-template")],
         ["Social business", (skill: { tags?: string[] }) => (skill.tags || []).includes("social-business")],
         ["Connections", (skill: { tags?: string[] }) => (skill.tags || []).includes("connection")],
-        ["Added skills", (skill: { tags?: string[] }) => !(skill.tags || []).some((tag) => ["company", "agent-template", "social-business", "connection"].includes(tag))],
+        ["Operating practices", (skill: { tags?: string[] }) => (skill.tags || []).includes("practice")],
+        ["Added skills", (skill: { tags?: string[] }) => !(skill.tags || []).some((tag) => ["company", "agent-template", "social-business", "connection", "practice"].includes(tag))],
       ] as const).map(([title, match]) => {
         const rows = skills.filter(match);
         if (rows.length === 0) return null;
@@ -126,7 +127,7 @@ export function AgentsPane({
       </form>
 
       <h2>Add a skill</h2>
-      <p className="app-muted">Upload a SKILL.md file or a zip of skill files. Chat sees the name and when to use it, and loads the instructions only when the task matches.</p>
+      <p className="app-muted">Upload a SKILL.md file or a zip from Claude, Codex, NVIDIA, or Adobe. Chat sees the name and when to use it, and loads the instructions only when the task matches. A skill that needs a missing app connection stops and names that connection.</p>
       <label className="app-card-action">
         Upload skill file
         <input type="file" accept=".md,.zip,text/markdown,application/zip" hidden onChange={(event) => {

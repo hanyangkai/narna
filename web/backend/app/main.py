@@ -2491,7 +2491,7 @@ def agent_skill_import_markdown(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Import agentskills.io SKILL.md into tenant skill store."""
+    """Import a Claude, Codex, or agentskills.io SKILL.md into the tenant skill store."""
     from uap.agent_skills import SkillStore, import_skill_markdown
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
@@ -2513,7 +2513,7 @@ def agent_skill_import_zip(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Import a zip of SKILL.md files into the tenant skill store."""
+    """Import a zip of SKILL.md files, including Claude and Codex plugin packages."""
     import base64
 
     from uap.agent_skills import SkillStore, import_skill_zip
