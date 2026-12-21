@@ -148,28 +148,27 @@ export function CompanyDirectory({
 
   return (
     <div className="app-panel"><div className="app-panel-inner app-panel-wide">
-      <div className="app-dash-head">
-        <div>
-          <h2>AI Companies</h2>
-          <p className="app-muted">Open a company to manage its AI CEO, departments, agents, and work. Counts come from stored company records.</p>
+      <div className="app-dash-head app-company-list-head">
+        <div className="app-company-toolbar">
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search companies" aria-label="Search companies" />
+          <select value={model} onChange={(event) => setModel(event.target.value)} aria-label="Filter by company model">
+            {models.map((item) => <option key={item} value={item}>{item === "all" ? "All models" : item}</option>)}
+          </select>
         </div>
-      </div>
-      <div className="app-company-toolbar">
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search companies" aria-label="Search companies" />
-        <select value={model} onChange={(event) => setModel(event.target.value)} aria-label="Filter by company model">
-          {models.map((item) => <option key={item} value={item}>{item === "all" ? "All models" : item}</option>)}
-        </select>
       </div>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       {visible.length === 0 && <p className="app-muted">{companies.length === 0 ? "The default AI Growth Company appears here after sign-in." : "No company matches this search."}</p>}
       <ul className="app-company-grid">
-        {visible.map((company) => (
+        {visible.map((company) => {
+          const status = (company.status || "deployed").toLowerCase();
+          const live = status === "deployed" || status === "live" || status === "active";
+          return (
           <li key={company.companyId}>
             <article className="app-company-card">
               <button type="button" className="app-dash-company" onClick={() => onOpen(company.companyId)}>
                 <div className="app-dash-company-top">
                   <strong>{company.name}</strong>
-                  <span className="app-dash-pill">{company.status || "deployed"}</span>
+                  <span className={`app-dash-pill${live ? " is-live" : ""}`}>{status}</span>
                 </div>
                 <p className="app-muted">{company.about || "No company description yet."}</p>
                 <p className="app-muted">{modelName(company, templates)}{company.default ? " · Default" : ""}</p>
@@ -182,9 +181,9 @@ export function CompanyDirectory({
                 <p className="app-muted">{latestActivity(company)}</p>
               </button>
               <div className="app-card-actions">
-                <button type="button" className="app-card-action" onClick={() => onOpen(company.companyId)}>Open dashboard</button>
-                <button type="button" className="app-card-action" onClick={() => { setEditing(company.companyId); setEditName(company.name); }}>Edit</button>
-                <button type="button" className="app-card-action" disabled={Boolean(company.default)} onClick={() => setPendingDelete(company)}>
+                <button type="button" className="app-card-action app-card-action-primary" onClick={() => onOpen(company.companyId)}>Open dashboard</button>
+                <button type="button" className="app-card-action app-card-action-ghost" onClick={() => { setEditing(company.companyId); setEditName(company.name); }}>Edit</button>
+                <button type="button" className="app-card-action app-card-action-danger" disabled={Boolean(company.default)} onClick={() => setPendingDelete(company)}>
                   {company.default ? "Default company stays" : "Delete"}
                 </button>
               </div>
@@ -199,12 +198,13 @@ export function CompanyDirectory({
                     .finally(() => setBusy(false));
                 }}>
                   <label>Company name<input value={editName} onChange={(event) => setEditName(event.target.value)} required /></label>
-                  <button type="submit" className="app-card-action" disabled={busy}>Save name</button>
+                  <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>Save name</button>
                 </form>
               )}
             </article>
           </li>
-        ))}
+          );
+        })}
       </ul>
 
       {pendingDelete && (
@@ -214,7 +214,7 @@ export function CompanyDirectory({
             <p>This removes the company record. Department agents installed in the workspace are kept.</p>
             <div className="app-dialog-actions">
               <button type="button" onClick={() => setPendingDelete(null)}>Cancel</button>
-              <button type="button" className="app-primary" disabled={busy} onClick={() => {
+              <button type="button" className="app-primary app-danger" disabled={busy} onClick={() => {
                 setBusy(true);
                 setError(null);
                 void deleteCompany(pendingDelete.companyId, apiKey)
@@ -232,7 +232,7 @@ export function CompanyDirectory({
         <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
         <label>Mission<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
         <label>Departments<input value={departments} onChange={(event) => setDepartments(event.target.value)} /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Create company</button>
+        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>Create company</button>
       </form>
 
       <h2>Company models</h2>
@@ -241,7 +241,7 @@ export function CompanyDirectory({
           <li key={template.templateId}>
             <strong>{template.name}</strong>
             <span>{template.summary}</span>
-            <button type="button" className="app-card-action" disabled={!template.deployable || busy} onClick={() => {
+            <button type="button" className="app-card-action app-card-action-primary" disabled={!template.deployable || busy} onClick={() => {
               setBusy(true);
               setError(null);
               void deployCompany({ templateId: template.templateId, name: template.name }, apiKey)
