@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   appendAgentSessionMessage,
@@ -716,6 +716,10 @@ export default function AppWorkspace() {
 
   const needsAccount = !apiKey && page !== "chat" && page !== "settings";
   const openAccount = () => setLoginOpen(true);
+  const refreshCompanies = useCallback(() => {
+    if (!apiKey) return;
+    void listCompanies(apiKey).then(setCompanies).catch((err) => setError(errorText(err)));
+  }, [apiKey]);
 
   return (
     <div className={`narna-app ${collapsed ? "is-collapsed" : ""} ${drawer ? "drawer-open" : ""}`} data-theme={theme}>
@@ -784,7 +788,6 @@ export default function AppWorkspace() {
         <div className="app-account">
           {apiKey ? (
             <>
-              <span>{planName === "cloud" || planName === "pro" ? "Pro" : planName === "team" ? "Team" : planName === "business" ? "Business" : "Free"} · {apiKey.slice(0, 8)}…</span>
               <button type="button" aria-label="Sign out" onClick={() => { localStorage.removeItem(KEY); setApiKey(""); setPlanName("free"); setItems([]); setActiveSessionId(""); navigate("/"); }}><NavGlyph name="signout" /><span className="app-nav-label">Sign out</span></button>
             </>
           ) : (
@@ -905,6 +908,7 @@ export default function AppWorkspace() {
               setCompanies((prev) => [company, ...prev]);
               navigate(`/companies/${company.companyId}`);
             }}
+            onRefresh={refreshCompanies}
           />
         )}
 

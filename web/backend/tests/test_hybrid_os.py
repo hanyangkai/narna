@@ -26,6 +26,14 @@ def test_ensure_creates_one_default_growth_company(client):
     assert second.json()["company"]["companyId"] == company["companyId"]
     listed = client.get("/v1/companies", headers=headers)
     assert listed.json()["count"] == 1
+    listed_company = listed.json()["companies"][0]
+    assert listed_company["companyId"] == company["companyId"]
+    assert listed_company["ceo"]["skillId"]
+    assert listed_company["departments"]
+    assert all(dept.get("agents") for dept in listed_company["departments"])
+    assert isinstance(listed_company["openTaskCount"], int)
+    assert "costs" in listed_company
+    assert listed_company["business"]["facebookConnected"] is False
 
     second_company = client.post(
         "/v1/companies",

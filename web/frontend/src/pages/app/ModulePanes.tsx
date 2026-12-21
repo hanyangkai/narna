@@ -212,24 +212,75 @@ export function AgentProfile({
   );
 }
 
+const RUNNING_STATUSES = new Set(["running", "queued", "active", "started"]);
+const DONE_STATUSES = new Set(["done", "completed", "cancelled"]);
+
+function companyAgents(company: CompanySnapshot): Array<{ skillId: string; name: string; role: string }> {
+  const rows: Array<{ skillId: string; name: string; role: string }> = [];
+  const seen = new Set<string>();
+  const add = (skillId: string | undefined, name: string, role: string) => {
+    const id = String(skillId || "").trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    rows.push({ skillId: id, name, role });
+  };
+  add(company.ceo?.skillId, company.ceo?.name || "AI CEO", "AI CEO");
+  for (const department of company.departments || []) {
+    const named = department.agents || [];
+    if (named.length > 0) {
+      for (const agent of named) add(agent.skillId, agent.name || agent.skillId, department.name);
+    } else {
+      for (const skillId of department.agentIds || []) add(skillId, skillId, department.name);
+    }
+  }
+  return rows;
+}
+
+function companyIsWorking(company: CompanySnapshot): boolean {
+  if ((company.openTaskCount || 0) > 0) return true;
+  if ((company.tasks || []).some((task) => task.status === "open" || task.status === "active")) return true;
+  if ((company.workforceRuns || []).some((run) => RUNNING_STATUSES.has(String(run.status || "")))) return true;
+  return (company.delegations || []).some((row) => RUNNING_STATUSES.has(String(row.status || "")));
+}
+
+function modelLabel(company: CompanySnapshot, templates: CompanyTemplate[]): string {
+  if (company.custom || company.templateId === "custom") return "Custom company";
+  const template = templates.find((row) => row.templateId === company.templateId);
+  return template?.name || company.templateId || "Company model";
+}
+
 export function CompaniesPane({
   apiKey,
   companies,
   templates,
   onOpen,
   onCreated,
+  onRefresh,
 }: {
   apiKey: string;
   companies: CompanySnapshot[];
   templates: CompanyTemplate[];
   onOpen: (id: string) => void;
   onCreated: (company: CompanySnapshot) => void;
+  onRefresh?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
   const [departments, setDepartments] = useState("Marketing, Sales, Operations");
   const [busy, setBusy] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(() => new Date());
+
+  useEffect(() => {
+    if (!onRefresh) return;
+    onRefresh();
+    setUpdatedAt(new Date());
+    const timer = window.setInterval(() => {
+      onRefresh();
+      setUpdatedAt(new Date());
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [onRefresh]);
 
   const createCustom = async (event: FormEvent) => {
     event.preventDefault();
@@ -252,20 +303,103 @@ export function CompaniesPane({
     }
   };
 
+  const agentIds = new Set(companies.flatMap((company) => companyAgents(company).map((agent) => agent.skillId)));
+  const workingCompanies = companies.filter(companyIsWorking);
+  const workingAgentIds = new Set(workingCompanies.flatMap((company) => companyAgents(company).map((agent) => agent.skillId)));
+  const departmentCount = companies.reduce((sum, company) => sum + (company.departments || []).length, 0);
+  const openTasks = companies.reduce((sum, company) => sum + (company.openTaskCount ?? (company.tasks || []).filter((task) => task.status !== "done").length), 0);
+  const openObjectives = companies.reduce(
+    (sum, company) => sum + (company.objectives || []).filter((row) => !DONE_STATUSES.has(String(row.status || "open"))).length,
+    0,
+  );
+  const runningRuns = companies.reduce(
+    (sum, company) => sum + (company.workforceRuns || []).filter((run) => RUNNING_STATUSES.has(String(run.status || ""))).length,
+    0,
+  );
+  const pendingApprovals = companies[0]?.pendingApprovalCount ?? companies[0]?.pendingApprovals?.length ?? 0;
+  const estimatedUsd = companies[0]?.costs?.estimatedUsd;
+  const grouped = new Map<string, CompanySnapshot[]>();
+  for (const company of companies) {
+    const key = modelLabel(company, templates);
+    grouped.set(key, [...(grouped.get(key) || []), company]);
+  }
+
   return (
-    <div className="app-panel"><div className="app-panel-inner">
-      <h2>My Companies</h2>
+    <div className="app-panel"><div className="app-panel-inner app-panel-wide">
+      <div className="app-dash-head">
+        <div>
+          <h2>Company operations</h2>
+          <p className="app-muted">Each company runs the AI CEO → department agents model. Counts come from live company snapshots.</p>
+        </div>
+        <p className="app-muted">Updated {updatedAt.toLocaleTimeString()}</p>
+      </div>
+
+      <div className="app-dash-kpis" aria-label="Company activity">
+        <div className="app-dash-kpi"><span>Companies</span><strong>{companies.length}</strong></div>
+        <div className="app-dash-kpi"><span>Agents assigned</span><strong>{agentIds.size}</strong></div>
+        <div className="app-dash-kpi"><span>Agents on open work</span><strong>{workingAgentIds.size}</strong></div>
+        <div className="app-dash-kpi"><span>Departments</span><strong>{departmentCount}</strong></div>
+        <div className="app-dash-kpi"><span>Open tasks</span><strong>{openTasks}</strong></div>
+        <div className="app-dash-kpi"><span>Open objectives</span><strong>{openObjectives}</strong></div>
+        <div className="app-dash-kpi"><span>Running workflows</span><strong>{runningRuns}</strong></div>
+        <div className="app-dash-kpi"><span>Pending approvals</span><strong>{pendingApprovals}</strong></div>
+        <div className="app-dash-kpi"><span>Estimated cost</span><strong>{typeof estimatedUsd === "number" ? `$${estimatedUsd.toFixed(2)}` : "—"}</strong></div>
+        <div className="app-dash-kpi"><span>Ask runs billed</span><strong>{companies[0]?.costs?.count ?? 0}</strong></div>
+      </div>
+
       {companies.length === 0 && <p className="app-muted">The default AI Growth Company appears here after sign-in.</p>}
-      <ul className="app-cards">
-        {companies.map((company) => (
-          <li key={company.companyId}>
-            <button type="button" className="app-card-open" onClick={() => onOpen(company.companyId)}>
-              <strong>{company.name}</strong>
-              <span>{company.industry ? company.industry.replace(/\b\w/g, (letter) => letter.toUpperCase()) : company.status || "Open company"}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+
+      {[...grouped.entries()].map(([model, rows]) => (
+        <section key={model} className="app-dash-model">
+          <h3>{model}</h3>
+          <ul className="app-dash-companies">
+            {rows.map((company) => {
+              const agents = companyAgents(company);
+              const working = companyIsWorking(company);
+              const latest = company.delegations?.[0];
+              return (
+                <li key={company.companyId}>
+                  <button type="button" className="app-dash-company" onClick={() => onOpen(company.companyId)}>
+                    <div className="app-dash-company-top">
+                      <strong>{company.name}</strong>
+                      <span className={`app-dash-pill ${working ? "is-live" : ""}`}>{working ? "Working" : company.status || "Ready"}</span>
+                    </div>
+                    <p className="app-muted">
+                      {company.ceo?.name || "AI CEO"}
+                      {company.default ? " · Default company" : ""}
+                      {company.industry ? ` · ${company.industry}` : ""}
+                    </p>
+                    <dl className="app-dash-metrics">
+                      <div><dt>Agents</dt><dd>{agents.length}</dd></div>
+                      <div><dt>Departments</dt><dd>{(company.departments || []).length}</dd></div>
+                      <div><dt>Open tasks</dt><dd>{company.openTaskCount ?? 0}</dd></div>
+                      <div><dt>Objectives</dt><dd>{(company.objectives || []).length}</dd></div>
+                    </dl>
+                    <ul className="app-dash-org">
+                      {(company.departments || []).map((department) => {
+                        const people = (department.agents || []).map((agent) => agent.name).filter(Boolean);
+                        return (
+                          <li key={department.departmentId}>
+                            <strong>{department.name}</strong>
+                            <span>{people.join(", ") || `${(department.agentIds || []).length} agents`}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {(company.kpis || []).length > 0 && (
+                      <p className="app-muted">KPIs: {(company.kpis || []).map((kpi) => kpi.target ? `${kpi.name} (${kpi.target})` : kpi.name).join(" · ")}</p>
+                    )}
+                    <p className="app-muted">
+                      {latest ? `Latest work: ${latest.status || "delegated"}` : "No delegated work yet"}
+                      {company.business?.facebookConnected ? " · Facebook connected" : " · Facebook not connected"}
+                    </p>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
 
       <h2>Create a company</h2>
       <form className="app-form" onSubmit={(event) => void createCustom(event)}>
@@ -275,13 +409,14 @@ export function CompaniesPane({
         <button type="submit" className="app-card-action" disabled={busy}>Create company</button>
       </form>
 
-      <h2>Company templates</h2>
+      <h2>Company models</h2>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
         {templates.map((template) => (
           <li key={template.templateId}>
             <strong>{template.name}</strong>
             <span>{template.summary}</span>
+            <span className="app-muted">{(template.departments || []).map((department) => department.name).join(" · ")}</span>
             <button type="button" className="app-card-action" disabled={!template.deployable || busy} onClick={() => {
               setBusy(true);
               setError(null);
@@ -289,7 +424,7 @@ export function CompaniesPane({
                 .then(onCreated)
                 .catch((err) => setError(paneError(err)))
                 .finally(() => setBusy(false));
-            }}>{template.deployable ? "Create from template" : template.blockedReason || "Unavailable"}</button>
+            }}>{template.deployable ? "Create from this model" : template.blockedReason || "Unavailable"}</button>
           </li>
         ))}
       </ul>

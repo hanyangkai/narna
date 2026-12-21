@@ -46,7 +46,15 @@ def companies_list(
     from .company_ready import prepare_workspace
 
     prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
-    rows = CompanyStore(ws).list_companies()
+    store = CompanyStore(ws)
+    from .business_context import business_status
+
+    business = business_status(db, resolved.id)
+    rows = []
+    for row in store.list_companies():
+        snapshot = store.snapshot(str(row["companyId"])) or row
+        snapshot["business"] = business
+        rows.append(snapshot)
     return {"ok": True, "companies": rows, "count": len(rows)}
 
 
