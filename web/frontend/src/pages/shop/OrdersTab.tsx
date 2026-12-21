@@ -25,7 +25,7 @@ export const ORDER_STATUS: Record<string, { label: string; tone: "info" | "warn"
   canceled: { label: "Đã hủy", tone: "bad" },
 };
 
-export default function OrdersTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
+export default function OrdersTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
   const en = lang === "en";
   const statusLabel = (key: string) => {
     const labels: Record<string, string> = en

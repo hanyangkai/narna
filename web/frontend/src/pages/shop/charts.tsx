@@ -2,7 +2,7 @@ import { useState } from "react";
 import { channelColor, channelLabel, fmtDay, vndShort, type Granularity, type SeriesPoint } from "./crmApi";
 
 /** Revenue-per-bucket bar chart (pure CSS, scales to any width, tap/hover a bar for its numbers). */
-export function RevenueBars({ series, granularity, lang = "vi", money }: { series: SeriesPoint[]; granularity: Granularity; lang?: "vi" | "en"; money?: (n: number) => string }) {
+export function RevenueBars({ series, granularity, lang = "en", money }: { series: SeriesPoint[]; granularity: Granularity; lang?: "vi" | "en"; money?: (n: number) => string }) {
   const en = lang === "en";
   const [sel, setSel] = useState<number | null>(null);
   const max = Math.max(1, ...series.map((s) => s.revenue));
@@ -50,7 +50,7 @@ export function RevenueBars({ series, granularity, lang = "vi", money }: { serie
   );
 }
 
-export function ChannelLegend({ channels, lang = "vi" }: { channels: string[]; lang?: "vi" | "en" }) {
+export function ChannelLegend({ channels, lang = "en" }: { channels: string[]; lang?: "vi" | "en" }) {
   return (
     <div className="crm-legend">
       {channels.map((c) => (

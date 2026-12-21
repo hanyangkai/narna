@@ -30,7 +30,7 @@ type Invoice = {
   paid_at: string | null;
 };
 
-export default function BillingTab({ shop, overview, reloadOverview, lang = "vi" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang }) {
+export default function BillingTab({ shop, overview, reloadOverview, lang = "en" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang }) {
   const en = lang === "en";
   const plans = useAsync(() => api<{ plans: Plan[] }>(`/plans`), []);
   const [invoice, setInvoice] = useState<Invoice | null>(null);

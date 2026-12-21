@@ -54,7 +54,7 @@ function Capabilities({ caps, lang }: { caps: ChannelCapabilities; lang: Lang })
   );
 }
 
-function CopyField({ label, value, lang = "vi" }: { label: string; value: string; lang?: Lang }) {
+function CopyField({ label, value, lang = "en" }: { label: string; value: string; lang?: Lang }) {
   const en = lang === "en";
   const [done, setDone] = useState(false);
   return (
@@ -915,7 +915,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
   );
 }
 
-export default function ChannelsTab({ shop, goto, lang = "vi" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
+export default function ChannelsTab({ shop, goto, lang = "en" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
   return (
     <>
       <SocialChannels shop={shop} goto={goto} lang={lang} />
