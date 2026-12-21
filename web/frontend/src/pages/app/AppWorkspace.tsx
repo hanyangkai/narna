@@ -47,6 +47,13 @@ const KEY = "uap_api_key";
 const MODEL_KEY = "narna_app_model";
 const THEME_KEY = "narna_app_theme";
 const SIDEBAR_KEY = "narna_app_sidebar";
+
+function readStoredTheme(): "light" | "dark" {
+  const stored = localStorage.getItem(THEME_KEY);
+  if (stored === "dark" || stored === "light") return stored;
+  if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+  return "light";
+}
 const MAX_FILES = 3;
 const MAX_FILE_BYTES = 200_000;
 const TEXT_EXT = /\.(txt|md|csv|json|ya?ml)$/i;
@@ -247,7 +254,7 @@ export default function AppWorkspace() {
   const companySection = (COMPANY_SECTIONS.some(([id]) => id === params.section) ? params.section : "overview") as CompanySection;
 
   const [apiKey, setApiKey] = useState(storedKey);
-  const [theme, setTheme] = useState<"light" | "dark">(() => (localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"));
+  const [theme, setTheme] = useState<"light" | "dark">(readStoredTheme);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
   const [drawer, setDrawer] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -296,8 +303,13 @@ export default function AppWorkspace() {
 
   useEffect(() => {
     document.documentElement.dataset.appTheme = theme;
+    document.documentElement.style.colorScheme = theme;
     localStorage.setItem(THEME_KEY, theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#fafafa");
   }, [theme]);
+
+  const toggleTheme = () => setTheme((value) => (value === "dark" ? "light" : "dark"));
 
   const refreshSessions = (search = query) => {
     if (!apiKey) {
@@ -829,7 +841,12 @@ export default function AppWorkspace() {
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
             <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "My Companies" : page === "workflows" ? "Automation" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "social" ? "Social business" : page === "settings" ? "Settings" : page}</h1>
           </div>
-          {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>}
+          <div className="app-top-actions">
+            <button type="button" className="app-theme-btn" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
+            {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>}
+          </div>
         </header>
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
@@ -960,8 +977,8 @@ export default function AppWorkspace() {
               <label className="app-setting">
                 Theme
                 <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
+                  <option value="light">Light — white background</option>
+                  <option value="dark">Dark — black background</option>
                 </select>
               </label>
               {apiKey && <p><Link to="/settings/models">Model provider settings</Link></p>}

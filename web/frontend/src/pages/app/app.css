@@ -1,6 +1,6 @@
 .narna-app {
-  /* Light: cool zinc canvas + matching sidebar (no teal/cream split) */
-  --app-bg: #fafafa;
+  /* Light: white canvas, near-black text */
+  --app-bg: #ffffff;
   --app-surface: #ffffff;
   --app-elevated: #ffffff;
   --app-hover: #f4f4f5;
@@ -41,37 +41,45 @@
   grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr);
   background: var(--app-bg);
   color: var(--app-text);
+  color-scheme: light;
   font-family: "Sora Variable", "Sora", system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 .narna-app[data-theme="dark"] {
-  /* Dark: unified warm-obsidian / charcoal ramp */
-  --app-bg: #0c0c0e;
-  --app-surface: #151518;
-  --app-elevated: #18181c;
-  --app-hover: #1e1e24;
-  --app-sidebar: #111114;
-  --app-sidebar-text: #f4f4f5;
-  --app-sidebar-muted: #a1a1aa;
-  --app-text: #f4f4f5;
-  --app-muted: #a1a1aa;
-  --app-faint: #71717a;
-  --app-line: rgba(255, 255, 255, 0.08);
-  --app-line-strong: rgba(255, 255, 255, 0.12);
-  --app-primary: #f4f4f5;
-  --app-primary-hover: #ffffff;
-  --app-on-primary: #0c0c0e;
-  --app-accent: #8fa8ab;
-  --app-accent-hover: #b0c4c6;
-  --app-accent-soft: rgba(143, 168, 171, 0.14);
-  --app-user: #1e1e24;
+  /* Dark: black canvas, white primary text */
+  --app-bg: #000000;
+  --app-surface: #0a0a0a;
+  --app-elevated: #111111;
+  --app-hover: #1a1a1a;
+  --app-sidebar: #050505;
+  --app-sidebar-text: #ffffff;
+  --app-sidebar-muted: #a3a3a3;
+  --app-text: #ffffff;
+  --app-muted: #a3a3a3;
+  --app-faint: #737373;
+  --app-line: rgba(255, 255, 255, 0.1);
+  --app-line-strong: rgba(255, 255, 255, 0.16);
+  --app-primary: #ffffff;
+  --app-primary-hover: #f5f5f5;
+  --app-on-primary: #000000;
+  --app-accent: #d4d4d4;
+  --app-accent-hover: #ffffff;
+  --app-accent-soft: rgba(255, 255, 255, 0.08);
+  --app-user: #141414;
   --app-success: #34d399;
   --app-warning: #fbbf24;
-  --app-error-bg: #2a1515;
+  --app-error-bg: #1f1212;
   --app-error: #fca5a5;
-  --app-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 32px rgba(0, 0, 0, 0.35);
+  --app-shadow: 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+.narna-app a {
+  color: inherit;
+}
+.narna-app a:hover {
+  color: inherit;
 }
 /* Collapse only on desktop — mobile drawer must keep chat history + labels visible. */
 @media (min-width: 901px) {
@@ -119,7 +127,7 @@
   letter-spacing: 0.06em;
   font-size: 0.95rem;
 }
-.app-new, .app-send, .app-login button[type="submit"], .app-dialog button.app-primary, .app-top .app-context-btn,
+.app-new, .app-send, .app-login button[type="submit"], .app-dialog button.app-primary, .app-top .app-context-btn, .app-top .app-theme-btn,
 .app-plan-card button, .app-guest-limit button, .app-signin-btn {
   border: 0;
   border-radius: 10px;
@@ -134,16 +142,25 @@
 }
 .app-new { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
 .app-new:hover, .app-send:hover, .app-login button[type="submit"]:hover,
-.app-top .app-context-btn:hover, .app-plan-card button:hover, .app-guest-limit button:hover, .app-signin-btn:hover {
+.app-plan-card button:hover, .app-guest-limit button:hover, .app-signin-btn:hover {
   background: var(--app-primary-hover);
 }
-.app-top .app-context-btn {
+.app-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.app-top .app-context-btn,
+.app-top .app-theme-btn {
   background: transparent;
   color: var(--app-text);
   border: 1px solid var(--app-line-strong);
   font-weight: 550;
 }
-.app-top .app-context-btn:hover {
+.app-top .app-context-btn:hover,
+.app-top .app-theme-btn:hover {
   background: var(--app-hover);
   color: var(--app-text);
 }
@@ -837,7 +854,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-composer .app-muted { white-space: normal; overflow: visible; text-overflow: unset; }
   .app-welcome { margin-top: 6vh; }
   .app-welcome h2 { font-size: 1.6rem; }
-  .app-top h1 { font-size: 1.05rem; max-width: min(58vw, 100%); white-space: normal; }
+  .app-top h1 { font-size: 1.05rem; max-width: min(42vw, 100%); white-space: normal; }
+  .app-top .app-theme-btn { padding: 7px 10px; font-size: 0.82rem; }
   .app-composer textarea { min-height: 44px; }
   .app-composer { padding-bottom: 12px; }
   .app-cards a.app-agent-row { align-items: flex-start; flex-direction: column; gap: 6px; }
