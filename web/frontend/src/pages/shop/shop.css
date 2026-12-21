@@ -522,6 +522,40 @@
 .shop-onboard { min-height: 100vh; background: var(--shop-bg); padding: 40px 0; }
 .shop-onboard .shop-center { margin-top: 0; }
 
+/* Embedded Social business inherits workspace light/dark */
+.narna-app[data-theme="dark"] .shop-app,
+.narna-app[data-theme="dark"] .shop-center {
+  --shop-bg: #000000;
+  --shop-surface: #0a0a0a;
+  --shop-line: rgba(255, 255, 255, 0.1);
+  --shop-ink: #ffffff;
+  --shop-muted: #a3a3a3;
+  --shop-soft: #141414;
+  --shop-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 28px rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+}
+.narna-app[data-theme="dark"] .shop-app {
+  background: #000000;
+}
+.narna-app[data-theme="dark"] .shop-topbar {
+  background: rgba(0, 0, 0, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+.narna-app[data-theme="dark"] .shop-nav {
+  background: #050505;
+  color: #ffffff;
+}
+.narna-app[data-theme="dark"] .shop-nav-item { color: #d4d4d4; }
+.narna-app[data-theme="dark"] .shop-agent-card { background: #111111; }
+.narna-app[data-theme="light"] .shop-app,
+.narna-app[data-theme="light"] .shop-center {
+  --shop-bg: #ffffff;
+  --shop-surface: #ffffff;
+  --shop-ink: #18181b;
+  --shop-muted: #52525b;
+  --shop-line: rgba(24, 24, 27, 0.1);
+}
+
 @media (max-width: 860px) {
   .shop-auth-page { grid-template-columns: 1fr; }
   .shop-auth-aside { padding: 20px 18px 16px; gap: 12px; }

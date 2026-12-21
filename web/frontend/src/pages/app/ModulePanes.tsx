@@ -730,8 +730,8 @@ export function SettingsPane({
         <label className="app-setting">
           Theme
           <select value={theme} onChange={(event) => onTheme(event.target.value === "dark" ? "dark" : "light")}>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
+            <option value="light">Light — white background</option>
+            <option value="dark">Dark — black background</option>
           </select>
         </label>
         <p><Link to="/settings/models">Model provider settings</Link></p>
