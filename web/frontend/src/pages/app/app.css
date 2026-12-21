@@ -62,22 +62,26 @@
   --app-error: #ffd0d0;
   --app-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
 }
-.narna-app.is-collapsed { grid-template-columns: var(--app-sidebar-collapsed) minmax(0, 1fr); }
-.narna-app.is-collapsed .app-wordmark,
-.narna-app.is-collapsed .app-search,
-.narna-app.is-collapsed .app-history,
-.narna-app.is-collapsed .app-nav-label,
-.narna-app.is-collapsed .app-account > span,
-.narna-app.is-collapsed .app-new-label { display: none; }
-.narna-app.is-collapsed .app-new-short { display: inline; }
-.narna-app.is-collapsed .app-links a,
-.narna-app.is-collapsed .app-new { justify-content: center; padding-left: 0; padding-right: 0; }
-.narna-app.is-collapsed .app-account { justify-content: center; }
-.narna-app.is-collapsed .app-account button {
-  width: 40px;
-  min-height: 36px;
-  padding: 6px 0;
-  justify-content: center;
+/* Collapse only on desktop — mobile drawer must keep chat history + labels visible. */
+@media (min-width: 901px) {
+  .narna-app.is-collapsed { grid-template-columns: var(--app-sidebar-collapsed) minmax(0, 1fr); }
+  .narna-app.is-collapsed .app-wordmark,
+  .narna-app.is-collapsed .app-search,
+  .narna-app.is-collapsed .app-history,
+  .narna-app.is-collapsed .app-nav-label,
+  .narna-app.is-collapsed .app-account > span,
+  .narna-app.is-collapsed .app-new-label { display: none; }
+  .narna-app.is-collapsed .app-new-short { display: inline; }
+  .narna-app.is-collapsed .app-links a,
+  .narna-app.is-collapsed .app-new { justify-content: center; padding-left: 0; padding-right: 0; }
+  .narna-app.is-collapsed .app-account { justify-content: center; }
+  .narna-app.is-collapsed .app-account button {
+    width: 40px;
+    min-height: 36px;
+    padding: 6px 0;
+    justify-content: center;
+  }
+  .narna-app.is-collapsed .app-nav-group { display: none; }
 }
 
 .app-sidebar {
@@ -89,6 +93,7 @@
   height: 100dvh;
   padding: var(--space-4) var(--space-3);
   gap: var(--space-3);
+  overflow: hidden;
 }
 .app-brand, .app-account, .app-top, .app-composer-actions, .app-composer-tools, .app-msg-actions {
   display: flex;
@@ -142,7 +147,14 @@
   border-color: #2a3c41;
   color: var(--app-sidebar-text);
 }
-.app-history { overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.app-history {
+  overflow: auto;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 140px;
+}
 .app-history-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .app-history-row button:first-child {
   text-align: left;
@@ -205,9 +217,17 @@
   cursor: pointer;
 }
 .app-more:hover { background: rgba(255,255,255,0.08); color: white; }
-.app-links { display: flex; flex-direction: column; gap: 2px; }
+.app-links {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 1 auto;
+  max-height: min(38vh, 320px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .app-nav-group { margin: 10px 8px 2px; color: var(--app-sidebar-muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
-.narna-app.is-collapsed .app-nav-group { display: none; }
 .app-links a {
   color: var(--app-sidebar-text);
   text-decoration: none;
@@ -218,7 +238,12 @@
   gap: 8px;
 }
 .app-links a:hover, .app-links a.active { background: rgba(255,255,255,0.08); }
-.app-account { justify-content: space-between; font-size: 12px; color: var(--app-sidebar-muted); }
+.app-account {
+  flex: 0 0 auto;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--app-sidebar-muted);
+}
 .app-account button, .app-ghost, .app-attach, .app-msg-actions button, .app-starters button, .app-dialog button {
   background: var(--app-surface);
   color: var(--app-text);
