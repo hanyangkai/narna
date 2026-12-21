@@ -66,33 +66,43 @@ Nếu bạn **đã có** client Google cho Universal Connect (Gmail/Drive): mở
 
 ---
 
-## C. Gắn vào VPS (bắt buộc)
+## C. Gắn secret (chọn 1 cách)
 
-SSH vào server (user có quyền root / deploy), rồi:
+### Cách 1 — GitHub Actions secrets (khuyên dùng, agent gắn giúp sau khi bạn dán)
+
+1. Mở https://github.com/hanyangkai/narna/settings/secrets/actions  
+2. **New repository secret** — tạo đúng tên:
+
+| Name | Value |
+|------|--------|
+| `GITHUB_CLIENT_ID` | Client ID từ GitHub OAuth App |
+| `GITHUB_CLIENT_SECRET` | Client secret từ GitHub OAuth App |
+| `NARNA_GOOGLE_CLIENT_ID` | (nếu có) Client ID Google |
+| `NARNA_GOOGLE_CLIENT_SECRET` | (nếu có) Client secret Google |
+
+3. Báo agent hoặc push/deploy lại. Workflow `Deploy VPS` sẽ đưa secret vào container (không in ra log).
+
+### Cách 2 — SSH vào VPS sửa `.env`
 
 ```bash
 nano /opt/narna/web/deploy/selfhost/.env
 ```
 
-Thêm hoặc sửa các dòng (dán giá trị thật của bạn, không có dấu ngoặc):
+Thêm:
 
 ```bash
 NARNA_GOOGLE_CLIENT_ID=xxxxx.apps.googleusercontent.com
 NARNA_GOOGLE_CLIENT_SECRET=GOCSPX-xxxxx
-
-# Tuỳ chọn GitHub:
-GITHUB_CLIENT_ID=Iv1.xxxxx
-GITHUB_CLIENT_SECRET=xxxxx
+GITHUB_CLIENT_ID=Ov23...
+GITHUB_CLIENT_SECRET=...
 ```
 
-Lưu file, rồi rebuild/restart API:
+Rồi:
 
 ```bash
 cd /opt/narna/web/deploy/selfhost
 docker compose -f docker-compose.vps.yml up -d --force-recreate api
 ```
-
-Đợi ~30–60 giây cho health xanh.
 
 ---
 

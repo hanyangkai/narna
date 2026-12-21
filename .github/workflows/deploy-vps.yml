@@ -54,6 +54,22 @@ jobs:
           if [[ "$H" == *"@"* ]]; then TARGET="$H"; else TARGET="${U:-root}@$H"; fi
           ssh-keyscan -H "${H##*@}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
+          # Optional: merge social-login OAuth clients into VPS .env (values never printed).
+          mkdir -p web/deploy/selfhost
+          : > web/deploy/selfhost/.deploy-oauth-env
+          if [ -n "${{ secrets.GITHUB_CLIENT_ID }}" ] && [ -n "${{ secrets.GITHUB_CLIENT_SECRET }}" ]; then
+            printf 'GITHUB_CLIENT_ID=%s\nGITHUB_CLIENT_SECRET=%s\n' \
+              "${{ secrets.GITHUB_CLIENT_ID }}" \
+              "${{ secrets.GITHUB_CLIENT_SECRET }}" \
+              >> web/deploy/selfhost/.deploy-oauth-env
+          fi
+          if [ -n "${{ secrets.NARNA_GOOGLE_CLIENT_ID }}" ] && [ -n "${{ secrets.NARNA_GOOGLE_CLIENT_SECRET }}" ]; then
+            printf 'NARNA_GOOGLE_CLIENT_ID=%s\nNARNA_GOOGLE_CLIENT_SECRET=%s\n' \
+              "${{ secrets.NARNA_GOOGLE_CLIENT_ID }}" \
+              "${{ secrets.NARNA_GOOGLE_CLIENT_SECRET }}" \
+              >> web/deploy/selfhost/.deploy-oauth-env
+          fi
+
           tar -czf /tmp/narna-prod-sync.tar.gz \
             --exclude=.git --exclude=node_modules --exclude=.deploy-secrets \
             --exclude='**/__pycache__' --exclude=.pytest_cache --exclude=web/frontend/dist --exclude=.uap \
@@ -61,3 +77,4 @@ jobs:
             .
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$TARGET" deploy \
             < /tmp/narna-prod-sync.tar.gz
+          rm -f web/deploy/selfhost/.deploy-oauth-env

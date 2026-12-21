@@ -36,6 +36,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+      # Written by GitHub Actions deploy when OAuth secrets are set (may be empty).
+      - .deploy-oauth-env
     environment:
       UAP_DATABASE_URL: postgresql+psycopg2://uap:${POSTGRES_PASSWORD}@postgres:5432/uap_cloud
       UAP_REDIS_URL: redis://redis:6379/0
@@ -55,16 +57,8 @@ services:
       UAP_RESEND_API_KEY: ${UAP_RESEND_API_KEY:-}
       UAP_RESEND_FROM: ${UAP_RESEND_FROM:-NARNA <noreply@99x.exchange>}
       UAP_SITE_URL: ${UAP_SITE_URL:-https://narna.org}
-      # Account social login (also loaded via env_file .env). Connect reuses NARNA_GOOGLE_*.
-      NARNA_GOOGLE_CLIENT_ID: ${NARNA_GOOGLE_CLIENT_ID:-}
-      NARNA_GOOGLE_CLIENT_SECRET: ${NARNA_GOOGLE_CLIENT_SECRET:-}
-      NARNA_AUTH_GOOGLE_CLIENT_ID: ${NARNA_AUTH_GOOGLE_CLIENT_ID:-}
-      NARNA_AUTH_GOOGLE_CLIENT_SECRET: ${NARNA_AUTH_GOOGLE_CLIENT_SECRET:-}
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-      NARNA_AUTH_GITHUB_CLIENT_ID: ${NARNA_AUTH_GITHUB_CLIENT_ID:-}
-      NARNA_AUTH_GITHUB_CLIENT_SECRET: ${NARNA_AUTH_GITHUB_CLIENT_SECRET:-}
-      NARNA_AUTH_OAUTH_REDIRECT: ${NARNA_AUTH_OAUTH_REDIRECT:-}
+      # Social login OAuth clients: only via env_file (.env / .deploy-oauth-env).
+      # Do not list empty ${VAR:-} here — that would override env_file with blanks.
       UAP_SMTP_HOST: ${UAP_SMTP_HOST:-}
       UAP_SMTP_PORT: ${UAP_SMTP_PORT:-587}
       UAP_SMTP_USER: ${UAP_SMTP_USER:-}
