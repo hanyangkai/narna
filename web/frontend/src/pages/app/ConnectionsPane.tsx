@@ -16,6 +16,7 @@ import {
   type ConnectCatalog,
   type ConnectConnector,
 } from "../../api";
+import { ProviderLogo } from "./ProviderLogo";
 
 const STATUS_LABEL: Record<string, string> = {
   connected: "Connected",
@@ -67,14 +68,6 @@ function connectError(err: unknown): string {
 
 function shopHref(row: ConnectConnector): string {
   return row.managedIn === "shipping" ? "/social-business?tab=shipping" : "/social-business?tab=channels";
-}
-
-function monogram(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
-  const useful = parts.filter((part) => !["google", "microsoft"].includes(part.toLowerCase()));
-  const source = useful.length ? useful : parts;
-  if (source.length === 1) return source[0].slice(0, 2).toUpperCase();
-  return ((source[0]?.[0] || "") + (source[1]?.[0] || "")).toUpperCase();
 }
 
 function availability(row: ConnectConnector): string {
@@ -272,7 +265,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
     return (
       <li key={row.id} className="app-connect-card">
         <div className="app-connect-card-head">
-          <span className={`app-connect-mark app-connect-mark-${row.category}`} aria-hidden="true">{monogram(row.name)}</span>
+          <ProviderLogo id={row.id} name={row.name} />
           <div>
             <strong>{row.name}</strong>
             <p className="app-muted">{CATEGORY_LABEL[row.category] || row.category}</p>
@@ -335,7 +328,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
           <section className="app-connect-detail">
             <Link to="/connections">Back to Discover</Link>
             <div className="app-connect-card-head">
-              <span className={`app-connect-mark app-connect-mark-${detail.category}`} aria-hidden="true">{monogram(detail.name)}</span>
+              <ProviderLogo id={detail.id} name={detail.name} />
               <div>
                 <h2>{detail.name}</h2>
                 <p className="app-muted">{CATEGORY_LABEL[detail.category] || detail.category}</p>

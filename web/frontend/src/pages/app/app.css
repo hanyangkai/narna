@@ -725,10 +725,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-radius: 12px;
   display: grid;
   place-items: center;
-  background: var(--app-accent-soft);
+  background: #fff;
+  border: 1px solid var(--app-line);
+  overflow: hidden;
   color: var(--app-accent);
   font-weight: 700;
   font-size: 0.78rem;
+}
+.app-connect-mark img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
 }
 .app-connect-pill { border-radius: 999px; padding: 3px 8px; font-size: 0.75rem; background: var(--app-bg); color: var(--app-muted); white-space: normal; }
 .app-connect-pill-connected { background: #e5f6ec; color: var(--app-success); }
