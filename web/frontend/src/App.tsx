@@ -51,7 +51,7 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 
 export default function App() {
   const { pathname } = useLocation();
-  const accountChrome = ["/signup", "/account", "/account/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
+  const accountChrome = ["/signup", "/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
       {accountChrome && <Nav />}
@@ -82,6 +82,7 @@ export default function App() {
             <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
             <Route path="/account" element={<Account />} />
             <Route path="/account/recover" element={<Recover />} />
+            <Route path="/recover" element={<Recover />} />
             <Route path="/settings/models" element={<ModelsSettings />} />
             <Route path="/pricing" element={<Navigate to="/settings" replace />} />
             <Route path="/billing" element={<Navigate to="/settings" replace />} />

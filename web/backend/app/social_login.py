@@ -401,7 +401,8 @@ def finish_social_login(
     next_path = _safe_next(row.next_path)
     if row.product == "shop" and next_path == "/app":
         next_path = "/social-business"
-    recover = f"{site_url.rstrip('/')}/recover?token={urllib.parse.quote(claim)}"
+    # Must match frontend route + magic-link emails: /account/recover (not /recover).
+    recover = f"{site_url.rstrip('/')}/account/recover?token={urllib.parse.quote(claim)}"
     if next_path.startswith("/social-business") or row.product == "shop":
         recover += "&next=shop"
     elif next_path and next_path != "/":

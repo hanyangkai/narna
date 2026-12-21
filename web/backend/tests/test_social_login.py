@@ -87,7 +87,7 @@ def test_google_oauth_start_and_callback_creates_account(client, monkeypatch):
     )
     assert callback.status_code == 302, callback.text
     recover = callback.headers["location"]
-    assert recover.startswith("https://narna.org/recover?token=")
+    assert recover.startswith("https://narna.org/account/recover?token=")
     token = parse_qs(urlparse(recover).query)["token"][0]
 
     claimed = client.post("/v1/auth/recovery/claim", json={"token": token})
