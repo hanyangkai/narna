@@ -41,6 +41,43 @@ def _connector(
         "actions": actions,
         "permissions": ["read"] + (["write"] if writes or any(item["access"] == "write" for item in actions) else []),
         "credentialFields": credential_fields or [],
+        "managedIn": "",
+        "setupNote": "",
+        "popular": False,
+    }
+
+
+def _directory(
+    connector_id: str,
+    name: str,
+    category: str,
+    description: str,
+    *,
+    auth_type: str,
+    provider: str,
+    implemented: bool,
+    managed_in: str = "",
+    setup_note: str = "",
+    popular: bool = False,
+) -> dict[str, Any]:
+    """A catalog row. Unimplemented rows have no actions and cannot be authorized."""
+    return {
+        "id": connector_id,
+        "name": name,
+        "category": category,
+        "description": description,
+        "authType": auth_type,
+        "provider": provider,
+        "implemented": implemented,
+        "pkce": False,
+        "readScopes": [],
+        "writeScopes": [],
+        "actions": [],
+        "permissions": [],
+        "credentialFields": [],
+        "managedIn": managed_in,
+        "setupNote": setup_note,
+        "popular": popular,
     }
 
 
@@ -269,16 +306,62 @@ _add(_connector(
     actions=[_action("woocommerce.orders", "woocommerce_orders", "read", "List orders", "woocommerce.read")],
 ))
 _add(_connector(
-    "meta", "Meta", "social",
-    "Facebook Page connection stays in Social business. This row reports that channel status.",
+    "meta", "Facebook Pages", "social",
+    "Facebook Page connection stays in Social business. This row reports the connected Page, and never copies its token.",
     auth_type="shop", provider="meta",
     read_scopes=[],
     actions=[],
 ))
+CONNECTORS["meta"]["managedIn"] = "channels"
+CONNECTORS["meta"]["popular"] = True
+CONNECTORS["gmail"]["popular"] = True
+CONNECTORS["drive"]["popular"] = True
+CONNECTORS["slack"]["popular"] = True
+CONNECTORS["shopify"]["popular"] = True
+CONNECTORS["hubspot"]["popular"] = True
+
+_SHOP = "channels"
+_SHIP = "shipping"
+for _row in (
+    _directory("messenger", "Facebook Messenger", "social", "Page inbox stays in Social business. A connected Facebook Page is what activates Messenger.", auth_type="shop", provider="meta", implemented=True, managed_in=_SHOP),
+    _directory("instagram", "Instagram Business", "social", "Instagram Business accounts are connected in Social business. Connections only reports that account.", auth_type="shop", provider="instagram", implemented=True, managed_in=_SHOP, popular=True),
+    _directory("threads", "Threads", "social", "Threads accounts are connected in Social business. Connections only reports that account.", auth_type="shop", provider="threads", implemented=True, managed_in=_SHOP),
+    _directory("zalo", "Zalo OA", "social", "Zalo Official Accounts are connected in Social business. Connections only reports that account.", auth_type="shop", provider="zalo", implemented=True, managed_in=_SHOP),
+    _directory("shopee", "Shopee", "commerce", "Shopee seller connection stays in Social business. Buyer chat is not offered here.", auth_type="shop", provider="shopee", implemented=True, managed_in=_SHOP),
+    _directory("lazada", "Lazada", "commerce", "Lazada seller connection stays in Social business.", auth_type="shop", provider="lazada", implemented=True, managed_in=_SHOP),
+    _directory("tiktok_shop", "TikTok Shop", "commerce", "TikTok Shop seller connection stays in Social business.", auth_type="shop", provider="tiktok_shop", implemented=True, managed_in=_SHOP),
+    _directory("ghn", "GHN", "shipping", "GHN carrier accounts are connected in Social business shipping.", auth_type="shop", provider="ghn", implemented=True, managed_in=_SHIP),
+    _directory("ghtk", "GHTK", "shipping", "GHTK carrier accounts are connected in Social business shipping.", auth_type="shop", provider="ghtk", implemented=True, managed_in=_SHIP),
+    _directory("google_contacts", "Google Contacts", "google", "Contact search is not implemented. Gmail, Drive, Calendar, Docs, and Sheets are the Google connectors that can run.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Contacts adapter is registered."),
+    _directory("google_forms", "Google Forms", "google", "Google Forms is listed for the catalog and has no execution handler.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Forms adapter is registered."),
+    _directory("microsoft_word", "Microsoft Word", "microsoft", "Word documents are not a Universal Connect adapter. OneDrive can already find files.", auth_type="oauth2", provider="microsoft", implemented=False, setup_note="No Microsoft Word adapter is registered."),
+    _directory("whatsapp", "WhatsApp Business", "social", "WhatsApp Business is not a workspace connector. It is not connected from this page.", auth_type="none", provider="whatsapp", implemented=False, setup_note="Requires a Meta WhatsApp Business setup that is not registered in Universal Connect."),
+    _directory("tiktok", "TikTok", "social", "TikTok creator publishing is separate from TikTok Shop and is not implemented.", auth_type="oauth2", provider="tiktok", implemented=False, setup_note="Requires TikTok developer approval. No adapter is registered."),
+    _directory("linkedin", "LinkedIn", "social", "LinkedIn posting and messaging are not implemented.", auth_type="oauth2", provider="linkedin", implemented=False, setup_note="Requires LinkedIn product approval. No adapter is registered."),
+    _directory("x", "X", "social", "X posting and messages are not a Universal Connect adapter.", auth_type="oauth2", provider="x", implemented=False, setup_note="No X adapter is registered."),
+    _directory("amazon", "Amazon Seller Central", "commerce", "Amazon Seller Central is not implemented.", auth_type="oauth2", provider="amazon", implemented=False, setup_note="Requires Amazon SP-API approval. No adapter is registered."),
+    _directory("pipedrive", "Pipedrive", "business", "Pipedrive is not implemented. HubSpot and Salesforce are the CRM connectors that can run.", auth_type="oauth2", provider="pipedrive", implemented=False, setup_note="No Pipedrive adapter is registered."),
+    _directory("zoho", "Zoho CRM", "business", "Zoho CRM is not implemented.", auth_type="oauth2", provider="zoho", implemented=False, setup_note="No Zoho CRM adapter is registered."),
+    _directory("discord", "Discord", "productivity", "Discord is not a Universal Connect adapter.", auth_type="oauth2", provider="discord", implemented=False, setup_note="No Discord adapter is registered."),
+    _directory("telegram", "Telegram", "productivity", "Telegram is not a Universal Connect adapter.", auth_type="api_key", provider="telegram", implemented=False, setup_note="No Telegram adapter is registered."),
+    _directory("clickup", "ClickUp", "productivity", "ClickUp is not implemented. Linear, Asana, Trello, and Notion can run.", auth_type="oauth2", provider="clickup", implemented=False, setup_note="No ClickUp adapter is registered."),
+    _directory("ga4", "Google Analytics 4", "analytics", "Analytics reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Analytics adapter is registered."),
+    _directory("search_console", "Google Search Console", "analytics", "Search Console reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Search Console adapter is registered."),
+    _directory("google_ads", "Google Ads", "analytics", "Google Ads reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="Requires a Google Ads developer token. No adapter is registered."),
+    _directory("meta_ads", "Meta Ads", "analytics", "Meta Ads reads are not implemented.", auth_type="oauth2", provider="meta", implemented=False, setup_note="Requires Meta app review. No adapter is registered."),
+    _directory("tiktok_ads", "TikTok Ads", "analytics", "TikTok Ads reads are not implemented.", auth_type="oauth2", provider="tiktok", implemented=False, setup_note="No TikTok Ads adapter is registered."),
+    _directory("linkedin_ads", "LinkedIn Ads", "analytics", "LinkedIn Ads reads are not implemented.", auth_type="oauth2", provider="linkedin", implemented=False, setup_note="No LinkedIn Ads adapter is registered."),
+    _directory("stripe", "Stripe", "analytics", "Stripe payments are not a Universal Connect adapter.", auth_type="api_key", provider="stripe", implemented=False, setup_note="No Stripe adapter is registered."),
+    _directory("dhl", "DHL", "shipping", "DHL is not implemented in Social business shipping.", auth_type="api_key", provider="dhl", implemented=False, setup_note="No DHL adapter is registered."),
+    _directory("fedex", "FedEx", "shipping", "FedEx is not implemented in Social business shipping.", auth_type="api_key", provider="fedex", implemented=False, setup_note="No FedEx adapter is registered."),
+    _directory("viettelpost", "Viettel Post", "shipping", "Viettel Post is listed in Social business shipping and every operation is still unavailable.", auth_type="api_key", provider="viettelpost", implemented=False, managed_in=_SHIP, setup_note="The shipping adapter is a planned stub."),
+    _directory("jt", "J&T Express", "shipping", "J&T Express is listed in Social business shipping and every operation is still unavailable.", auth_type="api_key", provider="jt", implemented=False, managed_in=_SHIP, setup_note="The shipping adapter is a planned stub."),
+):
+    _add(_row)
 
 
 def pending_manifests() -> list[dict[str, Any]]:
-    return []
+    return [spec for spec in CONNECTORS.values() if not spec.get("implemented")]
 
 
 def manifest(connector_id: str) -> dict[str, Any] | None:
@@ -327,13 +410,16 @@ def catalog() -> dict[str, Any]:
                 "description": spec["description"],
                 "authType": spec["authType"],
                 "provider": spec["provider"],
-                "implemented": True,
+                "implemented": bool(spec.get("implemented")),
                 "permissions": spec.get("permissions") or [],
                 "actions": [
                     {key: action[key] for key in ("id", "tool", "access", "summary")}
                     for action in spec.get("actions") or []
                 ],
                 "credentialFields": spec.get("credentialFields") or [],
+                "managedIn": spec.get("managedIn") or "",
+                "setupNote": spec.get("setupNote") or "",
+                "popular": bool(spec.get("popular")),
                 "manifestVersion": MANIFEST_VERSION,
             }
         )

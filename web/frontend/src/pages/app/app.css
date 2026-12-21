@@ -689,7 +689,79 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-composer select, .app-composer textarea { padding-top: 8px; padding-bottom: 8px; }
   .app-composer { padding-bottom: 8px; }
 }
-.app-connect-filters { display: flex; gap: 8px; margin: 12px 0 16px; }
+.app-connect-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.app-connect-head h2 { margin: 0 0 6px; }
+.app-connect-count { margin: 0; color: var(--app-muted); white-space: nowrap; }
+.app-connect-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+.app-connect-tabs button {
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.app-connect-tabs button.is-active { background: var(--app-accent); border-color: var(--app-accent); color: #fff; }
+.app-connect-grid { list-style: none; padding: 0; margin: 0 0 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.app-connect-card {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius);
+  padding: 14px 16px;
+  min-width: 0;
+}
+.app-connect-card p, .app-connect-detail p, .app-connect-detail dd { overflow-wrap: anywhere; }
+.app-connect-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
+.app-connect-card-head .app-connect-pill { grid-column: 2; justify-self: start; }
+.app-connect-card-head strong, .app-connect-card-head h2 { margin: 0; }
+.app-connect-card-head p { margin: 0; }
+.app-connect-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+.app-connect-pill { border-radius: 999px; padding: 3px 8px; font-size: 0.75rem; background: var(--app-bg); color: var(--app-muted); white-space: normal; }
+.app-connect-pill-connected { background: #e5f6ec; color: var(--app-success); }
+.app-connect-pill-needs_operator_credentials, .app-connect-pill-error { background: #fff4df; color: var(--app-warning); }
+.app-connect-pill-not_available { background: var(--app-bg); color: var(--app-muted); }
+.app-connect-caps { margin: 0; color: var(--app-muted); font-size: 0.86rem; }
+.app-connect-actions { flex-wrap: wrap; }
+.app-connect-actions a.app-card-action { text-decoration: none; display: inline-flex; align-items: center; }
+.app-connect-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.app-connect-detail { display: grid; gap: 10px; margin-bottom: 24px; }
+.app-connect-facts { display: grid; gap: 8px; margin: 0; }
+.app-connect-facts div { display: grid; grid-template-columns: 140px 1fr; gap: 8px; }
+.app-connect-facts dt { color: var(--app-muted); }
+.app-connect-facts dd { margin: 0; }
+.app-connect-categories { display: grid; gap: 18px; }
+.app-connect-wizard {
+  position: fixed;
+  inset: 0;
+  background: rgba(16, 34, 38, 0.46);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: 8;
+}
+.app-connect-wizard-card {
+  width: min(520px, 100%);
+  background: var(--app-elevated);
+  border-radius: var(--app-radius);
+  padding: 18px;
+  display: grid;
+  gap: 10px;
+}
+.app-connect-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
 .app-connect-filters input, .app-connect-filters select {
   border: 1px solid var(--app-line);
   border-radius: 12px;
@@ -715,8 +787,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font: inherit;
 }
 .app-tool-results { margin-top: 8px; }
-@media (max-width: 520px) {
+@media (max-width: 720px) {
+  .app-connect-head, .app-connect-facts div { grid-template-columns: 1fr; display: grid; }
   .app-connect-filters { flex-direction: column; }
+  .app-connect-grid { grid-template-columns: 1fr; }
 }
 .app-company-toolbar, .app-company-header, .app-company-header-actions, .app-company-identity {
   display: flex;

@@ -295,3 +295,37 @@ def test_write_action_runs_only_when_approved(client, owner, monkeypatch):
     finally:
         server.shutdown()
         GoogleStandIn.sent = []
+
+
+def test_catalog_lists_external_apps_without_faking_them(client, owner, other_owner, monkeypatch):
+    monkeypatch.delenv("NARNA_GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GMAIL_CLIENT_ID", raising=False)
+    catalog = client.get("/v1/connect/catalog", headers=owner["headers"]).json()
+    by_id = {row["id"]: row for row in catalog["connectors"]}
+    for connector_id in (
+        "gmail", "drive", "instagram", "messenger", "threads", "zalo", "shopee", "lazada",
+        "tiktok_shop", "ghn", "ghtk", "whatsapp", "linkedin", "x", "stripe", "dhl", "fedex",
+        "google_contacts", "pipedrive", "discord", "ga4",
+    ):
+        assert connector_id in by_id
+    assert by_id["gmail"]["status"] == "needs_operator_credentials"
+    assert by_id["instagram"]["status"] == "managed_in_shop"
+    assert by_id["instagram"]["implemented"] is True
+    assert by_id["whatsapp"]["implemented"] is False
+    assert by_id["whatsapp"]["status"] == "not_available"
+    assert by_id["whatsapp"]["actions"] == []
+    assert by_id["stripe"]["status"] == "not_available"
+    assert "accessToken" not in json.dumps(catalog)
+    assert catalog["callbackUrl"].endswith("/v1/connect/oauth/callback")
+    blocked = client.post("/v1/connect/whatsapp/authorize", headers=owner["headers"], json={"access": "read"})
+    assert blocked.status_code == 409
+    creds = client.post("/v1/connect/telegram/credentials", headers=owner["headers"], json={"token": "not-a-real-token"})
+    assert creds.status_code == 400
+    tested = client.post("/v1/connect/instagram/test", headers=owner["headers"])
+    assert tested.status_code == 409
+    other = client.get("/v1/connect/catalog", headers=other_owner["headers"]).json()
+    assert other["accounts"] == []
+    tools = client.get("/v1/connect/tools", headers=owner["headers"]).json()["tools"]
+    assert all(row["connectorId"] != "whatsapp" for row in tools)
+    assert any(row["connectorId"] == "gmail" for row in tools)

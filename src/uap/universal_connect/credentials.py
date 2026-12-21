@@ -13,7 +13,7 @@ from .vault import ConnectVault
 
 def connect_credentials(workspace: Path, connector_id: str, body: dict[str, Any]) -> dict[str, Any]:
     spec = CONNECTORS.get(connector_id)
-    if not spec or spec["authType"] != "api_key":
+    if not spec or not spec.get("implemented") or spec["authType"] != "api_key":
         raise ValueError("this connector does not accept pasted credentials")
     vault = ConnectVault(workspace)
     if connector_id == "trello":

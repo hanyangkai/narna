@@ -132,6 +132,8 @@ def begin_oauth(
     if connector_id not in CONNECTORS:
         raise KeyError("connector is not implemented")
     spec = CONNECTORS[connector_id]
+    if not spec.get("implemented"):
+        raise ValueError("connector is not implemented")
     if spec["authType"] != "oauth2":
         raise ValueError("this connector does not use browser OAuth")
     if access not in {"read", "read_write"}:

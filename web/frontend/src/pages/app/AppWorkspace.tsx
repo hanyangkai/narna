@@ -231,7 +231,7 @@ function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" 
   if (pathname.startsWith("/companies") || pathname.startsWith("/app/companies")) return "companies";
   if (pathname.startsWith("/workflows") || pathname.startsWith("/app/workflows")) return "workflows";
   if (pathname.startsWith("/knowledge") || pathname.startsWith("/app/knowledge")) return "knowledge";
-  if (pathname.startsWith("/connections") || pathname.startsWith("/integrations") || pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations")) return "connections";
+  if (pathname.startsWith("/connections") || pathname.startsWith("/integrations") || pathname.startsWith("/admin/integrations") || pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations") || pathname.startsWith("/app/admin/integrations")) return "connections";
   if (pathname.startsWith("/settings") || pathname.startsWith("/app/settings")) return "settings";
   return "chat";
 }

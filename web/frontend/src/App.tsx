@@ -75,6 +75,10 @@ export default function App() {
             <Route path="/knowledge" element={<AppWorkspace />} />
             <Route path="/integrations" element={<AppWorkspace />} />
             <Route path="/connections" element={<AppWorkspace />} />
+            <Route path="/connections/setup" element={<AppWorkspace />} />
+            <Route path="/connections/:providerId" element={<AppWorkspace />} />
+            <Route path="/connections/:providerId/:connectionId" element={<AppWorkspace />} />
+            <Route path="/admin/integrations" element={<AppWorkspace />} />
             <Route path="/settings" element={<AppWorkspace />} />
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />

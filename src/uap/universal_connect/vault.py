@@ -88,6 +88,7 @@ class ConnectVault:
             "lastUsedAt": row.get("lastUsedAt"),
             "lastTestAt": row.get("lastTestAt"),
             "lastError": row.get("lastError") or "",
+            "expiresAt": row.get("expiresAt") or "",
             "meta": dict(row.get("meta") or {}),
         }
 

@@ -111,7 +111,9 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
         account = accounts.get(row["id"])
         ready, missing = connector_ready(row["id"])
         row["missing"] = missing
-        if account:
+        if not row.get("implemented"):
+            row["status"] = "not_available"
+        elif account:
             row["status"] = account.get("status") or "connected"
             row["account"] = account
         elif row["authType"] == "shop":
@@ -121,7 +123,7 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
         else:
             row["status"] = "disconnected"
             any_ready = True
-        if ready:
+        if ready and row.get("implemented"):
             any_ready = True
     payload["oauthConfigured"] = any_ready
     payload["accounts"] = list(accounts.values())
@@ -302,8 +304,9 @@ def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any
 
 def test_connection(workspace: str | Path, connector_id: str) -> dict[str, Any]:
     workspace = Path(workspace)
-    if connector_id not in CONNECTORS:
-        return {"ok": False, "code": "not_available", "error": "This connector cannot be tested because it is not implemented."}
+    spec = CONNECTORS.get(connector_id)
+    if spec is None or not spec.get("implemented") or spec.get("authType") == "shop":
+        return {"ok": False, "code": "not_available", "error": "This connector cannot be tested from Connections."}
     vault = ConnectVault(workspace)
     account = vault.public_account(connector_id)
     if not account:

@@ -2024,8 +2024,9 @@ export async function createCompanyObjective(
 
 export type ConnectAccount = {
   connectorId: string;
-  accountId: string;
+  accountId?: string;
   accountLabel: string;
+  accountLabels?: string[];
   status: string;
   access: string;
   scopes: string[];
@@ -2033,6 +2034,7 @@ export type ConnectAccount = {
   lastUsedAt?: string | null;
   lastTestAt?: string | null;
   lastError?: string;
+  expiresAt?: string;
 };
 
 export type ConnectConnector = {
@@ -2045,6 +2047,9 @@ export type ConnectConnector = {
   status: string;
   permissions: string[];
   missing?: string[];
+  managedIn?: string;
+  setupNote?: string;
+  popular?: boolean;
   credentialFields?: Array<{ id: string; label: string; secret?: boolean; optional?: boolean }>;
   actions: Array<{ id: string; tool: string; access: string; summary: string }>;
   account?: ConnectAccount;
@@ -2066,6 +2071,7 @@ export type ConnectCatalog = {
   accounts: ConnectAccount[];
   mcpServers?: ConnectMcpServer[];
   webhook?: { hookId: string; path: string; secretSet: boolean };
+  callbackUrl?: string;
 };
 
 export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {
