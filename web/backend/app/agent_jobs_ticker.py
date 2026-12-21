@@ -29,36 +29,85 @@ def _enabled() -> bool:
 
 
 def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
+    from uap.company_jobs import resume_company_jobs
     from uap.narna_agent import NarnaAgent
+    from uap.tenant_sandbox import run_workspace_job
 
+    from .job_router import llm_override, router_for_tenant_workspace
     from .tenants import cloud_data_root
 
     root = cloud_data_root()
     summary: dict[str, Any] = {"tenants": 0, "ran": 0, "errors": []}
     if not root.exists():
         return summary
+    workspaces: list[Path] = []
     for path in sorted(root.iterdir()):
         if not path.is_dir():
             continue
+        if path.name == "guest":
+            workspaces.extend(sorted(child for child in path.iterdir() if child.is_dir()))
+            continue
+        workspaces.append(path)
+    for path in workspaces:
         jobs_dir = path / ".uap" / "agent-jobs"
         companies_dir = path / ".uap" / "companies"
         if not jobs_dir.exists() and not companies_dir.exists():
             continue
         summary["tenants"] += 1
         try:
-            agent = NarnaAgent(workspace=path, tenant_id=path.name)
-            from uap.company_jobs import resume_company_jobs
+            router = router_for_tenant_workspace(path)
+            llm = llm_override(router)
 
-            def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
-                return agent.ask(prompt, channel="company-ceo", capture_skill=False, skill_id=skill_id)
+            files: list[dict[str, str]] = []
+            if path.name.startswith("org_"):
+                try:
+                    from .business_context import ask_files_for_org
+                    from .database import SessionLocal
 
-            resumed = resume_company_jobs(path, _ask)
+                    org_id = int(path.name.split("_", 1)[1])
+                    files_db = SessionLocal()
+                    try:
+                        files = ask_files_for_org(files_db, org_id)
+                    finally:
+                        files_db.close()
+                except Exception:
+                    files = []
+
+            def _run_company(**kwargs: Any) -> None:
+                run_workspace_job(
+                    path,
+                    str(kwargs["delegation_id"]),
+                    {
+                        "kind": "company",
+                        "companyId": kwargs["company_id"],
+                        "delegationId": kwargs["delegation_id"],
+                        "objective": kwargs["objective"],
+                        "taskIds": kwargs["task_ids"],
+                        "tenantId": path.name if path.parent.name != "guest" else f"guest:{path.name}",
+                        "files": files,
+                    },
+                    router=router,
+                    llm=llm,
+                )
+
+            resumed = resume_company_jobs(path, lambda *_args, **_kwargs: {}, runner=_run_company)
             summary["ran"] += len(resumed)
+            agent = NarnaAgent(workspace=path, tenant_id=path.name, router=router)
             due = agent.jobs.due_jobs()
             if not due:
                 continue
-            ran = agent.run_due_jobs(limit=limit_per_tenant)
-            summary["ran"] += len(ran)
+            ran = run_workspace_job(
+                path,
+                f"ask-{int(time.time())}",
+                {
+                    "kind": "ask-jobs",
+                    "tenantId": path.name,
+                    "limit": limit_per_tenant,
+                },
+                router=router,
+                llm=llm,
+            )
+            summary["ran"] += int(ran.get("ran") or 0)
         except Exception as e:
             logger.warning("jobs tick failed tenant=%s err=%s", path.name, e)
             summary["errors"].append({"tenant": path.name, "error": str(e)})
