@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 const Account = lazy(() => import("./pages/Account"));
@@ -9,7 +9,6 @@ const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
-const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 
 function PageFallback() {
@@ -26,6 +25,28 @@ function LegacyAppRedirect() {
   return <Navigate to={`${next}${location.search}`} replace />;
 }
 
+function ShopTabRedirect({ tab }: { tab: string }) {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams();
+  next.set("tab", tab);
+  const id = params.get("id");
+  if (id) next.set("id", id);
+  return <Navigate to={`/social-business?${next.toString()}`} replace />;
+}
+
+function CompanyInspectRedirect() {
+  const { templateId } = useParams();
+  const next = new URLSearchParams();
+  next.set("tab", "company_inspect");
+  if (templateId) next.set("template", templateId);
+  return <Navigate to={`/social-business?${next.toString()}`} replace />;
+}
+
+function SocialBusinessRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/social-business${search}`} replace />;
+}
+
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
@@ -37,13 +58,18 @@ export default function App() {
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
-            <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <AppWorkspace />} />
-            <Route path="/shop" element={<ShopApp />} />
+            <Route path="/" element={IS_SHOP_HOST ? <SocialBusinessRedirect /> : <AppWorkspace />} />
+            <Route path="/shop" element={<SocialBusinessRedirect />} />
+            <Route path="/shop/*" element={<SocialBusinessRedirect />} />
+            <Route path="/social-business" element={<AppWorkspace />} />
             <Route path="/chat/:conversationId" element={<AppWorkspace />} />
             <Route path="/agents" element={<AppWorkspace />} />
             <Route path="/agents/:agentId" element={<AppWorkspace />} />
             <Route path="/companies" element={<AppWorkspace />} />
+            <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
+            <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
             <Route path="/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
             <Route path="/workflows" element={<AppWorkspace />} />
             <Route path="/knowledge" element={<AppWorkspace />} />
             <Route path="/integrations" element={<AppWorkspace />} />

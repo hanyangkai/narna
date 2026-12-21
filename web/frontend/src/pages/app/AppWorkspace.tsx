@@ -8,7 +8,6 @@ import {
   createCompanyObjective,
   delegateCompanyObjective,
   deleteAgentSession,
-  deployCompany,
   fetchAccountMe,
   fetchAgentModelCatalog,
   fetchAgentSkillMarkdown,
@@ -23,13 +22,10 @@ import {
   listArtifacts,
   listCompanies,
   listCompanyTemplates,
-  listKnowledgeDocs,
   listScopedMemory,
-  listWorkflows,
   loginWithPassword,
   regenerateAgentSession,
   renameAgentSession,
-  runWorkflow,
   signupAccount,
   uploadKnowledgeFile,
   type AgentAskResponse,
@@ -41,6 +37,9 @@ import {
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
+import { AgentProfile, AgentsPane, CompaniesPane, CompanyOverview, KnowledgePane, WorkflowsPane } from "./ModulePanes";
+import ShopApp from "../shop/ShopApp";
+import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import "./app.css";
 
 const KEY = "uap_api_key";
@@ -222,15 +221,16 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" {
-  if (pathname.startsWith("/agents/")) return "agent";
-  if (pathname.startsWith("/agents")) return "agents";
-  if (pathname.startsWith("/companies/")) return "company";
-  if (pathname.startsWith("/companies")) return "companies";
-  if (pathname.startsWith("/workflows")) return "workflows";
-  if (pathname.startsWith("/knowledge")) return "knowledge";
-  if (pathname.startsWith("/connections") || pathname.startsWith("/integrations")) return "connections";
-  if (pathname.startsWith("/settings")) return "settings";
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+  if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
+  if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
+  if (pathname.startsWith("/agents") || pathname.startsWith("/app/agents")) return "agents";
+  if (pathname.startsWith("/companies/") || pathname.startsWith("/app/companies/")) return "company";
+  if (pathname.startsWith("/companies") || pathname.startsWith("/app/companies")) return "companies";
+  if (pathname.startsWith("/workflows") || pathname.startsWith("/app/workflows")) return "workflows";
+  if (pathname.startsWith("/knowledge") || pathname.startsWith("/app/knowledge")) return "knowledge";
+  if (pathname.startsWith("/connections") || pathname.startsWith("/integrations") || pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations")) return "connections";
+  if (pathname.startsWith("/settings") || pathname.startsWith("/app/settings")) return "settings";
   return "chat";
 }
 
@@ -259,6 +259,7 @@ export default function AppWorkspace() {
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
@@ -309,14 +310,20 @@ export default function AppWorkspace() {
   useEffect(() => {
     if (!apiKey) {
       refreshSessions();
+      setCatalogStatus("loading");
       fetchGuestModelCatalog()
         .then((catalog) => {
           setModels(catalog.models);
           setLiveAvailable(catalog.liveAvailable);
+          setCatalogStatus("ready");
           const next = catalog.models[0];
           if (next) setModelId(next.id);
         })
-        .catch((err) => setError(errorText(err)));
+        .catch((err) => {
+          setLiveAvailable(false);
+          setCatalogStatus("error");
+          setError(errorText(err));
+        });
       fetchGuestQuota(guestId()).then((quota) => setGuestRemaining(quota.remaining)).catch(() => setGuestRemaining(null));
       return;
     }
@@ -327,18 +334,34 @@ export default function AppWorkspace() {
       if (rows[0] && !companyChoice) setCompanyChoice(rows[0].companyId);
     }).catch((err) => { setCompanies([]); setError(errorText(err)); });
     listCompanyTemplates().then(setTemplates).catch(() => setTemplates([]));
-    fetchAgentModelCatalog(apiKey)
-      .then((catalog) => {
-        setModels(catalog.models);
-        setLiveAvailable(catalog.liveAvailable);
-        const saved = localStorage.getItem(MODEL_KEY) || "";
-        const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
-        if (next) {
-          setModelId(next.id);
-          localStorage.setItem(MODEL_KEY, next.id);
-        }
-      })
-      .catch((err) => setError(errorText(err)));
+    setCatalogStatus("loading");
+    setLiveAvailable(false);
+    const loadCatalog = (attempt: number) => {
+      fetchAgentModelCatalog(apiKey)
+        .then((catalog) => {
+          setModels(catalog.models);
+          setLiveAvailable(catalog.liveAvailable);
+          setCatalogStatus("ready");
+          setError((current) => (current === "No live model is configured for this account." ? null : current));
+          const saved = localStorage.getItem(MODEL_KEY) || "";
+          const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
+          if (next) {
+            setModelId(next.id);
+            localStorage.setItem(MODEL_KEY, next.id);
+          }
+        })
+        .catch((err) => {
+          if (attempt < 1) {
+            loadCatalog(attempt + 1);
+            return;
+          }
+          setModels([]);
+          setLiveAvailable(false);
+          setCatalogStatus("error");
+          setError(errorText(err));
+        });
+    };
+    loadCatalog(0);
     fetchBillingStatus(apiKey).then((status) => setPlanName(status.plan || "free")).catch(() => setPlanName("free"));
   }, [apiKey]);
 
@@ -498,6 +521,8 @@ export default function AppWorkspace() {
   };
 
   const runAsk = async (message: string, skill?: string) => {
+    if (catalogStatus === "loading") return;
+    if (catalogStatus === "error") return;
     if (!liveAvailable || !selectedModel) {
       setError(apiKey ? "No live model is configured for this account." : "No live model is configured for guest chat.");
       return;
@@ -735,8 +760,8 @@ export default function AppWorkspace() {
           <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
           <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
           <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Social business" aria-label="Social business"><NavGlyph name="shop" /><span className="app-nav-label">Social business</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
-          <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
         <div className="app-account">
           {apiKey ? (
@@ -759,9 +784,9 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
             <p className="app-kicker">NARNA</p>
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "social" ? "Social business" : page === "settings" ? "Settings" : page}</h1>
           </div>
-          <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
+          {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>}
         </header>
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
@@ -782,6 +807,27 @@ export default function AppWorkspace() {
           </div></div>
         ) : null}
 
+        {apiKey && page === "agent" && agentId && (
+          <AgentProfile
+            apiKey={apiKey}
+            skillId={agentId}
+            name={selectedSkill?.name || "Agent"}
+            onDeleted={() => {
+              listAgentSkills(apiKey).then(setSkills).catch((err) => setError(errorText(err)));
+              navigate("/agents");
+            }}
+          />
+        )}
+        {apiKey && page === "company" && selectedCompany && (
+          <CompanyOverview
+            company={selectedCompany}
+            onObjective={async (title) => {
+              await createCompanyObjective(selectedCompany.companyId, { title }, apiKey);
+              const latest = await fetchCompany(selectedCompany.companyId, apiKey);
+              setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
+            }}
+          />
+        )}
         {!needsAccount && (page === "chat" || page === "agent" || page === "company") ? (
           <ChatPane
             page={page}
@@ -798,6 +844,7 @@ export default function AppWorkspace() {
             modelId={selectedModel?.id || ""}
             setModelId={(id) => { setModelId(id); localStorage.setItem(MODEL_KEY, id); }}
             liveAvailable={liveAvailable}
+            catalogStatus={catalogStatus}
             mode={mode}
             setMode={(next) => { if (!apiKey && next !== "chat") { openAccount(); return; } setMode(next); }}
             skills={skills}
@@ -821,28 +868,22 @@ export default function AppWorkspace() {
         ) : null}
 
         {apiKey && page === "agents" && (
-          <div className="app-panel"><div className="app-panel-inner">
-            {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
-            <ul className="app-cards">
-              {skills.map((skill) => (
-                <li key={skill.skillId}>
-                  <Link to={`/agents/${skill.skillId}`} className="app-agent-row">
-                    <strong>{skill.name}</strong>
-                    <span className="app-badge">{visibleTags(skill.tags).join(" · ") || "Workspace agent"}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div></div>
+          <AgentsPane
+            apiKey={apiKey}
+            skills={skills}
+            onChanged={() => {
+              listAgentSkills(apiKey).then(setSkills).catch((err) => setError(errorText(err)));
+            }}
+          />
         )}
 
         {apiKey && page === "companies" && (
           <CompaniesPane
+            apiKey={apiKey}
             companies={companies}
             templates={templates}
             onOpen={(id) => navigate(`/companies/${id}`)}
-            onDeploy={async (templateId, name) => {
-              const company = await deployCompany({ templateId, name }, apiKey);
+            onCreated={(company) => {
               setCompanies((prev) => [company, ...prev]);
               navigate(`/companies/${company.companyId}`);
             }}
@@ -852,6 +893,7 @@ export default function AppWorkspace() {
         {apiKey && page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {apiKey && page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
         {apiKey && (page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
+        {apiKey && page === "social" && <div className="app-social"><ShopApp embedded /></div>}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             {apiKey ? <PlanPane apiKey={apiKey} onPlan={setPlanName} /> : (
@@ -940,6 +982,7 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [accessKey, setAccessKey] = useState("");
+  const [member, setMember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -961,15 +1004,34 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
 
   return (
     <div className="narna-app app-login" data-theme={theme}>
-      <form className="app-login-card" onSubmit={(event) => void submit(event, "login")}>
+      <form className="app-login-card" onSubmit={(event) => {
+        if (!member) {
+          void submit(event, "login");
+          return;
+        }
+        event.preventDefault();
+        setBusy(true);
+        setError(null);
+        void fetch(`${API_BASE}/v1/shop/member-login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim(), password }),
+        }).then(async (res) => {
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Team sign-in failed");
+          if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
+          onReady(body.apiKey);
+        }).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
+      }}>
         <p className="app-kicker">NARNA</p>
         <h1>Sign in to NARNA</h1>
         <p className="app-muted">Give the agent a task. It can use workspace tools and connected apps.</p>
         <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}
-        <button type="submit" disabled={busy}>Sign in</button>
-        <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>Create account</button>
+        <button type="submit" disabled={busy}>{member ? "Sign in as team member" : "Sign in"}</button>
+        {!member && <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>Create account</button>}
+        <button type="button" className="app-login-switch" disabled={busy} onClick={() => { setMember((value) => !value); setError(null); }}>{member ? "Owner sign in" : "Team member"}</button>
         <label>Or paste an access key
           <input value={accessKey} onChange={(event) => setAccessKey(event.target.value)} />
         </label>
@@ -1002,6 +1064,7 @@ function ChatPane(props: {
   modelId: string;
   setModelId: (id: string) => void;
   liveAvailable: boolean;
+  catalogStatus: "loading" | "ready" | "error";
   mode: Mode;
   setMode: (mode: Mode) => void;
   skills: Skill[];
@@ -1029,7 +1092,7 @@ function ChatPane(props: {
     ? (props.selectedCompany?.name || "Select a company")
     : props.mode === "agent"
       ? (props.selectedSkill?.name || "NARNA agent")
-      : (props.liveAvailable ? "Uses tools and connected apps" : "No live model");
+      : (props.liveAvailable ? "Uses tools and connected apps" : props.catalogStatus === "loading" ? "Loading models" : "No live model");
   return (
     <div className="app-chat">
       <div className="app-log" ref={props.logRef}>
@@ -1091,7 +1154,7 @@ function ChatPane(props: {
             <option value="company">AI Company</option>
           </select>
           <select value={props.modelId} onChange={(event) => props.setModelId(event.target.value)} aria-label="Model" disabled={!props.liveAvailable}>
-            {!props.liveAvailable && <option value="">No live model configured</option>}
+            {!props.liveAvailable && <option value="">{props.catalogStatus === "loading" ? "Loading models" : "No live model configured"}</option>}
             {props.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
           </select>
           {props.mode === "agent" && (
@@ -1130,7 +1193,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable ? "Assign a task to the agent" : "No live model is configured"}
+          placeholder={props.mode === "company" || props.liveAvailable ? "Assign a task to the agent" : props.catalogStatus === "loading" ? "Loading models" : "No live model is configured"}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
@@ -1149,103 +1212,5 @@ function ChatPane(props: {
         </div>
       </form>
     </div>
-  );
-}
-
-function CompaniesPane({ companies, templates, onOpen, onDeploy }: {
-  companies: CompanySnapshot[];
-  templates: CompanyTemplate[];
-  onOpen: (id: string) => void;
-  onDeploy: (templateId: string, name: string) => Promise<void>;
-}) {
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      <h2>My AI Companies</h2>
-      {companies.length === 0 && <p className="app-muted">No company has been created in this workspace.</p>}
-      <ul className="app-cards">
-        {companies.map((company) => (
-          <li key={company.companyId}>
-            <button type="button" className="app-card-open" onClick={() => onOpen(company.companyId)}>
-              <strong>{company.name}</strong>
-              <span>{company.industry ? company.industry.replace(/\b\w/g, (letter) => letter.toUpperCase()) : company.status || "Open workspace"}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <h2>Explore AI Companies</h2>
-      {error && <p className="app-error">{error}</p>}
-      <ul className="app-cards">
-        {templates.map((template) => (
-          <li key={template.templateId}>
-            <strong>{template.name}</strong>
-            <span>{template.summary}</span>
-            <button type="button" className="app-card-action" disabled={!template.deployable} onClick={() => {
-              void onDeploy(template.templateId, template.name).catch((err) => setError(errorText(err)));
-            }}>{template.deployable ? "Create AI Company" : template.blockedReason || "Unavailable"}</button>
-          </li>
-        ))}
-      </ul>
-    </div></div>
-  );
-}
-
-function WorkflowsPane({ apiKey }: { apiKey: string }) {
-  const [rows, setRows] = useState<Array<{ workflowId: string; name: string; status?: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    listWorkflows(apiKey).then(setRows).catch((err) => {
-      setError(errorText(err));
-    });
-  }, [apiKey]);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>No workflows yet</h2>
-          <p className="app-muted">Saved workflows appear here and can be run from this page.</p>
-        </div>
-      )}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.workflowId}>
-            <strong>{row.name}</strong>
-            <span>{row.status || "saved"}</span>
-            <button type="button" className="app-card-action" onClick={() => void runWorkflow(row.workflowId, apiKey).catch((err) => setError(errorText(err)))}>Run</button>
-          </li>
-        ))}
-      </ul>
-    </div></div>
-  );
-}
-
-function KnowledgePane({ apiKey }: { apiKey: string }) {
-  const [rows, setRows] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    listKnowledgeDocs(apiKey).then(setRows).catch((err) => {
-      setError(errorText(err));
-    });
-  }, [apiKey]);
-  return (
-    <div className="app-panel"><div className="app-panel-inner">
-      {error && <p className="app-error">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>No files yet</h2>
-          <p className="app-muted">Text attachments from chat are stored here when the upload succeeds.</p>
-        </div>
-      )}
-      {rows.length > 0 && <h2>Files</h2>}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.docId}>
-            <strong>{row.title}</strong>
-            <span>{row.snippet || ""}</span>
-          </li>
-        ))}
-      </ul>
-    </div></div>
   );
 }

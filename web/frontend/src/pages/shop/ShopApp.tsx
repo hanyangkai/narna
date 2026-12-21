@@ -472,26 +472,27 @@ function Onboarding({ onCreated, hasShops, onCancel, initialName, showPresets }:
   );
 }
 
-export default function ShopApp() {
+export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab") || "";
   const resolvedTab = rawTab === "assistant" ? "chat" : PAGE_VI[rawTab] ? rawTab : resolvePage(rawTab || null);
-  const tab = PAGE_VI[resolvedTab] ? resolvedTab : "chat";
+  const baseTab = PAGE_VI[resolvedTab] ? resolvedTab : "chat";
   const assistantOpen = rawTab === "assistant" || params.get("assistant") === "1";
   const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
   const [query, setQuery] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const section = sectionFor(tab);
   const labelOf = (key: string) => (lang === "en" ? TAB_EN[key] || PAGE_VI[key] || key : PAGE_VI[key] || key);
   const sectionLabel = (item: Section) => (lang === "en" ? item.en : item.vi);
   const [shopId, setShopId] = useState<number | null>(() => Number(localStorage.getItem(SHOP_STORAGE)) || null);
   const [adding, setAdding] = useState(false);
   const [pendingName, setPendingName] = useState<string | undefined>(undefined);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const creating = useRef(false);
 
   useEffect(() => {
-    document.title = "NARNA — Business workspace";
+    document.title = "NARNA — Social business";
   }, []);
 
   useEffect(() => {
@@ -511,7 +512,57 @@ export default function ShopApp() {
   const list = shops.data?.shops ?? [];
   const current = list.find((s) => s.id === shopId) ?? list[0] ?? null;
   const overview = useAsync(() => (current ? api<Overview>(`/shops/${current.id}`) : Promise.resolve(null)), [current?.id]);
+  const channels = useAsync(() => (current ? api<{ channels: { status: string }[] }>(`/shops/${current.id}/channels`) : Promise.resolve(null)), [current?.id]);
+  const marketplaces = useAsync(() => (current ? api<{ marketplaces: { accounts: { status: string }[] }[] }>(`/shops/${current.id}/marketplaces`) : Promise.resolve(null)), [current?.id]);
+  const tiktok = useAsync(() => (current ? api<{ connections: { status: string }[] }>(`/tiktok-shop/shops/${current.id}/status`) : Promise.resolve(null)), [current?.id]);
+  const channelActive = (channels.data?.channels ?? []).some((channel) => channel.status === "connected")
+    || (overview.data?.pages ?? []).some((page) => page.status === "connected")
+    || (marketplaces.data?.marketplaces ?? []).some((market) => market.accounts.some((account) => account.status === "connected"))
+    || (tiktok.data?.connections ?? []).some((connection) => connection.status === "connected");
+  const activationKnown = Boolean(channels.data || channels.error);
+  const tab = !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
+
+  useEffect(() => {
+    if (rawTab || !current || !activationKnown || channelActive) return;
+    const next = new URLSearchParams(params);
+    next.set("tab", "channels");
+    setParams(next, { replace: true });
+  }, [rawTab, current, activationKnown, channelActive, params, setParams]);
+  const section = sectionFor(tab);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
+  const refreshActivation = useRef(() => {});
+  refreshActivation.current = () => {
+    channels.reload();
+    overview.reload();
+    marketplaces.reload();
+    tiktok.reload();
+  };
+
+  useEffect(() => {
+    const refresh = () => refreshActivation.current();
+    window.addEventListener("narna-social-channels", refresh);
+    return () => window.removeEventListener("narna-social-channels", refresh);
+  }, []);
+
+  useEffect(() => {
+    if (!key || shops.loading || !shops.data || list.length > 0 || creating.current) return;
+    if (session.loading) return;
+    if (session.data?.role && session.data.role !== "owner") return;
+    creating.current = true;
+    setCreateError(null);
+    void api<{ shop: ShopSummary }>("/shops", { method: "POST", json: { reuse_if_any: true } })
+      .then((out) => {
+        localStorage.setItem(SHOP_STORAGE, String(out.shop.id));
+        setShopId(out.shop.id);
+        shops.reload();
+      })
+      .catch((err: unknown) => {
+        creating.current = false;
+        setCreateError(errMsg(err));
+      });
+    // shops.reload changes every render; the creating guard keeps this to one request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, shops.loading, shops.data, list.length, session.loading, session.data?.role]);
 
   useEffect(() => {
     const waiting = (overview.data?.needs_human ?? 0) + (overview.data?.new_orders ?? 0);
@@ -543,6 +594,9 @@ export default function ShopApp() {
     setParams(next);
   };
 
+  if (embedded && !key) {
+    return <div className="shop-center shop-muted">Sign in to the AI Workspace to open Social business.</div>;
+  }
   if (!key || (shops.error && !shops.data)) {
     return (
       <Login
@@ -561,22 +615,9 @@ export default function ShopApp() {
     );
   }
   if (shops.loading && !shops.data) return <div className="shop-center shop-muted">Đang tải…</div>;
+  if (createError) return <div className="shop-center"><p className="shop-muted">{createError}</p></div>;
   if (adding || list.length === 0) {
-    return (
-      <Onboarding
-        hasShops={list.length > 0}
-        initialName={list.length === 0 ? pendingName : undefined}
-        showPresets={params.get("mau") === "1"}
-        onCancel={() => setAdding(false)}
-        onCreated={(id) => {
-          localStorage.setItem(SHOP_STORAGE, String(id));
-          setShopId(id);
-          setAdding(false);
-          setPendingName(undefined);
-          shops.reload();
-        }}
-      />
-    );
+    return <div className="shop-center shop-muted">{lang === "en" ? "Opening Social business…" : "Đang mở Social business…"}</div>;
   }
 
   const ov = overview.data;
@@ -597,13 +638,13 @@ export default function ShopApp() {
       .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
   ).slice(0, 8);
   return (
-    <div className="shop-app shop-shell">
+    <div className={`shop-app shop-shell${embedded ? " shop-embedded" : ""}`}>
       <header className="shop-topbar">
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>Nana</strong>
-            <small>AI Workspace</small>
+            <strong>Social business</strong>
+            <small>{channelActive ? (lang === "en" ? "Active" : "Đang hoạt động") : (lang === "en" ? "Connect a channel to activate" : "Kết nối một kênh để kích hoạt")}</small>
           </div>
         </div>
         <div className="shop-search">
@@ -644,23 +685,20 @@ export default function ShopApp() {
               </option>
             ))}
           </select>
-          {session.data?.role === "owner" ? (
-            <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
-              + Shop
-            </button>
-          ) : null}
           {current && <NotificationBell shop={current} goto={goto} />}
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => {
-              localStorage.removeItem(KEY_STORAGE);
-              rememberDesktopKey(KEY_STORAGE, "");
-              setKey("");
-            }}
-          >
-            {lang === "en" ? "Sign out" : "Đăng xuất"}
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                localStorage.removeItem(KEY_STORAGE);
+                rememberDesktopKey(KEY_STORAGE, "");
+                setKey("");
+              }}
+            >
+              {lang === "en" ? "Sign out" : "Đăng xuất"}
+            </button>
+          )}
         </div>
         {notesOpen && (
           <div className="shop-notes" role="dialog" aria-label={lang === "en" ? "Alerts" : "Cần xử lý"}>
@@ -708,6 +746,18 @@ export default function ShopApp() {
         </nav>
 
         <main className={tab === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
+          {!channelActive && (
+            <p className="shop-activate" role="status">
+              {lang === "en"
+                ? "Social business stays inactive until a channel is connected. No name is required."
+                : "Social business chỉ hoạt động sau khi kết nối một kênh. Không cần đặt tên."}
+              {tab !== "channels" && (
+                <button type="button" className="shop-link" onClick={() => goto("channels")}>
+                  {lang === "en" ? "Connect a channel" : "Kết nối kênh"}
+                </button>
+              )}
+            </p>
+          )}
           {tab !== "chat" && visibleSection.pages.length > 1 && (
             <div className="shop-subnav" role="tablist" aria-label={sectionLabel(visibleSection)}>
               {visibleSection.pages.map((page) => (
