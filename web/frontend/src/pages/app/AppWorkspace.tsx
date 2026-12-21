@@ -8,7 +8,6 @@ import {
   createCompanyObjective,
   delegateCompanyObjective,
   deleteAgentSession,
-  fetchAccountMe,
   fetchAgentModelCatalog,
   fetchAgentSkillMarkdown,
   fetchBillingStatus,
@@ -999,7 +998,6 @@ export default function AppWorkspace() {
 function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => void; onCancel?: () => void; theme: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [accessKey, setAccessKey] = useState("");
   const [member, setMember] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1050,16 +1048,6 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
         <button type="submit" disabled={busy}>{member ? "Sign in as team member" : "Sign in"}</button>
         {!member && <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>Create account</button>}
         <button type="button" className="app-login-switch" disabled={busy} onClick={() => { setMember((value) => !value); setError(null); }}>{member ? "Owner sign in" : "Team member"}</button>
-        <label>Or paste an access key
-          <input value={accessKey} onChange={(event) => setAccessKey(event.target.value)} />
-        </label>
-        <button type="button" disabled={busy} onClick={() => {
-          const key = accessKey.trim();
-          if (!key) return;
-          setBusy(true);
-          setError(null);
-          void fetchAccountMe(key).then(() => onReady(key)).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
-        }}>Use access key</button>
         {onCancel && <button type="button" onClick={onCancel}>Continue as guest</button>}
         <p className="app-muted"><Link to="/settings">Plans</Link> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
       </form>
