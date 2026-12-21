@@ -2281,11 +2281,13 @@ def agent_ask(
         tenant_id=tenant_id_for_org(resolved.id),
         router=router,
     )
+    from .business_context import ask_files_for_org
+
     try:
         out = agent.ask(
             body.message,
             session_id=body.sessionId,
-            files=body.files,
+            files=ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal),
             challenge=challenge,
             channel="web",
             use_tools=True,
@@ -2458,17 +2460,41 @@ def agent_skill_import_markdown(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Import agentskills.io SKILL.md into tenant skill store."""
-    from uap.agent_skills import SkillStore
-    from uap.skill_md import markdown_to_skill
+    from uap.agent_skills import SkillStore, import_skill_markdown
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
-    parsed = markdown_to_skill(body.markdown)
-    row = SkillStore(tenant_workspace(resolved.id)).save(
-        name=str(parsed.get("name") or "imported"),
-        body=str(parsed.get("body") or ""),
-        tags=list(parsed.get("tags") or []),
-    )
+
+    try:
+        row = import_skill_markdown(SkillStore(tenant_workspace(resolved.id)), body.markdown)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {"ok": True, "skill": row, "standard": "agentskills.io"}
+
+
+@app.post("/v1/agent/skills/import-zip")
+def agent_skill_import_zip(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Import a zip of SKILL.md files into the tenant skill store."""
+    import base64
+
+    from uap.agent_skills import SkillStore, import_skill_zip
+
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
+    raw = str(body.get("contentBase64") or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="contentBase64 is required")
+    try:
+        payload = base64.b64decode(raw, validate=True)
+        rows = import_skill_zip(SkillStore(tenant_workspace(resolved.id)), payload)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=400, detail="skill package could not be read") from e
+    return {"ok": True, "skills": rows, "count": len(rows)}
 
 
 @app.get("/v1/agent/sessions")
@@ -2642,6 +2668,8 @@ def agent_skill_create(
         name=name[:80],
         body=skill_body[:20000],
         tags=[str(tag)[:40] for tag in tags][:8],
+        description=str(body.get("description") or body.get("whenToUse") or "")[:240],
+        when_to_use=str(body.get("whenToUse") or body.get("description") or "")[:240],
     )
     return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
 
@@ -3555,6 +3583,15 @@ def agent_ask_stream(
         yield f"event: status\ndata: {_json.dumps({'phase': 'start', 'turnId': turn_id})}\n\n"
         from uap.narna_agent import NarnaAgent
 
+        from .business_context import ask_files_for_org
+
+        stream_files = ask_files_for_org(
+            db,
+            resolved.id,
+            body.files,
+            account_name=str(resolved.name or ""),
+            principal=_workspace_principal(request, resolved),
+        )
         agent = NarnaAgent(
             workspace=ws,
             tenant_id=tenant_id_for_org(resolved.id),
@@ -3571,7 +3608,7 @@ def agent_ask_stream(
                 out = agent.ask(
                     body.message,
                     session_id=body.sessionId,
-                    files=body.files,
+                    files=stream_files,
                     challenge=challenge,
                     channel="web",
                     use_tools=True,

@@ -66,14 +66,20 @@ class SkillStore:
         tags: list[str] | None = None,
         skill_id: str | None = None,
         improve_note: str | None = None,
+        description: str | None = None,
+        when_to_use: str | None = None,
     ) -> dict[str, Any]:
         sid = skill_id or new_id("skill")
         existing = self.get(sid)
         uses = int((existing or {}).get("uses") or 0)
+        summary = " ".join(str(description or (existing or {}).get("description") or "").split())[:240]
+        when = " ".join(str(when_to_use or (existing or {}).get("whenToUse") or summary).split())[:240]
         row = {
             "skillId": sid,
             "slug": _slug(name),
             "name": name,
+            "description": summary,
+            "whenToUse": when,
             "body": body,
             "tags": tags or [],
             "uses": uses,
@@ -90,6 +96,8 @@ class SkillStore:
                 "skillId": sid,
                 "slug": row["slug"],
                 "name": name,
+                "description": summary,
+                "whenToUse": when,
                 "tags": row["tags"],
                 "updatedAt": row["updatedAt"],
             }
@@ -167,4 +175,96 @@ class SkillStore:
             tags=list(row.get("tags") or []) + ["improved"],
             skill_id=str(row["skillId"]),
             improve_note=lesson[:200],
+            description=str(row.get("description") or ""),
+            when_to_use=str(row.get("whenToUse") or ""),
         )
+
+
+def skill_when_to_use(skill: dict[str, Any]) -> str:
+    when = " ".join(str(skill.get("whenToUse") or skill.get("description") or "").split())
+    if when:
+        return when[:240]
+    body = str(skill.get("body") or "")
+    for line in body.splitlines():
+        cleaned = line.strip().lstrip("#").strip()
+        if cleaned:
+            return cleaned[:180]
+    return "Use when the task matches this skill."
+
+
+def skill_matches(message: str, skill: dict[str, Any]) -> bool:
+    text = " ".join(str(message or "").lower().split())
+    if not text:
+        return False
+    name = " ".join(str(skill.get("name") or "").lower().split())
+    if name and name in text:
+        return True
+    when = skill_when_to_use(skill).lower()
+    words = [word for word in re.findall(r"[a-z0-9]{5,}", when) if word not in {"about", "their", "there", "which", "would", "should"}]
+    return sum(1 for word in words if word in text) >= 2
+
+
+def skill_catalog(store: "SkillStore", message: str, *, active_skill_id: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
+    lines: list[str] = []
+    sources: list[dict[str, str]] = []
+    loaded = 0
+    for meta in store.list_skills():
+        skill = store.get(str(meta.get("skillId") or "")) or meta
+        when = skill_when_to_use(skill)
+        lines.append(f"- {skill.get('skillId')}: {skill.get('name')} — {when}")
+        if active_skill_id and skill.get("skillId") == active_skill_id:
+            continue
+        if loaded >= 3 or not skill_matches(message, skill):
+            continue
+        body = str(skill.get("body") or "").strip()
+        if not body:
+            continue
+        lines.append(f"Loaded skill {skill.get('name')}:\n{body[:2000]}")
+        sources.append({"type": "skill", "name": str(skill.get("name") or skill.get("skillId"))})
+        loaded += 1
+    return lines, sources
+
+
+def import_skill_markdown(store: "SkillStore", markdown: str) -> dict[str, Any]:
+    from .skill_md import markdown_to_skill
+
+    parsed = markdown_to_skill(markdown)
+    body = str(parsed.get("body") or "").strip()
+    if not body:
+        raise ValueError("skill body is required")
+    tags = parsed.get("tags") if isinstance(parsed.get("tags"), list) else []
+    return store.save(
+        name=str(parsed.get("name") or "imported")[:80],
+        body=body[:20000],
+        tags=[str(tag)[:40] for tag in tags][:8],
+        description=str(parsed.get("description") or ""),
+        when_to_use=str(parsed.get("whenToUse") or parsed.get("description") or ""),
+    )
+
+
+def import_skill_zip(store: "SkillStore", payload: bytes) -> list[dict[str, Any]]:
+    import io
+    import zipfile
+
+    if len(payload) > 2_000_000:
+        raise ValueError("skill package is too large")
+    imported: list[dict[str, Any]] = []
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        for name in archive.namelist():
+            lowered = name.lower()
+            if lowered.endswith("/") or ".." in name or name.startswith("/"):
+                continue
+            if not (lowered.endswith("skill.md") or lowered.endswith(".md")):
+                continue
+            if lowered.endswith("readme.md"):
+                continue
+            raw = archive.read(name).decode("utf-8", errors="replace")
+            try:
+                imported.append(import_skill_markdown(store, raw))
+            except ValueError:
+                continue
+            if len(imported) >= 40:
+                break
+    if not imported:
+        raise ValueError("skill package has no SKILL.md files")
+    return imported

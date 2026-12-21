@@ -62,6 +62,26 @@ class CompanyStore:
         rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return rows
 
+    def ensure_default(self, *, name: str = "", principal: str | None = None) -> dict[str, Any]:
+        existing = self.list_companies()
+        marked = next((row for row in existing if row.get("default")), None)
+        if marked:
+            return marked
+        if existing:
+            chosen = min(existing, key=lambda item: str(item.get("createdAt") or item.get("updatedAt") or ""))
+            chosen["default"] = True
+            self._write(chosen)
+            return chosen
+        label = " ".join(str(name or "").split())[:120]
+        row = self.deploy_from_template(
+            "ai-growth-company",
+            name=label or "AI Company",
+            principal=principal,
+        )
+        row["default"] = True
+        self._write(row)
+        return row
+
     def deploy_from_template(
         self,
         template_id: str,
@@ -312,6 +332,33 @@ class CompanyStore:
         }
         objective["status"] = "delegated"
         row.setdefault("delegations", []).insert(0, delegation)
+        self._write(row)
+        return delegation
+
+    def finish_delegation(
+        self,
+        company_id: str,
+        delegation_id: str,
+        *,
+        status: str,
+        outputs: list[dict[str, Any]],
+        blocked_reason: str | None = None,
+    ) -> dict[str, Any]:
+        row = self.get(company_id)
+        if not row:
+            raise KeyError(company_id)
+        delegation = next((item for item in row.get("delegations") or [] if item.get("delegationId") == delegation_id), None)
+        if delegation is None:
+            raise ValueError("delegation not found")
+        delegation["status"] = status
+        delegation["outputs"] = outputs
+        delegation["blockedReason"] = blocked_reason
+        objective = next(
+            (item for item in row.get("objectives") or [] if item.get("objectiveId") == delegation.get("objectiveId")),
+            None,
+        )
+        if objective is not None:
+            objective["status"] = status
         self._write(row)
         return delegation
 

@@ -35,7 +35,13 @@ def _workspace(org: Organization):
 
 
 def _callback_url(request: Request) -> str:
-    fallback = str(request.base_url).rstrip("/") + "/v1/connect/oauth/callback"
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    scheme = forwarded_proto or request.url.scheme
+    host = forwarded_host or request.url.netloc
+    if host.split(":")[0] == "api.narna.org":
+        scheme = "https"
+    fallback = f"{scheme}://{host}/v1/connect/oauth/callback" if host else str(request.base_url).rstrip("/") + "/v1/connect/oauth/callback"
     return redirect_uri(fallback)
 
 

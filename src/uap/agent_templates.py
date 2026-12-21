@@ -408,5 +408,7 @@ def install_template(workspace: str | Path, template_id: str) -> dict[str, Any]:
         name=slug_name,
         body=template_skill_body(template),
         tags=["agent-template", f"template:{template['templateId']}", str(template["category"]).lower()],
+        description=str(template.get("summary") or ""),
+        when_to_use=str(template.get("summary") or ""),
     )
     return {"skill": skill, "created": True, "templateId": template["templateId"]}

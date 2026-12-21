@@ -15,7 +15,7 @@ import {
   fetchCompany,
   fetchGuestModelCatalog,
   fetchGuestQuota,
-  fetchWorkforce,
+  ensureCompany,
   getAgentSession,
   listAgentSessions,
   listAgentSkills,
@@ -177,8 +177,9 @@ function TrialReply({ text }: { text: string }) {
   );
 }
 
-function NavGlyph({ name }: { name: "companies" | "agents" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
+function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
   const paths: Record<typeof name, string> = {
+    chat: "M5 6h14v9H9l-4 3V6Z",
     companies: "M4 20V9l8-5 8 5v11M9 20v-6h6v6",
     agents: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 19c.8-2.6 2.9-4 5.5-4s4.7 1.4 5.5 4",
     workflows: "M5 5h6v6H5V5Zm8 8h6v6h-6v-6ZM11 8h3v4",
@@ -329,9 +330,14 @@ export default function AppWorkspace() {
     }
     refreshSessions();
     listAgentSkills(apiKey).then(setSkills).catch((err) => { setSkills([]); setError(errorText(err)); });
-    listCompanies(apiKey).then((rows) => {
+    ensureCompany(apiKey).then((company) => {
+      setCompanies([company]);
+      if (!companyChoice) setCompanyChoice(company.companyId);
+      return listCompanies(apiKey);
+    }).then((rows) => {
       setCompanies(rows);
-      if (rows[0] && !companyChoice) setCompanyChoice(rows[0].companyId);
+      const preferred = rows.find((row) => row.default) || rows[0];
+      if (preferred && !companyChoice) setCompanyChoice(preferred.companyId);
     }).catch((err) => { setCompanies([]); setError(errorText(err)); });
     listCompanyTemplates().then(setTemplates).catch(() => setTemplates([]));
     setCatalogStatus("loading");
@@ -423,18 +429,19 @@ export default function AppWorkspace() {
   useEffect(() => {
     const sessionId = conversationId || "";
     const last = items[items.length - 1];
-    const runId = last?.meta?.runId;
-    if (!apiKey || !sessionId || busy || loadingSession || last?.role !== "assistant" || !runId || last.meta?.status) return;
-    if (recoveredRuns.current.has(runId) || items.some((item) => item.text.includes(`Workforce run ${runId} ended with status`))) return;
-    recoveredRuns.current.add(runId);
+    const companyKey = last?.meta?.companyId;
+    if (!apiKey || !sessionId || busy || loadingSession || last?.role !== "assistant" || !companyKey || last.meta?.status) return;
+    if (recoveredRuns.current.has(sessionId) || items.some((item) => item.text.includes("Company execution ended with status"))) return;
+    recoveredRuns.current.add(sessionId);
     let cancelled = false;
     void (async () => {
       try {
-        const run = await pollRun(runId);
-        if (cancelled || !run) return;
-        const summary = companySummary(runId, run);
-        setItems((prev) => prev.some((item) => item.text === summary) ? prev : [...prev, { role: "assistant", text: summary, meta: { ...last.meta, answer: summary, dqs: null, guardian: null, decisionId: "", sessionId, modelsUsed: [], sources: [], status: run.status } }]);
-        await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: last.meta?.companyId, runId, status: run.status } }, apiKey);
+        const latest = await pollCompany(companyKey);
+        if (cancelled) return;
+        const summary = companySummary(latest);
+        const status = latest.delegations?.[0]?.status;
+        setItems((prev) => prev.some((item) => item.text === summary) ? prev : [...prev, { role: "assistant", text: summary, meta: { ...last.meta, answer: summary, dqs: null, guardian: null, decisionId: "", sessionId, modelsUsed: [], sources: [], status } }]);
+        await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: companyKey, status } }, apiKey);
         refreshSessions();
       } catch (err) {
         if (!cancelled) setError(errorText(err));
@@ -586,33 +593,39 @@ export default function AppWorkspace() {
     }
   };
 
-  const pollRun = async (runId: string) => {
-    for (let i = 0; i < 30; i += 1) {
-      const run = await fetchWorkforce(runId, apiKey);
-      setRunStatus(run.status);
-      setRunProgress((run.progress || []).map((row) => row.text));
-      if (run.status === "done" || run.status === "error" || run.status === "cancelled") return run;
+  const pollCompany = async (companyId: string) => {
+    for (let i = 0; i < 40; i += 1) {
+      const company = await fetchCompany(companyId, apiKey);
+      const delegation = company.delegations?.[0];
+      const status = delegation?.status || "delegated";
+      setRunStatus(status);
+      setRunProgress((company.tasks || []).map((task) => `${task.title}: ${task.status}`));
+      if (status === "completed" || status === "blocked" || status === "failed") return company;
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
-    return null;
+    return fetchCompany(companyId, apiKey);
   };
 
-  const companySummary = (runId: string, run: Awaited<ReturnType<typeof fetchWorkforce>> | null) => {
-    const lines = (run?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
-    const trial = lines.some((line) => line.includes("Chưa kết nối mô hình trực tiếp"));
-    return run
-      ? [
-          `Workforce run ${runId} ended with status ${run.status}.`,
-          trial ? "No live model was configured, so the runtime returned trial replies." : "",
-          ...lines,
-        ].filter(Boolean).join("\n\n")
-      : `Workforce run ${runId} is still running.`;
+  const companySummary = (company: CompanySnapshot) => {
+    const delegation = company.delegations?.[0];
+    const lines = (delegation?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
+    const blocked = delegation?.status === "blocked" || delegation?.status === "failed";
+    return [
+      `Company execution ended with status ${delegation?.status || "unknown"}.`,
+      blocked ? (delegation?.blockedReason || "A department result was blocked and was not stored as completed work.") : "",
+      ...lines,
+    ].filter(Boolean).join("\n\n");
   };
 
   const runCompany = async (message: string) => {
-    const company = selectedCompany;
+    let company = selectedCompany || companies.find((row) => row.companyId === companyChoice) || companies.find((row) => row.default) || companies[0];
+    if (!company && apiKey) {
+      company = await ensureCompany(apiKey);
+      setCompanies((prev) => [company!, ...prev.filter((row) => row.companyId !== company!.companyId)]);
+      setCompanyChoice(company.companyId);
+    }
     if (!company) {
-      setError("Create or select an AI Company before delegating work.");
+      setError("Sign in to run work in the default company.");
       return;
     }
     setBusy(true);
@@ -632,20 +645,19 @@ export default function AppWorkspace() {
       const objective = await createCompanyObjective(company.companyId, { title: message.slice(0, 160), detail: message }, apiKey);
       setRunStatus("objective created");
       const delegated = await delegateCompanyObjective(company.companyId, { objectiveId: objective.objectiveId, runWorkforce: true }, apiKey);
-      const runId = delegated.company.delegations?.[0]?.workforceRunId || delegated.company.workforceRuns?.[0]?.runId;
-      setRunStatus(runId ? "delegated" : "delegation recorded");
-      const accepted = runId
-        ? `The company accepted the objective and started workforce run ${runId}.`
-        : "The company recorded the objective. No workforce run id was returned.";
+      const delegationId = delegated.delegation?.delegationId || delegated.company.delegations?.[0]?.delegationId;
+      setRunStatus(delegationId ? "delegated" : "delegation recorded");
+      const accepted = delegationId
+        ? "The AI CEO accepted the objective and started department execution."
+        : "The company recorded the objective. No delegation id was returned.";
       setItems((prev) => [...prev, { role: "assistant", text: accepted }]);
-      await appendAgentSessionMessage(sessionId, { role: "assistant", content: accepted, meta: { mode: "company", companyId: company.companyId, runId } }, apiKey);
-      if (runId) {
-        const run = await pollRun(runId);
-        const latest = await fetchCompany(company.companyId, apiKey);
+      await appendAgentSessionMessage(sessionId, { role: "assistant", content: accepted, meta: { mode: "company", companyId: company.companyId } }, apiKey);
+      if (delegationId) {
+        const latest = await pollCompany(company.companyId);
         setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
-        const summary = companySummary(runId, run);
+        const summary = companySummary(latest);
         setItems((prev) => [...prev, { role: "assistant", text: summary }]);
-        await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: company.companyId, runId, status: run?.status } }, apiKey);
+        await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: company.companyId, status: latest.delegations?.[0]?.status } }, apiKey);
       }
       refreshSessions();
       setActiveSessionId(sessionId);
@@ -755,12 +767,16 @@ export default function AppWorkspace() {
           ))}
         </nav>
         <nav className="app-links" aria-label="Workspace">
-          <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
-          <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
-          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
-          <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
-          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <p className="app-nav-group app-nav-label">Workspace</p>
+          <NavLink to="/" onClick={() => setDrawer(false)} title="Chat" aria-label="Chat"><NavGlyph name="chat" /><span className="app-nav-label">Chat</span></NavLink>
+          <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="My Companies" aria-label="My Companies"><NavGlyph name="companies" /><span className="app-nav-label">My Companies</span></NavLink>
+          <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="AI Workforce" aria-label="AI Workforce"><NavGlyph name="agents" /><span className="app-nav-label">AI Workforce</span></NavLink>
+          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Automation" aria-label="Automation"><NavGlyph name="workflows" /><span className="app-nav-label">Automation</span></NavLink>
+          <p className="app-nav-group app-nav-label">Business</p>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Social business" aria-label="Social business"><NavGlyph name="shop" /><span className="app-nav-label">Social business</span></NavLink>
+          <p className="app-nav-group app-nav-label">Platform</p>
+          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
         </nav>
         <div className="app-account">
@@ -784,7 +800,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
             <p className="app-kicker">NARNA</p>
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "social" ? "Social business" : page === "settings" ? "Settings" : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "My Companies" : page === "workflows" ? "Automation" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "social" ? "Social business" : page === "settings" ? "Settings" : page}</h1>
           </div>
           {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>}
         </header>
@@ -1101,7 +1117,7 @@ function ChatPane(props: {
           <div className="app-welcome">
             <p className="app-kicker">NARNA</p>
             <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should the agent do?"}</h2>
-            <p>{props.page === "agent" ? "The task runs through the agent runtime with this agent." : props.page === "company" ? "The company records the objective and reports only the workforce states it returns." : "Assign a task. NARNA plans, uses workspace tools, and acts through connected apps when they are available."}</p>
+            <p>{props.page === "agent" ? "The task runs through the agent runtime with this agent." : props.page === "company" ? "The AI CEO plans the objective, department agents execute it, and blocked results stay visible." : "Assign a task. Signed-in chat uses the default company, workspace skills, and Social business knowledge when those sources exist."}</p>
             {props.page === "chat" && (
               <div className="app-starters">
                 {props.starters.map((starter) => (
@@ -1164,8 +1180,7 @@ function ChatPane(props: {
             </select>
           )}
           {props.mode === "company" && (
-            <select value={props.companyChoice} onChange={(event) => props.setCompanyChoice(event.target.value)} aria-label="AI Company">
-              <option value="">Select a company</option>
+            <select value={props.companyChoice || props.companies.find((row) => row.default)?.companyId || props.companies[0]?.companyId || ""} onChange={(event) => props.setCompanyChoice(event.target.value)} aria-label="AI Company">
               {props.companies.map((company) => <option key={company.companyId} value={company.companyId}>{company.name}</option>)}
             </select>
           )}

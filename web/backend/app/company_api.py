@@ -47,6 +47,25 @@ def companies_list(
     return {"ok": True, "companies": rows, "count": len(rows)}
 
 
+@router.post("/v1/companies/ensure")
+def company_ensure(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_store import CompanyStore
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    store = CompanyStore(ws)
+    before = {str(row.get("companyId")) for row in store.list_companies()}
+    company = store.ensure_default(name=str(resolved.name or "").strip(), principal=principal)
+    snapshot = store.snapshot(str(company["companyId"])) or company
+    from .business_context import business_status
+
+    snapshot["business"] = business_status(db, resolved.id)
+    return {"ok": True, "company": snapshot, "created": str(company["companyId"]) not in before}
+
+
 @router.post("/v1/companies")
 def company_deploy(
     body: dict[str, Any],
@@ -94,10 +113,13 @@ def company_get(
 ) -> dict[str, Any]:
     from uap.company_store import CompanyStore
 
-    _, ws, _principal = _require(request, org, db, "workspace.read")
+    resolved, ws, _principal = _require(request, org, db, "workspace.read")
     snapshot = CompanyStore(ws).snapshot(company_id)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="company not found")
+    from .business_context import business_status
+
+    snapshot["business"] = business_status(db, resolved.id)
     return {"ok": True, "company": snapshot}
 
 
@@ -162,10 +184,11 @@ def company_delegate(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.agent_tasks import TaskStore
+    from uap.company_execution import execute_company_objective
     from uap.company_store import CompanyStore
     from uap.narna_agent import NarnaAgent
-    from uap.workforce import WorkforceStore
 
+    from .business_context import ask_files_for_org
     from .main import _router_for_org
 
     resolved, ws, principal = _require(request, org, db, "workspace.write")
@@ -199,39 +222,62 @@ def company_delegate(
         )
         task_ids.append(str(created["taskId"]))
 
-    run_id = None
-    if body.get("runWorkforce", True):
-        workforce = WorkforceStore(ws)
-        run = workforce.create(str(objective["title"]))
-        run_id = str(run["runId"])
-
-        def _ask(prompt: str) -> dict[str, Any]:
-            worker = NarnaAgent(
-                workspace=ws,
-                tenant_id=tenant_id_for_org(resolved.id),
-                router=_router_for_org(resolved),
-            )
-            return worker.ask(prompt, channel="company-ceo", capture_skill=False, principal=principal)
-
-        import threading
-
-        def _run() -> None:
-            try:
-                workforce.run(run_id, ask_fn=_ask)
-            except Exception:
-                return
-
-        threading.Thread(target=_run, name="company-ceo-run", daemon=True).start()
-
     try:
         delegation = store.record_delegation(
             company_id,
             objective_id=str(objective["objectiveId"]),
             task_ids=task_ids,
-            workforce_run_id=run_id,
+            workforce_run_id=None,
         )
     except (KeyError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+
+    if body.get("runWorkforce", True):
+        files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+
+        def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
+            worker = NarnaAgent(
+                workspace=ws,
+                tenant_id=tenant_id_for_org(resolved.id),
+                router=_router_for_org(resolved),
+            )
+            return worker.ask(
+                prompt,
+                channel="company-ceo",
+                capture_skill=False,
+                principal=principal,
+                skill_id=skill_id,
+                files=files,
+            )
+
+        def _run() -> None:
+            try:
+                execute_company_objective(
+                    ws,
+                    company_id,
+                    objective=objective,
+                    task_ids=task_ids,
+                    delegation_id=str(delegation["delegationId"]),
+                    ask_fn=_ask,
+                )
+            except Exception:
+                try:
+                    store.finish_delegation(
+                        company_id,
+                        str(delegation["delegationId"]),
+                        status="failed",
+                        outputs=[],
+                        blocked_reason="Company execution failed before a result was stored.",
+                    )
+                except Exception:
+                    return
+
+        if body.get("background", True):
+            import threading
+
+            threading.Thread(target=_run, name="company-ceo-run", daemon=True).start()
+        else:
+            _run()
     _audit(
         ws,
         "company.delegated",

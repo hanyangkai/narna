@@ -201,9 +201,10 @@ class NarnaAgent:
             f"- prior dqs={p.get('dqs')} guardian={p.get('guardian')} lesson={p.get('lesson') or ''}"
             for p in priors
         ]
-        skill_lines = [
-            f"- {s.get('skillId')}: {s.get('name')}" for s in self.skills.list_skills()[:8]
-        ]
+        from .agent_skills import skill_catalog
+
+        skill_lines, skill_sources = skill_catalog(self.skills, msg, active_skill_id=skill_id)
+        sources.extend(skill_sources)
         allowed_tools: set[str] | None = None
         permission_scope: list[str] = []
         approval_from: int | None = None

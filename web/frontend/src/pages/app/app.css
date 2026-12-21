@@ -206,6 +206,8 @@
 }
 .app-more:hover { background: rgba(255,255,255,0.08); color: white; }
 .app-links { display: flex; flex-direction: column; gap: 2px; }
+.app-nav-group { margin: 10px 8px 2px; color: var(--app-sidebar-muted); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+.narna-app.is-collapsed .app-nav-group { display: none; }
 .app-links a {
   color: var(--app-sidebar-text);
   text-decoration: none;

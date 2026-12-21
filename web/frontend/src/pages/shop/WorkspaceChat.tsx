@@ -5,7 +5,6 @@ import {
   decideApproval,
   delegateCompanyObjective,
   fetchCompany,
-  fetchWorkforce,
   getAgentSession,
   installAgentTemplate,
   listAgentSessions,
@@ -227,20 +226,13 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
     await runChat(message, chosen);
   };
 
-  const pollExecution = async (companyId: string, runId?: string | null) => {
-    for (let i = 0; i < 20; i += 1) {
+  const pollExecution = async (companyId: string, _runId?: string | null) => {
+    for (let i = 0; i < 40; i += 1) {
       const company = await fetchCompany(companyId, apiKey());
-      let progress: string[] = [];
-      let runStatus = company.workforceRuns?.[0]?.status || "running";
-      if (runId) {
-        const run = await fetchWorkforce(runId, apiKey()).catch(() => null);
-        if (run) {
-          progress = (run.progress || []).map((row) => row.text);
-          runStatus = run.status;
-        }
-      }
-      setExecution({ company, progress, status: runStatus });
-      if (runStatus === "done" || runStatus === "error" || runStatus === "cancelled") return;
+      const status = company.delegations?.[0]?.status || "delegated";
+      const progress = (company.tasks || []).map((task) => `${task.title}: ${task.status}`);
+      setExecution({ company, progress, status });
+      if (status === "completed" || status === "blocked" || status === "failed") return;
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
   };
@@ -269,13 +261,12 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
         { objectiveId: objective.objectiveId, runWorkforce: true },
         apiKey(),
       );
-      const runId = delegated.company.delegations?.[0]?.workforceRunId || delegated.company.workforceRuns?.[0]?.runId;
-      setExecution({ company: delegated.company, progress: [], status: "running" });
+      setExecution({ company: delegated.company, progress: [], status: "delegated" });
       setItems((prev) => [...prev, {
         role: "assistant",
         text: `AI CEO đã nhận việc và giao cho ${delegated.company.departments.length} phòng ban.`,
       }]);
-      await pollExecution(company.companyId, runId);
+      await pollExecution(company.companyId);
     } catch (e) {
       setError(errMsg(e));
     } finally {

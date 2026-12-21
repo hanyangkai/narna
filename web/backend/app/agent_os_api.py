@@ -158,7 +158,15 @@ def approval_approve(
         workflow_id = str((row.get("args") or {}).get("workflowId") or "")
 
         def _ask(prompt: str) -> dict[str, Any]:
-            return agent.ask(prompt, channel="workflow", capture_skill=False, principal=_principal_id)
+            from .business_context import ask_files_for_org
+
+            return agent.ask(
+                prompt,
+                channel="workflow",
+                capture_skill=False,
+                principal=_principal_id,
+                files=ask_files_for_org(db, resolved.id, account_name=str(resolved.name or "")),
+            )
 
         result = {"resumed": WorkflowStore(ws).resume(workflow_id, ask_fn=_ask)}
     else:
@@ -614,6 +622,10 @@ def workflow_run(
         router=_router_for_org(resolved),
     )
 
+    from .business_context import ask_files_for_org
+
+    workflow_files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+
     def _ask(prompt: str) -> dict[str, Any]:
         return agent.ask(
             prompt,
@@ -621,6 +633,7 @@ def workflow_run(
             capture_skill=False,
             challenge=False,
             principal=principal,
+            files=workflow_files,
         )
 
     try:
@@ -1269,13 +1282,24 @@ def workforce_start(
         row = store.create(str(body.get("objective") or ""))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    def _ask(prompt: str) -> dict[str, Any]:
+    from .business_context import ask_files_for_org
+
+    workforce_files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+
+    def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
         worker = NarnaAgent(
             workspace=ws,
             tenant_id=tenant_id_for_org(resolved.id),
             router=_router_for_org(resolved),
         )
-        return worker.ask(prompt, channel="workforce", capture_skill=False, principal=principal)
+        return worker.ask(
+            prompt,
+            channel="workforce",
+            capture_skill=False,
+            principal=principal,
+            skill_id=skill_id,
+            files=workforce_files,
+        )
 
     if body.get("background"):
         import threading
@@ -1352,8 +1376,19 @@ def workforce_resume(
     resolved = _resolved(request, org, db)
     agent = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(resolved.id), router=_router_for_org(resolved))
 
-    def _ask(prompt: str) -> dict[str, Any]:
-        return agent.ask(prompt, channel="workforce", capture_skill=False, principal=principal)
+    from .business_context import ask_files_for_org
+
+    workforce_files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+
+    def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
+        return agent.ask(
+            prompt,
+            channel="workforce",
+            capture_skill=False,
+            principal=principal,
+            skill_id=skill_id,
+            files=workforce_files,
+        )
 
     try:
         row = WorkforceStore(ws).resume(run_id, ask_fn=_ask)

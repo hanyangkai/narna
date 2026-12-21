@@ -6,6 +6,8 @@ import {
   deleteAgentSkill,
   deleteKnowledgeDoc,
   deployCompany,
+  importAgentSkillMarkdown,
+  importAgentSkillZip,
   fetchAccountMe,
   fetchAgentSkillMarkdown,
   fetchBillingStatus,
@@ -54,11 +56,12 @@ export function AgentsPane({
   onChanged,
 }: {
   apiKey: string;
-  skills: Array<{ skillId: string; name: string; tags?: string[] }>;
+  skills: Array<{ skillId: string; name: string; tags?: string[]; description?: string; whenToUse?: string }>;
   onChanged: () => void;
 }) {
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
   const [name, setName] = useState("");
+  const [whenToUse, setWhenToUse] = useState("");
   const [instructions, setInstructions] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,8 +76,9 @@ export function AgentsPane({
     setBusy(true);
     setError(null);
     try {
-      await createAgentSkill({ name: name.trim(), body: instructions.trim() }, apiKey);
+      await createAgentSkill({ name: name.trim(), body: instructions.trim(), description: whenToUse.trim(), whenToUse: whenToUse.trim() }, apiKey);
       setName("");
+      setWhenToUse("");
       setInstructions("");
       onChanged();
     } catch (err) {
@@ -93,7 +97,7 @@ export function AgentsPane({
           <li key={skill.skillId}>
             <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
               <strong>{skill.name}</strong>
-              <span className="app-badge">{(skill.tags || []).filter((tag) => tag !== "agent-builder").join(" · ") || "Workspace agent"}</span>
+              <span className="app-badge">{skill.whenToUse || skill.description || (skill.tags || []).filter((tag) => tag !== "agent-builder").join(" · ") || "Workspace agent"}</span>
             </Link>
           </li>
         ))}
@@ -102,9 +106,27 @@ export function AgentsPane({
       <h2>Create agent</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
         <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>When to use<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder="Use when the task matches this skill" /></label>
         <label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
         <button type="submit" className="app-card-action" disabled={busy}>Save agent</button>
       </form>
+
+      <h2>Add a skill</h2>
+      <p className="app-muted">Upload a SKILL.md file or a zip of skill files. Chat sees the name and when to use it, and loads the instructions only when the task matches.</p>
+      <label className="app-card-action">
+        Upload skill file
+        <input type="file" accept=".md,.zip,text/markdown,application/zip" hidden onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (!file) return;
+          setBusy(true);
+          setError(null);
+          const done = file.name.toLowerCase().endsWith(".zip")
+            ? fileBase64(file).then((content) => importAgentSkillZip(content, apiKey))
+            : file.text().then((markdown) => importAgentSkillMarkdown(markdown, apiKey));
+          void done.then(() => onChanged()).catch((err) => setError(paneError(err))).finally(() => setBusy(false));
+        }} />
+      </label>
 
       <h2>Agent templates</h2>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
@@ -205,8 +227,8 @@ export function CompaniesPane({
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>My AI Companies</h2>
-      {companies.length === 0 && <p className="app-muted">No company has been created in this workspace.</p>}
+      <h2>My Companies</h2>
+      {companies.length === 0 && <p className="app-muted">The default AI Growth Company appears here after sign-in.</p>}
       <ul className="app-cards">
         {companies.map((company) => (
           <li key={company.companyId}>
@@ -264,8 +286,15 @@ export function CompanyOverview({
         {company.about && <p>{company.about}</p>}
         <p className="app-muted">
           {company.ceo?.name ? `AI CEO: ${company.ceo.name}. ` : ""}
-          Send an objective below to delegate work through the company runtime.
+          Social business is this company's operating layer. Connect a channel to activate inbox, catalog, and publishing.
         </p>
+        <p>
+          <a href="/social-business">Open Social business</a>
+          {company.business?.facebookConnected
+            ? " · A Facebook Page is connected. Publishing still needs approval and a provider result."
+            : " · Facebook is not connected, so public posts stay blocked."}
+        </p>
+        {company.business?.note && <p className="app-muted">{company.business.note}</p>}
         <h3>Departments</h3>
         {company.departments.length === 0 && <p className="app-muted">No departments yet.</p>}
         <ul className="app-plain-list">
