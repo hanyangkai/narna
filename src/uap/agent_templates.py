@@ -412,3 +412,11 @@ def install_template(workspace: str | Path, template_id: str) -> dict[str, Any]:
         when_to_use=str(template.get("summary") or ""),
     )
     return {"skill": skill, "created": True, "templateId": template["templateId"]}
+
+
+def ensure_all_templates(workspace: str | Path) -> list[dict[str, Any]]:
+    """Install every catalog role into the workspace on first use (idempotent)."""
+    rows: list[dict[str, Any]] = []
+    for template in TEMPLATES:
+        rows.append(install_template(workspace, str(template["templateId"])))
+    return rows

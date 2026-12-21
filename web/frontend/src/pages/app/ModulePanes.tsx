@@ -144,22 +144,34 @@ export function AgentsPane({
       </label>
 
       <h2>Agent templates</h2>
+      <p className="app-muted">Role templates install automatically when you open this workspace. Re-install only if one was removed.</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
-        {templates.map((template) => (
-          <li key={template.templateId}>
-            <strong>{template.name}</strong>
-            <span>{template.summary}</span>
-            <button type="button" className="app-card-action" disabled={busy} onClick={() => {
-              setBusy(true);
-              setError(null);
-              void installAgentTemplate(template.templateId, apiKey)
-                .then(() => onChanged())
-                .catch((err) => setError(paneError(err)))
-                .finally(() => setBusy(false));
-            }}>Install</button>
-          </li>
-        ))}
+        {templates.map((template) => {
+          const installed = skills.some(
+            (skill) =>
+              skill.name === template.name ||
+              (skill.tags || []).includes(`template:${template.templateId}`),
+          );
+          return (
+            <li key={template.templateId}>
+              <strong>{template.name}</strong>
+              <span>{template.summary}</span>
+              {installed ? (
+                <span className="app-badge">Ready</span>
+              ) : (
+                <button type="button" className="app-card-action" disabled={busy} onClick={() => {
+                  setBusy(true);
+                  setError(null);
+                  void installAgentTemplate(template.templateId, apiKey)
+                    .then(() => onChanged())
+                    .catch((err) => setError(paneError(err)))
+                    .finally(() => setBusy(false));
+                }}>Install</button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div></div>
   );

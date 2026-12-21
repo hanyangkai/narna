@@ -180,6 +180,20 @@ def test_company_installs_base_shop_and_connection_skills(client):
     ):
         assert skill_id in by_id, skill_id
         assert by_id[skill_id].get("whenToUse")
+    template_tags = {
+        tag
+        for row in listed.json()["skills"]
+        for tag in (row.get("tags") or [])
+        if str(tag).startswith("template:")
+    }
+    for template_id in (
+        "ceo-assistant",
+        "marketing-manager",
+        "sales-development",
+        "customer-support",
+        "research-analyst",
+    ):
+        assert f"template:{template_id}" in template_tags, template_id
     gmail = client.get("/v1/agent/skills/connect-gmail/markdown", headers=headers)
     # markdown route may 404 if it expects a different id shape; read the store through list body via ask catalog instead
     assert gmail.status_code in {200, 404}
