@@ -55,6 +55,7 @@ jobs:
           ssh-keyscan -H "${H##*@}" >> ~/.ssh/known_hosts 2>/dev/null || true
 
           # Optional: merge social-login OAuth clients into VPS .env (values never printed).
+          # Saving NARNA_GOOGLE_CLIENT_ID and NARNA_GOOGLE_CLIENT_SECRET does not update production until this workflow runs.
           mkdir -p web/deploy/selfhost
           : > web/deploy/selfhost/.deploy-oauth-env
           # GitHub Actions forbids secret names starting with GITHUB_ — use NARNA_CLIENT_*.
