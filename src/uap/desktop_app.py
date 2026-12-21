@@ -142,6 +142,39 @@ LEGACY_PROCESS_NAMES = ("NARNA-Desktop.exe", "NARNA-Desktop")
 WEBVIEW2_DOWNLOAD = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
 
+def _window_error_dialog(exc: BaseException) -> None:
+    """Show a native error dialog that matches the real failure (not always WebView2)."""
+    from .windows_motw import looks_like_motw_or_dotnet_block, looks_like_webview2_missing
+
+    log_hint = Path.home() / ".narna" / "desktop.log"
+    detail = f"Details: {log_hint}\n{exc}"
+
+    if looks_like_motw_or_dotnet_block(exc):
+        _show_error(
+            "NARNA",
+            "NARNA could not load its Windows UI runtime (.NET / pythonnet).\n\n"
+            "This usually happens when Windows marks a downloaded zip as unsafe "
+            "(Mark of the Web). Try one of:\n"
+            "• Install with NARNA-Desktop-Setup.exe instead of the zip\n"
+            "• Move the NARNA-Desktop folder out of Downloads, then open NARNA.exe again\n"
+            "• Or right-click the zip → Properties → Unblock, then extract again\n\n"
+            f"{detail}",
+        )
+        return
+
+    if sys.platform.startswith("win") and looks_like_webview2_missing(exc):
+        _show_error(
+            "NARNA",
+            "NARNA could not open its window. It needs Microsoft Edge WebView2 Runtime.\n\n"
+            "Install WebView2 now (free, from Microsoft)? Then open NARNA again.\n\n"
+            f"{detail}",
+            offer_url=WEBVIEW2_DOWNLOAD,
+        )
+        return
+
+    _show_error("NARNA", f"NARNA could not open its window.\n\n{detail}")
+
+
 def _stop_legacy_builds() -> None:
     """Stop the old console build (v0.2.x, NARNA-Desktop[.exe]) if it is still running.
 
@@ -193,8 +226,9 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
     keeps working. Quit from the tray stops the server. If the tray backend is
     missing, closing the window still quits. The packaged app never falls back
     to the browser: if the native window cannot open, it shows a native error
-    dialog (with the WebView2 installer on Windows) and exits. Only a source
-    checkout run with --window falls back to the browser.
+    dialog that matches the failure (WebView2 install prompt only when WebView2
+    is actually missing; MotW / pythonnet errors get MotW guidance) and exits.
+    Only a source checkout run with --window falls back to the browser.
     """
     config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
@@ -207,6 +241,14 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
     tray = None
     quitting = {"value": False}
     try:
+        # Belt-and-suspenders: MotW clear also runs from the PyInstaller
+        # runtime hook and run_desktop.py, but keep it here so a source
+        # checkout of a copied _internal tree still works.
+        if frozen and sys.platform.startswith("win"):
+            from .windows_motw import unblock_frozen_bundle
+
+            unblock_frozen_bundle()
+
         import webview  # pywebview
         from .desktop_bridge import DesktopBridge
 
@@ -219,7 +261,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
             min_size=(900, 600),
             js_api=bridge,
         )
-        bridge.window = window
+        bridge._window = window
         quitting = {"value": False}
         tray = None
 
@@ -300,17 +342,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
         if smoke:
             return 3
         if frozen:
-            log_hint = Path.home() / ".narna" / "desktop.log"
-            if sys.platform.startswith("win"):
-                _show_error(
-                    "NARNA",
-                    "NARNA could not open its window. It needs Microsoft Edge WebView2 Runtime.\n\n"
-                    "Install WebView2 now (free, from Microsoft)? Then open NARNA again.\n\n"
-                    f"Details: {log_hint}\n{exc}",
-                    offer_url=WEBVIEW2_DOWNLOAD,
-                )
-            else:
-                _show_error("NARNA", f"NARNA could not open its window.\n\nDetails: {log_hint}\n{exc}")
+            _window_error_dialog(exc)
         return 1
     if tray is not None:
         tray.stop()
