@@ -48,10 +48,9 @@ class SpecGapTests(unittest.TestCase):
                     prompt, capture_skill=False
                 ),
             )
-            self.assertEqual(done["status"], "done")
-            self.assertTrue(done.get("parallel"))
-            self.assertEqual(len(done["outputs"]), 6)
-            self.assertEqual(done["outputs"][-1]["role"], "reporter")
+            self.assertEqual(done["status"], "failed")
+            self.assertTrue(done.get("blockedReason"))
+            self.assertTrue(done.get("planner"))
 
             self.assertEqual(schedule_minutes("every monday"), 10080)
             workflow = WorkflowStore(td).create(

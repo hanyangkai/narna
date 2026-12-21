@@ -223,34 +223,47 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
             )
             task_ids.append(str(created["taskId"]))
 
-        run_id = None
-        if body.get("runWorkforce", True):
-            workforce = WorkforceStore(ws)
-            run = workforce.create(str(objective["title"]))
-            run_id = str(run["runId"])
-
-            def _ask(prompt: str) -> dict[str, Any]:
-                return make_agent(ws).ask(prompt, channel="company-ceo", capture_skill=False, principal="desktop")
-
-            import threading
-
-            def _run() -> None:
-                try:
-                    workforce.run(run_id, ask_fn=_ask)
-                except Exception:
-                    return
-
-            threading.Thread(target=_run, name="desktop-company-ceo-run", daemon=True).start()
-
         try:
             delegation = store.record_delegation(
                 company_id,
                 objective_id=str(objective["objectiveId"]),
                 task_ids=task_ids,
-                workforce_run_id=run_id,
+                workforce_run_id=None,
             )
         except (KeyError, ValueError) as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
+
+        if body.get("runWorkforce", True):
+            from uap.company_execution import execute_company_objective
+
+            def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
+                return make_agent(ws).ask(
+                    prompt,
+                    channel="company-ceo",
+                    capture_skill=False,
+                    principal="desktop",
+                    skill_id=skill_id,
+                )
+
+            def _run() -> None:
+                try:
+                    execute_company_objective(
+                        ws,
+                        company_id,
+                        objective=objective,
+                        task_ids=task_ids,
+                        delegation_id=str(delegation["delegationId"]),
+                        ask_fn=_ask,
+                    )
+                except Exception:
+                    return
+
+            if body.get("background", True):
+                import threading
+
+                threading.Thread(target=_run, name="desktop-company-ceo-run", daemon=True).start()
+            else:
+                _run()
         return {
             "ok": True,
             "objective": objective,

@@ -276,9 +276,8 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
             raise HTTPException(status_code=404, detail="unknown preset")
         shop, created = seed_preset(db, org.id, body.preset)
         return {"shop": shop_dict(shop), "created": created}
-    if not body.name.strip():
-        raise HTTPException(status_code=422, detail="name required")
-    shop = Shop(org_id=org.id, name=body.name.strip(), preset="custom", plan="free")
+    name = body.name.strip() or (org.name or "").strip() or "Social business"
+    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free")
     db.add(shop)
     db.commit()
     return {"shop": shop_dict(shop), "created": True}

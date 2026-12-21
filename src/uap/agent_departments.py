@@ -97,6 +97,13 @@ class DepartmentStore:
         self._write(row)
         return row
 
+    def delete(self, department_id: str) -> bool:
+        row = self.get(department_id)
+        if not row:
+            return False
+        self._path(department_id).unlink()
+        return True
+
     def departments_for(self, principal: str | None) -> list[str]:
         if not principal:
             return []

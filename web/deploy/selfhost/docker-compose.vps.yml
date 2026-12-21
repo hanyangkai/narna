@@ -1,14 +1,43 @@
 # VPS co-locate with 99x — bind localhost only; host nginx terminates TLS.
 services:
+  sandbox:
+    build:
+      context: ../../..
+      dockerfile: web/backend/Dockerfile
+      args:
+        INSTALL_BROWSER: ${INSTALL_BROWSER:-1}
+    image: narna-vps-api
+    container_name: narna-sandbox
+    hostname: narna-sandbox
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      UAP_TENANT_ROOT: /data/tenants
+      UAP_SANDBOX_SOCK: /run/narna/sandbox.sock
+      UAP_SANDBOX_IMAGE: narna-vps-api
+      UAP_SANDBOX_MAX: ${UAP_SANDBOX_MAX:-2}
+      UAP_SANDBOX_MEMORY: ${UAP_SANDBOX_MEMORY:-512m}
+      UAP_SANDBOX_CPUS: ${UAP_SANDBOX_CPUS:-0.5}
+      UAP_SANDBOX_QUEUE_SEC: ${UAP_SANDBOX_QUEUE_SEC:-120}
+    command: ["python", "-m", "uap.sandbox_broker"]
+    volumes:
+      - narna_tenants:/data/tenants
+      - narna_sandbox:/run/narna
+      - /var/run/docker.sock:/var/run/docker.sock
+
   api:
     build:
       context: ../../..
       dockerfile: web/backend/Dockerfile
       args:
         INSTALL_BROWSER: ${INSTALL_BROWSER:-1}
+    image: narna-vps-api
     restart: unless-stopped
     env_file:
       - .env
+      # Written by GitHub Actions deploy when OAuth secrets are set (may be empty).
+      - .deploy-oauth-env
     environment:
       UAP_DATABASE_URL: postgresql+psycopg2://uap:${POSTGRES_PASSWORD}@postgres:5432/uap_cloud
       UAP_REDIS_URL: redis://redis:6379/0
@@ -28,6 +57,8 @@ services:
       UAP_RESEND_API_KEY: ${UAP_RESEND_API_KEY:-}
       UAP_RESEND_FROM: ${UAP_RESEND_FROM:-NARNA <noreply@99x.exchange>}
       UAP_SITE_URL: ${UAP_SITE_URL:-https://narna.org}
+      # Social login OAuth clients: only via env_file (.env / .deploy-oauth-env).
+      # Do not list empty ${VAR:-} here — that would override env_file with blanks.
       UAP_SMTP_HOST: ${UAP_SMTP_HOST:-}
       UAP_SMTP_PORT: ${UAP_SMTP_PORT:-587}
       UAP_SMTP_USER: ${UAP_SMTP_USER:-}
@@ -65,6 +96,11 @@ services:
       UAP_SHELL_BACKEND: ${UAP_SHELL_BACKEND:-docker}
       UAP_SHELL_DOCKER_IMAGE: ${UAP_SHELL_DOCKER_IMAGE:-python:3.12-alpine}
       UAP_SHELL_FALLBACK_LOCAL: ${UAP_SHELL_FALLBACK_LOCAL:-0}
+      UAP_TENANT_SANDBOX: ${UAP_TENANT_SANDBOX:-docker}
+      UAP_SANDBOX_SOCK: /run/narna/sandbox.sock
+      UAP_SANDBOX_MAX: ${UAP_SANDBOX_MAX:-2}
+      UAP_SANDBOX_MEMORY: ${UAP_SANDBOX_MEMORY:-512m}
+      UAP_SANDBOX_CPUS: ${UAP_SANDBOX_CPUS:-0.5}
       UAP_BROWSER_ENABLED: ${UAP_BROWSER_ENABLED:-1}
       UAP_AGENT_JOBS_TICKER: ${UAP_AGENT_JOBS_TICKER:-1}
       UAP_AGENT_JOBS_TICK_SEC: ${UAP_AGENT_JOBS_TICK_SEC:-300}
@@ -95,9 +131,10 @@ services:
       NANA_CASSO_SECURE_TOKEN: ${NANA_CASSO_SECURE_TOKEN:-}
     volumes:
       - narna_tenants:/data/tenants
-      # Opt-in Docker-in-Docker shell: set UAP_SHELL_DOCKER=1 and uncomment:
-      # - /var/run/docker.sock:/var/run/docker.sock
+      - narna_sandbox:/run/narna
     depends_on:
+      sandbox:
+        condition: service_started
       postgres:
         condition: service_healthy
       redis:
@@ -204,3 +241,4 @@ volumes:
   narna_postgres_data:
   narna_redis_data:
   narna_tenants:
+  narna_sandbox:

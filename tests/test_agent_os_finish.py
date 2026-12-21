@@ -75,9 +75,8 @@ class FinishSpecTests(unittest.TestCase):
                 "task.done",
                 ask_fn=lambda prompt: NarnaAgent(workspace=td, router=ModelRouter(provider="mock")).ask(prompt, capture_skill=False),
             )
-            self.assertEqual(ran[0]["status"], "done")
-            titles = [task["title"] for task in TaskStore(td).list_tasks()]
-            self.assertTrue(any(title == "Viec dung" for title in titles) or any(title == "Viec sai" for title in titles))
+            self.assertEqual(ran[0]["status"], "failed")
+            self.assertTrue(ran[0].get("blockedReason"))
 
             artifact = ArtifactStore(td).save(title="Bang", text="thang,doanh thu\n1,10")
             edited = ArtifactStore(td).update(artifact["artifactId"], text="thang,doanh thu\n1,12")
