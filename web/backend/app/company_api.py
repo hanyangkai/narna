@@ -198,11 +198,11 @@ def company_delegate(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.agent_tasks import TaskStore
-    from uap.company_execution import execute_company_objective
     from uap.company_store import CompanyStore
-    from uap.narna_agent import NarnaAgent
+    from uap.tenant_sandbox import SandboxError, run_workspace_job
 
     from .business_context import ask_files_for_org
+    from .job_router import llm_override
     from .main import _router_for_org
 
     resolved, ws, principal = _require(request, org, db, "workspace.write")
@@ -251,34 +251,28 @@ def company_delegate(
 
         touch_lease(ws, str(delegation["delegationId"]))
         files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
-
-        def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
-            worker = NarnaAgent(
-                workspace=ws,
-                tenant_id=tenant_id_for_org(resolved.id),
-                router=_router_for_org(resolved),
-            )
-            return worker.ask(
-                prompt,
-                channel="company-ceo",
-                capture_skill=False,
-                principal=principal,
-                skill_id=skill_id,
-                files=files,
-            )
+        router = _router_for_org(resolved)
 
         def _run() -> None:
             try:
                 from uap.company_jobs import touch_lease
 
                 touch_lease(ws, str(delegation["delegationId"]))
-                execute_company_objective(
+                run_workspace_job(
                     ws,
-                    company_id,
-                    objective=objective,
-                    task_ids=task_ids,
-                    delegation_id=str(delegation["delegationId"]),
-                    ask_fn=_ask,
+                    str(delegation["delegationId"]),
+                    {
+                        "kind": "company",
+                        "companyId": company_id,
+                        "delegationId": str(delegation["delegationId"]),
+                        "objective": objective,
+                        "taskIds": task_ids,
+                        "tenantId": tenant_id_for_org(resolved.id),
+                        "principal": principal,
+                        "files": files,
+                    },
+                    router=router,
+                    llm=llm_override(router),
                 )
                 from .database import SessionLocal
                 from .workspace_records import sync_workspace
@@ -288,6 +282,17 @@ def company_delegate(
                     sync_workspace(sync_db, resolved.id, ws)
                 finally:
                     sync_db.close()
+            except SandboxError as exc:
+                try:
+                    store.finish_delegation(
+                        company_id,
+                        str(delegation["delegationId"]),
+                        status="blocked",
+                        outputs=[],
+                        blocked_reason=str(exc)[:300],
+                    )
+                except Exception:
+                    return
             except Exception:
                 try:
                     store.finish_delegation(

@@ -43,7 +43,13 @@ def lease_fresh(workspace: str | Path, delegation_id: str, *, stale_sec: int = S
     return (time.time() - heartbeat) < stale_sec
 
 
-def resume_company_jobs(workspace: str | Path, ask_fn: AskFn, *, stale_sec: int = STALE_SEC) -> list[str]:
+def resume_company_jobs(
+    workspace: str | Path,
+    ask_fn: AskFn,
+    *,
+    stale_sec: int = STALE_SEC,
+    runner: Callable[..., Any] | None = None,
+) -> list[str]:
     from .company_execution import execute_company_objective
 
     root = Path(workspace)
@@ -65,14 +71,22 @@ def resume_company_jobs(workspace: str | Path, ask_fn: AskFn, *, stale_sec: int 
                 continue
             touch_lease(root, delegation_id)
             store.mark_delegation_running(company_id, delegation_id)
-            execute_company_objective(
-                root,
-                company_id,
-                objective=objective,
-                task_ids=task_ids,
-                delegation_id=delegation_id,
-                ask_fn=ask_fn,
-            )
+            if runner is not None:
+                runner(
+                    company_id=company_id,
+                    objective=objective,
+                    task_ids=task_ids,
+                    delegation_id=delegation_id,
+                )
+            else:
+                execute_company_objective(
+                    root,
+                    company_id,
+                    objective=objective,
+                    task_ids=task_ids,
+                    delegation_id=delegation_id,
+                    ask_fn=ask_fn,
+                )
             clear_lease(root, delegation_id)
             resumed.append(delegation_id)
     return resumed

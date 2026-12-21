@@ -48,6 +48,6 @@ Completed work requires a real model result and, for external actions, a verifie
 4. Analytics, usage, billing, and acceptance.
 5. Additional connectors only after credentials, approval, and a live test.
 
-The current deploy still keeps the API, Postgres, and tenant directories. It does not give each person a separate virtual machine.
+The API and Postgres stay on one server. A company run, a scheduled agent job, or a shell command runs in its own container with only that tenant workspace, plus memory and CPU limits. Chat still uses the shared API process. When no account key is set, those jobs use the hosted Gemini model. This is not deployed until the change is merged and the server rebuild finishes.
 
 The independent audit in PR #83 remains the baseline. This document does not mark any audited feature complete.

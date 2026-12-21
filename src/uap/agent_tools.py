@@ -249,6 +249,13 @@ def tool_shell_exec(args: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return {"ok": False, "error": f"binary not allowlisted: {bin_name}"}
     cwd.mkdir(parents=True, exist_ok=True)
     timeout = int(args.get("timeout") or 15)
+    from .tenant_sandbox import SandboxError, run_shell_in_sandbox, sandbox_mode
+
+    if sandbox_mode() == "docker":
+        try:
+            return run_shell_in_sandbox(parts, cwd=cwd, timeout=timeout)
+        except SandboxError as exc:
+            return {"ok": False, "error": str(exc), "backend": "sandbox"}
     backend = (os.environ.get("UAP_SHELL_BACKEND") or "local").strip().lower()
     fallback_local = str(os.environ.get("UAP_SHELL_FALLBACK_LOCAL") or "").strip().lower() in {
         "1",

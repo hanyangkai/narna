@@ -43,6 +43,9 @@ Webhook URLs: `./scripts/vps_social_webhooks.sh`
 | `UAP_SHELL_BACKEND` | `local` (desktop default) · `docker` (VPS default) · `ssh` · `modal` · `daytona` |
 | `UAP_SHELL_FALLBACK_LOCAL` | `1` — if docker daemon missing, fall back to local (off by default) |
 | `UAP_SHELL_DOCKER` | Operator flag: mount `/var/run/docker.sock` for docker shell (security risk — documented) |
+| `UAP_TENANT_SANDBOX` | `docker` on the VPS — company jobs, scheduled jobs, and shell run in a per-tenant container |
+| `UAP_SANDBOX_MAX` | How many tenant containers may run at once (default `2`) |
+| `UAP_SANDBOX_MEMORY` / `UAP_SANDBOX_CPUS` | Per-container limit (default `512m` and `0.5`) |
 | `UAP_SHELL_REQUIRE_APPROVAL` | `1` to require `approved=true` on `shell_exec` |
 | `UAP_SHELL_SSH_HOST` / `UAP_SHELL_SSH_USER` | SSH backend |
 | `UAP_MODAL_TOKEN` / `UAP_MODAL_APP` | Modal sandbox exec stub (opt-in BYOK URL) |

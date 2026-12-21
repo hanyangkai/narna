@@ -527,7 +527,33 @@ def health() -> dict[str, Any]:
         "checks": checks,
         "browser": _browser_health(),
         "shellBackend": (os.environ.get("UAP_SHELL_BACKEND") or "local").strip().lower(),
+        "sandbox": _sandbox_health(),
+        "hostedModel": _hosted_model_health(),
     }
+
+
+def _sandbox_health() -> dict[str, Any]:
+    try:
+        from uap.tenant_sandbox import sandbox_status
+
+        return sandbox_status()
+    except Exception as e:
+        return {"mode": "off", "ready": False, "error": str(e)[:200]}
+
+
+def _hosted_model_health() -> dict[str, Any]:
+    try:
+        from uap.hosted_free import hosted_model_catalog
+
+        rows = hosted_model_catalog()
+        gemini = next((row for row in rows if row.get("provider") == "gemini"), None)
+        return {
+            "available": bool(rows),
+            "provider": (gemini or rows[0]).get("provider") if rows else None,
+            "model": (gemini or rows[0]).get("model") if rows else None,
+        }
+    except Exception as e:
+        return {"available": False, "error": str(e)[:200]}
 
 
 def _browser_health() -> dict[str, Any]:
