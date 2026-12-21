@@ -54,6 +54,9 @@ def companies_list(
     for row in store.list_companies():
         snapshot = store.snapshot(str(row["companyId"])) or row
         snapshot["business"] = business
+        from uap.company_documents import company_documents
+
+        snapshot["documents"] = company_documents(ws, str(snapshot.get("name") or ""))
         rows.append(snapshot)
     return {"ok": True, "companies": rows, "count": len(rows)}
 
@@ -169,6 +172,120 @@ def company_update(
     if row is None:
         raise HTTPException(status_code=404, detail="company not found")
     _audit(ws, "company.updated", {"companyId": company_id, "principal": principal})
+    return {"ok": True, "company": store.snapshot(company_id)}
+
+
+@router.delete("/v1/companies/{company_id}")
+def company_delete(
+    company_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_store import CompanyStore
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    store = CompanyStore(ws)
+    try:
+        deleted = store.delete(company_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    if not deleted:
+        raise HTTPException(status_code=404, detail="company not found")
+    from .workspace_records import WorkspaceCompany
+
+    row = (
+        db.query(WorkspaceCompany)
+        .filter(WorkspaceCompany.org_id == resolved.id, WorkspaceCompany.company_id == company_id)
+        .one_or_none()
+    )
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    _audit(ws, "company.deleted", {"companyId": company_id, "principal": principal})
+    return {"ok": True, "companyId": company_id}
+
+
+@router.post("/v1/companies/{company_id}/departments")
+def company_department_create(
+    company_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_store import CompanyStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    store = CompanyStore(ws)
+    if store.get(company_id) is None:
+        raise HTTPException(status_code=404, detail="company not found")
+    try:
+        department = store.add_department(company_id, name=str(body.get("name") or ""), principal=principal)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="company not found") from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _audit(ws, "company.department.created", {"companyId": company_id, "departmentId": department["departmentId"], "principal": principal})
+    return {"ok": True, "department": department, "company": store.snapshot(company_id)}
+
+
+@router.patch("/v1/companies/{company_id}/departments/{department_id}")
+def company_department_update(
+    company_id: str,
+    department_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_store import CompanyStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    store = CompanyStore(ws)
+    company = store.get(company_id)
+    if company is None:
+        raise HTTPException(status_code=404, detail="company not found")
+    if not any(str(item.get("departmentId")) == department_id for item in company.get("departments") or []):
+        raise HTTPException(status_code=404, detail="department not found")
+    try:
+        department = store.update_department(
+            company_id,
+            department_id,
+            name=str(body["name"]) if "name" in body else None,
+            agent_ids=[str(item) for item in body.get("agentIds")] if isinstance(body.get("agentIds"), list) else None,
+            head_skill_id=str(body["headSkillId"]) if "headSkillId" in body else None,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="department not found") from e
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    _audit(ws, "company.department.updated", {"companyId": company_id, "departmentId": department_id, "principal": principal})
+    return {"ok": True, "department": department, "company": store.snapshot(company_id)}
+
+
+@router.delete("/v1/companies/{company_id}/departments/{department_id}")
+def company_department_delete(
+    company_id: str,
+    department_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_store import CompanyStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    store = CompanyStore(ws)
+    company = store.get(company_id)
+    if company is None:
+        raise HTTPException(status_code=404, detail="company not found")
+    if not any(str(item.get("departmentId")) == department_id for item in company.get("departments") or []):
+        raise HTTPException(status_code=404, detail="department not found")
+    try:
+        store.remove_department(company_id, department_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="department not found") from e
+    _audit(ws, "company.department.deleted", {"companyId": company_id, "departmentId": department_id, "principal": principal})
     return {"ok": True, "company": store.snapshot(company_id)}
 
 

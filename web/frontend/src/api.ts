@@ -1223,6 +1223,7 @@ export type AgentTask = {
   projectId?: string | null;
   priority?: string;
   dueAt?: string | null;
+  assignee?: string | null;
   comments?: Array<{ author: string; text: string }>;
   dependsOn?: string[];
   attachments?: string[];
@@ -1234,7 +1235,7 @@ export async function listAgentTasks(apiKey?: string): Promise<AgentTask[]> {
 }
 
 export async function createAgentTask(
-  body: { title: string; detail?: string; priority?: string; dueAt?: string; dependsOn?: string[] },
+  body: { title: string; detail?: string; priority?: string; dueAt?: string; dependsOn?: string[]; assignee?: string },
   apiKey?: string
 ): Promise<AgentTask> {
   const data = await osJson<{ task: AgentTask }>("/v1/agent/tasks", apiKey, {
@@ -1244,7 +1245,11 @@ export async function createAgentTask(
   return data.task;
 }
 
-export async function updateAgentTask(taskId: string, body: { status?: string }, apiKey?: string): Promise<void> {
+export async function updateAgentTask(
+  taskId: string,
+  body: { status?: string; title?: string; detail?: string; assignee?: string; priority?: string; dueAt?: string },
+  apiKey?: string,
+): Promise<void> {
   await osJson(`/v1/agent/tasks/${encodeURIComponent(taskId)}`, apiKey, {
     method: "PATCH",
     body: JSON.stringify(body),
@@ -1462,7 +1467,7 @@ export async function fetchSecurity(apiKey?: string): Promise<{ encryptionAtRest
 }
 
 export async function fetchAudit(apiKey?: string): Promise<{
-  events: Array<{ eventId: string; kind: string; eventHash?: string }>;
+  events: Array<{ eventId: string; kind: string; eventHash?: string; ts?: string; payload?: Record<string, unknown> }>;
   verify: { ok: boolean; count: number };
 }> {
   return osJson("/v1/agent/audit", apiKey);
@@ -1897,7 +1902,7 @@ export type CompanySnapshot = {
     pages?: Array<{ pageId?: string; name?: string; status?: string }>;
     note?: string;
   };
-  tasks?: Array<{ taskId: string; title: string; status: string; detail?: string }>;
+  tasks?: Array<{ taskId: string; title: string; status: string; detail?: string; assignee?: string | null }>;
   workforceRuns?: Array<{ runId: string; objective?: string; status?: string; outputs?: Array<{ role?: string; answer?: string }> }>;
   pendingApprovals?: Array<{ approvalId: string; tool?: string; status?: string }>;
   costs?: { estimatedUsd?: number; count?: number };
@@ -1905,6 +1910,7 @@ export type CompanySnapshot = {
   pendingApprovalCount?: number;
   approvalPolicies?: string[];
   disclaimer?: string;
+  updatedAt?: string;
 };
 
 export async function listCompanyTemplates(): Promise<CompanyTemplate[]> {
@@ -1944,6 +1950,50 @@ export async function deployCompany(
 
 export async function fetchCompany(companyId: string, apiKey?: string): Promise<CompanySnapshot> {
   const data = await osJson<{ company: CompanySnapshot }>(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey);
+  return data.company;
+}
+
+export async function deleteCompany(companyId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/companies/${encodeURIComponent(companyId)}`, apiKey, { method: "DELETE" });
+}
+
+export async function createCompanyDepartment(
+  companyId: string,
+  name: string,
+  apiKey?: string,
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(
+    `/v1/companies/${encodeURIComponent(companyId)}/departments`,
+    apiKey,
+    { method: "POST", body: JSON.stringify({ name }) },
+  );
+  return data.company;
+}
+
+export async function updateCompanyDepartment(
+  companyId: string,
+  departmentId: string,
+  body: { name?: string; agentIds?: string[]; headSkillId?: string },
+  apiKey?: string,
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(
+    `/v1/companies/${encodeURIComponent(companyId)}/departments/${encodeURIComponent(departmentId)}`,
+    apiKey,
+    { method: "PATCH", body: JSON.stringify(body) },
+  );
+  return data.company;
+}
+
+export async function deleteCompanyDepartment(
+  companyId: string,
+  departmentId: string,
+  apiKey?: string,
+): Promise<CompanySnapshot> {
+  const data = await osJson<{ company: CompanySnapshot }>(
+    `/v1/companies/${encodeURIComponent(companyId)}/departments/${encodeURIComponent(departmentId)}`,
+    apiKey,
+    { method: "DELETE" },
+  );
   return data.company;
 }
 

@@ -37,7 +37,8 @@ import { AskMarkdown } from "../../components/AskMarkdown";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
-import { AgentProfile, AgentsPane, CompaniesPane, CompanyOverview, KnowledgePane, WorkflowsPane } from "./ModulePanes";
+import { AgentProfile, AgentsPane, KnowledgePane, WorkflowsPane } from "./ModulePanes";
+import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import "./app.css";
@@ -243,6 +244,7 @@ export default function AppWorkspace() {
   const conversationId = params.conversationId;
   const agentId = params.agentId;
   const companyId = params.companyId;
+  const companySection = (COMPANY_SECTIONS.some(([id]) => id === params.section) ? params.section : "overview") as CompanySection;
 
   const [apiKey, setApiKey] = useState(storedKey);
   const [theme, setTheme] = useState<"light" | "dark">(() => (localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light"));
@@ -489,6 +491,20 @@ export default function AppWorkspace() {
     }
   }, [agentId, companyId]);
 
+  useEffect(() => {
+    if (!apiKey || !companyId) return;
+    let cancelled = false;
+    void fetchCompany(companyId, apiKey).then((latest) => {
+      if (cancelled) return;
+      setCompanies((prev) => [latest, ...prev.filter((row) => row.companyId !== latest.companyId)]);
+    }).catch((err) => {
+      if (!cancelled) setError(errorText(err));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiKey, companyId]);
+
   const filteredSessions = useMemo(() => sessions, [sessions]);
 
   const stop = () => {
@@ -615,11 +631,15 @@ export default function AppWorkspace() {
         ? "Company execution is still running. It continues if this page is closed."
         : `Company execution ended with status ${delegation?.status || "unknown"}.`,
       blocked ? (delegation?.blockedReason || "A department result was blocked and was not stored as completed work.") : "",
-      ...lines,
+      ...(blocked ? [] : lines),
     ].filter(Boolean).join("\n\n");
   };
 
   const runCompany = async (message: string) => {
+    if (!liveAvailable) {
+      setError("No live model is configured, so the AI CEO cannot execute this request.");
+      return;
+    }
     let company = selectedCompany || companies.find((row) => row.companyId === companyChoice) || companies.find((row) => row.default) || companies[0];
     if (!company && apiKey) {
       company = await ensureCompany(apiKey);
@@ -663,7 +683,9 @@ export default function AppWorkspace() {
       }
       refreshSessions();
       setActiveSessionId(sessionId);
-      if (sessionId !== conversationId) navigate(`/chat/${sessionId}`);
+      if (!location.pathname.startsWith(`/companies/${company.companyId}`)) {
+        navigate(`/companies/${company.companyId}/ceo`);
+      }
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -839,17 +861,26 @@ export default function AppWorkspace() {
             }}
           />
         )}
+        {apiKey && page === "company" && !selectedCompany && (
+          <p className="app-muted" style={{ padding: "16px 24px" }}>Loading this company…</p>
+        )}
         {apiKey && page === "company" && selectedCompany && (
-          <CompanyOverview
+          <CompanyCommand
+            apiKey={apiKey}
             company={selectedCompany}
-            onObjective={async (title) => {
-              await createCompanyObjective(selectedCompany.companyId, { title }, apiKey);
-              const latest = await fetchCompany(selectedCompany.companyId, apiKey);
-              setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
+            companies={companies}
+            section={companySection}
+            liveAvailable={liveAvailable}
+            onSection={(section) => navigate(`/companies/${selectedCompany.companyId}/${section}`)}
+            onSwitch={(id) => navigate(`/companies/${id}/${companySection}`)}
+            onCompany={(next) => {
+              void fetchCompany(next.companyId, apiKey).then((latest) => {
+                setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
+              }).catch((err) => setError(errorText(err)));
             }}
           />
         )}
-        {!needsAccount && (page === "chat" || page === "agent" || page === "company") ? (
+        {!needsAccount && (page === "chat" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
           <ChatPane
             page={page}
             loading={loadingSession}
@@ -899,7 +930,7 @@ export default function AppWorkspace() {
         )}
 
         {apiKey && page === "companies" && (
-          <CompaniesPane
+          <CompanyDirectory
             apiKey={apiKey}
             companies={companies}
             templates={templates}
@@ -908,7 +939,7 @@ export default function AppWorkspace() {
               setCompanies((prev) => [company, ...prev]);
               navigate(`/companies/${company.companyId}`);
             }}
-            onRefresh={refreshCompanies}
+            onChanged={refreshCompanies}
           />
         )}
 
@@ -1106,10 +1137,10 @@ function ChatPane(props: {
       ? (props.selectedSkill?.name || "NARNA agent")
       : (props.liveAvailable ? "Uses tools and connected apps" : props.catalogStatus === "loading" ? "Loading models" : "No live model");
   return (
-    <div className="app-chat">
+    <div className={`app-chat ${empty ? "is-empty" : ""}`}>
       <div className="app-log" ref={props.logRef}>
         {props.loading && <p className="app-muted">Loading conversation…</p>}
-        {empty && (
+        {empty && props.page !== "company" && (
           <div className="app-welcome">
             <p className="app-kicker">NARNA</p>
             <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should the agent do?"}</h2>
