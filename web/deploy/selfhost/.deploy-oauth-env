@@ -1,2 +1,4 @@
 # Filled by GitHub Actions when repo secrets GITHUB_CLIENT_* / NARNA_GOOGLE_* are set.
 # Do not put real secrets in git.
+
+# oauth-secret-redeploy 20261221T070739Z
