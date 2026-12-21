@@ -1,12 +1,16 @@
 import { FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { loginWithPassword, requestRecovery } from "../api";
+import SocialLoginButtons from "../components/SocialLoginButtons";
 
 export default function Account() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    params.get("oauth") === "error" ? "Social sign-in failed. Try again or use email." : null,
+  );
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<"password" | "email">("password");
@@ -46,10 +50,12 @@ export default function Account() {
         <p className="pill-label">Account</p>
         <h1>Sign in</h1>
         <p>
-          Use your email and password, or get a one-time email link. New here?{" "}
+          Use Google or GitHub, email and password, or a one-time email link. New here?{" "}
           <Link to="/">Create an account</Link>.
         </p>
       </header>
+
+      <SocialLoginButtons next="/app" className="signup-card" />
 
       <div className="checkout-tabs">
         <button

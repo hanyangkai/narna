@@ -487,6 +487,8 @@
 .shop-auth-tabs button { flex: 1; border: 0; background: transparent; padding: 8px 10px; border-radius: 9px; font: inherit; font-weight: 650; color: var(--shop-muted); cursor: pointer; }
 .shop-auth-tabs button.on { background: #fff; color: var(--shop-ink); box-shadow: 0 1px 2px rgba(28, 25, 21, 0.08); }
 .shop-auth-submit { width: 100%; margin-top: 4px; }
+.shop-social-login { display: grid; gap: 8px; margin-bottom: 14px; }
+.shop-social-login .social-login-btn { width: 100%; }
 .shop-auth-foot { margin-top: 12px; }
 .shop-auth-help { text-align: center; margin-top: 14px; }
 .shop-linkbtn { border: 0; background: none; padding: 0; color: var(--shop-accent-strong); font: inherit; cursor: pointer; font-weight: 650; }

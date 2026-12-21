@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PaymentQr from "../components/PaymentQr";
+import SocialLoginButtons from "../components/SocialLoginButtons";
 import {
   checkoutCrypto,
   fetchBillingStatus,
@@ -122,6 +123,8 @@ export default function Signup() {
 
       {step === "signup" && (
         <div className="card signup-card">
+          <SocialLoginButtons next="/app" labelPrefix="Sign up with" />
+          <p className="muted" style={{ margin: "0.75rem 0" }}>or create with email</p>
           <label>
             Email
             <input

@@ -446,6 +446,12 @@
   box-shadow: var(--app-shadow);
 }
 .app-login-card h1 { font-size: 1.45rem; letter-spacing: -0.03em; }
+.app-social-login, .social-login-buttons { display: grid; gap: 8px; }
+.app-social-login .social-login-btn, .social-login-buttons .social-login-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
 .app-login label, .app-setting { display: grid; gap: 6px; font-size: 13px; color: var(--app-muted); }
 .app-login button[type="button"] {
   border: 1px solid var(--app-line);

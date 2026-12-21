@@ -63,6 +63,7 @@ import { HelperAgentsPage } from "./HelperAgentsPage";
 import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
+import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopBridge";
 import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
@@ -276,6 +277,15 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
 
         {error && mode !== "signup" && <Notice kind="error">{en ? "Your session expired. Sign in again." : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."}</Notice>}
         {err && <Notice kind="error">{err}</Notice>}
+
+        {(mode === "signup" || mode === "login") && (
+          <SocialLoginButtons
+            next="/social-business"
+            product="shop"
+            labelPrefix={en ? "Continue with" : "Tiếp tục với"}
+            className="shop-social-login"
+          />
+        )}
 
         {mode === "signup" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onSignup(); }}>

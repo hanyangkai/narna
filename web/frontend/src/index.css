@@ -3845,6 +3845,18 @@ table.data-table th {
   padding: 1.5rem;
 }
 
+.social-login-buttons {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.social-login-buttons .social-login-btn {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+}
+
 .signup-card label {
   display: block;
   margin-bottom: 1rem;

@@ -32,7 +32,7 @@ _load_dotenv()
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from .account import (
@@ -627,6 +627,7 @@ def auth_delete_account(
 @app.get("/v1/auth/config", response_model=AuthConfigResponse)
 def auth_config() -> AuthConfigResponse:
     from .mail import mail_configured
+    from .social_login import available_providers
 
     return AuthConfigResponse(
         ok=True,
@@ -634,7 +635,72 @@ def auth_config() -> AuthConfigResponse:
         siteUrl=os.environ.get("UAP_SITE_URL", "https://narna.org").rstrip("/"),
         paymentRail="usdc_usdt",
         proUsd=20.0,
+        socialProviders=available_providers(),
     )
+
+
+def _auth_oauth_callback_url(request: Request, provider: str) -> str:
+    from .social_login import auth_redirect_uri
+
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    scheme = forwarded_proto or request.url.scheme
+    host = forwarded_host or request.url.netloc
+    if host.split(":")[0] == "api.narna.org":
+        scheme = "https"
+    fallback = (
+        f"{scheme}://{host}/v1/auth/oauth/{provider}/callback"
+        if host
+        else str(request.base_url).rstrip("/") + f"/v1/auth/oauth/{provider}/callback"
+    )
+    return auth_redirect_uri(fallback, provider)
+
+
+@app.get("/v1/auth/oauth/{provider}/start")
+def auth_oauth_start(
+    provider: str,
+    request: Request,
+    next: str = "/app",
+    product: str = "",
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    from .social_login import begin_social_login
+
+    out = begin_social_login(
+        db=db,
+        provider=provider,
+        redirect_uri=_auth_oauth_callback_url(request, provider),
+        next_path=next,
+        product=product,
+    )
+    return RedirectResponse(url=out["authorizeUrl"], status_code=302)
+
+
+@app.get("/v1/auth/oauth/{provider}/callback")
+def auth_oauth_callback(
+    provider: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    code: str = "",
+    state: str = "",
+    error: str = "",
+) -> RedirectResponse:
+    from .social_login import finish_social_login
+
+    site = os.environ.get("UAP_SITE_URL", "https://narna.org").rstrip("/")
+    if error:
+        return RedirectResponse(url=f"{site}/account?oauth=error", status_code=302)
+    try:
+        out = finish_social_login(
+            db=db,
+            provider=provider,
+            code=code,
+            state=state,
+            site_url=site,
+        )
+    except HTTPException:
+        return RedirectResponse(url=f"{site}/account?oauth=error", status_code=302)
+    return RedirectResponse(url=out["redirectUrl"], status_code=302)
 
 
 @app.post("/v1/auth/recovery", response_model=RecoveryResponse)
