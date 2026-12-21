@@ -153,6 +153,8 @@ def test_agents_page_can_import_skill_markdown_and_zip(client):
     assert packed.status_code == 200, packed.text
     assert packed.json()["count"] == 1
     assert packed.json()["skills"][0]["name"] == "Catalog check"
+    assert packed.json()["skills"][0]["skillId"] == "imp-catalog-check"
+    assert "Imported instructions" in packed.json()["skills"][0]["body"]
 
 
 def test_company_installs_base_shop_and_connection_skills(client):
@@ -172,6 +174,9 @@ def test_company_installs_base_shop_and_connection_skills(client):
         "shop-consult-close",
         "shop-order-status",
         "connect-gmail",
+        "practice-plan",
+        "practice-evidence",
+        "practice-imported",
     ):
         assert skill_id in by_id, skill_id
         assert by_id[skill_id].get("whenToUse")
