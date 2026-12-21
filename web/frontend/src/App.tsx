@@ -3,8 +3,6 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
 const Account = lazy(() => import("./pages/Account"));
-const Checkout = lazy(() => import("./pages/Checkout"));
-const Upgrade = lazy(() => import("./pages/Upgrade"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
 const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
@@ -32,7 +30,7 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 
 export default function App() {
   const { pathname } = useLocation();
-  const accountChrome = ["/signup", "/checkout", "/upgrade", "/account", "/account/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
+  const accountChrome = ["/signup", "/account", "/account/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
       {accountChrome && <Nav />}
@@ -54,12 +52,12 @@ export default function App() {
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />
             <Route path="/signup" element={<Signup />} />
-            <Route path="/checkout" element={<Checkout />} />
-            <Route path="/upgrade" element={<Upgrade />} />
+            <Route path="/checkout" element={<Navigate to="/settings" replace />} />
+            <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
             <Route path="/account" element={<Account />} />
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/settings/models" element={<ModelsSettings />} />
-            <Route path="/pricing" element={<Navigate to="/upgrade" replace />} />
+            <Route path="/pricing" element={<Navigate to="/settings" replace />} />
             <Route path="/billing" element={<Navigate to="/settings" replace />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />

@@ -286,6 +286,31 @@
   gap: 12px;
 }
 .app-settings-card p { margin: 0; }
+.app-plan-pane { display: grid; gap: 16px; max-width: 860px; }
+.app-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.app-plan-card {
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius);
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+.app-plan-card.featured { border-color: var(--app-accent); }
+.app-plan-card h3, .app-plan-price { margin: 0; }
+.app-plan-price { font-size: 1.2rem; }
+.app-plan-card button, .app-guest-limit button, .app-signin-btn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-accent);
+  color: white;
+  padding: 8px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.app-plan-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 520px; }
+.app-guest-limit { display: grid; gap: 8px; }
+.app-account-actions { display: grid; gap: 8px; }
 .app-empty-panel {
   max-width: 520px;
   background: var(--app-surface);
@@ -371,6 +396,9 @@
 .narna-app:has(.app-context) { grid-template-columns: var(--app-sidebar-width) minmax(0, 1fr) 280px; }
 .narna-app.is-collapsed:has(.app-context) { grid-template-columns: var(--app-sidebar-collapsed) minmax(0, 1fr) 280px; }
 .app-login { display: grid; place-items: center; grid-template-columns: 1fr; height: 100dvh; }
+.app-login-overlay { position: fixed; inset: 0; z-index: 40; background: rgba(8, 16, 18, 0.45); }
+.app-login-overlay .app-login { background: transparent; }
+.app-guest-limit { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; }
 .app-login-card {
   width: min(420px, calc(100% - 32px));
   background: var(--app-surface);

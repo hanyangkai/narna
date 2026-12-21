@@ -3747,6 +3747,113 @@ def agent_outcome(
     return {"ok": True, "record": row, "standard": "NGS-0029"}
 
 
+def _guest_message(body: AgentAskRequest) -> str:
+    message = str(body.message or "").strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="message is required")
+    from .guest_chat import GUEST_MESSAGE_LIMIT
+
+    if len(message) > GUEST_MESSAGE_LIMIT:
+        raise HTTPException(status_code=400, detail="guest message is too long")
+    return message
+
+
+def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None) -> dict[str, Any]:
+    from uap.narna_agent import NarnaAgent
+
+    from .guest_chat import client_ip, consume_guest_turn, guest_id_from, guest_router, guest_workspace
+
+    guest_id = guest_id_from(request)
+    message = _guest_message(body)
+    quota = consume_guest_turn(guest_id, client_ip(request))
+    router = guest_router(body.llmProvider, body.llmModel)
+    workspace = guest_workspace(guest_id)
+    agent = NarnaAgent(workspace=workspace, tenant_id=f"guest:{workspace.name}", router=router)
+    out = agent.ask(
+        message,
+        session_id=body.sessionId,
+        files=body.files,
+        channel="guest",
+        use_tools=True,
+        mode="cheap",
+        principal=f"guest:{workspace.name}",
+        on_token=on_token,
+        skill_id=None,
+    )
+    out["plan"] = "guest"
+    out["guest"] = quota
+    out["modelsUsed"] = []
+    return out
+
+
+@app.get("/v1/guest/models")
+def guest_models() -> dict[str, Any]:
+    from uap.hosted_free import hosted_model_catalog
+
+    models = [{**row, "live": True} for row in hosted_model_catalog()]
+    return {"ok": True, "models": models, "liveAvailable": bool(models), "mockFallback": not models}
+
+
+@app.get("/v1/guest/quota")
+def guest_quota_status(request: Request) -> dict[str, Any]:
+    from .guest_chat import client_ip, guest_id_from, guest_quota
+
+    return guest_quota(guest_id_from(request), client_ip(request))
+
+
+@app.post("/v1/guest/ask")
+def guest_ask(body: AgentAskRequest, request: Request) -> dict[str, Any]:
+    try:
+        return _run_guest_ask(body, request)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/v1/guest/ask/stream")
+def guest_ask_stream(body: AgentAskRequest, request: Request):
+    import json as _json
+    import queue
+    import threading
+
+    def gen():
+        yield f"event: status\ndata: {_json.dumps({'phase': 'start'})}\n\n"
+        yield f"event: status\ndata: {_json.dumps({'phase': 'reason'})}\n\n"
+        events: queue.Queue = queue.Queue()
+
+        def _on_token(token: str) -> None:
+            events.put(("token", token))
+
+        def _run() -> None:
+            try:
+                events.put(("result", _run_guest_ask(body, request, on_token=_on_token)))
+            except HTTPException as exc:
+                detail = exc.detail
+                if isinstance(detail, dict):
+                    detail = str(detail.get("message") or detail.get("error") or "guest request failed")
+                events.put(("error", str(detail)))
+            except Exception as exc:
+                events.put(("error", str(exc)))
+
+        threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
+        while True:
+            kind, payload = events.get()
+            if kind == "token":
+                yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind == "error":
+                yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
+                return
+            yield f"event: result\ndata: {_json.dumps(payload)}\n\n"
+            yield f"event: done\ndata: {_json.dumps({'ok': True})}\n\n"
+            return
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
 @app.get("/v1/agent/models/catalog")
 def agent_models_catalog(
     org: Organization = Depends(get_org_from_api_key),

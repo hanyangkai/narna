@@ -14,6 +14,8 @@ import {
   fetchAgentSkillMarkdown,
   fetchBillingStatus,
   fetchCompany,
+  fetchGuestModelCatalog,
+  fetchGuestQuota,
   fetchWorkforce,
   getAgentSession,
   listAgentSessions,
@@ -38,6 +40,7 @@ import {
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { ConnectionsPane } from "./ConnectionsPane";
+import { PlanPane } from "./PlanPane";
 import "./app.css";
 
 const KEY = "uap_api_key";
@@ -63,6 +66,41 @@ function storedKey(): string {
   return localStorage.getItem(KEY) || "";
 }
 
+const GUEST_KEY = "narna_guest_id";
+const GUEST_THREADS = "narna_guest_threads";
+
+type GuestThread = { id: string; title: string; items: ChatItem[]; updatedAt: number };
+
+function guestId(): string {
+  const existing = localStorage.getItem(GUEST_KEY) || "";
+  if (/^gst_[A-Za-z0-9_-]{16,80}$/.test(existing)) return existing;
+  const next = `gst_${crypto.randomUUID().replace(/-/g, "")}`;
+  localStorage.setItem(GUEST_KEY, next);
+  return next;
+}
+
+function readGuestThreads(): GuestThread[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(GUEST_THREADS) || "[]") as GuestThread[];
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestThreads(rows: GuestThread[]) {
+  localStorage.setItem(GUEST_THREADS, JSON.stringify(rows.slice(0, 30)));
+}
+
+function saveGuestThread(id: string, title: string, items: ChatItem[]) {
+  const rows = readGuestThreads();
+  const existing = rows.find((row) => row.id === id);
+  writeGuestThreads([
+    { id, title: existing?.title || title.slice(0, 80) || "New task", items, updatedAt: Date.now() },
+    ...rows.filter((row) => row.id !== id),
+  ]);
+}
+
 function errorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes("rate_limited") || raw.includes("Quá nhiều yêu cầu")) {
@@ -72,6 +110,9 @@ function errorText(error: unknown): string {
     const parsed = JSON.parse(raw) as { detail?: unknown; error?: unknown };
     if (parsed.error === "rate_limited") return "Too many requests. Wait a moment and try again.";
     if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
+    if (parsed.detail && typeof parsed.detail === "object" && "message" in parsed.detail && typeof (parsed.detail as { message?: unknown }).message === "string") {
+      return (parsed.detail as { message: string }).message;
+    }
     if (typeof parsed.error === "string" && parsed.error.trim()) return parsed.error;
   } catch {
     return raw;
@@ -216,6 +257,8 @@ export default function AppWorkspace() {
   const [modelId, setModelId] = useState(() => localStorage.getItem(MODEL_KEY) || "");
   const [liveAvailable, setLiveAvailable] = useState(false);
   const [planName, setPlanName] = useState("free");
+  const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
@@ -253,14 +296,30 @@ export default function AppWorkspace() {
   }, [theme]);
 
   const refreshSessions = (search = query) => {
-    if (!apiKey) return;
+    if (!apiKey) {
+      const rows = readGuestThreads().filter((thread) => !search || thread.title.toLowerCase().includes(search.toLowerCase()));
+      setSessions(rows.map((thread) => ({ sessionId: thread.id, title: thread.title, preview: thread.items[thread.items.length - 1]?.text || "", channel: "guest" })));
+      return;
+    }
     listAgentSessions(apiKey, search || undefined)
       .then((rows) => setSessions(rows.filter((session) => session.channel !== "company-ceo")))
       .catch((err) => setError(errorText(err)));
   };
 
   useEffect(() => {
-    if (!apiKey) return;
+    if (!apiKey) {
+      refreshSessions();
+      fetchGuestModelCatalog()
+        .then((catalog) => {
+          setModels(catalog.models);
+          setLiveAvailable(catalog.liveAvailable);
+          const next = catalog.models[0];
+          if (next) setModelId(next.id);
+        })
+        .catch((err) => setError(errorText(err)));
+      fetchGuestQuota(guestId()).then((quota) => setGuestRemaining(quota.remaining)).catch(() => setGuestRemaining(null));
+      return;
+    }
     refreshSessions();
     listAgentSkills(apiKey).then(setSkills).catch((err) => { setSkills([]); setError(errorText(err)); });
     listCompanies(apiKey).then((rows) => {
@@ -294,9 +353,14 @@ export default function AppWorkspace() {
   }, [page, companyId, agentId]);
 
   useEffect(() => {
-    const sessionId = conversationId || (page === "company" || page === "agent" ? activeSessionId : "");
-    if (!apiKey || !sessionId) {
-      if (!sessionId) setItems([]);
+    const sessionId = conversationId || activeSessionId || "";
+    if (!sessionId) {
+      setItems([]);
+      return;
+    }
+    if (!apiKey) {
+      const thread = readGuestThreads().find((row) => row.id === sessionId);
+      setItems(thread?.items || []);
       return;
     }
     let cancelled = false;
@@ -399,7 +463,7 @@ export default function AppWorkspace() {
 
   const stop = () => {
     abortRef.current?.abort();
-    if (turnRef.current) void cancelAskTurn(turnRef.current, apiKey).catch(() => undefined);
+    if (apiKey && turnRef.current) void cancelAskTurn(turnRef.current, apiKey).catch(() => undefined);
     setBusy(false);
     setStatus("");
   };
@@ -424,7 +488,7 @@ export default function AppWorkspace() {
         }
         const text = (await file.text()).slice(0, 12000);
         next.push({ name: file.name, text });
-        await uploadKnowledgeFile({ filename: file.name, text, visibility: "private" }, apiKey).catch(() => undefined);
+        if (apiKey) await uploadKnowledgeFile({ filename: file.name, text, visibility: "private" }, apiKey).catch(() => undefined);
       }
       setFiles((prev) => [...prev, ...next]);
       setError(null);
@@ -435,7 +499,12 @@ export default function AppWorkspace() {
 
   const runAsk = async (message: string, skill?: string) => {
     if (!liveAvailable || !selectedModel) {
-      setError("No live model is configured for this account.");
+      setError(apiKey ? "No live model is configured for this account." : "No live model is configured for guest chat.");
+      return;
+    }
+    if (!apiKey && guestRemaining === 0) {
+      setError("Free guest limit reached. Sign in to keep using the agent.");
+      setLoginOpen(true);
       return;
     }
     setBusy(true);
@@ -448,12 +517,14 @@ export default function AppWorkspace() {
     const controller = new AbortController();
     abortRef.current = controller;
     turnRef.current = "";
+    const sessionId = activeSessionId || conversationId || "";
     try {
       const response = await askNarna(message, {
-        apiKey,
-        sessionId: activeSessionId || conversationId,
+        apiKey: apiKey || undefined,
+        guestId: apiKey ? undefined : guestId(),
+        sessionId: sessionId || undefined,
         files,
-        skillId: skill || undefined,
+        skillId: apiKey ? skill || undefined : undefined,
         llmProvider: selectedModel.provider,
         llmModel: selectedModel.model || undefined,
         signal: controller.signal,
@@ -465,15 +536,24 @@ export default function AppWorkspace() {
       });
       setFiles([]);
       setStreamText("");
-      setItems((prev) => [...prev, { role: "assistant", text: response.answer, meta: response }]);
+      const nextSessionId = response.sessionId || sessionId || `guest_${crypto.randomUUID().replace(/-/g, "")}`;
+      setItems((prev) => {
+        const next = [...prev, { role: "assistant" as const, text: response.answer, meta: response }];
+        if (!apiKey) saveGuestThread(nextSessionId, prev.find((item) => item.role === "user")?.text || message, next);
+        return next;
+      });
+      if (!apiKey && typeof response.guest?.remaining === "number") setGuestRemaining(response.guest.remaining);
       refreshSessions();
-      if (response.sessionId) {
-        setActiveSessionId(response.sessionId);
-        if (response.sessionId !== conversationId) navigate(`/chat/${response.sessionId}`);
-      }
+      setActiveSessionId(nextSessionId);
+      if (nextSessionId !== conversationId) navigate(`/chat/${nextSessionId}`);
     } catch (err) {
       if (!(controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError"))) {
-        setError(errorText(err));
+        const text = errorText(err);
+        setError(text);
+        if (!apiKey && text.includes("Sign in")) {
+          setGuestRemaining(0);
+          setLoginOpen(true);
+        }
       }
     } finally {
       setBusy(false);
@@ -555,6 +635,10 @@ export default function AppWorkspace() {
   const submit = () => {
     const message = input.trim();
     if (!message || busy) return;
+    if (!apiKey && mode !== "chat") {
+      setLoginOpen(true);
+      return;
+    }
     if (mode === "agent") {
       void runAsk(message, agentId || skillId || undefined);
       return;
@@ -575,6 +659,13 @@ export default function AppWorkspace() {
       await runCompany(previous.text);
       return;
     }
+    if (!apiKey) {
+      if (!previous) return;
+      const userIndex = items.slice(0, index).map((item) => item.role).lastIndexOf("user");
+      setItems((prev) => prev.slice(0, Math.max(0, userIndex)));
+      await runAsk(previous.text);
+      return;
+    }
     try {
       const next = await regenerateAgentSession(sessionId, index, apiKey);
       setItems((prev) => prev.slice(0, index));
@@ -584,9 +675,8 @@ export default function AppWorkspace() {
     }
   };
 
-  if (!apiKey) {
-    return <LoginScreen onReady={(key) => { localStorage.setItem(KEY, key); setApiKey(key); }} theme={theme} />;
-  }
+  const needsAccount = !apiKey && page !== "chat" && page !== "settings";
+  const openAccount = () => setLoginOpen(true);
 
   return (
     <div className={`narna-app ${collapsed ? "is-collapsed" : ""} ${drawer ? "drawer-open" : ""}`} data-theme={theme}>
@@ -609,7 +699,7 @@ export default function AppWorkspace() {
                 <span>{historyPreview(session.preview)}</span>
               </button>
               <button type="button" className="app-more" aria-label="Conversation actions" aria-expanded={menuId === session.sessionId} onClick={(event) => { event.stopPropagation(); setMenuId(menuId === session.sessionId ? null : session.sessionId); }}>•••</button>
-              {menuId === session.sessionId && (
+              {menuId === session.sessionId && apiKey && (
                 <div className="app-menu" onClick={(event) => event.stopPropagation()}>
                   <button type="button" onClick={() => {
                     setRenameValue(session.title || "");
@@ -622,21 +712,44 @@ export default function AppWorkspace() {
                   }}>Delete</button>
                 </div>
               )}
+              {menuId === session.sessionId && !apiKey && (
+                <div className="app-menu" onClick={(event) => event.stopPropagation()}>
+                  <button type="button" onClick={() => {
+                    writeGuestThreads(readGuestThreads().filter((row) => row.id !== session.sessionId));
+                    refreshSessions();
+                    if (conversationId === session.sessionId) {
+                      setActiveSessionId("");
+                      setItems([]);
+                      navigate("/");
+                    }
+                    setMenuId(null);
+                  }}>Delete</button>
+                </div>
+              )}
             </div>
           ))}
         </nav>
         <nav className="app-links" aria-label="Workspace">
-          <NavLink to="/companies" onClick={() => setDrawer(false)} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
-          <NavLink to="/agents" onClick={() => setDrawer(false)} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
-          <NavLink to="/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
-          <NavLink to="/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
-          <NavLink to="/connections" onClick={() => setDrawer(false)} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
+          <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
+          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
+          <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
+          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
           <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
         <div className="app-account">
-          <span>{apiKey.slice(0, 8)}…</span>
-          <button type="button" aria-label="Sign out" title="Sign out" onClick={() => { localStorage.removeItem(KEY); setApiKey(""); }}><NavGlyph name="signout" /><span className="app-nav-label">Sign out</span></button>
+          {apiKey ? (
+            <>
+              <span>{planName === "cloud" || planName === "pro" ? "Pro" : planName === "team" ? "Team" : planName === "business" ? "Business" : "Free"} · {apiKey.slice(0, 8)}…</span>
+              <button type="button" aria-label="Sign out" title="Sign out" onClick={() => { localStorage.removeItem(KEY); setApiKey(""); setPlanName("free"); setItems([]); setActiveSessionId(""); navigate("/"); }}><NavGlyph name="signout" /><span className="app-nav-label">Sign out</span></button>
+            </>
+          ) : (
+            <>
+              <span>{guestRemaining == null ? "Guest" : `${guestRemaining} free turns left`}</span>
+              <button type="button" className="app-signin-btn" aria-label="Sign in" onClick={openAccount}>Sign in</button>
+            </>
+          )}
         </div>
       </aside>
       {drawer && <button type="button" className="app-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
@@ -648,12 +761,28 @@ export default function AppWorkspace() {
             <p className="app-kicker">NARNA</p>
             <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
           </div>
-          <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
+          <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
         </header>
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>Retry</button> : null}</div>}
+        {!apiKey && page === "chat" && (
+          <div className="app-guest-limit">
+            <p>{guestRemaining === 0 ? "Free guest limit reached. Sign in to keep using the agent." : guestRemaining == null ? "Chat with the agent for free. Sign in to keep history and raise the limit." : `${guestRemaining} free turns left in this 24-hour window.`}</p>
+            <button type="button" onClick={openAccount}>Sign in</button>
+          </div>
+        )}
 
-        {page === "chat" || page === "agent" || page === "company" ? (
+        {needsAccount ? (
+          <div className="app-panel"><div className="app-panel-inner">
+            <div className="app-settings-card">
+              <p><strong>Sign in required</strong></p>
+              <p className="app-muted">Guest chat is open. Workspace pages stay on the signed-in account.</p>
+              <button type="button" className="app-signin-btn" onClick={openAccount}>Sign in</button>
+            </div>
+          </div></div>
+        ) : null}
+
+        {!needsAccount && (page === "chat" || page === "agent" || page === "company") ? (
           <ChatPane
             page={page}
             loading={loadingSession}
@@ -670,7 +799,7 @@ export default function AppWorkspace() {
             setModelId={(id) => { setModelId(id); localStorage.setItem(MODEL_KEY, id); }}
             liveAvailable={liveAvailable}
             mode={mode}
-            setMode={setMode}
+            setMode={(next) => { if (!apiKey && next !== "chat") { openAccount(); return; } setMode(next); }}
             skills={skills}
             skillId={skillId}
             setSkillId={setSkillId}
@@ -687,10 +816,11 @@ export default function AppWorkspace() {
             onRegenerate={(index) => void regenerate(index)}
             logRef={logRef}
             starters={STARTERS}
+            guestLocked={!apiKey && guestRemaining === 0}
           />
         ) : null}
 
-        {page === "agents" && (
+        {apiKey && page === "agents" && (
           <div className="app-panel"><div className="app-panel-inner">
             {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
             <ul className="app-cards">
@@ -706,7 +836,7 @@ export default function AppWorkspace() {
           </div></div>
         )}
 
-        {page === "companies" && (
+        {apiKey && page === "companies" && (
           <CompaniesPane
             companies={companies}
             templates={templates}
@@ -719,15 +849,19 @@ export default function AppWorkspace() {
           />
         )}
 
-        {page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
-        {page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
-        {(page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
+        {apiKey && page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
+        {apiKey && page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
+        {apiKey && (page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
+            {apiKey ? <PlanPane apiKey={apiKey} onPlan={setPlanName} /> : (
+              <div className="app-settings-card">
+                <p><strong>Plans</strong></p>
+                <p className="app-muted">Sign in to upgrade this account. Payment stays inside Settings after you sign in.</p>
+                <button type="button" className="app-signin-btn" onClick={openAccount}>Sign in to upgrade</button>
+              </div>
+            )}
             <div className="app-settings-card">
-              <p><strong>Plan</strong> {planName === "cloud" || planName === "pro" ? "Pro" : planName === "team" ? "Team" : planName === "business" ? "Business" : "Free"}</p>
-              <p className="app-muted">Upgrade or change the workspace plan. Payment uses the live USDC/USDT checkout.</p>
-              <p><Link to="/upgrade">Upgrade plan</Link></p>
               <label className="app-setting">
                 Theme
                 <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
@@ -735,8 +869,8 @@ export default function AppWorkspace() {
                   <option value="dark">Dark</option>
                 </select>
               </label>
-              <p><Link to="/settings/models">Model provider settings</Link></p>
-              <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>
+              {apiKey && <p><Link to="/settings/models">Model provider settings</Link></p>}
+              {apiKey && <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>}
               <p><Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
             </div>
           </div></div>
@@ -760,6 +894,15 @@ export default function AppWorkspace() {
           {memories.length === 0 && <p className="app-muted">No scoped memory recorded.</p>}
           <ul>{memories.map((row) => <li key={row.memoryId}>{row.text}</li>)}</ul>
         </aside>
+      )}
+      {loginOpen && (
+        <div className="app-login-overlay">
+          <LoginScreen
+            theme={theme}
+            onCancel={() => setLoginOpen(false)}
+            onReady={(key) => { localStorage.setItem(KEY, key); setApiKey(key); setLoginOpen(false); setGuestRemaining(null); setItems([]); setActiveSessionId(""); navigate("/"); }}
+          />
+        </div>
       )}
       {dialog && (
         <div className="app-dialog-backdrop" role="presentation" onClick={() => setDialog(null)}>
@@ -793,7 +936,7 @@ export default function AppWorkspace() {
   );
 }
 
-function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme: string }) {
+function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => void; onCancel?: () => void; theme: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [accessKey, setAccessKey] = useState("");
@@ -837,7 +980,8 @@ function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme
           setError(null);
           void fetchAccountMe(key).then(() => onReady(key)).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
         }}>Use access key</button>
-        <p className="app-muted"><Link to="/upgrade">Plans</Link> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
+        {onCancel && <button type="button" onClick={onCancel}>Continue as guest</button>}
+        <p className="app-muted"><Link to="/settings">Plans</Link> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
       </form>
     </div>
   );
@@ -876,6 +1020,7 @@ function ChatPane(props: {
   onRegenerate: (index: number) => void;
   logRef: RefObject<HTMLDivElement>;
   starters: string[];
+  guestLocked?: boolean;
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -999,7 +1144,7 @@ function ChatPane(props: {
             Attach
             <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
-          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>Stop</button> : <button type="submit" className="app-send" disabled={props.mode !== "company" && !props.liveAvailable}>Send</button>}
+          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>Stop</button> : <button type="submit" className="app-send" disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable)}>Send</button>}
         </div>
         </div>
       </form>

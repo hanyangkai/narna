@@ -485,6 +485,7 @@ export type AgentAskResponse = {
   recommendedReason?: string;
   sessionId: string;
   plan?: string;
+  guest?: { remaining?: number; limit?: number; used?: number };
   agentTurnsInPeriod?: number;
   agentTurnsHardCap?: number | null;
   quota?: { message?: string };
@@ -521,6 +522,7 @@ export async function askNarna(
   message: string,
   opts?: {
     apiKey?: string;
+    guestId?: string;
     sessionId?: string;
     challenge?: boolean;
     files?: Array<{ name: string; text: string }>;
@@ -545,7 +547,9 @@ export async function askNarna(
     "X-Narna-Device": deviceId(),
   };
   if (opts?.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`;
+  if (opts?.guestId) headers["X-Narna-Guest"] = opts.guestId;
   if (opts?.showModels) headers["X-Narna-Show-Models"] = "1";
+  const askPath = opts?.apiKey ? "/v1/agent/ask/stream" : "/v1/guest/ask/stream";
   const payload: Record<string, unknown> = {
     message,
     sessionId: opts?.sessionId,
@@ -570,7 +574,7 @@ export async function askNarna(
 
   if (opts?.stream !== false) {
     try {
-      const res = await fetch(`${API_BASE}/v1/agent/ask/stream`, {
+      const res = await fetch(`${API_BASE}${askPath}`, {
         method: "POST",
         headers,
         body: JSON.stringify(payload),
@@ -616,8 +620,9 @@ export async function askNarna(
               result = JSON.parse(data) as AgentAskResponse;
             }
             if (event === "error" && data) {
-              const err = JSON.parse(data) as { error?: string };
-              throw new Error(err.error || "stream error");
+              const err = JSON.parse(data) as { error?: string | { message?: string } };
+              const message = typeof err.error === "string" ? err.error : err.error?.message;
+              throw new Error(message || "stream error");
             }
           }
         }
@@ -631,7 +636,7 @@ export async function askNarna(
     }
   }
 
-  const res = await fetch(`${API_BASE}/v1/agent/ask`, {
+  const res = await fetch(`${API_BASE}${opts?.apiKey ? "/v1/agent/ask" : "/v1/guest/ask"}`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -976,6 +981,27 @@ export type AgentModelCatalog = {
 
 export async function fetchAgentModelCatalog(apiKey: string): Promise<AgentModelCatalog> {
   const res = await fetch(`${API_BASE}/v1/agent/models/catalog`, { headers: authHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function fetchGuestModelCatalog(): Promise<AgentModelCatalog> {
+  const res = await fetch(`${API_BASE}/v1/guest/models`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export type GuestQuota = {
+  ok: boolean;
+  plan: string;
+  limit: number;
+  used: number;
+  remaining: number;
+  windowHours: number;
+};
+
+export async function fetchGuestQuota(guestId: string): Promise<GuestQuota> {
+  const res = await fetch(`${API_BASE}/v1/guest/quota`, { headers: { "X-Narna-Guest": guestId } });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }

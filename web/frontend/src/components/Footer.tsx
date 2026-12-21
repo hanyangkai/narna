@@ -18,7 +18,7 @@ export default function Footer() {
         <div className="footer-col">
           <p className="footer-col-title">Workspace</p>
           <Link to="/">Open NARNA</Link>
-          <Link to="/upgrade">Plans</Link>
+          <Link to="/settings">Plans</Link>
           <Link to="/account">Account</Link>
         </div>
         <div className="footer-col">

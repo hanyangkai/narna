@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 
 const links = [
   { to: "/", label: "NARNA" },
-  { to: "/upgrade", label: "Plans" },
+  { to: "/settings", label: "Plans" },
   { to: "/account", label: "Account" },
 ];
 

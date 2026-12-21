@@ -54,7 +54,7 @@ export default function Account() {
         <h1>Sign in</h1>
         <p>
           No password. Use your API key or get a one-time email link. New here?{" "}
-          <Link to="/checkout">Get Pro</Link> or <Link to="/signup">Sign up free</Link>.
+          <Link to="/settings">Get Pro</Link> or <Link to="/signup">Sign up free</Link>.
         </p>
       </header>
 
