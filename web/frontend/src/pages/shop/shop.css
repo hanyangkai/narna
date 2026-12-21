@@ -16,6 +16,21 @@
   line-height: 1.5;
   letter-spacing: -0.011em;
 }
+.shop-app.shop-embedded {
+  min-height: 100%;
+  height: 100%;
+}
+.shop-activate {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--shop-line);
+  border-radius: 12px;
+  background: var(--shop-soft);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
 .shop-app {
   min-height: 100vh;
   background:
@@ -472,6 +487,8 @@
 .shop-auth-tabs button { flex: 1; border: 0; background: transparent; padding: 8px 10px; border-radius: 9px; font: inherit; font-weight: 650; color: var(--shop-muted); cursor: pointer; }
 .shop-auth-tabs button.on { background: #fff; color: var(--shop-ink); box-shadow: 0 1px 2px rgba(28, 25, 21, 0.08); }
 .shop-auth-submit { width: 100%; margin-top: 4px; }
+.shop-social-login { display: grid; gap: 8px; margin-bottom: 14px; }
+.shop-social-login .social-login-btn { width: 100%; }
 .shop-auth-foot { margin-top: 12px; }
 .shop-auth-help { text-align: center; margin-top: 14px; }
 .shop-linkbtn { border: 0; background: none; padding: 0; color: var(--shop-accent-strong); font: inherit; cursor: pointer; font-weight: 650; }
@@ -504,6 +521,40 @@
 }
 .shop-onboard { min-height: 100vh; background: var(--shop-bg); padding: 40px 0; }
 .shop-onboard .shop-center { margin-top: 0; }
+
+/* Embedded Social business inherits workspace light/dark */
+.narna-app[data-theme="dark"] .shop-app,
+.narna-app[data-theme="dark"] .shop-center {
+  --shop-bg: #000000;
+  --shop-surface: #0a0a0a;
+  --shop-line: rgba(255, 255, 255, 0.1);
+  --shop-ink: #ffffff;
+  --shop-muted: #a3a3a3;
+  --shop-soft: #141414;
+  --shop-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 10px 28px rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+}
+.narna-app[data-theme="dark"] .shop-app {
+  background: #000000;
+}
+.narna-app[data-theme="dark"] .shop-topbar {
+  background: rgba(0, 0, 0, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+.narna-app[data-theme="dark"] .shop-nav {
+  background: #050505;
+  color: #ffffff;
+}
+.narna-app[data-theme="dark"] .shop-nav-item { color: #d4d4d4; }
+.narna-app[data-theme="dark"] .shop-agent-card { background: #111111; }
+.narna-app[data-theme="light"] .shop-app,
+.narna-app[data-theme="light"] .shop-center {
+  --shop-bg: #ffffff;
+  --shop-surface: #ffffff;
+  --shop-ink: #18181b;
+  --shop-muted: #52525b;
+  --shop-line: rgba(24, 24, 27, 0.1);
+}
 
 @media (max-width: 860px) {
   .shop-auth-page { grid-template-columns: 1fr; }

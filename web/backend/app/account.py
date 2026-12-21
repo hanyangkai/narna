@@ -218,7 +218,7 @@ def request_recovery(*, db: Session, email: str, product: str = "") -> dict:
 
 
 def claim_recovery(*, db: Session, token: str) -> dict:
-    """Exchange one-time token for a fresh API key."""
+    """Exchange one-time token for a fresh API key (email magic-link or social login)."""
     raw = (token or "").strip()
     if len(raw) < 16:
         raise HTTPException(status_code=400, detail="invalid token")
@@ -228,7 +228,7 @@ def claim_recovery(*, db: Session, token: str) -> dict:
         db.query(AuthToken)
         .filter(
             AuthToken.token_hash == _hash_token(raw),
-            AuthToken.purpose == "recovery",
+            AuthToken.purpose.in_(("recovery", "oauth-login")),
             AuthToken.used_at.is_(None),
         )
         .first()
@@ -246,7 +246,8 @@ def claim_recovery(*, db: Session, token: str) -> dict:
     if org is None:
         raise HTTPException(status_code=404, detail="account not found")
 
-    full = _issue_api_key(db, org, label="recovery")
+    label = "oauth-login" if row.purpose == "oauth-login" else "recovery"
+    full = _issue_api_key(db, org, label=label)
     row.used_at = now
     db.commit()
 
@@ -255,7 +256,11 @@ def claim_recovery(*, db: Session, token: str) -> dict:
         "apiKey": full,
         "email": org.email,
         "plan": org.plan,
-        "message": "New API key issued. Previous keys still work until you revoke them.",
+        "message": (
+            "Signed in with social account."
+            if row.purpose == "oauth-login"
+            else "New API key issued. Previous keys still work until you revoke them."
+        ),
     }
 
 

@@ -37,8 +37,77 @@ mkdir -p "$REMOTE_DIR"
 tar -xzf "$work/src.tar.gz" -C "$REMOTE_DIR" --no-same-owner --no-same-permissions \
   --exclude='web/deploy/selfhost/.env' --exclude='.deploy-secrets' --exclude='.git'
 
+# Optional one-shot OAuth overlay from CI (never logged). Merges into .env then deletes the file.
+OAUTH_OVERLAY="$REMOTE_DIR/web/deploy/selfhost/.deploy-oauth-env"
+ENV_FILE="$SELFHOST/.env"
+if [ -f "$OAUTH_OVERLAY" ]; then
+  echo "==> merge oauth env overlay into .env"
+  touch "$ENV_FILE"
+  python3 - <<'PY'
+from pathlib import Path
+env_path = Path("/opt/narna/web/deploy/selfhost/.env")
+overlay_path = Path("/opt/narna/web/deploy/selfhost/.deploy-oauth-env")
+allowed = {
+    "NARNA_GOOGLE_CLIENT_ID",
+    "NARNA_GOOGLE_CLIENT_SECRET",
+    "NARNA_AUTH_GOOGLE_CLIENT_ID",
+    "NARNA_AUTH_GOOGLE_CLIENT_SECRET",
+    "NARNA_CLIENT_ID",
+    "NARNA_CLIENT_SECRET",
+    "NARNA_GITHUB_CLIENT_ID",
+    "NARNA_GITHUB_CLIENT_SECRET",
+    "GITHUB_CLIENT_ID",
+    "GITHUB_CLIENT_SECRET",
+    "NARNA_AUTH_GITHUB_CLIENT_ID",
+    "NARNA_AUTH_GITHUB_CLIENT_SECRET",
+    "NARNA_AUTH_OAUTH_REDIRECT",
+}
+overlay = {}
+for line in overlay_path.read_text(encoding="utf-8").splitlines():
+    s = line.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        continue
+    k, _, v = s.partition("=")
+    k = k.strip()
+    if k in allowed and v.strip():
+        overlay[k] = v.strip()
+lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+kv = {}
+for line in lines:
+    s = line.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        continue
+    k, _, v = s.partition("=")
+    kv[k.strip()] = v
+kv.update(overlay)
+out = []
+seen = set()
+for line in lines:
+    s = line.strip()
+    if not s or s.startswith("#") or "=" not in s:
+        out.append(line)
+        continue
+    k = s.split("=", 1)[0].strip()
+    if k in kv:
+        out.append(f"{k}={kv[k]}")
+        seen.add(k)
+    else:
+        out.append(line)
+for k, v in kv.items():
+    if k not in seen:
+        out.append(f"{k}={v}")
+env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+overlay_path.unlink(missing_ok=True)
+print("oauth keys merged:", ",".join(sorted(overlay.keys())) or "(none)")
+PY
+fi
+
 echo "==> rebuild api + web"
 cd "$SELFHOST"
+# Keep the updated deploy helper on the host for the next forced-command run.
+if [ -f "$REMOTE_DIR/ops/deploy/narna-ci-deploy" ]; then
+  install -m 0755 "$REMOTE_DIR/ops/deploy/narna-ci-deploy" /usr/local/sbin/narna-ci-deploy
+fi
 if grep -qE '^UAP_TELEGRAM_BOT_TOKEN=.+' .env 2>/dev/null; then
   docker compose -f docker-compose.vps.yml --profile gateway up -d --build api web gateway
 else

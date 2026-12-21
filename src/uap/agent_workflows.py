@@ -335,6 +335,9 @@ class WorkflowStore:
                     result = ask_fn(str(step.get("prompt") or ""))
                 except Exception:
                     result = ask_fn(str(step.get("prompt") or ""))
+                from .execution_integrity import execution_block_reason
+
+                blocked = execution_block_reason(result)
                 previous = str(result.get("answer") or "")
                 outputs.append(
                     {
@@ -344,10 +347,16 @@ class WorkflowStore:
                         "answer": previous[:4000],
                         "sessionId": result.get("sessionId"),
                         "dqs": result.get("dqs"),
+                        "blockedReason": blocked,
                     }
                 )
+                if blocked:
+                    row["status"] = "failed"
+                    row["blockedReason"] = blocked
+                    break
                 current_id = self._follow(row, step, None) or ""
-            row["status"] = "done"
+            if row.get("status") != "failed":
+                row["status"] = "done"
         except Exception as exc:
             row["status"] = "error"
             outputs.append({"error": str(exc)})
@@ -371,7 +380,7 @@ class WorkflowStore:
         from .workspace_ops import NotificationStore
 
         NotificationStore(self.workspace).add(
-            kind="workflow.error" if row.get("status") == "error" else "workflow.done",
+            kind="workflow.done" if row.get("status") == "done" else "workflow.error",
             text=f"{row.get('name')} {row.get('status')}",
             ref=str(row.get("workflowId")),
         )
@@ -441,6 +450,9 @@ class WorkflowStore:
                     result = ask_fn(str(step.get("prompt") or ""))
                 except Exception:
                     result = ask_fn(str(step.get("prompt") or ""))
+                from .execution_integrity import execution_block_reason
+
+                blocked = execution_block_reason(result)
                 previous = str(result.get("answer") or "")
                 outputs.append(
                     {
@@ -450,8 +462,19 @@ class WorkflowStore:
                         "answer": previous[:4000],
                         "sessionId": result.get("sessionId"),
                         "dqs": result.get("dqs"),
+                        "blockedReason": blocked,
                     }
                 )
+                if blocked:
+                    row = self.get(workflow_id) or row
+                    row["status"] = "failed"
+                    row["blockedReason"] = blocked
+                    row["resumeIndex"] = None
+                    row["runs"] = list(row.get("runs") or [])[-19:] + [
+                        {"runId": new_id("wfr"), "status": "failed", "outputs": outputs, "finishedAt": _now()}
+                    ]
+                    self._write(row)
+                    return row
             row = self.get(workflow_id) or row
             row["status"] = "done"
             row["resumeIndex"] = None

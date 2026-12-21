@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 
+def _account(client, label: str) -> dict[str, str]:
+    response = client.post("/v1/auth/signup", json={"email": f"{label}@example.com", "password": "password12"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['apiKey']}"}
+
+
 def test_conversation_lifecycle(client):
-    headers = {"X-Narna-Device": "device-conversations"}
+    headers = _account(client, "device-conversations")
     ask = client.post(
         "/v1/agent/ask",
         json={"message": "Remember this campaign brief", "mode": "cheap"},
@@ -41,8 +47,8 @@ def test_conversation_lifecycle(client):
 
 
 def test_conversations_are_tenant_scoped(client):
-    a = {"X-Narna-Device": "device-a"}
-    b = {"X-Narna-Device": "device-b"}
+    a = _account(client, "device-a")
+    b = _account(client, "device-b")
     ask = client.post("/v1/agent/ask", json={"message": "Tenant A only"}, headers=a)
     assert ask.status_code == 200, ask.text
     session_id = ask.json()["sessionId"]
@@ -54,7 +60,7 @@ def test_conversations_are_tenant_scoped(client):
 
 
 def test_template_install_creates_skill(client):
-    headers = {"X-Narna-Device": "device-templates"}
+    headers = _account(client, "device-templates")
     catalog = client.get("/v1/agent/templates")
     assert catalog.status_code == 200
     assert catalog.json()["count"] >= 8
@@ -69,7 +75,7 @@ def test_template_install_creates_skill(client):
 
 
 def test_project_and_builder_skill(client):
-    headers = {"X-Narna-Device": "device-projects"}
+    headers = _account(client, "device-projects")
     created = client.post(
         "/v1/agent/projects",
         json={"name": "Báo cáo tuần", "goal": "Tóm tắt việc đã làm"},
@@ -99,12 +105,12 @@ def test_project_and_builder_skill(client):
     skills = client.get("/v1/agent/skills", headers=headers)
     assert all(row["skillId"] != skill_id for row in skills.json()["skills"])
 
-    other = client.get("/v1/agent/projects", headers={"X-Narna-Device": "device-projects-other"})
+    other = client.get("/v1/agent/projects", headers=_account(client, "device-projects-other"))
     assert all(row["projectId"] != project_id for row in other.json()["projects"])
 
 
 def test_policy_and_decision_evaluate_use_request_tenant(client):
-    headers = {"X-Narna-Device": "device-evaluate"}
+    headers = _account(client, "device-evaluate")
     policy = client.post(
         "/v1/policy/evaluate",
         json={"permission": "tools.echo", "policyRef": "local-default@0.0.0"},

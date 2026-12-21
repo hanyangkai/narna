@@ -17,6 +17,10 @@ export function getKey(): string {
   return localStorage.getItem(KEY_STORAGE) || "";
 }
 
+export function notifySocialChannels(): void {
+  window.dispatchEvent(new Event("narna-social-channels"));
+}
+
 export async function api<T = any>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bearer ${getKey()}` };
   let body = init.body;

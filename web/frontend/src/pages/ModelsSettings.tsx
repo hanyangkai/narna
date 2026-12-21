@@ -107,7 +107,7 @@ export default function ModelsSettings() {
           {!cfg.byoLlmAllowed && (
             <p>
               Prefer free Desktop (Mac/Windows) with local keys — no Pro.{" "}
-              <Link to="/download">Download →</Link>
+              <Link to="/">Back to NARNA →</Link>
             </p>
           )}
         </div>
@@ -168,7 +168,7 @@ export default function ModelsSettings() {
           Save
         </button>
         <p style={{ marginTop: "1rem" }}>
-          <Link to="/ask">← Back to Ask NARNA</Link>
+          <Link to="/settings">← Back to NARNA</Link>
         </p>
       </div>
     </div>

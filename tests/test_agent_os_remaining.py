@@ -57,7 +57,8 @@ class RemainingOsTests(unittest.TestCase):
                     prompt, capture_skill=False
                 ),
             )
-            self.assertEqual(ran["status"], "done")
+            self.assertEqual(ran["status"], "failed")
+            self.assertTrue(ran.get("blockedReason"))
             self.assertTrue(any(item.get("taskId") for item in ran["runs"][-1]["outputs"]))
 
             waiting = WorkflowStore(td).create(
@@ -102,10 +103,8 @@ class RemainingOsTests(unittest.TestCase):
                     prompt, capture_skill=False
                 ),
             )
-            self.assertEqual(done["status"], "done")
-            self.assertEqual(len(done["outputs"]), 6)
-            self.assertTrue(done["reportArtifactId"])
-            self.assertTrue(Path(td, ".uap", "tasks").exists())
+            self.assertEqual(done["status"], "failed")
+            self.assertTrue(done.get("blockedReason"))
             self.assertTrue(done.get("planner"))
 
     def test_knowledge_memory_export_and_workflow_resume(self):

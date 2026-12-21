@@ -100,6 +100,8 @@ def oauth_credentials(provider: str) -> tuple[str, str, list[str]]:
 
 def connector_ready(connector_id: str) -> tuple[bool, list[str]]:
     spec = CONNECTORS[connector_id]
+    if not spec.get("implemented"):
+        return False, []
     if spec["authType"] == "shop":
         return True, []
     if spec["authType"] == "api_key":

@@ -6,7 +6,6 @@ import {
   deployCompany,
   fetchCompany,
   fetchCompanyTemplate,
-  fetchWorkforce,
   listCompanies,
   listCompanyTemplates,
   updateCompany,
@@ -372,11 +371,7 @@ export function CompanyCeoPage({ goto }: { goto: Goto }) {
       const objective = await createCompanyObjective(companyId, { title, detail }, apiKey());
       const result = await delegateCompanyObjective(companyId, { objectiveId: objective.objectiveId, runWorkforce: true }, apiKey());
       setCompany(result.company);
-      const runId = result.company.delegations?.[result.company.delegations.length - 1]?.workforceRunId;
-      if (runId) {
-        const run = await fetchWorkforce(runId, apiKey());
-        setRunNote(`Đội ngũ: ${run.status || "đã bắt đầu"}`);
-      }
+      setRunNote(`Đội ngũ: ${result.company.delegations?.[0]?.status || "đã bắt đầu"}`);
     } catch (e) {
       setError(errMsg(e));
     } finally {

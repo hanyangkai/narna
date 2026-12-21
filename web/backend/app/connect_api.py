@@ -35,38 +35,125 @@ def _workspace(org: Organization):
 
 
 def _callback_url(request: Request) -> str:
-    fallback = str(request.base_url).rstrip("/") + "/v1/connect/oauth/callback"
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+    forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    scheme = forwarded_proto or request.url.scheme
+    host = forwarded_host or request.url.netloc
+    if host.split(":")[0] == "api.narna.org":
+        scheme = "https"
+    fallback = f"{scheme}://{host}/v1/connect/oauth/callback" if host else str(request.base_url).rstrip("/") + "/v1/connect/oauth/callback"
     return redirect_uri(fallback)
+
+
+def _shop_account(connector_id: str, labels: list[str], status: str = "connected") -> dict[str, Any]:
+    shown = labels[0] if len(labels) == 1 else f"{labels[0]} and {len(labels) - 1} more"
+    return {
+        "connectorId": connector_id,
+        "accountLabel": shown,
+        "accountLabels": labels,
+        "status": status,
+        "access": "shop",
+        "scopes": [],
+    }
+
+
+def _apply_shop_row(row: dict[str, Any], labels: list[str], *, needs_reauth: bool = False) -> None:
+    if not labels:
+        row["status"] = "managed_in_shop"
+        row.pop("account", None)
+        return
+    status = "error" if needs_reauth else "connected"
+    row["status"] = status
+    row["account"] = _shop_account(row["id"], labels, status)
+    if needs_reauth:
+        row["account"]["lastError"] = "Reauthorization is required in Social business."
+
+
+def _overlay_shop_accounts(payload: dict[str, Any], org: Organization, db: Session) -> None:
+    """Report shop-owned connections. Tokens stay in the shop tables and are never returned."""
+    from .shop.channels.marketplace.models import ShopMpAccount
+    from .shop.channels.tiktok_shop.models import CONNECTED, REAUTH_REQUIRED, TikTokConnection
+    from .shop.models import Shop, ShopChannelAccount, ShopPage
+    from .shop.shipping.models import ShopShippingConnection
+
+    shop_ids = [row.id for row in db.query(Shop).filter(Shop.org_id == org.id).all()]
+    pages: list[Any] = []
+    channels: list[Any] = []
+    markets: list[Any] = []
+    tiktok: list[Any] = []
+    carriers: list[Any] = []
+    if shop_ids:
+        pages = db.query(ShopPage).filter(ShopPage.shop_id.in_(shop_ids), ShopPage.status == "connected").all()
+        channels = db.query(ShopChannelAccount).filter(ShopChannelAccount.shop_id.in_(shop_ids)).all()
+        markets = db.query(ShopMpAccount).filter(ShopMpAccount.shop_id.in_(shop_ids)).all()
+        tiktok = db.query(TikTokConnection).filter(TikTokConnection.shop_id.in_(shop_ids)).all()
+        carriers = db.query(ShopShippingConnection).filter(ShopShippingConnection.shop_id.in_(shop_ids)).all()
+
+    page_labels = [page.name or page.page_id for page in pages]
+    by_id = {row["id"]: row for row in payload["connectors"]}
+
+    def channel_labels(name: str) -> tuple[list[str], bool]:
+        rows = [item for item in channels if item.channel == name and item.status in {"connected", "needs_reauth"}]
+        labels = [item.name or item.external_id for item in rows if item.status == "connected"]
+        reauth = [item for item in rows if item.status == "needs_reauth"]
+        if labels:
+            return labels, False
+        if reauth:
+            return [item.name or item.external_id for item in reauth], True
+        return [], False
+
+    if "meta" in by_id:
+        _apply_shop_row(by_id["meta"], page_labels)
+    if "messenger" in by_id:
+        _apply_shop_row(by_id["messenger"], page_labels)
+    for connector_id, channel in (("instagram", "instagram"), ("threads", "threads"), ("zalo", "zalo")):
+        if connector_id in by_id:
+            labels, reauth = channel_labels(channel)
+            _apply_shop_row(by_id[connector_id], labels, needs_reauth=reauth)
+    for connector_id in ("shopee", "lazada"):
+        if connector_id not in by_id:
+            continue
+        live = [item for item in markets if item.channel == connector_id and item.status == "connected"]
+        stale = [item for item in markets if item.channel == connector_id and item.status == "reauth_required"]
+        if live:
+            _apply_shop_row(by_id[connector_id], [item.name or item.external_shop_id for item in live])
+        elif stale:
+            _apply_shop_row(by_id[connector_id], [item.name or item.external_shop_id for item in stale], needs_reauth=True)
+        else:
+            _apply_shop_row(by_id[connector_id], [])
+    if "tiktok_shop" in by_id:
+        live = [item for item in tiktok if item.status == CONNECTED]
+        stale = [item for item in tiktok if item.status == REAUTH_REQUIRED]
+        if live:
+            _apply_shop_row(by_id["tiktok_shop"], [item.shop_name or item.tiktok_shop_id for item in live])
+        elif stale:
+            _apply_shop_row(by_id["tiktok_shop"], [item.shop_name or item.tiktok_shop_id for item in stale], needs_reauth=True)
+        else:
+            _apply_shop_row(by_id["tiktok_shop"], [])
+    for connector_id in ("ghn", "ghtk"):
+        if connector_id not in by_id:
+            continue
+        live = [item for item in carriers if item.provider == connector_id and item.status == "connected"]
+        broken = [item for item in carriers if item.provider == connector_id and item.status == "error"]
+        if live:
+            _apply_shop_row(by_id[connector_id], [item.shop_ref or connector_id.upper() for item in live])
+        elif broken:
+            _apply_shop_row(by_id[connector_id], [item.shop_ref or connector_id.upper() for item in broken], needs_reauth=True)
+        else:
+            _apply_shop_row(by_id[connector_id], [])
 
 
 @router.get("/v1/connect/catalog")
 def connect_catalog(
+    request: Request,
     org: Organization = Depends(get_org_from_api_key),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     payload = connection_catalog(_workspace(org))
-    from .shop.models import Shop, ShopPage
-
-    shop_ids = [row.id for row in db.query(Shop).filter(Shop.org_id == org.id).all()]
-    pages = []
-    if shop_ids:
-        pages = db.query(ShopPage).filter(ShopPage.shop_id.in_(shop_ids), ShopPage.status == "connected").all()
-    for row in payload["connectors"]:
-        if row["id"] != "meta":
-            continue
-        if pages:
-            row["status"] = "connected"
-            row["account"] = {
-                "connectorId": "meta",
-                "accountLabel": pages[0].name or pages[0].page_id,
-                "status": "connected",
-                "access": "shop",
-                "scopes": [],
-            }
-        else:
-            row["status"] = "managed_in_shop"
+    _overlay_shop_accounts(payload, org, db)
     payload["mcpServers"] = list_servers(_workspace(org))
     payload["webhook"] = ensure_hook(_workspace(org))
+    payload["callbackUrl"] = _callback_url(request)
     return payload
 
 
@@ -120,7 +207,7 @@ def connect_oauth_callback(code: str = "", state: str = "", error: str = "") -> 
 
     def _finish(query: str) -> Any:
         if origin:
-            return RedirectResponse(f"{origin}/app/connections?{query}", status_code=302)
+            return RedirectResponse(f"{origin}/connections?{query}", status_code=302)
         ok = "oauth=ok" in query
         text = "Đã kết nối tài khoản. Quay lại NARNA Connections." if ok else "Kết nối chưa hoàn tất."
         return HTMLResponse(f"<p>{text}</p>", status_code=200 if ok else 400)
@@ -136,15 +223,19 @@ def connect_oauth_callback(code: str = "", state: str = "", error: str = "") -> 
 
 @router.post("/v1/connect/{connector_id}/test")
 def connect_test(connector_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
-    if connector_id not in CONNECTORS:
+    spec = CONNECTORS.get(connector_id)
+    if spec is None or not spec.get("implemented") or spec.get("authType") == "shop":
         raise HTTPException(status_code=409, detail="connector cannot be tested")
     return test_connection(_workspace(org), connector_id)
 
 
 @router.post("/v1/connect/{connector_id}/disconnect")
 def connect_disconnect(connector_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
-    if connector_id not in CONNECTORS:
+    spec = CONNECTORS.get(connector_id)
+    if spec is None:
         raise HTTPException(status_code=404, detail="connector not found")
+    if not spec.get("implemented") or spec.get("authType") == "shop":
+        raise HTTPException(status_code=409, detail="Disconnect this account in Social business, or it is not connected here.")
     return revoke_connection(_workspace(org), connector_id)
 
 

@@ -6,6 +6,8 @@
 
 **Later merge note (2026-12-20):** this branch was merged with `main` at `d2a373a`. That main adds `/app`, `/app/agents`, and shop agent pages. Those surfaces were not in the original acceptance run, so the matrix below still describes the audited workspace. Signup still continues to `/ask`, and API-key sign-in still navigates to `/billing`. Unknown routes now use main's `Page not found` screen instead of the Vietnamese catch-all added during the audit.
 
+**Later merge note (2026-12-21):** this branch was merged again with `main` at `bd591ff`, which includes the Windows MotW desktop fix. Current `main` opens the workspace at `/`, sends `/billing` to `/settings`, and redirects unknown paths to `/`. `/work`, `/studio`, `/ask`, and `/govern` are no longer routed. The scoped page fixes remain in those source files, and the rate-limit message remains in `api.ts`. This merge did not re-run the browser acceptance journeys, so the matrix below still describes the earlier audited tree.
+
 This audit asks whether NARNA has become an Agent-first application. The current product is a chat-first workspace with business pages still available. It is not an Agent Home product.
 
 ## A. Executive summary

@@ -253,7 +253,7 @@ def call_tool(workspace: str | Path, alias: str, args: dict[str, Any]) -> dict[s
     workspace = Path(workspace)
     found = _resolve(workspace, alias)
     if not found:
-        return {"ok": False, "code": "not_connected", "error": "This MCP tool is not connected.", "connectPath": "/app/connections"}
+        return {"ok": False, "code": "not_connected", "error": "This MCP tool is not connected.", "connectPath": "/connections"}
     row, tool_name = found
     token = unseal(str(row["token"])) if row.get("token") else ""
     arguments = args.get("arguments") if isinstance(args.get("arguments"), dict) else args
