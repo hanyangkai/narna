@@ -12,6 +12,7 @@ import {
   fetchAccountMe,
   fetchAgentModelCatalog,
   fetchAgentSkillMarkdown,
+  fetchBillingStatus,
   fetchCompany,
   fetchWorkforce,
   getAgentSession,
@@ -53,9 +54,9 @@ type ChatItem = { role: "user" | "assistant"; text: string; meta?: ChatMeta };
 type Skill = { skillId: string; name: string; tags?: string[] };
 
 const STARTERS = [
-  "Compare two options and recommend one",
-  "Turn this idea into a short checklist",
-  "Explain a risk and how to reduce it",
+  "Research this and recommend the next action",
+  "Turn this request into a checklist and execute the first step",
+  "Find the risk in this plan and what to do about it",
 ];
 
 function storedKey(): string {
@@ -175,15 +176,20 @@ function AssistantBody({ text }: { text: string }) {
   );
 }
 
+function connectHref(path?: string): string {
+  if (!path || path === "/app/connections") return "/connections";
+  return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
+}
+
 function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" {
-  if (pathname.startsWith("/app/agents/")) return "agent";
-  if (pathname.startsWith("/app/agents")) return "agents";
-  if (pathname.startsWith("/app/companies/")) return "company";
-  if (pathname.startsWith("/app/companies")) return "companies";
-  if (pathname.startsWith("/app/workflows")) return "workflows";
-  if (pathname.startsWith("/app/knowledge")) return "knowledge";
-  if (pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations")) return "connections";
-  if (pathname.startsWith("/app/settings")) return "settings";
+  if (pathname.startsWith("/agents/")) return "agent";
+  if (pathname.startsWith("/agents")) return "agents";
+  if (pathname.startsWith("/companies/")) return "company";
+  if (pathname.startsWith("/companies")) return "companies";
+  if (pathname.startsWith("/workflows")) return "workflows";
+  if (pathname.startsWith("/knowledge")) return "knowledge";
+  if (pathname.startsWith("/connections") || pathname.startsWith("/integrations")) return "connections";
+  if (pathname.startsWith("/settings")) return "settings";
   return "chat";
 }
 
@@ -209,6 +215,7 @@ export default function AppWorkspace() {
   const [models, setModels] = useState<AgentModelChoice[]>([]);
   const [modelId, setModelId] = useState(() => localStorage.getItem(MODEL_KEY) || "");
   const [liveAvailable, setLiveAvailable] = useState(false);
+  const [planName, setPlanName] = useState("free");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
@@ -273,6 +280,7 @@ export default function AppWorkspace() {
         }
       })
       .catch((err) => setError(errorText(err)));
+    fetchBillingStatus(apiKey).then((status) => setPlanName(status.plan || "free")).catch(() => setPlanName("free"));
   }, [apiKey]);
 
   useEffect(() => {
@@ -436,7 +444,7 @@ export default function AppWorkspace() {
     setItems((prev) => [...prev, { role: "user", text: message }]);
     setInput("");
     setStreamText("");
-    setStatus("Reading the request");
+    setStatus("Reading the task");
     const controller = new AbortController();
     abortRef.current = controller;
     turnRef.current = "";
@@ -449,7 +457,7 @@ export default function AppWorkspace() {
         llmProvider: selectedModel.provider,
         llmModel: selectedModel.model || undefined,
         signal: controller.signal,
-        onStatus: (phase) => setStatus(phase === "reason" ? "Working" : "Reading the request"),
+        onStatus: (phase) => setStatus(phase === "reason" ? "Working with tools and workspace context" : "Reading the task"),
         onTurn: (turnId) => {
           turnRef.current = turnId;
         },
@@ -461,7 +469,7 @@ export default function AppWorkspace() {
       refreshSessions();
       if (response.sessionId) {
         setActiveSessionId(response.sessionId);
-        if (response.sessionId !== conversationId) navigate(`/app/chat/${response.sessionId}`);
+        if (response.sessionId !== conversationId) navigate(`/chat/${response.sessionId}`);
       }
     } catch (err) {
       if (!(controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError"))) {
@@ -536,7 +544,7 @@ export default function AppWorkspace() {
       }
       refreshSessions();
       setActiveSessionId(sessionId);
-      if (sessionId !== conversationId) navigate(`/app/chat/${sessionId}`);
+      if (sessionId !== conversationId) navigate(`/chat/${sessionId}`);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -548,11 +556,7 @@ export default function AppWorkspace() {
     const message = input.trim();
     if (!message || busy) return;
     if (mode === "agent") {
-      if (!skillId && !agentId) {
-        setError("Select an agent before assigning the task.");
-        return;
-      }
-      void runAsk(message, agentId || skillId);
+      void runAsk(message, agentId || skillId || undefined);
       return;
     }
     if (mode === "company") {
@@ -589,9 +593,9 @@ export default function AppWorkspace() {
       <aside className="app-sidebar">
         <div className="app-brand">
           <button type="button" className="app-icon" onClick={() => { setCollapsed((value) => { localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1"); return !value; }); }} aria-label="Toggle sidebar">☰</button>
-          <Link to="/app" className="app-wordmark">NARNA</Link>
+          <Link to="/" className="app-wordmark">NARNA</Link>
         </div>
-        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/app"); setDrawer(false); }} aria-label="New chat"><span className="app-new-short">+</span><span className="app-new-label">New chat</span></button>
+        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label="New task"><span className="app-new-short">+</span><span className="app-new-label">New task</span></button>
         <label className="app-search">
           <span className="sr-only">Search conversations</span>
           <input value={query} onChange={(event) => { setQuery(event.target.value); refreshSessions(event.target.value); }} placeholder="Search conversations" />
@@ -600,7 +604,7 @@ export default function AppWorkspace() {
           {filteredSessions.length === 0 && <p className="app-muted">No conversations yet.</p>}
           {filteredSessions.map((session) => (
             <div key={session.sessionId} className={`app-history-row ${conversationId === session.sessionId ? "active" : ""}`}>
-              <button type="button" onClick={() => { navigate(`/app/chat/${session.sessionId}`); setDrawer(false); }}>
+              <button type="button" onClick={() => { navigate(`/chat/${session.sessionId}`); setDrawer(false); }}>
                 <strong>{session.title || "Untitled"}</strong>
                 <span>{historyPreview(session.preview)}</span>
               </button>
@@ -622,12 +626,12 @@ export default function AppWorkspace() {
           ))}
         </nav>
         <nav className="app-links" aria-label="Workspace">
-          <NavLink to="/app/companies" onClick={() => setDrawer(false)} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
-          <NavLink to="/app/agents" onClick={() => setDrawer(false)} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
-          <NavLink to="/app/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
-          <NavLink to="/app/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
-          <NavLink to="/app/connections" onClick={() => setDrawer(false)} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
-          <NavLink to="/app/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
+          <NavLink to="/companies" onClick={() => setDrawer(false)} title="AI Companies" aria-label="AI Companies"><NavGlyph name="companies" /><span className="app-nav-label">AI Companies</span></NavLink>
+          <NavLink to="/agents" onClick={() => setDrawer(false)} title="Agents" aria-label="Agents"><NavGlyph name="agents" /><span className="app-nav-label">Agents</span></NavLink>
+          <NavLink to="/workflows" onClick={() => setDrawer(false)} title="Workflows" aria-label="Workflows"><NavGlyph name="workflows" /><span className="app-nav-label">Workflows</span></NavLink>
+          <NavLink to="/knowledge" onClick={() => setDrawer(false)} title="Knowledge" aria-label="Knowledge"><NavGlyph name="knowledge" /><span className="app-nav-label">Knowledge</span></NavLink>
+          <NavLink to="/connections" onClick={() => setDrawer(false)} title="Connections" aria-label="Connections"><NavGlyph name="integrations" /><span className="app-nav-label">Connections</span></NavLink>
+          <NavLink to="/settings" onClick={() => setDrawer(false)} title="Settings" aria-label="Settings"><NavGlyph name="settings" /><span className="app-nav-label">Settings</span></NavLink>
           <Link to="/shop" title="Shop workspace" aria-label="Shop workspace"><NavGlyph name="shop" /><span className="app-nav-label">Shop workspace</span></Link>
         </nav>
         <div className="app-account">
@@ -642,7 +646,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label="Open navigation">☰</button>
           <div>
             <p className="app-kicker">NARNA</p>
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Conversation") : "New chat") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || "Task") : "New task") : page === "agent" ? (selectedSkill?.name || "Agent") : page === "agents" ? "Agents" : page === "company" ? (selectedCompany?.name || "AI Company") : page === "companies" ? "AI Companies" : page === "workflows" ? "Workflows" : page === "knowledge" ? "Knowledge" : page === "connections" || page === "integrations" ? "Connections" : page === "settings" ? "Settings" : page}</h1>
           </div>
           <button type="button" className="app-context-btn" onClick={() => { setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? "Hide context" : "Context"}</button>
         </header>
@@ -692,7 +696,7 @@ export default function AppWorkspace() {
             <ul className="app-cards">
               {skills.map((skill) => (
                 <li key={skill.skillId}>
-                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
+                  <Link to={`/agents/${skill.skillId}`} className="app-agent-row">
                     <strong>{skill.name}</strong>
                     <span className="app-badge">{visibleTags(skill.tags).join(" · ") || "Workspace agent"}</span>
                   </Link>
@@ -706,11 +710,11 @@ export default function AppWorkspace() {
           <CompaniesPane
             companies={companies}
             templates={templates}
-            onOpen={(id) => navigate(`/app/companies/${id}`)}
+            onOpen={(id) => navigate(`/companies/${id}`)}
             onDeploy={async (templateId, name) => {
               const company = await deployCompany({ templateId, name }, apiKey);
               setCompanies((prev) => [company, ...prev]);
-              navigate(`/app/companies/${company.companyId}`);
+              navigate(`/companies/${company.companyId}`);
             }}
           />
         )}
@@ -721,6 +725,9 @@ export default function AppWorkspace() {
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             <div className="app-settings-card">
+              <p><strong>Plan</strong> {planName === "cloud" || planName === "pro" ? "Pro" : planName === "team" ? "Team" : planName === "business" ? "Business" : "Free"}</p>
+              <p className="app-muted">Upgrade or change the workspace plan. Payment uses the live USDC/USDT checkout.</p>
+              <p><Link to="/upgrade">Upgrade plan</Link></p>
               <label className="app-setting">
                 Theme
                 <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
@@ -730,6 +737,7 @@ export default function AppWorkspace() {
               </label>
               <p><Link to="/settings/models">Model provider settings</Link></p>
               <p className="app-muted">Provider keys stay on the server or in the existing model settings. This page does not display secret values.</p>
+              <p><Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
             </div>
           </div></div>
         )}
@@ -738,7 +746,7 @@ export default function AppWorkspace() {
       {contextOpen && (
         <aside className="app-context">
           <h2>Context</h2>
-          <p><strong>Mode</strong> {mode === "company" ? "AI Company" : mode === "agent" ? "Agent" : "AI Chat"}</p>
+          <p><strong>Mode</strong> {mode === "company" ? "AI Company" : "Agent"}</p>
           <p><strong>Model</strong> {selectedModel ? selectedModel.label : "No live model"}</p>
           {selectedSkill && <p><strong>Agent</strong> {selectedSkill.name}</p>}
           {selectedCompany && <p><strong>Company</strong> {selectedCompany.name}</p>}
@@ -772,7 +780,7 @@ export default function AppWorkspace() {
                 } else {
                   void deleteAgentSession(dialog.sessionId, apiKey).then(() => {
                     refreshSessions();
-                    if (conversationId === dialog.sessionId) navigate("/app");
+                    if (conversationId === dialog.sessionId) navigate("/");
                   }).catch((err) => setError(errorText(err)));
                 }
                 setDialog(null);
@@ -812,7 +820,8 @@ function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme
     <div className="narna-app app-login" data-theme={theme}>
       <form className="app-login-card" onSubmit={(event) => void submit(event, "login")}>
         <p className="app-kicker">NARNA</p>
-        <h1>Sign in to the AI Workspace</h1>
+        <h1>Sign in to NARNA</h1>
+        <p className="app-muted">Give the agent a task. It can use workspace tools and connected apps.</p>
         <label>Email<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}
@@ -828,6 +837,7 @@ function LoginScreen({ onReady, theme }: { onReady: (key: string) => void; theme
           setError(null);
           void fetchAccountMe(key).then(() => onReady(key)).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
         }}>Use access key</button>
+        <p className="app-muted"><Link to="/upgrade">Plans</Link> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
       </form>
     </div>
   );
@@ -869,12 +879,12 @@ function ChatPane(props: {
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
   const [toolsOpen, setToolsOpen] = useState(false);
-  const modeLabel = props.mode === "company" ? "AI Company" : props.mode === "agent" ? "Agent" : "AI Chat";
+  const modeLabel = props.mode === "company" ? "AI Company" : "Agent";
   const targetLabel = props.mode === "company"
     ? (props.selectedCompany?.name || "Select a company")
     : props.mode === "agent"
-      ? (props.selectedSkill?.name || "Select an agent")
-      : (props.liveAvailable ? "Model ready" : "No live model");
+      ? (props.selectedSkill?.name || "NARNA agent")
+      : (props.liveAvailable ? "Uses tools and connected apps" : "No live model");
   return (
     <div className="app-chat">
       <div className="app-log" ref={props.logRef}>
@@ -882,8 +892,8 @@ function ChatPane(props: {
         {empty && (
           <div className="app-welcome">
             <p className="app-kicker">NARNA</p>
-            <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should we work on?"}</h2>
-            <p>{props.page === "agent" ? "The task runs through the existing Ask runtime with this agent." : props.page === "company" ? "The company records the objective and reports only the workforce states it returns." : "Chat with a configured model, assign an agent, or delegate to an AI Company."}</p>
+            <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should the agent do?"}</h2>
+            <p>{props.page === "agent" ? "The task runs through the agent runtime with this agent." : props.page === "company" ? "The company records the objective and reports only the workforce states it returns." : "Assign a task. NARNA plans, uses workspace tools, and acts through connected apps when they are available."}</p>
             {props.page === "chat" && (
               <div className="app-starters">
                 {props.starters.map((starter) => (
@@ -906,7 +916,7 @@ function ChatPane(props: {
                       {tool.tool}
                       {result?.accountLabel ? ` · ${result.accountLabel}` : ""}
                       {result?.ok === false ? ` · ${result.error || "failed"}` : " · done"}
-                      {result?.code === "not_connected" ? <> · <Link to={result.connectPath || "/app/connections"}>Connect</Link></> : null}
+                      {result?.code === "not_connected" ? <> · <Link to={connectHref(result.connectPath)}>Connect</Link></> : null}
                     </p>
                   );
                 })}
@@ -931,8 +941,8 @@ function ChatPane(props: {
         </button>
         <div className="app-composer-tools">
           <select value={props.mode} onChange={(event) => props.setMode(event.target.value as Mode)} aria-label="Execution mode">
-            <option value="chat">AI Chat</option>
-            <option value="agent">Agent</option>
+            <option value="chat">Agent</option>
+            <option value="agent">Named agent</option>
             <option value="company">AI Company</option>
           </select>
           <select value={props.modelId} onChange={(event) => props.setModelId(event.target.value)} aria-label="Model" disabled={!props.liveAvailable}>
@@ -941,7 +951,7 @@ function ChatPane(props: {
           </select>
           {props.mode === "agent" && (
             <select value={props.skillId} onChange={(event) => props.setSkillId(event.target.value)} aria-label="Agent">
-              <option value="">Select an agent</option>
+              <option value="">NARNA agent</option>
               {props.skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
             </select>
           )}
@@ -975,7 +985,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable ? "Message NARNA" : "No live model is configured"}
+          placeholder={props.mode === "company" || props.liveAvailable ? "Assign a task to the agent" : "No live model is configured"}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {

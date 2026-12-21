@@ -276,6 +276,22 @@ export async function fetchBillingStatus(apiKey: string): Promise<BillingStatus>
   return res.json();
 }
 
+export type BillingPlan = {
+  plan: string;
+  displayName: string;
+  usd: number;
+  eventLimit: number | null;
+  agentTurnsHardCap: number | null;
+  adqaHardCap: number | null;
+  seats: number | null;
+};
+
+export async function fetchBillingEntitlements(): Promise<{ ok: boolean; plans: BillingPlan[] }> {
+  const res = await fetch(`${API_BASE}/v1/billing/entitlements`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
 export async function signupAccount(
   email: string,
   name?: string,

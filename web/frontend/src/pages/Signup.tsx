@@ -172,7 +172,7 @@ export default function Signup() {
             <button type="button" className="btn btn-secondary" onClick={() => setStep("pay")}>
               Upgrade Pro ($20/mo)
             </button>
-            <Link to="/ask" className="btn btn-secondary">
+            <Link to="/" className="btn btn-secondary">
               Continue free → Ask
             </Link>
           </div>
@@ -254,7 +254,7 @@ export default function Signup() {
             {plan === "cloud" ? " — active for 30 days" : " — free tier"}
           </p>
           <div className="land-cta">
-            <Link to="/ask" className="btn btn-primary">
+            <Link to="/" className="btn btn-primary">
               Open Ask
             </Link>
             <Link to="/billing" className="btn btn-secondary">

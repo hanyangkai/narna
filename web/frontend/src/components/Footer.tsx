@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BRAND, SPEC } from "../brand";
+import { BRAND } from "../brand";
 
 export default function Footer() {
   return (
@@ -9,49 +9,23 @@ export default function Footer() {
           <Link to="/" style={{ textDecoration: "none" }}>
             <img
               src="/brand/narna-logo.png"
-              alt="Nana AI"
+              alt="NARNA"
               style={{ height: 56, width: "auto", marginBottom: 8 }}
             />
           </Link>
-          <p>
-            {BRAND.oneLiner} {SPEC.install}. MIT open source.
-          </p>
+          <p>NARNA agent workspace. Plans, account, and legal pages stay available from here.</p>
         </div>
         <div className="footer-col">
-          <p className="footer-col-title">Product</p>
-          <Link to="/business">Nana đa kênh (VI)</Link>
-          <Link to="/en/business">Nana multichannel (EN)</Link>
-          <Link to="/facebook-shop">Facebook Shop (VI)</Link>
-          <Link to="/en/facebook-shop">Facebook Shop (EN)</Link>
-          <Link to="/how-it-works">Agent bot model</Link>
-          <Link to="/download">Desktop bot</Link>
-          <Link to="/pricing">Pricing</Link>
-          <Link to="/ask">Ask (browser)</Link>
-          <Link to="/console/decision">Decision Console</Link>
+          <p className="footer-col-title">Workspace</p>
+          <Link to="/">Open NARNA</Link>
+          <Link to="/upgrade">Plans</Link>
+          <Link to="/account">Account</Link>
         </div>
         <div className="footer-col">
-          <p className="footer-col-title">Open source</p>
-          <a href={BRAND.github} target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-          <a href={BRAND.modelDoc} target="_blank" rel="noreferrer">
-            AGENT-BOT-MODEL.md
-          </a>
-          <Link to="/docs">Docs</Link>
-          <Link to="/sdk">SDK</Link>
-          <Link to="/compatibility">Integrations</Link>
-        </div>
-        <div className="footer-col">
-          <p className="footer-col-title">Community</p>
-          <a href={BRAND.discord} target="_blank" rel="noreferrer">
-            Discord
-          </a>
-          <Link to="/docs/quickstart">Quickstart</Link>
+          <p className="footer-col-title">Legal</p>
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/data-deletion">Data deletion</Link>
-          <Link to="/support">Support</Link>
-          <Link to="/enterprise">Enterprise</Link>
         </div>
       </div>
       <div className="layout-wide footer-bottom">
@@ -60,8 +34,7 @@ export default function Footer() {
         </p>
         <p>
           Contact:{" "}
-          <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a> · {BRAND.name} · MIT
-          open source
+          <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a>
         </p>
         <p className="footer-legal-links">
           <Link to="/terms">Terms of Service</Link> · <Link to="/privacy">Privacy Policy</Link>

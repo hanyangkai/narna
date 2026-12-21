@@ -1,8 +1,8 @@
 {
-  "name": "Nana AI",
-  "short_name": "Nana AI",
-  "description": "Decision-quality AI agent — Ask Nana AI in your browser.",
-  "start_url": "/ask",
+  "name": "NARNA",
+  "short_name": "NARNA",
+  "description": "NARNA agent workspace.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

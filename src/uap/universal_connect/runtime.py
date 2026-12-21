@@ -169,7 +169,7 @@ def execute_action(
             "ok": False,
             "code": "not_connected",
             "connectorId": connector_id,
-            "connectPath": "/app/connections",
+            "connectPath": "/connections",
             "error": f"{CONNECTORS[connector_id]['name']} is not connected. Connect it in Connections.",
         }
     if not _scope_ok(account, scope):

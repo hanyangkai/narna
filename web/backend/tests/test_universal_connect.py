@@ -269,7 +269,7 @@ def test_agent_tool_reports_missing_connection(owner):
     result = belt.call("gmail_search", {"query": "today", "limit": 3})
     assert result["ok"] is False
     assert result["code"] == "not_connected"
-    assert result["connectPath"] == "/app/connections"
+    assert result["connectPath"] == "/connections"
 
 
 def test_write_action_runs_only_when_approved(client, owner, monkeypatch):
