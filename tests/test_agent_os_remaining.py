@@ -26,8 +26,19 @@ class RemainingOsTests(unittest.TestCase):
             owner = store.ensure_actor("owner-device")
             self.assertEqual(owner["role"], "owner")
             invite = store.create_invite(role="viewer", created_by="owner-device")
+            self.assertTrue(invite.get("expiresAt"))
             viewer = store.accept_invite(invite["token"], principal="viewer-device")
             self.assertEqual(viewer["role"], "viewer")
+            with self.assertRaises(ValueError):
+                store.accept_invite(invite["token"], principal="second-device")
+            expired = store.create_invite(role="member", created_by="owner-device")
+            data = store._read()
+            for row in data.get("invites") or []:
+                if row.get("token") == expired["token"]:
+                    row["expiresAt"] = "2000-01-01T00:00:00Z"
+            store._write(data)
+            with self.assertRaises(ValueError):
+                store.accept_invite(expired["token"], principal="late-device")
             self.assertTrue(store.can("viewer-device", "workspace.read"))
             self.assertFalse(store.can("viewer-device", "workspace.write"))
             self.assertFalse(store.can("stranger", "workspace.read"))

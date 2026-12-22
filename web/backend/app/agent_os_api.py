@@ -933,7 +933,7 @@ def member_invite(
         raise HTTPException(status_code=400, detail=str(e)) from e
     MemberBindingStore(cloud_data_root()).remember_invite(invite["token"], resolved.id)
     _audit(ws, "member.invited", {"role": invite["role"], "principal": principal})
-    return {"ok": True, "invite": {"token": invite["token"], "role": invite["role"]}}
+    return {"ok": True, "invite": {"token": invite["token"], "role": invite["role"], "expiresAt": invite.get("expiresAt")}}
 
 
 @router.post("/v1/agent/members/join")

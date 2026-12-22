@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { createAgentJob, createMemberInvite, fetchMembers, listAgentJobs } from "../../api";
+import { createAgentJob, createMemberInvite, fetchMembers, listAgentJobs, loanStatus } from "../../api";
 import { useT } from "../../i18n";
 
 export function SettingsExtras({ apiKey }: { apiKey: string }) {
@@ -10,10 +10,13 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
   const [schedule, setSchedule] = useState("");
   const [invite, setInvite] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loansOn, setLoansOn] = useState(false);
+  const [inviteExpiry, setInviteExpiry] = useState("");
 
   const load = () => {
     listAgentJobs(apiKey).then(setJobs).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
     fetchMembers(apiKey).then((row) => setMembers(row.members || [])).catch(() => setMembers([]));
+    loanStatus(apiKey).then((row) => setLoansOn(Boolean(row.enabled))).catch(() => setLoansOn(false));
   };
 
   useEffect(() => {
@@ -36,9 +39,11 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
       <h3>{t("settings.members")}</h3>
       <ul>{members.map((member) => <li key={member.principal}>{member.name} · {member.role}</li>)}</ul>
       <button type="button" className="app-card-action" onClick={() => {
-        void createMemberInvite("member", apiKey).then((row) => setInvite(row.token)).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+        void createMemberInvite("member", apiKey).then((row) => { setInvite(row.token); setInviteExpiry(row.expiresAt || ""); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
       }}>{t("settings.invite")}</button>
       {invite && <p>{t("settings.inviteToken")}: {invite}</p>}
+      {inviteExpiry && <p>{t("settings.inviteExpires")}: {inviteExpiry}</p>}
+      {loansOn && <p>{t("settings.loansOn")}</p>}
     </div>
   );
 }

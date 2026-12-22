@@ -93,6 +93,8 @@ export const en = {
   "settings.members": "Members",
   "settings.invite": "Invite a member",
   "settings.inviteToken": "Invite code",
+  "settings.inviteExpires": "Invite expires",
+  "settings.loansOn": "Employee loans are on for this server.",
   "settings.loadError": "Could not load settings.",
   "settings.connections": "Connections",
   "settings.knowledge": "Knowledge",

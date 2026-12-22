@@ -1505,8 +1505,8 @@ export async function fetchMembers(apiKey?: string): Promise<{
   return osJson("/v1/agent/members", apiKey);
 }
 
-export async function createMemberInvite(role: string, apiKey?: string): Promise<{ token: string; role: string }> {
-  const data = await osJson<{ invite: { token: string; role: string } }>("/v1/agent/members/invites", apiKey, {
+export async function createMemberInvite(role: string, apiKey?: string): Promise<{ token: string; role: string; expiresAt?: string }> {
+  const data = await osJson<{ invite: { token: string; role: string; expiresAt?: string } }>("/v1/agent/members/invites", apiKey, {
     method: "POST",
     body: JSON.stringify({ role }),
   });
@@ -2372,6 +2372,10 @@ export type LearnLesson = {
 export async function listLearnLessons(apiKey: string): Promise<LearnLesson[]> {
   const data = await osJson<{ lessons: LearnLesson[] }>("/v1/learn/lessons", apiKey);
   return data.lessons || [];
+}
+
+export async function loanStatus(apiKey: string): Promise<{ enabled: boolean }> {
+  return osJson("/v1/loans/status", apiKey);
 }
 
 export async function loadLearnProgress(apiKey: string): Promise<{ lessons: Record<string, { completed?: boolean; passed?: boolean }> }> {

@@ -95,6 +95,8 @@ export const vi: Record<TranslationKey, string> = {
   "settings.members": "Thành viên",
   "settings.invite": "Mời thành viên",
   "settings.inviteToken": "Mã mời",
+  "settings.inviteExpires": "Lời mời hết hạn",
+  "settings.loansOn": "Máy chủ này đang bật cho mượn nhân viên.",
   "settings.loadError": "Không tải được cài đặt.",
   "settings.connections": "Kết nối",
   "settings.knowledge": "Kiến thức",
