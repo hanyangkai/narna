@@ -374,9 +374,24 @@ def test_demo_data_mock_mode_seeds_dashboard_and_is_clearly_fake(client, make_sh
 def test_demo_data_is_refused_in_live_mode(client, make_shop, monkeypatch):
     shop = make_shop("bebe")
     monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_SHOP_LIVE_DEMO_EMAILS", "demo-review@narna.org")
     assert shop.post("/crm/demo-data").status_code == 409
     assert sdel(shop, "/crm/demo-data").status_code == 409
     assert shop.get("/dashboard").json()["mode"] == "live"
+
+
+def test_demo_data_allowed_in_live_mode_for_reviewer_email(client, make_shop, owner, monkeypatch, db):
+    from app.models import Organization
+
+    shop = make_shop("bebe")
+    org = db.get(Organization, owner["org_id"])
+    org.email = "demo-review@narna.org"
+    db.add(org)
+    db.commit()
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_SHOP_LIVE_DEMO_EMAILS", "demo-review@narna.org")
+    r = shop.post("/crm/demo-data")
+    assert r.status_code == 200 and r.json()["seeded"] is True
 
 
 def test_existing_orders_csv_and_order_patch_still_work(client, make_shop, db):

@@ -47,7 +47,9 @@ function SocialBusinessRedirect() {
   return <Navigate to={`/social-business${search}`} replace />;
 }
 
-const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
+const IS_SHOP_HOST =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "app.narna.org" || window.location.hostname.startsWith("shop."));
 
 export default function App() {
   const { pathname } = useLocation();
