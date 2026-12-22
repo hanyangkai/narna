@@ -136,6 +136,32 @@ def resume_approval(
     return {"ok": True, "approval": executed, "result": result, "run": run, "ask": continued, "continued": True}
 
 
+def resume_one_run(workspace: str | Path, run_id: str, *, agent: Any | None = None) -> dict[str, Any] | None:
+    """Continue one unfinished run. Unknown external calls become needs_human."""
+    root = Path(workspace)
+    runs = RunStore(root)
+    row = runs.get(run_id)
+    if row is None:
+        return None
+    if row.get("status") not in {"running", "queued"}:
+        return row
+    if row.get("inFlight"):
+        row["status"] = "needs_human"
+        row["answer"] = "An external action may already have run. A person needs to check before anything is sent again."
+        runs.save(row)
+        return row
+    runtime = _agent_for(root, agent)
+    runtime.ask(
+        "Continue the unfinished task from the saved checkpoint. Do not repeat a tool call that already finished.",
+        session_id=str(row.get("sessionId") or "") or None,
+        skill_id=str(row.get("skillId") or "") or None,
+        project_id=str(row.get("projectId") or "") or None,
+        resume_run_id=str(row["runId"]),
+        capture_skill=False,
+    )
+    return runs.get(str(row["runId"]))
+
+
 def resume_open_runs(workspace: str | Path, *, agent: Any | None = None) -> list[dict[str, Any]]:
     """Continue runs left running. Unknown external calls become needs_human."""
     root = Path(workspace)

@@ -19,6 +19,52 @@ def call_ask(ask_fn: AskFn, prompt: str, *, skill_id: str | None = None) -> dict
         return ask_fn(prompt)
 
 
+def _router_from(ask_fn: AskFn) -> Any | None:
+    owner = getattr(ask_fn, "__self__", None)
+    return getattr(owner, "router", None)
+
+
+def _stamp_company(workspace: Any, result: dict[str, Any], company_id: str) -> None:
+    run_id = str(result.get("runId") or "")
+    if not run_id:
+        return
+    from .run_store import RunStore
+
+    store = RunStore(workspace)
+    row = store.get(run_id)
+    if not row:
+        return
+    row["companyId"] = company_id
+    store.save(row)
+
+
+def _check_department(
+    workspace: Any,
+    *,
+    result: dict[str, Any],
+    criteria: list[Any],
+    ask_fn: AskFn,
+    scorer: Callable[..., list[dict[str, Any]]] | None,
+) -> dict[str, Any]:
+    from .run_checker import check_run, criteria_list
+
+    run = {
+        "answer": str(result.get("answer") or ""),
+        "toolTrace": result.get("toolsUsed") or [],
+        "postIds": result.get("postIds") or [],
+    }
+    scores = None
+    if scorer is not None:
+        scores = scorer(run, criteria_list(criteria))
+    return check_run(
+        workspace,
+        run,
+        criteria=criteria,
+        scores=scores,
+        router=None if scores is not None else _router_from(ask_fn),
+    )
+
+
 def execute_company_objective(
     workspace: Any,
     company_id: str,
@@ -27,6 +73,7 @@ def execute_company_objective(
     task_ids: list[str],
     delegation_id: str,
     ask_fn: AskFn,
+    scorer: Callable[..., list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     from .company_jobs import touch_lease
 
@@ -36,10 +83,14 @@ def execute_company_objective(
         raise KeyError(company_id)
     store.mark_delegation_running(company_id, delegation_id)
     touch_lease(workspace, delegation_id)
+    from .run_checker import notify_run
     from .run_store import RunStore
 
     runs = RunStore(workspace)
     parent = runs.create(goal=str(objective.get("title") or ""), sessionId=delegation_id)
+    parent["companyId"] = company_id
+    parent["longWork"] = True
+    runs.save(parent)
     tasks = TaskStore(workspace)
     outputs: list[dict[str, Any]] = []
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
@@ -52,6 +103,7 @@ def execute_company_objective(
         ),
         skill_id=ceo_skill,
     )
+    _stamp_company(workspace, plan, company_id)
     plan_block = execution_block_reason(plan)
     outputs.append(
         {
@@ -74,22 +126,57 @@ def execute_company_objective(
             parentRunId=parent["runId"],
             skillId=skill_id,
         )
+        child["companyId"] = company_id
+        child["longWork"] = True
+        runs.save(child)
         parent["childRunIds"] = list(parent.get("childRunIds") or []) + [child["runId"]]
         runs.save(parent)
-        result = call_ask(
-            ask_fn,
-            (
-                f"You are the head of {dept.get('name') or 'this department'} in {company.get('name')}.\n"
-                f"Objective: {objective.get('title')}\n{objective.get('detail') or ''}\n"
-                f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
-                "Return a concrete work product. Do not publish, message customers, or spend money. "
-                "Those actions stay blocked until a human approves them and a connected channel accepts them."
-            ),
-            skill_id=skill_id,
+        prompt = (
+            f"You are the head of {dept.get('name') or 'this department'} in {company.get('name')}.\n"
+            f"Objective: {objective.get('title')}\n{objective.get('detail') or ''}\n"
+            f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
+            "Return a concrete work product. Do not publish, message customers, or spend money. "
+            "Those actions stay blocked until a human approves them and a connected channel accepts them."
         )
+        result = call_ask(ask_fn, prompt, skill_id=skill_id)
+        _stamp_company(workspace, result, company_id)
         touch_lease(workspace, delegation_id)
         blocked = execution_block_reason(result) or plan_block
+        current_task = tasks.get(task_id) or {}
+        criteria = list(current_task.get("doneCriteria") or [])
+        checked = _check_department(
+            workspace,
+            result=result,
+            criteria=criteria,
+            ask_fn=ask_fn,
+            scorer=scorer,
+        )
+        attempts = 0
+        while not blocked and not checked["passed"] and attempts < 2:
+            attempts += 1
+            fix = checked.get("reason") or "The result is not done yet."
+            result = call_ask(
+                ask_fn,
+                prompt + f"\nThe previous result is not done. Fix this and finish:\n{fix}",
+                skill_id=skill_id,
+            )
+            _stamp_company(workspace, result, company_id)
+            blocked = execution_block_reason(result) or plan_block
+            checked = _check_department(
+                workspace,
+                result=result,
+                criteria=criteria,
+                ask_fn=ask_fn,
+                scorer=scorer,
+            )
         answer = str(result.get("answer") or "")
+        if not checked["passed"]:
+            blocked = blocked or checked.get("reason") or "A done criterion is missing."
+        child["status"] = "needs_human" if blocked else "done"
+        child["answer"] = answer
+        child["check"] = {"status": "passed" if checked["passed"] else "failed", "attempts": attempts, "items": checked.get("items") or []}
+        runs.save(child)
+        notify_run(workspace, child)
         current = tasks.get(task_id) or {}
         detail = str(current.get("detail") or "")
         tasks.update(
@@ -125,6 +212,7 @@ def execute_company_objective(
         ),
         skill_id=ceo_skill,
     )
+    _stamp_company(workspace, review, company_id)
     review_block = execution_block_reason(review)
     outputs.append(
         {
@@ -145,6 +233,10 @@ def execute_company_objective(
         outputs=outputs,
         blocked_reason=blocked,
     )
+    parent["status"] = "needs_human" if blocked else "done"
+    parent["answer"] = str(review.get("answer") or "")
+    runs.save(parent)
+    notify_run(workspace, parent)
     if status == "completed":
         from .company_documents import save_company_result
 

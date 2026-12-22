@@ -597,6 +597,12 @@ class NarnaAgent:
                     draft = "Stopped because the same tool call repeated three times."
                     run["status"] = "failed"
                     runs.save(run)
+                    try:
+                        from .run_checker import notify_run
+
+                        notify_run(self.workspace, run)
+                    except Exception:
+                        pass
                     break
                 call_id = str(call.get("id") or f"{name}:{repeats}")
                 if gate.get("decision") != "allow":
@@ -677,6 +683,12 @@ class NarnaAgent:
                 run["messages"] = messages
                 run["toolTrace"] = tool_trace
                 runs.save(run)
+                try:
+                    from .run_checker import notify_run
+
+                    notify_run(self.workspace, run)
+                except Exception:
+                    pass
                 break
             if not any(c.get("id") for c in calls):
                 messages.append(
@@ -897,11 +909,51 @@ class NarnaAgent:
                 structured_valid = False
 
         if run.get("status") == "running":
-            run["status"] = "done"
             run["answer"] = draft
             run["messages"] = messages
             run["toolTrace"] = tool_trace
+            criteria = list(((resolved_config or {}).get("config") or {}).get("doneCriteria") or [])
+            if criteria:
+                from .run_checker import check_run
+
+                previous = run.get("check") if isinstance(run.get("check"), dict) else {}
+                attempts = int(previous.get("attempts") or 0)
+                checked = check_run(self.workspace, run, criteria=criteria, router=self.router)
+                checked["attempts"] = attempts
+                run["check"] = checked
+                if checked["passed"]:
+                    run["status"] = "done"
+                elif attempts < 2:
+                    run["status"] = "running"
+                    checked["attempts"] = attempts + 1
+                    run["check"] = checked
+                    runs.save(run)
+                    return self.ask(
+                        "The result is not done yet. Fix this and finish:\n" + str(checked.get("reason") or ""),
+                        session_id=sid,
+                        channel=channel,
+                        external_id=external_id,
+                        use_tools=use_tools,
+                        capture_skill=False,
+                        mode=mode,
+                        principal=principal,
+                        skill_id=skill_id,
+                        project_id=project_id,
+                        resume_run_id=str(run["runId"]),
+                        response_format=response_format,
+                        thinking=thinking,
+                    )
+                else:
+                    run["status"] = "needs_human"
+            else:
+                run["status"] = "done"
             runs.save(run)
+            try:
+                from .run_checker import notify_run
+
+                notify_run(self.workspace, run)
+            except Exception:
+                pass
 
         return {
             "answer": draft,

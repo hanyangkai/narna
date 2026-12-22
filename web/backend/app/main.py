@@ -174,6 +174,9 @@ app.include_router(connect_router)
 from .employee_api import router as employee_router
 
 app.include_router(employee_router)
+from .runs_api import router as runs_router
+
+app.include_router(runs_router)
 install_shop(app)
 from .shop.commerce.access import install_shop_access
 install_shop_access(app)

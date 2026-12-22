@@ -2295,3 +2295,64 @@ export async function publishCompanyCustomization(companyId: string, apiKey: str
 export async function saveCompanyTemplate(companyId: string, apiKey: string): Promise<void> {
   await osJson(`/v1/companies/${encodeURIComponent(companyId)}/save-as-template`, apiKey, { method: "POST", body: "{}" });
 }
+
+export type RunApproval = {
+  source: "chat" | "company" | "shop" | string;
+  approvalId?: string | number;
+  shopId?: number;
+  requestedBy?: string;
+  action?: string;
+  content?: string;
+  destination?: string;
+  risk?: string | number;
+  target?: string;
+  status?: string;
+};
+
+export type WorkRun = {
+  runId: string;
+  status?: string;
+  goal?: string;
+};
+
+export type RunsBoard = {
+  groups: {
+    decide: RunApproval[];
+    working: WorkRun[];
+    upcoming: Array<{ jobId?: string; prompt?: string }>;
+    finished: WorkRun[];
+  };
+  runs: WorkRun[];
+};
+
+export async function listRuns(apiKey: string): Promise<RunsBoard> {
+  return osJson("/v1/agent/runs", apiKey);
+}
+
+export async function decideRunApproval(
+  approvalId: string,
+  apiKey: string,
+  shop?: { shopId?: number; approve?: boolean },
+): Promise<void> {
+  if (shop?.shopId) {
+    const res = await fetch(`${API_BASE}/v1/shop/shops/${shop.shopId}/commerce/approvals/${encodeURIComponent(approvalId)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ approve: shop.approve !== false, note: "" }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return;
+  }
+  await decideApproval(approvalId, "approve", apiKey);
+}
+
+export async function saveRunNotifyPrefs(apiKey: string, channel: string, deliverTo: string): Promise<void> {
+  await osJson("/v1/agent/runs/notify-prefs", apiKey, {
+    method: "PATCH",
+    body: JSON.stringify({ channel, deliverTo }),
+  });
+}
+
+export async function loadRunNotifyPrefs(apiKey: string): Promise<{ channel: string; deliverTo: string }> {
+  return osJson("/v1/agent/runs/notify-prefs", apiKey);
+}

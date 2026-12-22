@@ -1,0 +1,89 @@
+import { FormEvent, useEffect, useState } from "react";
+import { decideRunApproval, listRuns, loadRunNotifyPrefs, saveRunNotifyPrefs, type RunsBoard } from "../../api";
+import { useT } from "../../i18n";
+
+export function RunsPane({ apiKey }: { apiKey: string }) {
+  const t = useT();
+  const [board, setBoard] = useState<RunsBoard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [channel, setChannel] = useState("");
+  const [deliverTo, setDeliverTo] = useState("");
+
+  const load = () => {
+    listRuns(apiKey).then(setBoard).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+  };
+
+  useEffect(() => {
+    load();
+    loadRunNotifyPrefs(apiKey).then((prefs) => {
+      setChannel(prefs.channel || "");
+      setDeliverTo(prefs.deliverTo || "");
+    }).catch(() => undefined);
+  }, [apiKey]);
+
+  const sourceLabel = (source: string) => {
+    if (source === "company") return t("runs.sourceCompany");
+    if (source === "shop") return t("runs.sourceShop");
+    return t("runs.sourceChat");
+  };
+
+  const savePrefs = (event: FormEvent) => {
+    event.preventDefault();
+    saveRunNotifyPrefs(apiKey, channel, deliverTo).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+  };
+
+  if (!board && !error) return <p className="app-muted">{t("runs.loading")}</p>;
+
+  return (
+    <div className="app-panel">
+      <div className="app-panel-inner">
+        <h2>{t("runs.title")}</h2>
+        {error && <p className="app-error-inline" role="alert">{error}</p>}
+        <form className="app-form" onSubmit={savePrefs}>
+          <label>{t("runs.notify")}
+            <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label={t("runs.notifyChannel")}>
+              <option value="">{t("runs.none")}</option>
+              <option value="email">{t("runs.email")}</option>
+              <option value="telegram">{t("runs.telegram")}</option>
+            </select>
+          </label>
+          <label>{t("runs.notifyTo")}<input value={deliverTo} onChange={(event) => setDeliverTo(event.target.value)} /></label>
+          <button type="submit" className="app-card-action">{t("runs.notifySave")}</button>
+        </form>
+        <section>
+          <h3>{t("runs.decide")}</h3>
+          {(board?.groups.decide || []).length === 0 && <p className="app-muted">{t("runs.emptyDecide")}</p>}
+          <ul>
+            {(board?.groups.decide || []).map((item) => (
+              <li key={`${item.source}-${item.approvalId}`}>
+                <p><strong>{sourceLabel(String(item.source))}</strong> · {item.requestedBy || t("runs.unknown")} · {item.action}</p>
+                <p>{item.content || item.target}</p>
+                <p className="app-muted">{t("runs.destination")}: {item.destination || item.target || "—"} · {t("runs.risk")}: {item.risk ?? "—"}</p>
+                <button type="button" className="app-card-action" onClick={() => {
+                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined)
+                    .then(load)
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+                }}>{t("runs.approve")}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h3>{t("runs.working")}</h3>
+          {(board?.groups.working || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
+          <ul>{(board?.groups.working || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {run.status}</li>)}</ul>
+        </section>
+        <section>
+          <h3>{t("runs.upcoming")}</h3>
+          {(board?.groups.upcoming || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
+          <ul>{(board?.groups.upcoming || []).map((job) => <li key={job.jobId}>{job.prompt}</li>)}</ul>
+        </section>
+        <section>
+          <h3>{t("runs.finished")}</h3>
+          {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
+          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {run.status}</li>)}</ul>
+        </section>
+      </div>
+    </div>
+  );
+}
