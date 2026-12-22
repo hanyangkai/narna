@@ -87,6 +87,7 @@ export default function App() {
             <Route path="/admin/integrations" element={<AppWorkspace />} />
             <Route path="/settings" element={<AppWorkspace />} />
             <Route path="/runs" element={<AppWorkspace />} />
+            <Route path="/learn" element={<AppWorkspace />} />
             <Route path="/projects" element={<AppWorkspace />} />
             <Route path="/projects/:projectId" element={<AppWorkspace />} />
             <Route path="/business" element={<BusinessVi />} />

@@ -42,6 +42,7 @@ import { EmployeeCustomize } from "./EmployeeCustomize";
 import { CompanyCustomize } from "./CompanyCustomize";
 import { ProjectChatBar, ProjectsPane } from "./ProjectsPane";
 import { RunsPane } from "./RunsPane";
+import { LearnPane } from "./LearnPane";
 import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
@@ -191,13 +192,14 @@ function TrialReply({ text }: { text: string }) {
   );
 }
 
-function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "projects" | "runs" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
+function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "projects" | "runs" | "learn" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
   const paths: Record<typeof name, string> = {
     chat: "M5 6h14v9H9l-4 3V6Z",
     companies: "M4 20V9l8-5 8 5v11M9 20v-6h6v6",
     agents: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 19c.8-2.6 2.9-4 5.5-4s4.7 1.4 5.5 4",
     projects: "M5 7h14v12H5V7Zm3-3h8v3H8V4Z",
     runs: "M5 12h4l2-5 3 10 2-5h3",
+    learn: "M5 5h9a3 3 0 0 1 3 3v11H8a3 3 0 0 0-3 3V5Zm9 0v14",
     workflows: "M5 5h6v6H5V5Zm8 8h6v6h-6v-6ZM11 8h3v4",
     knowledge: "M7 4h8l3 3v13H7V4Zm8 0v3h3",
     integrations: "M9 8a3 3 0 0 1 0 6H7a3 3 0 0 1 0-6h2Zm6 2a3 3 0 0 1 0 6h-2a3 3 0 0 1 0-6h2Zm-5 2h4",
@@ -238,11 +240,12 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/runs")) return "runs";
+  if (pathname.startsWith("/learn")) return "learn";
   if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/agents") || pathname.startsWith("/app/agents")) return "agents";
   if (pathname.startsWith("/companies/") || pathname.startsWith("/app/companies/")) return "company";
@@ -784,6 +787,7 @@ export default function AppWorkspace() {
           <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
           <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
           <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
+          <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
         </nav>
@@ -850,7 +854,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "agents" ? t("page.agents") : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "companies" ? t("page.companies") : page === "workflows" ? t("page.routines") : page === "knowledge" ? t("page.knowledge") : page === "connections" || page === "integrations" ? t("page.connections") : page === "social" ? t("page.social") : page === "settings" ? t("page.settings") : page === "projects" || page === "project" ? t("page.projects") : page === "runs" ? t("page.runs") : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "agents" ? t("page.agents") : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "companies" ? t("page.companies") : page === "workflows" ? t("page.routines") : page === "knowledge" ? t("page.knowledge") : page === "connections" || page === "integrations" ? t("page.connections") : page === "social" ? t("page.social") : page === "settings" ? t("page.settings") : page === "projects" || page === "project" ? t("page.projects") : page === "runs" ? t("page.runs") : page === "learn" ? t("page.learn") : page}</h1>
           </div>
           <div className="app-top-actions">
             <button type="button" className="app-theme-btn" onClick={() => setLang(lang === "en" ? "vi" : "en")} aria-label={lang === "en" ? t("header.toVi") : t("header.toEn")}>
@@ -969,6 +973,7 @@ export default function AppWorkspace() {
 
         {apiKey && page === "projects" && <ProjectsPane apiKey={apiKey} />}
         {apiKey && page === "runs" && <RunsPane apiKey={apiKey} />}
+        {apiKey && page === "learn" && <LearnPane apiKey={apiKey} />}
         {apiKey && page === "companies" && (
           <CompanyDirectory
             apiKey={apiKey}

@@ -901,7 +901,7 @@ export async function updateAgentProject(
 }
 
 export async function createAgentSkill(
-  body: { name: string; body: string; description?: string; whenToUse?: string },
+  body: { name: string; body: string; description?: string; whenToUse?: string; tags?: string[] },
   apiKey?: string
 ): Promise<{ skillId: string; name: string }> {
   const res = await fetch(`${API_BASE}/v1/agent/skills`, {
@@ -2190,6 +2190,7 @@ export type EmployeeDetail = {
   };
   draftView?: {
     profile?: { name?: string; tone?: string; instructions?: string };
+    work?: { schedule?: string };
     rules?: { requireApprovalFrom?: number };
   };
   baseVersion: number;
@@ -2355,4 +2356,33 @@ export async function saveRunNotifyPrefs(apiKey: string, channel: string, delive
 
 export async function loadRunNotifyPrefs(apiKey: string): Promise<{ channel: string; deliverTo: string }> {
   return osJson("/v1/agent/runs/notify-prefs", apiKey);
+}
+
+export type LearnLesson = {
+  id: string;
+  title: string;
+  titleEn?: string;
+  minutes: number;
+  level: string;
+  status: string;
+  steps: { example: string; practice: string; check: string; keep: string };
+  practice: { screen: string; sampleLabel: string; sample: string };
+};
+
+export async function listLearnLessons(apiKey: string): Promise<LearnLesson[]> {
+  const data = await osJson<{ lessons: LearnLesson[] }>("/v1/learn/lessons", apiKey);
+  return data.lessons || [];
+}
+
+export async function loadLearnProgress(apiKey: string): Promise<{ lessons: Record<string, { completed?: boolean; passed?: boolean }> }> {
+  const data = await osJson<{ progress: { lessons: Record<string, { completed?: boolean; passed?: boolean }> } }>("/v1/learn/progress", apiKey);
+  return data.progress;
+}
+
+export async function checkLearnLesson(apiKey: string, lessonId: string): Promise<{ passed: boolean; fix?: string }> {
+  return osJson(`/v1/learn/lessons/${encodeURIComponent(lessonId)}/check`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function completeLearnLesson(apiKey: string, lessonId: string): Promise<void> {
+  await osJson(`/v1/learn/lessons/${encodeURIComponent(lessonId)}/complete`, apiKey, { method: "POST", body: "{}" });
 }

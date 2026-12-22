@@ -29,6 +29,7 @@ export function EmployeeCustomize({ apiKey, employeeKey }: Props) {
   const [tone, setTone] = useState("");
   const [approval, setApproval] = useState("ask-important");
   const [instructions, setInstructions] = useState("");
+  const [schedule, setSchedule] = useState("");
   const [previewText, setPreviewText] = useState("");
   const [preview, setPreview] = useState<{ published: string; draft: string } | null>(null);
   const [spoken, setSpoken] = useState("");
@@ -42,6 +43,7 @@ export function EmployeeCustomize({ apiKey, employeeKey }: Props) {
         setName(String(view.profile?.name || ""));
         setTone(String(view.profile?.tone || ""));
         setInstructions(String(view.profile?.instructions || ""));
+        setSchedule(String((view as { work?: { schedule?: string } }).work?.schedule || ""));
         setApproval(Number(view.rules?.requireApprovalFrom || 3) <= 1 ? "always" : "ask-important");
         return listEmployeeVersions(row.employee.employeeId, apiKey);
       })
@@ -63,6 +65,7 @@ export function EmployeeCustomize({ apiKey, employeeKey }: Props) {
       const saved = await patchEmployeeDraft(employeeId, apiKey, {
         baseVersion: detail.baseVersion,
         profile: { name, tone, instructions },
+        work: { schedule },
         rules: { requireApprovalFrom: approval === "always" ? 1 : 3 },
       });
       setDetail(saved);
@@ -83,6 +86,7 @@ export function EmployeeCustomize({ apiKey, employeeKey }: Props) {
         <form className="app-form" onSubmit={(event) => void save(event)}>
           <label>{t("customize.name")}<input value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>{t("customize.tone")}<input value={tone} onChange={(event) => setTone(event.target.value)} /></label>
+          <label>{t("customize.schedule")}<input value={schedule} onChange={(event) => setSchedule(event.target.value)} /></label>
           <fieldset>
             <legend>{t("customize.permission")}</legend>
             <label><input type="radio" name="approval" checked={approval === "always"} onChange={() => setApproval("always")} /> {t("customize.alwaysAsk")}</label>
