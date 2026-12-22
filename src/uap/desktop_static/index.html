@@ -1550,18 +1550,19 @@ Sales</textarea></div>
                     <select id="provider">
                       <option value="openrouter">OpenRouter</option>
                       <option value="openai">OpenAI</option>
+                      <option value="gemini">Gemini</option>
                       <option value="ollama">Ollama (local)</option>
                       <option value="mock">Mock (offline demo)</option>
                     </select>
                   </div>
                   <div class="field">
                     <label for="model">Model (optional)</label>
-                    <input id="model" placeholder="e.g. openai/gpt-4o-mini" />
+                    <input id="model" placeholder="e.g. openai/gpt-4o-mini or gemini-3.5-flash-lite" />
                   </div>
                 </div>
                 <div class="field">
                   <label for="apiKey">API key</label>
-                  <input id="apiKey" type="password" placeholder="sk-… or OpenRouter key" autocomplete="off" />
+                  <input id="apiKey" type="password" placeholder="sk-or-… / sk-… / AIza…" autocomplete="off" />
                 </div>
                 <div class="row">
                   <button type="button" class="btn btn-primary" id="saveCfg">Save</button>
@@ -1607,12 +1608,13 @@ Sales</textarea></div>
         <select id="wizProvider">
           <option value="openrouter">OpenRouter</option>
           <option value="openai">OpenAI</option>
+          <option value="gemini">Gemini</option>
           <option value="ollama">Ollama (local)</option>
         </select>
       </div>
       <div class="field">
         <label for="wizKey">Khóa API</label>
-        <input id="wizKey" type="password" placeholder="sk-…" autocomplete="off" />
+        <input id="wizKey" type="password" placeholder="sk-or-… / sk-… / AIza…" autocomplete="off" />
       </div>
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Lưu khóa</button>
@@ -2036,10 +2038,32 @@ Sales</textarea></div>
       return r.json();
     }
 
+    function providerForKey(key, current) {
+      const trimmed = (key || "").trim();
+      if (current === "ollama" || current === "mock") return current;
+      if (trimmed.startsWith("sk-or-")) return "openrouter";
+      if (trimmed.startsWith("AIza")) return "gemini";
+      if (trimmed.startsWith("sk-ant-")) return current;
+      if (trimmed.startsWith("sk-") && !trimmed.startsWith("sk-or-")) return "openai";
+      return current;
+    }
+
+    document.getElementById("apiKey").oninput = () => {
+      const el = document.getElementById("provider");
+      el.value = providerForKey(document.getElementById("apiKey").value, el.value);
+    };
+    document.getElementById("wizKey").oninput = () => {
+      const el = document.getElementById("wizProvider");
+      el.value = providerForKey(document.getElementById("wizKey").value, el.value);
+    };
+
     document.getElementById("saveCfg").onclick = async () => {
+      const key = document.getElementById("apiKey").value;
+      const providerEl = document.getElementById("provider");
+      providerEl.value = providerForKey(key, providerEl.value);
       const j = await saveConfig({
-        provider: document.getElementById("provider").value,
-        apiKey: document.getElementById("apiKey").value || undefined,
+        provider: providerEl.value,
+        apiKey: key || undefined,
         model: document.getElementById("model").value || null,
       });
       document.getElementById("apiKey").value = "";
@@ -2050,9 +2074,12 @@ Sales</textarea></div>
     };
 
     document.getElementById("wizSave").onclick = async () => {
+      const key = document.getElementById("wizKey").value;
+      const providerEl = document.getElementById("wizProvider");
+      providerEl.value = providerForKey(key, providerEl.value);
       await saveConfig({
-        provider: document.getElementById("wizProvider").value,
-        apiKey: document.getElementById("wizKey").value || undefined,
+        provider: providerEl.value,
+        apiKey: key || undefined,
       });
       localStorage.setItem("narna_wizard_done", "1");
       wizard.classList.add("hidden");

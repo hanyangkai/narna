@@ -65,6 +65,56 @@ DEFAULT_MODELS: dict[str, dict[str, str]] = {
 
 GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 
+
+def infer_provider(api_key: str | None, provider: str | None) -> str:
+    """Pick the provider that matches the key when the UI default is wrong.
+
+    OpenRouter keys start with ``sk-or-``. A Gemini key (``AIza…``) or OpenAI key
+    (``sk-…``) sent to OpenRouter returns HTTP 401. Anthropic keys start with
+    ``sk-ant-`` and must not be treated as OpenAI keys.
+    """
+    key = (api_key or "").strip()
+    prov = (provider or "").strip().lower() or "mock"
+    if prov in {"ollama", "mock"}:
+        return prov
+    if key.startswith("sk-or-"):
+        return "openrouter"
+    if key.startswith("AIza"):
+        return "gemini"
+    if key.startswith("sk-ant-"):
+        return "anthropic"
+    if key.startswith("sk-") and not key.startswith("sk-or-"):
+        if prov in {"anthropic", "deepseek", "qwen", "openai"}:
+            return prov
+        return "openai"
+    return prov
+
+
+def model_fits_provider(provider: str, model: str | None) -> bool:
+    """False when a saved model id belongs to a different provider."""
+    name = (model or "").strip()
+    if not name:
+        return True
+    prov = (provider or "").strip().lower()
+    if prov == "gemini":
+        return name.startswith("gemini") or name.startswith("models/gemini")
+    if prov == "openai":
+        return "/" not in name and not name.startswith("gemini")
+    if prov == "openrouter":
+        return not name.startswith("gemini")
+    return True
+
+
+_PROVIDER_HOSTS = {
+    "openrouter": "openrouter.ai",
+    "openai": "api.openai.com",
+    "gemini": "generativelanguage.googleapis.com",
+    "anthropic": "api.anthropic.com",
+    "deepseek": "api.deepseek.com",
+    "qwen": "dashscope.aliyuncs.com",
+}
+
+
 PROVIDER_CAPABILITIES: dict[str, dict[str, Any]] = {
     "mock": {"contextChars": 24000, "tools": True, "thinking": False, "json": True},
     "openai": {"contextChars": 48000, "tools": True, "thinking": True, "json": True},
@@ -137,6 +187,26 @@ class ModelRouter:
         self.base_url = base_url
         self.models = models or {}
         self.fallback_providers: list[str] = []
+        self._align_provider_to_key()
+
+    def _align_provider_to_key(self) -> None:
+        key = (self.api_key or "").strip() or self._resolve_key()
+        inferred = infer_provider(key, self.provider)
+        if inferred != self.provider:
+            self.provider = inferred
+            # A mismatched base URL would keep sending the key to the wrong host.
+            self.base_url = None
+        elif self._base_url_conflicts():
+            self.base_url = None
+
+    def _base_url_conflicts(self) -> bool:
+        base = (self.base_url or "").lower()
+        if not base:
+            return False
+        for prov, host in _PROVIDER_HOSTS.items():
+            if prov != self.provider and host in base:
+                return True
+        return False
 
     def _resolve_key(self) -> str:
         if self.api_key:
@@ -196,7 +266,7 @@ class ModelRouter:
         env_key = env_map.get(tag)
         if env_key and os.environ.get(env_key):
             return os.environ[env_key].strip()
-        if tag in self.models:
+        if tag in self.models and model_fits_provider(self.provider, self.models[tag]):
             return self.models[tag]
         defaults = DEFAULT_MODELS.get(self.provider) or DEFAULT_MODELS["mock"]
         return defaults.get(tag) or defaults["reason"]

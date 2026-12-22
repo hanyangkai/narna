@@ -351,6 +351,14 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             cfg["baseUrl"] = body.baseUrl.strip() or None
         if body.model is not None:
             cfg["model"] = body.model.strip() or None
+        key = str(cfg.get("apiKey") or "").strip()
+        if key:
+            from uap.model_router import infer_provider
+
+            inferred = infer_provider(key, str(cfg.get("provider") or "openrouter"))
+            if inferred != cfg["provider"]:
+                cfg["provider"] = inferred
+                cfg["baseUrl"] = None
         save_config(ws, cfg)
         return {"ok": True, **get_config()}
 
@@ -363,10 +371,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         api_key = (body.llmApiKey or cfg.get("apiKey") or "").strip() or None
         base_url = body.llmBaseUrl or cfg.get("baseUrl") or None
         if body.llmProvider or body.llmApiKey or body.llmBaseUrl or body.model:
-            from uap.model_router import ModelRouter
+            from uap.model_router import ModelRouter, infer_provider
 
             if not api_key:
                 provider = "mock"
+            else:
+                provider = infer_provider(api_key, provider)
             models: dict[str, str] = {}
             model = body.model or cfg.get("model")
             if model:

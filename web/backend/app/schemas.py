@@ -320,7 +320,7 @@ class AgentSkillMarkdownImportRequest(BaseModel):
 
 
 class AgentModelsPutRequest(BaseModel):
-    provider: str = "openrouter"  # openrouter|openai|ollama|mock
+    provider: str = "openrouter"  # openrouter|openai|ollama|gemini|mock
     apiKey: str | None = None
     baseUrl: str | None = None
     modelCheap: str | None = None
