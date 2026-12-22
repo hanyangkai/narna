@@ -1599,6 +1599,7 @@ class AgentToolbelt:
                 run_at=parsed.get("runAt"),
                 channel=str(parsed.get("channel") or "job"),
                 deliver_to=str(parsed.get("deliverTo") or "") or None,
+                skill_id=str(args.get("skillId") or "") or None,
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}

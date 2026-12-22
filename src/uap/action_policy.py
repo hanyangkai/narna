@@ -228,7 +228,8 @@ def evaluate_tool_action(
     cfg = policy.load()
     require_from = int(cfg.get("requireApprovalFrom") or 3)
     if require_approval_from is not None:
-        require_from = max(0, min(4, int(require_approval_from)))
+        agent_from = max(0, min(4, int(require_approval_from)))
+        require_from = min(require_from, agent_from)
     adqa_from = int(cfg.get("preActionAdqaFrom") or 3)
     store = ApprovalStore(workspace)
     audit = AuditChain(workspace)

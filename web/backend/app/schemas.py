@@ -298,6 +298,7 @@ class AgentJobCreateRequest(BaseModel):
     schedule: str | None = None
     channel: str | None = None
     deliverTo: str | None = None
+    skillId: str | None = None
 
 
 class AgentSkillHubPublishRequest(BaseModel):

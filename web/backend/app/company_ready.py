@@ -132,6 +132,6 @@ def remember_ask_result(db: Session, org_id: int, workspace: Path, message: str,
     )
     from uap.harness_lessons import record_lesson
 
-    recorded = record_lesson(workspace, message, result)
+    recorded = record_lesson(workspace, message, result, employee_id=str(result.get("employeeId") or "") or None)
     if saved or recorded:
         sync_workspace(db, org_id, workspace)

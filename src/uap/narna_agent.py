@@ -205,23 +205,23 @@ class NarnaAgent:
 
         skill_lines, skill_sources = skill_catalog(self.skills, msg, active_skill_id=skill_id)
         sources.extend(skill_sources)
-        try:
-            from .harness_lessons import lesson_lines
-
-            learned = lesson_lines(self.workspace, msg)
-        except Exception:
-            learned = []
-        if learned:
-            skill_lines.append("Lessons from earlier tasks in this workspace:")
-            skill_lines.extend(learned)
         allowed_tools: set[str] | None = None
         permission_scope: list[str] = []
         approval_from: int | None = None
         tool_rounds = self.max_tool_rounds
+        resolved_config: dict[str, Any] | None = None
+        employee_id: str | None = None
+        always_ask: set[str] = set()
+        blocked_tools: set[str] = set()
         if skill_id:
             from .agent_builder import AgentSpecStore
             from .agent_control import AgentControlStore
+            from .employee_config import prompt_lines, resolve_effective_config
+            from .employees import resolve_skill_id
 
+            skill_id = resolve_skill_id(self.workspace, skill_id)
+            resolved_config = resolve_effective_config(self.workspace, skill_id=skill_id)
+            employee_id = str(resolved_config.get("employeeId") or "") or None
             control = AgentControlStore(self.workspace).get(skill_id)
             if control.get("disabled"):
                 raise ValueError("agent is disabled")
@@ -231,19 +231,35 @@ class NarnaAgent:
             if not selected:
                 raise ValueError("agent not found")
             spec = AgentSpecStore(self.workspace).get(skill_id) or {}
-            skill_lines.insert(0, f"Active agent {selected.get('name')}: {spec.get('instructions') or selected.get('body') or ''}")
-            tools = spec.get("tools") if isinstance(spec.get("tools"), list) else selected.get("tools")
+            skill_lines[0:0] = prompt_lines(resolved_config)
+            effective = resolved_config.get("config") or {}
+            tools = effective.get("tools")
             if isinstance(tools, list) and tools:
                 allowed_tools = {str(item) for item in tools if str(item).strip()}
             permission_scope = [str(item) for item in (control.get("permissionScope") or spec.get("permissionScope") or []) if str(item).strip()]
             limits = spec.get("executionLimits") if isinstance(spec.get("executionLimits"), dict) else {}
-            if limits.get("maxToolRounds") is not None:
+            if effective.get("maxStepsPerRun") is not None:
+                tool_rounds = max(0, min(self.max_tool_rounds, int(effective.get("maxStepsPerRun") or 0)))
+            elif limits.get("maxToolRounds") is not None:
                 tool_rounds = max(0, min(self.max_tool_rounds, int(limits.get("maxToolRounds") or 0)))
             if limits.get("maxDelegationDepth") is not None:
                 self.max_delegate_depth = max(0, min(3, int(limits.get("maxDelegationDepth") or 0)))
-            if limits.get("requireApprovalFrom") is not None:
-                approval_from = max(0, min(4, int(limits.get("requireApprovalFrom") or 0)))
-            sources.append({"type": "agent", "name": str(selected.get("name") or skill_id)})
+            if effective.get("requireApprovalFrom") is not None:
+                approval_from = max(0, min(4, int(effective.get("requireApprovalFrom") or 0)))
+            always_ask = {str(item) for item in (effective.get("alwaysAskTools") or []) if str(item).strip()}
+            blocked_tools = {str(item) for item in (effective.get("blockedTools") or []) if str(item).strip()}
+            sources.append({"type": "agent", "name": str(effective.get("name") or selected.get("name") or skill_id)})
+            if employee_id:
+                sources.append({"type": "employee", "name": employee_id})
+        try:
+            from .harness_lessons import lesson_lines
+
+            learned = lesson_lines(self.workspace, msg, employee_id=employee_id)
+        except Exception:
+            learned = []
+        if learned:
+            skill_lines.append("Lessons from earlier tasks in this workspace:")
+            skill_lines.extend(learned)
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()
@@ -290,6 +306,13 @@ class NarnaAgent:
             hits = KnowledgeDocStore(self.workspace).search(
                 msg, principal=who, departments=departments, limit=5
             )
+            knowledge = ((resolved_config or {}).get("config") or {}).get("knowledge") or {}
+            knowledge_mode = str(knowledge.get("mode") or "company")
+            selected_docs = {str(item) for item in (knowledge.get("docIds") or [])}
+            if knowledge_mode == "none":
+                hits = []
+            elif knowledge_mode == "selected":
+                hits = [hit for hit in hits if isinstance(hit, dict) and str(hit.get("docId") or "") in selected_docs]
             doc_lines = [
                 f"- {h.get('title')}: {h.get('snippet')}" for h in hits if isinstance(h, dict)
             ]
@@ -504,8 +527,17 @@ class NarnaAgent:
                     tool=name,
                     args=args,
                     session_id=sid,
-                    require_approval_from=approval_from,
+                    require_approval_from=0 if name in always_ask else approval_from,
                 )
+                if name in blocked_tools:
+                    gate = {"decision": "deny", "level": gate.get("level"), "error": f"tool {name} is blocked"}
+                budget = ((resolved_config or {}).get("config") or {}).get("monthlyBudgetUsd")
+                if budget is not None:
+                    from .cost_ledger import CostLedger
+
+                    spent = float(CostLedger(self.workspace).summary().get("estimatedUsd") or 0)
+                    if spent >= float(budget):
+                        gate = {"decision": "deny", "level": gate.get("level"), "error": "monthly budget is exhausted"}
                 if permission_scope and not _scope_allows(permission_scope, name, int(gate.get("level") or 0)):
                     gate = {
                         "decision": "deny",
@@ -528,9 +560,15 @@ class NarnaAgent:
                     if allowed_tools is not None and name not in allowed_tools:
                         out = {"ok": False, "error": f"tool {name} is outside this agent's tool list"}
                     else:
+                        from .employee_config import connector_allowed
                         from .universal_connect.grants import agent_allows
 
-                        if not agent_allows(self.workspace, skill_id, name):
+                        allowed_connection = (
+                            connector_allowed(resolved_config, name)
+                            if resolved_config and resolved_config.get("employeeId")
+                            else agent_allows(self.workspace, skill_id, name)
+                        )
+                        if not allowed_connection:
                             out = {"ok": False, "code": "grant_denied", "error": f"tool {name} is not granted to this agent"}
                         else:
                             out = self.tools.call(name, args)
@@ -805,6 +843,7 @@ class NarnaAgent:
             "structuredValid": structured_valid,
             "sessionId": sid,
             "skillId": skill_id,
+            "employeeId": employee_id,
             "turnId": turn_id,
             "cancelled": bool(turn_id and cancel_store.cancelled(turn_id)),
             "adqa": adqa,
@@ -915,6 +954,7 @@ class NarnaAgent:
                     channel=str(job.get("channel") or "job"),
                     use_tools=True,
                     capture_skill=True,
+                    skill_id=str(job.get("skillId") or "") or None,
                 )
             delivery = deliver_job_result(
                 channel=str(job.get("channel") or "job"),

@@ -75,6 +75,7 @@ class ConfigBody(BaseModel):
 class JobBody(BaseModel):
     schedule: str
     deliverTo: str | None = None
+    skillId: str | None = None
 
 
 class GatewayConfigBody(BaseModel):
@@ -623,6 +624,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             run_at=parsed.get("runAt"),
             channel=str(parsed.get("channel") or "job"),
             deliver_to=str(deliver) if deliver else None,
+            skill_id=body.skillId,
         )
         return {"ok": True, "job": row}
 

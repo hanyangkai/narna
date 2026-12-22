@@ -3863,6 +3863,7 @@ def agent_jobs_create(
             channel=channel,
             deliver_to=deliver_to,
             enabled=body.enabled,
+            skill_id=body.skillId,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

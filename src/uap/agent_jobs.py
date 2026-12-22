@@ -55,6 +55,7 @@ class AgentJobStore:
         enabled: bool = True,
         timezone: str | None = None,
         schedule: str | None = None,
+        skill_id: str | None = None,
     ) -> dict[str, Any]:
         prompt = (prompt or "").strip()
         if not prompt:
@@ -78,6 +79,7 @@ class AgentJobStore:
             "timezone": (timezone or "UTC")[:64],
             "schedule": (schedule or "")[:80] or None,
             "channel": channel,
+            "skillId": (str(skill_id).strip() or None) if skill_id else None,
             "deliverTo": (deliver_to or "").strip() or None,
             "enabled": bool(enabled),
             "nextRunAt": next_run,
