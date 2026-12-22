@@ -34,16 +34,24 @@ def run_job(workspace: str | Path, payload: dict[str, Any], *, router: Any = Non
     from .narna_agent import NarnaAgent
 
     root = Path(workspace)
-    kind = str(payload.get("kind") or "")
-    active = router or job_router()
-    tenant_id = str(payload.get("tenantId") or root.name)
-    if kind == "company":
-        return _run_company(root, payload, router=active, tenant_id=tenant_id)
-    if kind == "ask-jobs":
-        agent = NarnaAgent(workspace=root, tenant_id=tenant_id, router=active)
-        ran = agent.run_due_jobs(limit=int(payload.get("limit") or 3))
-        return {"ok": True, "kind": kind, "ran": len(ran), "jobs": [{"jobId": row.get("jobId")} for row in ran]}
-    raise ValueError(f"unknown sandbox job kind: {kind}")
+    previous = os.environ.get("NARNA_SOCIAL_OUTBOX_WAIT")
+    os.environ["NARNA_SOCIAL_OUTBOX_WAIT"] = "1"
+    try:
+        kind = str(payload.get("kind") or "")
+        active = router or job_router()
+        tenant_id = str(payload.get("tenantId") or root.name)
+        if kind == "company":
+            return _run_company(root, payload, router=active, tenant_id=tenant_id)
+        if kind == "ask-jobs":
+            agent = NarnaAgent(workspace=root, tenant_id=tenant_id, router=active)
+            ran = agent.run_due_jobs(limit=int(payload.get("limit") or 3))
+            return {"ok": True, "kind": kind, "ran": len(ran), "jobs": [{"jobId": row.get("jobId")} for row in ran]}
+        raise ValueError(f"unknown sandbox job kind: {kind}")
+    finally:
+        if previous is None:
+            os.environ.pop("NARNA_SOCIAL_OUTBOX_WAIT", None)
+        else:
+            os.environ["NARNA_SOCIAL_OUTBOX_WAIT"] = previous
 
 
 def _run_company(root: Path, payload: dict[str, Any], *, router: Any, tenant_id: str) -> dict[str, Any]:

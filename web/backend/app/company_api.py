@@ -383,21 +383,26 @@ def company_delegate(
                 from uap.company_jobs import touch_lease
 
                 touch_lease(ws, str(delegation["delegationId"]))
-                run_workspace_job(
+                from .social_outbox import run_with_outbox
+
+                run_with_outbox(
                     ws,
-                    str(delegation["delegationId"]),
-                    {
-                        "kind": "company",
-                        "companyId": company_id,
-                        "delegationId": str(delegation["delegationId"]),
-                        "objective": objective,
-                        "taskIds": task_ids,
-                        "tenantId": tenant_id_for_org(resolved.id),
-                        "principal": principal,
-                        "files": files,
-                    },
-                    router=router,
-                    llm=llm_override(router),
+                    lambda: run_workspace_job(
+                        ws,
+                        str(delegation["delegationId"]),
+                        {
+                            "kind": "company",
+                            "companyId": company_id,
+                            "delegationId": str(delegation["delegationId"]),
+                            "objective": objective,
+                            "taskIds": task_ids,
+                            "tenantId": tenant_id_for_org(resolved.id),
+                            "principal": principal,
+                            "files": files,
+                        },
+                        router=router,
+                        llm=llm_override(router),
+                    ),
                 )
                 from .database import SessionLocal
                 from .workspace_records import sync_workspace

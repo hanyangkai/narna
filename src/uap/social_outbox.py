@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -69,7 +71,21 @@ def write_request(workspace: str | Path, tool: str, args: dict[str, Any] | None 
     path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if _PROCESSOR is not None:
         return _PROCESSOR(Path(workspace), request_id)
+    if (os.environ.get("NARNA_SOCIAL_OUTBOX_WAIT") or "").strip() == "1":
+        return _wait_for_result(workspace, request_id)
     return {"ok": True, "queued": True, "requestId": request_id, "published": False}
+
+
+def _wait_for_result(workspace: str | Path, request_id: str, timeout: float = 60) -> dict[str, Any]:
+    """Sandbox workers have no channel tokens. Wait until the API process applies the request."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        row = load_request(workspace, request_id)
+        if row and row.get("status") != "queued":
+            result = row.get("result") if isinstance(row.get("result"), dict) else {}
+            return public_result(dict(result))
+        time.sleep(0.05)
+    return {"ok": False, "error": "outbox request was not processed", "published": False, "requestId": request_id}
 
 
 def load_request(workspace: str | Path, request_id: str) -> dict[str, Any] | None:

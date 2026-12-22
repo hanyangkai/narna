@@ -143,7 +143,12 @@ def _image() -> str:
 
 
 def _model_env(llm: dict[str, Any] | None) -> list[str]:
-    env = ["PYTHONPATH=/app/src:/app/web/backend", "UAP_SHELL_BACKEND=local", "UAP_TENANT_SANDBOX=off"]
+    env = [
+        "PYTHONPATH=/app/src:/app/web/backend",
+        "UAP_SHELL_BACKEND=local",
+        "UAP_TENANT_SANDBOX=off",
+        "NARNA_SOCIAL_OUTBOX_WAIT=1",
+    ]
     for name in _MODEL_ENV:
         value = (os.environ.get(name) or "").strip()
         if value:

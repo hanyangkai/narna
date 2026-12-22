@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from uap.approval_store import ApprovalStore
 from uap.social_outbox import (
@@ -22,6 +24,7 @@ from .shop.services.facebook import pages as pages_service
 from .shop.services.facebook.graph import get_graph
 
 logger = logging.getLogger("narna.social-outbox")
+T = TypeVar("T")
 
 
 def _approved(workspace: Path, tool: str) -> bool:
@@ -121,26 +124,59 @@ def _apply(db, workspace: Path, shop: Shop, tool: str, args: dict[str, Any]) -> 
             )
         if post is None:
             return {"ok": False, "error": "draft not found", "published": False}
-        published = pages_service.publish_now(db, shop, get_graph(), post)
+        when_raw = str(args.get("when") or "").strip()
+        if when_raw:
+            from datetime import datetime
+
+            when = datetime.fromisoformat(when_raw.replace("Z", "+00:00"))
+            published = pages_service.schedule(db, shop, get_graph(), post, when)
+            status = "scheduled"
+        else:
+            published = pages_service.publish_now(db, shop, get_graph(), post)
+            status = "published"
         post_id = str(published.fb_post_id or "").strip()
         if not post_id:
             return {"ok": False, "error": "platform did not return a post id", "published": False}
-        run_path_note = {"postId": post_id}
         _remember_post(workspace, post_id)
         return {
             "ok": True,
-            "published": True,
-            "status": "published",
+            "published": status == "published",
+            "status": status,
             "postId": post_id,
             "draftId": published.id,
             "shopId": shop.id,
-            **run_path_note,
         }
     if tool == "social_reply":
         platform = str(args.get("platform") or "").strip().lower()
         if platform in {"shopee", "shp"}:
             return {"ok": False, "error": "Shopee buyer chat cannot be automated."}
-        return {"ok": False, "error": "reply target is not available", "published": False}
+        from .shop.channels import registry as channel_registry
+        from .shop.channels import service as channel_service
+        from .shop.engine import owner_reply
+        from .shop.models import ShopConversation
+
+        conversation_id = args.get("conversationId")
+        text = str(args.get("text") or "").strip()
+        conv = db.get(ShopConversation, int(conversation_id)) if conversation_id not in (None, "") else None
+        if conv is None or conv.shop_id != shop.id or not text:
+            return {"ok": False, "error": "reply target is not available", "published": False}
+        if (conv.channel or "").lower() in {"shopee", "shp"}:
+            return {"ok": False, "error": "Shopee buyer chat cannot be automated."}
+        adapter = channel_registry.adapter_for_conversation_channel(conv.channel)
+        ref = channel_service.ref_for_conversation(db, shop, conv)
+        if adapter is None or ref is None:
+            return {"ok": False, "error": "channel is not connected", "published": False}
+        sent_box: dict[str, Any] = {}
+
+        def _send(reply_text: str) -> None:
+            sent_box["sent"] = adapter.send_text(ref, conv.psid, reply_text)
+
+        owner_reply(db, shop, conv, text, _send)
+        sent = sent_box.get("sent") or {}
+        message_id = str(sent.get("message_id") or sent.get("id") or "").strip()
+        if not message_id:
+            return {"ok": False, "error": "platform did not return a message id", "published": False}
+        return {"ok": True, "replied": True, "messageId": message_id, "shopId": shop.id}
     return {"ok": False, "error": f"unknown social tool: {tool}"}
 
 
@@ -165,6 +201,27 @@ def flush_workspace(workspace: Path) -> list[dict[str, Any]]:
         if row and row.get("status") == "queued":
             results.append(process_request(workspace, path.stem))
     return results
+
+
+def run_with_outbox(workspace: Path, fn: Callable[[], T]) -> T:
+    """Apply queued sales requests while a sandbox job runs. The container never sees tokens."""
+    stop = threading.Event()
+
+    def _pump() -> None:
+        while not stop.wait(0.05):
+            try:
+                flush_workspace(workspace)
+            except Exception:  # noqa: BLE001
+                logger.info("social outbox pump failed")
+
+    worker = threading.Thread(target=_pump, name="social-outbox", daemon=True)
+    worker.start()
+    try:
+        return fn()
+    finally:
+        stop.set()
+        worker.join(timeout=2)
+        flush_workspace(workspace)
 
 
 def install_social_processor() -> None:
