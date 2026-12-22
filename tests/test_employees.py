@@ -138,8 +138,11 @@ class EmployeeMigrationTests(unittest.TestCase):
             EmployeeStore(td).save(payload)
             self.assertEqual(EmployeeStore(td).get(employee["employeeId"])["employeeId"], employee["employeeId"])
             EmployeeStore(td).delete(employee["employeeId"])
-            self.assertIsNone(EmployeeStore(td).get(employee["employeeId"]))
-            self.assertIn(employee["employeeId"], EmployeeStore(td).deleted_ids())
+            archived = EmployeeStore(td).get(employee["employeeId"])
+            self.assertEqual(archived["status"], "archived")
+            self.assertNotIn(employee["employeeId"], {row["employeeId"] for row in EmployeeStore(td).list_employees()})
+            restored = EmployeeStore(td).unarchive(employee["employeeId"])
+            self.assertEqual(restored["status"], "active")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,15 @@ def _budget(value: Any) -> float | None:
         return None
 
 
+def _with_draft(employee: dict[str, Any]) -> dict[str, Any]:
+    draft = employee.get("draft") if isinstance(employee.get("draft"), dict) else {}
+    merged = dict(employee)
+    for key in ("profile", "equipment", "rules", "work", "model"):
+        if isinstance(draft.get(key), dict):
+            merged[key] = {**(employee.get(key) or {}), **draft[key]}
+    return merged
+
+
 def _pick(current: Any, incoming: Any, source: str, sources: dict[str, str], field: str) -> Any:
     if incoming is None or incoming == "" or incoming == []:
         return current
@@ -49,6 +58,7 @@ def resolve_effective_config(
     company_id: str | None = None,
     project_id: str | None = None,
     task_id: str | None = None,
+    use_draft: bool = False,
 ) -> dict[str, Any]:
     """Return the merged run config and the source of each value."""
     root = Path(workspace)
@@ -57,6 +67,8 @@ def resolve_effective_config(
         employee = EmployeeStore(root).get(employee_id)
     if employee is None and skill_id:
         employee = resolve_employee(root, skill_id, company_id=company_id)
+    if use_draft and employee and isinstance(employee.get("draft"), dict):
+        employee = _with_draft(employee)
 
     workspace_policy = ActionPolicy(root).load()
     model_policy = ModelPolicyStore(root).get()

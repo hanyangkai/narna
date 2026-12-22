@@ -65,6 +65,7 @@ export default function App() {
             <Route path="/chat/:conversationId" element={<AppWorkspace />} />
             <Route path="/agents" element={<AppWorkspace />} />
             <Route path="/agents/:agentId" element={<AppWorkspace />} />
+            <Route path="/agents/:agentId/customize" element={<AppWorkspace />} />
             <Route path="/companies" element={<AppWorkspace />} />
             <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
             <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />

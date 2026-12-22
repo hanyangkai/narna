@@ -38,6 +38,7 @@ import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
 import { AgentProfile, AgentsPane, KnowledgePane, WorkflowsPane } from "./ModulePanes";
+import { EmployeeCustomize } from "./EmployeeCustomize";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
@@ -871,7 +872,10 @@ export default function AppWorkspace() {
           </div></div>
         ) : null}
 
-        {apiKey && page === "agent" && agentId && (
+        {apiKey && page === "agent" && agentId && location.pathname.endsWith("/customize") && (
+          <EmployeeCustomize apiKey={apiKey} employeeKey={agentId} />
+        )}
+        {apiKey && page === "agent" && agentId && !location.pathname.endsWith("/customize") && (
           <AgentProfile
             apiKey={apiKey}
             skillId={agentId}
@@ -901,7 +905,7 @@ export default function AppWorkspace() {
             }}
           />
         )}
-        {!needsAccount && (page === "chat" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
           <ChatPane
             page={page}
             loading={loadingSession}

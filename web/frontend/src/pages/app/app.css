@@ -1173,6 +1173,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 520px) {
   .app-kanban { grid-template-columns: 1fr; }
 }
+.app-customize { max-width: 720px; flex: 1; min-height: 0; }
+.app-customize-actions, .app-customize-preview { display: grid; gap: 8px; margin: 0 0 16px; }
+.app-customize fieldset { border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); padding: 8px; }
+.app-customize label { display: grid; gap: 6px; }
+@media (max-width: 375px) {
+  .app-customize { max-width: 100%; }
+  .app-customize-preview { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar { transition: none; }
 }

@@ -77,14 +77,19 @@ def test_deleted_employee_file_restores_and_deleted_employee_stays_gone(client, 
 
     deleted = client.delete(f"/v1/employees/{employee['employeeId']}", headers=headers)
     assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["status"] == "archived"
     sync_objects(db, org_id, workspace)
     path = Path(workspace) / ".uap" / "employees" / f"{employee['employeeId']}.json"
     if path.exists():
         path.unlink()
     restore_objects(db, org_id, workspace)
-    assert EmployeeStore(workspace).get(employee["employeeId"]) is None
+    restored = EmployeeStore(workspace).get(employee["employeeId"])
+    assert restored is not None
+    assert restored["status"] == "archived"
     again = client.get(f"/v1/employees/{employee['employeeId']}", headers=headers)
     assert again.status_code == 404
+    listed = client.get("/v1/employees", headers=headers).json()["employees"]
+    assert employee["employeeId"] not in {row["employeeId"] for row in listed}
 
 
 def test_shared_legacy_skill_edit_stays_in_one_company(client, owner):

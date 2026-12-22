@@ -87,7 +87,7 @@ class EmployeeStore:
         tmp.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         tmp.replace(path)
 
-    def get(self, employee_id: str) -> dict[str, Any] | None:
+    def get(self, employee_id: str, *, include_archived: bool = True) -> dict[str, Any] | None:
         try:
             path = self._path(employee_id)
         except ValueError:
@@ -95,7 +95,11 @@ class EmployeeStore:
         if not path.exists():
             return None
         row = json.loads(path.read_text(encoding="utf-8"))
-        return row if isinstance(row, dict) else None
+        if not isinstance(row, dict):
+            return None
+        if not include_archived and row.get("status") == "archived":
+            return None
+        return row
 
     def list_employees(self, *, company_id: str | None = None, include_archived: bool = False) -> list[dict[str, Any]]:
         if not self.root.exists():
@@ -139,18 +143,22 @@ class EmployeeStore:
             return row
 
     def delete(self, employee_id: str) -> bool:
+        return self.archive(employee_id)
+
+    def archive(self, employee_id: str) -> bool:
         row = self.get(employee_id)
-        if not row:
+        if not row or row.get("status") == "archived":
             return False
-        with self._lock:
-            path = self._path(employee_id)
-            if path.exists():
-                path.unlink()
-            self._write_json(
-                self.tombstones / f"{employee_id}.json",
-                {"employeeId": employee_id, "deletedAt": _now()},
-            )
+        row["status"] = "archived"
+        self.save(row)
         return True
+
+    def unarchive(self, employee_id: str) -> dict[str, Any] | None:
+        row = self.get(employee_id)
+        if not row or row.get("status") != "archived":
+            return None
+        row["status"] = "active"
+        return self.save(row)
 
     def update_profile(self, employee_id: str, **fields: Any) -> dict[str, Any]:
         row = self.get(employee_id)

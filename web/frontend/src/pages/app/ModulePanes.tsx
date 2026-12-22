@@ -104,7 +104,7 @@ export function AgentsPane({
       <ul className="app-cards">
         {employees.map((employee) => (
           <li key={employee.employeeId}>
-            <Link to={`/agents/${employee.skillId || employee.legacySkillId || employee.employeeId}`} className="app-agent-row">
+            <Link to={`/agents/${employee.employeeId}/customize`} className="app-agent-row">
               <strong>{employee.profile?.name || employee.employeeId}</strong>
               <span className="app-badge">{employee.profile?.role || t("agents.employee")}</span>
             </Link>
@@ -182,6 +182,7 @@ export function AgentProfile({
   name: string;
   onDeleted: () => void;
 }) {
+  const t = useT();
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -198,6 +199,7 @@ export function AgentProfile({
         <p className="app-muted">Tasks sent below run through the shared Ask runtime with this agent.</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         {markdown && <pre className="app-skill-body">{markdown}</pre>}
+        <p><Link to={`/agents/${skillId}/customize`}>{t("agents.customize")}</Link></p>
         <button type="button" className="app-card-action" onClick={() => {
           void deleteAgentSkill(skillId, apiKey).then(onDeleted).catch((err) => setError(paneError(err)));
         }}>Delete agent</button>

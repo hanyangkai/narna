@@ -222,6 +222,12 @@ class NarnaAgent:
             skill_id = resolve_skill_id(self.workspace, skill_id)
             resolved_config = resolve_effective_config(self.workspace, skill_id=skill_id)
             employee_id = str(resolved_config.get("employeeId") or "") or None
+            if employee_id:
+                from .employees import EmployeeStore
+
+                employee_row = EmployeeStore(self.workspace).get(employee_id)
+                if employee_row and employee_row.get("status") in {"archived", "paused"}:
+                    raise ValueError("agent is disabled")
             control = AgentControlStore(self.workspace).get(skill_id)
             if control.get("disabled"):
                 raise ValueError("agent is disabled")

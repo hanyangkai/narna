@@ -2176,3 +2176,92 @@ export async function delegateCompanyObjective(
     body: JSON.stringify(body),
   });
 }
+
+export type EmployeeDetail = {
+  employee: EmployeeRecord & {
+    status?: string;
+    publishedVersion?: number;
+    profile?: { name?: string; role?: string; tone?: string; instructions?: string };
+    rules?: { requireApprovalFrom?: number };
+  };
+  draftView?: {
+    profile?: { name?: string; tone?: string; instructions?: string };
+    rules?: { requireApprovalFrom?: number };
+  };
+  baseVersion: number;
+  effective?: { name?: string };
+};
+
+export async function getEmployee(employeeId: string, apiKey: string): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}`, apiKey);
+}
+
+export async function patchEmployeeDraft(employeeId: string, apiKey: string, body: Record<string, unknown>): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/draft`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function publishEmployee(employeeId: string, apiKey: string): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/publish`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function previewEmployee(employeeId: string, apiKey: string, message: string): Promise<{
+  published: { answer: string };
+  draft: { answer: string };
+}> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/preview`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ message }),
+  });
+}
+
+export async function suggestEmployeeDraft(employeeId: string, apiKey: string, instruction: string): Promise<{
+  patch: Record<string, unknown>;
+  permissionIncreased: boolean;
+}> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/draft/suggest`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ instruction }),
+  });
+}
+
+export async function resetEmployee(employeeId: string, apiKey: string, group: string): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/reset`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ group }),
+  });
+}
+
+export async function duplicateEmployee(employeeId: string, apiKey: string): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/duplicate`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function exportEmployee(employeeId: string, apiKey: string): Promise<Record<string, unknown>> {
+  const data = await osJson<{ employee: Record<string, unknown> }>(`/v1/employees/${encodeURIComponent(employeeId)}/export`, apiKey);
+  return data.employee;
+}
+
+export async function listEmployeeVersions(employeeId: string, apiKey: string): Promise<Array<{ version: number; name?: string }>> {
+  const data = await osJson<{ versions: Array<{ version: number; name?: string }> }>(
+    `/v1/employees/${encodeURIComponent(employeeId)}/versions`,
+    apiKey,
+  );
+  return data.versions || [];
+}
+
+export async function restoreEmployeeVersion(employeeId: string, apiKey: string, version: number): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/versions/${version}/restore`, apiKey, {
+    method: "POST",
+    body: "{}",
+  });
+}
+
+export async function archiveEmployee(employeeId: string, apiKey: string): Promise<void> {
+  await osJson(`/v1/employees/${encodeURIComponent(employeeId)}`, apiKey, { method: "DELETE" });
+}
+
+export async function unarchiveEmployee(employeeId: string, apiKey: string): Promise<EmployeeDetail> {
+  return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/unarchive`, apiKey, { method: "POST", body: "{}" });
+}
