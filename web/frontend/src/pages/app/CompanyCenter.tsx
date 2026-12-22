@@ -385,6 +385,9 @@ function Overview({
               <li key={department.departmentId}>
                 <strong>{department.name}</strong>
                 <span>{(department.agents || []).length} agents · {departmentStatus(company, department.departmentId, ids)}{lead ? ` · Lead ${lead}` : ""}</span>
+                {(department.availableRoles || []).length > 0 && (
+                  <span>{department.availableRoles?.map((role) => `${role.name}: ${t("company.canAdd")}`).join(" · ")}</span>
+                )}
               </li>
             );
           })}

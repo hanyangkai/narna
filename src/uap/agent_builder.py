@@ -86,7 +86,10 @@ def create_agent_from_description(workspace: str | Path, description: str, spec:
         permission_scope=list(drafted.get("permissionScope") or []),
     )
     saved = AgentSpecStore(workspace).save(skill["skillId"], drafted)
-    return {"skill": skill, "spec": saved}
+    from .employees import ensure_employee_for_skill
+
+    employee = ensure_employee_for_skill(workspace, skill, migrated=False)
+    return {"skill": skill, "spec": saved, "employee": employee}
 
 
 def update_agent_spec(workspace: str | Path, skill_id: str, spec: dict[str, Any]) -> dict[str, Any]:

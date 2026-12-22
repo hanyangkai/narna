@@ -14,6 +14,7 @@ import {
   ingestKnowledgeDoc,
   installAgentTemplate,
   listAgentTemplates,
+  listEmployees,
   listKnowledgeDocs,
   listWorkflows,
   runWorkflow,
@@ -21,6 +22,7 @@ import {
   type AccountMe,
   type AgentTemplate,
   type BillingStatus,
+  type EmployeeRecord,
   type CompanySnapshot,
   type CompanyTemplate,
   type WorkflowRecord,
@@ -62,6 +64,7 @@ export function AgentsPane({
 }) {
   const t = useT();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [name, setName] = useState("");
   const [whenToUse, setWhenToUse] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -71,6 +74,10 @@ export function AgentsPane({
   useEffect(() => {
     listAgentTemplates().then(setTemplates).catch((err) => setError(paneError(err)));
   }, []);
+
+  useEffect(() => {
+    listEmployees(apiKey).then(setEmployees).catch((err) => setError(paneError(err)));
+  }, [apiKey, skills]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -93,32 +100,17 @@ export function AgentsPane({
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>{t("agents.mine")}</h2>
-      {skills.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
-      {([
-        ["Company", (skill: { tags?: string[] }) => (skill.tags || []).includes("company") || (skill.tags || []).includes("agent-template")],
-        ["Social business", (skill: { tags?: string[] }) => (skill.tags || []).includes("social-business")],
-        ["Connections", (skill: { tags?: string[] }) => (skill.tags || []).includes("connection")],
-        ["Operating practices", (skill: { tags?: string[] }) => (skill.tags || []).includes("practice")],
-        ["Added skills", (skill: { tags?: string[] }) => !(skill.tags || []).some((tag) => ["company", "agent-template", "social-business", "connection", "practice"].includes(tag))],
-      ] as const).map(([title, match]) => {
-        const rows = skills.filter(match);
-        if (rows.length === 0) return null;
-        return (
-          <section key={title}>
-            <h3>{title}</h3>
-            <ul className="app-cards">
-              {rows.map((skill) => (
-                <li key={skill.skillId}>
-                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
-                    <strong>{skill.name}</strong>
-                    <span className="app-badge">{skill.whenToUse || skill.description || "Workspace agent"}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {employees.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
+      <ul className="app-cards">
+        {employees.map((employee) => (
+          <li key={employee.employeeId}>
+            <Link to={`/agents/${employee.skillId || employee.legacySkillId || employee.employeeId}`} className="app-agent-row">
+              <strong>{employee.profile?.name || employee.employeeId}</strong>
+              <span className="app-badge">{employee.profile?.role || t("agents.employee")}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
 
       <h2>{t("agents.create")}</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>

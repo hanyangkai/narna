@@ -25,7 +25,7 @@ from .shop.models import Shop
 from .shop.skills.catalog import SKILL_EN, SKILLS
 from .shop.skills.runner import _enabled
 from .tenants import tenant_workspace
-from .workspace_records import restore_workspace, sync_workspace
+from .workspace_records import restore_workspace, sync_objects, sync_workspace
 
 
 def _shop_flags(db: Session, org_id: int) -> dict[str, bool]:
@@ -98,7 +98,13 @@ def prepare_workspace(
     with _prepare_lock(org_id):
         workspace = tenant_workspace(org_id)
         restore_workspace(db, org_id, workspace)
+        from uap.employees import migrate_employees
+
+        # Existing companies keep the employees they already staffed.
+        if CompanyStore(workspace).list_companies():
+            migrate_employees(workspace)
         company = CompanyStore(workspace).ensure_default(name=account_name, principal=principal)
+        migrate_employees(workspace)
         ensure_base_skills(workspace)
         from uap.agent_templates import ensure_all_templates
         from uap.practice_skills import ensure_practice_skills
@@ -108,6 +114,7 @@ def prepare_workspace(
         install_shop_skills(workspace, _shop_flags(db, org_id))
         ensure_connector_skills(workspace, _connector_statuses(workspace))
         sync_workspace(db, org_id, workspace)
+        sync_objects(db, org_id, workspace)
         return company
 
 

@@ -162,6 +162,8 @@ export const en = {
   "agents.create": "Create agent",
   "agents.addSkill": "Add a skill",
   "agents.templates": "Agent templates",
+  "agents.employee": "Employee",
+  "company.canAdd": "Can add",
   "knowledge.add": "Add knowledge",
   "knowledge.empty": "No documents yet",
   "knowledge.documents": "Documents",

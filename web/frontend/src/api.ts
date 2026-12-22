@@ -968,6 +968,25 @@ export async function importAgentSkillZip(contentBase64: string, apiKey?: string
   return data.skills || [];
 }
 
+export type EmployeeRecord = {
+  employeeId: string;
+  companyId?: string | null;
+  departmentId?: string | null;
+  skillId?: string;
+  legacySkillId?: string;
+  profile?: { name?: string; role?: string; instructions?: string };
+};
+
+export async function listEmployees(apiKey?: string, companyId?: string): Promise<EmployeeRecord[]> {
+  const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const query = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
+  const res = await fetch(`${API_BASE}/v1/employees${query}`, { headers });
+  if (!res.ok) throw new Error(await res.text());
+  const data = await res.json();
+  return data.employees || [];
+}
+
 export async function listAgentSkills(apiKey?: string): Promise<
   Array<{ skillId: string; name: string; tags?: string[]; description?: string; whenToUse?: string }>
 > {
@@ -1881,6 +1900,9 @@ export type CompanySnapshot = {
     name: string;
     headSkillId?: string | null;
     agentIds?: string[];
+    employeeIds?: string[];
+    headEmployeeId?: string | null;
+    availableRoles?: Array<{ roleTemplateId?: string; name: string }>;
     agents?: Array<{ skillId: string; name: string }>;
     responsibilities?: string[];
   }>;

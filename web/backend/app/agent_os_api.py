@@ -1729,17 +1729,24 @@ def integration_health(
 def builder_get(
     skill_id: str,
     request: Request,
+    companyId: str | None = None,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.agent_builder import AgentSpecStore
     from uap.agent_skills import SkillStore
+    from uap.employees import resolve_employee, resolve_skill_id
 
     _, ws, _principal = _require(request, org, db, "workspace.read")
-    skill = SkillStore(ws).get(skill_id)
+    resolved_id = resolve_skill_id(ws, skill_id, company_id=companyId)
+    skill = SkillStore(ws).get(resolved_id)
     if not skill:
         raise HTTPException(status_code=404, detail="agent not found")
-    return {"ok": True, "skill": skill, "spec": AgentSpecStore(ws).get(skill_id)}
+    employee = resolve_employee(ws, skill_id, company_id=companyId)
+    payload = {"ok": True, "skill": skill, "spec": AgentSpecStore(ws).get(resolved_id) or AgentSpecStore(ws).get(skill_id)}
+    if employee:
+        payload["employeeId"] = employee.get("employeeId")
+    return payload
 
 
 @router.patch("/v1/agent/builder/{skill_id}")
@@ -1747,18 +1754,34 @@ def builder_update(
     skill_id: str,
     body: dict[str, Any],
     request: Request,
+    companyId: str | None = None,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.agent_builder import update_agent_spec
+    from uap.employees import resolve_employee, resolve_skill_id
 
     _, ws, principal = _require(request, org, db, "workspace.write")
+    resolved_id = resolve_skill_id(ws, skill_id, company_id=companyId)
     spec = body.get("spec") if isinstance(body.get("spec"), dict) else body
     try:
-        updated = update_agent_spec(ws, skill_id, spec)
+        updated = update_agent_spec(ws, resolved_id, spec)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="agent not found") from exc
-    _audit(ws, "agent.updated", {"skillId": skill_id, "principal": principal})
+    employee = resolve_employee(ws, skill_id, company_id=companyId)
+    if employee:
+        from uap.employees import EmployeeStore
+
+        fields = {}
+        if "name" in spec:
+            fields["name"] = spec.get("name")
+        if "instructions" in spec:
+            fields["instructions"] = spec.get("instructions")
+        if "role" in spec:
+            fields["role"] = spec.get("role")
+        if fields:
+            EmployeeStore(ws).update_profile(str(employee["employeeId"]), **fields)
+    _audit(ws, "agent.updated", {"skillId": resolved_id, "principal": principal})
     return {"ok": True, **updated}
 
 

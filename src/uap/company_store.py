@@ -11,7 +11,7 @@ from typing import Any
 from .agent_departments import DepartmentStore
 from .agent_skills import SkillStore
 from .agent_tasks import TaskStore
-from .agent_templates import get_template, install_template
+from .agent_templates import get_template
 from .company_templates import get_company_template
 from .ids import new_id
 from .org_profile import OrgProfileStore
@@ -166,10 +166,13 @@ class CompanyStore:
         principal: str | None,
         custom: bool,
     ) -> dict[str, Any]:
+        from .employees import EmployeeStore, materialize_role_skill, new_employee
+
         departments = DepartmentStore(self.workspace)
         members = [principal] if principal else []
-        ceo_install = install_template(self.workspace, str(template["ceoRoleTemplateId"]))
-        ceo_skill = ceo_install["skill"]
+        employees = EmployeeStore(self.workspace)
+        company_id = new_id("co")
+        ceo_skill = materialize_role_skill(self.workspace, str(template["ceoRoleTemplateId"]))
         dept_rows: list[dict[str, Any]] = []
         assignments: list[dict[str, Any]] = []
         reporting: list[dict[str, Any]] = []
@@ -179,20 +182,46 @@ class CompanyStore:
             "role": "AI CEO",
             "roleTemplateId": template["ceoRoleTemplateId"],
             "skillId": ceo_skill.get("skillId"),
+            "legacySkillId": ceo_skill.get("skillId"),
             "departmentId": None,
             "reportsTo": None,
         }
+        ceo_row = new_employee(
+            company_id=company_id,
+            department_id=None,
+            skill=ceo_skill,
+            legacy_skill_id=str(ceo_skill.get("skillId") or ""),
+            source_type="template",
+            source_id=str(template["ceoRoleTemplateId"]),
+            role="AI CEO",
+            migration_key=f"assignment:{company_id}:{ceo_assignment['assignmentId']}",
+            connection_ids=[],
+        )
+        ceo_row["profile"]["name"] = "AI CEO"
+        ceo_row["profile"]["role"] = "AI CEO"
+        ceo_employee = employees.save(ceo_row)
+        ceo_assignment["employeeId"] = ceo_employee["employeeId"]
         assignments.append(ceo_assignment)
 
         for spec in template.get("departments") or []:
             dept = departments.create(name=str(spec.get("name") or "Department"), members=members)
             skill_ids: list[str] = []
+            employee_ids: list[str] = []
             head_skill_id = None
-            for role_id in spec.get("roleTemplateIds") or []:
-                if get_template(str(role_id)) is None:
+            head_employee_id = None
+            available: list[dict[str, Any]] = []
+            role_ids = [str(role_id) for role_id in (spec.get("roleTemplateIds") or [])]
+            head_role = str(spec.get("headRoleTemplateId") or "")
+            # New companies start with the department head. Other template roles stay available to add.
+            staffed = [head_role] if head_role in role_ids else role_ids[:1]
+            for role_id in role_ids:
+                template_row = get_template(role_id)
+                if template_row is None:
                     continue
-                installed = install_template(self.workspace, str(role_id))
-                skill = installed["skill"]
+                if role_id not in staffed:
+                    available.append({"roleTemplateId": role_id, "name": template_row.get("name") or role_id})
+                    continue
+                skill = materialize_role_skill(self.workspace, role_id)
                 skill_id = str(skill.get("skillId") or "")
                 if skill_id:
                     skill_ids.append(skill_id)
@@ -201,9 +230,25 @@ class CompanyStore:
                     "role": skill.get("name") or role_id,
                     "roleTemplateId": role_id,
                     "skillId": skill_id,
+                    "legacySkillId": skill_id,
                     "departmentId": dept["departmentId"],
                     "reportsTo": ceo_assignment["assignmentId"],
                 }
+                employee = employees.save(
+                    new_employee(
+                        company_id=company_id,
+                        department_id=dept["departmentId"],
+                        skill=skill,
+                        legacy_skill_id=skill_id,
+                        source_type="template",
+                        source_id=role_id,
+                        role=str(skill.get("name") or role_id),
+                        migration_key=f"assignment:{company_id}:{assignment['assignmentId']}",
+                        connection_ids=[],
+                    )
+                )
+                assignment["employeeId"] = employee["employeeId"]
+                employee_ids.append(employee["employeeId"])
                 assignments.append(assignment)
                 reporting.append(
                     {
@@ -211,8 +256,9 @@ class CompanyStore:
                         "to": ceo_assignment["assignmentId"],
                     }
                 )
-                if role_id == spec.get("headRoleTemplateId"):
+                if role_id == head_role or head_skill_id is None:
                     head_skill_id = skill_id
+                    head_employee_id = employee["employeeId"]
             departments.update(dept["departmentId"], agent_ids=skill_ids)
             dept_rows.append(
                 {
@@ -220,7 +266,10 @@ class CompanyStore:
                     "key": spec.get("key"),
                     "name": dept["name"],
                     "headSkillId": head_skill_id,
+                    "headEmployeeId": head_employee_id,
                     "agentIds": skill_ids,
+                    "employeeIds": employee_ids,
+                    "availableRoles": available,
                     "responsibilities": list(spec.get("responsibilities") or []),
                 }
             )
@@ -240,7 +289,6 @@ class CompanyStore:
         if not str(current.get("name") or "").strip():
             profile.save(name=name, industry=industry, about=about, timezone_name=str(current.get("timezone") or "UTC"))
 
-        company_id = new_id("co")
         row = {
             "companyId": company_id,
             "name": " ".join(str(name).split())[:120],
@@ -253,6 +301,7 @@ class CompanyStore:
             "ceo": {
                 "assignmentId": ceo_assignment["assignmentId"],
                 "skillId": ceo_skill.get("skillId"),
+                "employeeId": ceo_assignment.get("employeeId"),
                 "roleTemplateId": template["ceoRoleTemplateId"],
                 "name": "AI CEO",
             },
@@ -500,6 +549,9 @@ class CompanyStore:
                     **dept,
                     "name": stored.get("name") or dept.get("name"),
                     "agentIds": stored.get("agentIds") or dept.get("agentIds") or [],
+                    "employeeIds": dept.get("employeeIds") or [],
+                    "headEmployeeId": dept.get("headEmployeeId"),
+                    "availableRoles": dept.get("availableRoles") or [],
                     "agents": [
                         {
                             "skillId": skill_id,

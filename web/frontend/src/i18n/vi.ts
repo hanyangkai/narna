@@ -164,6 +164,8 @@ export const vi: Record<TranslationKey, string> = {
   "agents.create": "Tạo agent",
   "agents.addSkill": "Thêm kỹ năng",
   "agents.templates": "Mẫu agent",
+  "agents.employee": "Nhân viên",
+  "company.canAdd": "Có thể thêm",
   "knowledge.add": "Thêm kiến thức",
   "knowledge.empty": "Chưa có tài liệu",
   "knowledge.documents": "Tài liệu",

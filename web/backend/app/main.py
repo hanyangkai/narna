@@ -171,6 +171,9 @@ from .connect_api import router as connect_router
 app.include_router(agent_os_router)
 app.include_router(company_router)
 app.include_router(connect_router)
+from .employee_api import router as employee_router
+
+app.include_router(employee_router)
 install_shop(app)
 from .shop.commerce.access import install_shop_access
 install_shop_access(app)
@@ -2549,15 +2552,19 @@ def agent_skill_hub_export_zip(
 def agent_skill_export_markdown(
     skill_id: str,
     request: Request,
+    companyId: str | None = None,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Export skill as agentskills.io SKILL.md (Hermes interop)."""
     from uap.agent_skills import SkillStore
+    from uap.employees import resolve_skill_id
     from uap.skill_md import skill_to_markdown
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
-    skill = SkillStore(tenant_workspace(resolved.id)).get(skill_id)
+    workspace = tenant_workspace(resolved.id)
+    resolved_id = resolve_skill_id(workspace, skill_id, company_id=companyId)
+    skill = SkillStore(workspace).get(resolved_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
     return {"ok": True, "skillId": skill_id, "markdown": skill_to_markdown(skill)}
@@ -2788,10 +2795,18 @@ def agent_skill_create(
         description=str(body.get("description") or body.get("whenToUse") or "")[:240],
         when_to_use=str(body.get("whenToUse") or body.get("description") or "")[:240],
     )
-    from .workspace_records import sync_workspace
+    from uap.employees import ensure_employee_for_skill, is_user_agent
+    from .workspace_records import sync_objects, sync_workspace
 
+    employee = None
+    if is_user_agent(skill):
+        employee = ensure_employee_for_skill(tenant_workspace(resolved.id), skill, migrated=False)
     sync_workspace(db, resolved.id, tenant_workspace(resolved.id))
-    return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+    sync_objects(db, resolved.id, tenant_workspace(resolved.id))
+    payload = {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+    if employee:
+        payload["employee"] = employee
+    return payload
 
 
 @app.delete("/v1/agent/skills/{skill_id}")
