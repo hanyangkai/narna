@@ -98,7 +98,7 @@ function pair(map: Record<string, [string, string]>, key: string, lang: Lang) {
   return found ? t(lang, found[0], found[1]) : key;
 }
 
-export default function CommerceWorkspace({ shop, tab, goto, lang = "vi" }: Props) {
+export default function CommerceWorkspace({ shop, tab, goto, lang = "en" }: Props) {
   if (tab === "sc-command") return <CommandPane shop={shop} lang={lang} />;
   if (tab === "sc-accounts" || tab === "sc-integrations" || tab === "sc-stores") {
     return <ConnectorsPane shop={shop} mode={tab} lang={lang} />;
@@ -392,13 +392,19 @@ function CalendarPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
+const INBOX_LIMITATIONS_EN: Record<string, string> = {
+  "Shopee không cho bên thứ ba đọc chat người mua.": "Shopee does not allow third parties to read buyer chat.",
+  "Threads không có tin nhắn trực tiếp.": "Threads has no direct messages.",
+  "Nền tảng đang pending không xuất hiện như đã kết nối.": "A pending platform is not shown as connected.",
+};
+
 function InboxPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inbox`), [shop.id]);
+  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inbox`), [shop.id, lang]);
   if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   return (
     <div className="shop-stack">
       <Card title={`${t(lang, "Hộp thư chung", "Shared inbox")} · ${data.data.unanswered} ${t(lang, "tin chờ", "waiting")}`}>
-        {(data.data.limitations || []).map((l: string) => <p key={l} className="shop-muted">{l}</p>)}
+        {(data.data.limitations || []).map((l: string) => <p key={l} className="shop-muted">{lang === "en" ? (INBOX_LIMITATIONS_EN[l] || l) : l}</p>)}
         <ul className="shop-list">
           {(data.data.conversations || []).map((c: any) => (
             <li key={c.id}>

@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useT } from "../../i18n";
 import {
   createAgentTask,
   createCompanyDepartment,
@@ -13,6 +14,7 @@ import {
   listAgentSkills,
   listApprovals,
   listKnowledgeDocs,
+  createWorkflow,
   listWorkflows,
   runWorkflow,
   updateAgentTask,
@@ -25,16 +27,16 @@ import {
 } from "../../api";
 
 export const COMPANY_SECTIONS = [
-  ["overview", "Overview"],
-  ["ceo", "AI CEO"],
-  ["organization", "Organization"],
-  ["tasks", "Tasks & Projects"],
-  ["workflows", "Workflows"],
-  ["connections", "Connections"],
-  ["knowledge", "Knowledge"],
-  ["performance", "Performance"],
-  ["budget", "Budget & Usage"],
-  ["settings", "Settings"],
+  ["overview", "company.overview"],
+  ["ceo", "company.ceo"],
+  ["organization", "company.organization"],
+  ["tasks", "company.tasks"],
+  ["workflows", "company.routines"],
+  ["connections", "company.connections"],
+  ["knowledge", "company.knowledge"],
+  ["performance", "company.performance"],
+  ["budget", "company.budget"],
+  ["settings", "company.settings"],
 ] as const;
 
 export type CompanySection = (typeof COMPANY_SECTIONS)[number][0];
@@ -106,6 +108,7 @@ export function CompanyDirectory({
   onCreated: (company: CompanySnapshot) => void;
   onChanged: () => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [model, setModel] = useState("all");
   const [error, setError] = useState<string | null>(null);
@@ -227,15 +230,15 @@ export function CompanyDirectory({
         </div>
       )}
 
-      <h2>Create a company</h2>
+      <h2>{t("company.create")}</h2>
       <form className="app-form" onSubmit={(event) => void createCustom(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>Mission<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
-        <label>Departments<input value={departments} onChange={(event) => setDepartments(event.target.value)} /></label>
-        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>Create company</button>
+        <label>{t("company.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("company.mission")}<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
+        <label>{t("company.departments")}<input value={departments} onChange={(event) => setDepartments(event.target.value)} /></label>
+        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>{t("company.createCompany")}</button>
       </form>
 
-      <h2>Company models</h2>
+      <h2>{t("company.models")}</h2>
       <ul className="app-cards">
         {templates.map((template) => (
           <li key={template.templateId}>
@@ -248,7 +251,7 @@ export function CompanyDirectory({
                 .then(onCreated)
                 .catch((err) => setError(paneError(err)))
                 .finally(() => setBusy(false));
-            }}>{template.deployable ? "Create from this model" : template.blockedReason || "Unavailable"}</button>
+            }}>{template.deployable ? t("company.createFromModel") : template.blockedReason || t("company.unavailable")}</button>
           </li>
         ))}
       </ul>
@@ -275,6 +278,7 @@ export function CompanyCommand({
   onSwitch: (companyId: string) => void;
   onCompany: (company: CompanySnapshot) => void;
 }) {
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
   const latest = company.delegations?.[0];
   const working = activeTaskCount(company) !== "Not available" && activeTaskCount(company) !== 0 || latest?.status === "running" || latest?.status === "delegated";
@@ -285,21 +289,24 @@ export function CompanyCommand({
         <div className="app-company-identity">
           <span className="app-company-avatar" aria-hidden="true">{(company.name || "C").slice(0, 1)}</span>
           <div>
-            <p className="app-kicker">AI Company</p>
+            <p className="app-kicker">{t("company.kicker")}</p>
             <h2>{company.name}</h2>
             <p className="app-muted">{company.ceo?.name || "AI CEO"} · {latest?.status === "blocked" || latest?.status === "failed" ? "Blocked" : working ? "Working" : company.status || "Ready"}</p>
           </div>
         </div>
         <div className="app-company-header-actions">
-          <select aria-label="Switch company" value={company.companyId} onChange={(event) => onSwitch(event.target.value)}>
+          <select aria-label={t("company.switch")} value={company.companyId} onChange={(event) => onSwitch(event.target.value)}>
             {companies.map((row) => <option key={row.companyId} value={row.companyId}>{row.name}</option>)}
           </select>
-          <button type="button" className="app-card-action" onClick={() => onSection("ceo")}>Command AI CEO</button>
+          <button type="button" className="app-card-action" onClick={() => onSection("ceo")}>{t("company.commandCeo")}</button>
         </div>
       </header>
       <nav className="app-company-nav" aria-label="Company">
         {COMPANY_SECTIONS.map(([id, label]) => (
-          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>{label}</button>
+          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>
+            {t(label)}
+            {id === "workflows" ? <span className="app-muted"> · {t("company.professional")}</span> : null}
+          </button>
         ))}
       </nav>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
@@ -328,6 +335,7 @@ function Overview({
   onError: (value: string | null) => void;
   onCompany: (company: CompanySnapshot) => void;
 }) {
+  const t = useT();
   const [events, setEvents] = useState<Array<{ eventId: string; kind: string; ts?: string; payload?: Record<string, unknown> }>>([]);
   const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; status: string; reason?: string }>>([]);
 
@@ -346,7 +354,7 @@ function Overview({
   return (
     <div className="app-company-body">
       <section>
-        <h3>Company summary</h3>
+        <h3>{t("company.summary")}</h3>
         <p>{company.about || "No business description yet."}</p>
         <div className="app-dash-kpis">
           <div className="app-dash-kpi"><span>AI CEO</span><strong>{company.ceo?.name || "Not assigned"}</strong></div>
@@ -359,7 +367,7 @@ function Overview({
         </div>
       </section>
       <section>
-        <h3>Objectives</h3>
+        <h3>{t("company.objectives")}</h3>
         {(company.objectives || []).length === 0 && <p className="app-muted">No objectives yet. Give the AI CEO a request in the chat below.</p>}
         <ul className="app-plain-list">
           {(company.objectives || []).slice(0, 6).map((objective) => (
@@ -368,7 +376,7 @@ function Overview({
         </ul>
       </section>
       <section>
-        <h3>Department status</h3>
+        <h3>{t("company.departmentStatus")}</h3>
         <ul className="app-plain-list">
           {(company.departments || []).map((department) => {
             const ids = department.agentIds || (department.agents || []).map((agent) => agent.skillId);
@@ -383,7 +391,7 @@ function Overview({
         </ul>
       </section>
       <section>
-        <h3>Approval queue</h3>
+        <h3>{t("company.approvals")}</h3>
         {approvals.length === 0 && <p className="app-muted">No actions are waiting for approval.</p>}
         <ul className="app-plain-list">
           {approvals.map((approval) => (
@@ -407,7 +415,7 @@ function Overview({
         </ul>
       </section>
       <section>
-        <h3>Activity</h3>
+        <h3>{t("company.activity")}</h3>
         {events.length === 0 && <p className="app-muted">No audit events recorded yet.</p>}
         <ul className="app-plain-list">
           {events.map((event) => (
@@ -422,14 +430,15 @@ function Overview({
 }
 
 function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAvailable: boolean }) {
+  const t = useT();
   const latest = company.delegations?.[0];
   return (
     <div className="app-company-body">
-      <h3>AI CEO command</h3>
+      <h3>{t("company.ceoCommand")}</h3>
       <p className="app-muted">Chat below sends the request to this company. The CEO records an objective, creates one task per department, and runs department agents. A created task is not treated as finished work.</p>
       {!liveAvailable && <p className="app-error-inline" role="status">No live model is configured, so the CEO cannot execute a new request until a model is available.</p>}
       <p><strong>Current CEO:</strong> {company.ceo?.name || "Not assigned"}</p>
-      <h3>Latest delegation</h3>
+      <h3>{t("company.latest")}</h3>
       {!latest && <p className="app-muted">The CEO has not delegated work yet.</p>}
       {latest && (
         <>
@@ -445,7 +454,7 @@ function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAva
           </ul>
         </>
       )}
-      <h3>Department tasks from company work</h3>
+      <h3>{t("company.departmentTasks")}</h3>
       {(company.tasks || []).length === 0 && <p className="app-muted">No company tasks yet.</p>}
       <ul className="app-plain-list">
         {(company.tasks || []).slice(0, 12).map((task) => (
@@ -467,6 +476,7 @@ function Organization({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -486,7 +496,7 @@ function Organization({
 
   return (
     <div className="app-company-body">
-      <h3>Organization</h3>
+      <h3>{t("company.organization")}</h3>
       <p className="app-muted">Company → AI CEO → departments → assigned agents. Assigning an existing workspace agent does not create a second agent.</p>
       <div className="app-org-ceo">
         <strong>{company.ceo?.name || "AI CEO"}</strong>
@@ -574,6 +584,7 @@ function TasksBoard({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [title, setTitle] = useState("");
   const [query, setQuery] = useState("");
   const tasks = (company.tasks || []).filter((task) => !query.trim() || task.title.toLowerCase().includes(query.trim().toLowerCase()));
@@ -587,7 +598,7 @@ function TasksBoard({
 
   return (
     <div className="app-company-body">
-      <h3>Tasks and projects</h3>
+      <h3>{t("company.tasksProjects")}</h3>
       <p className="app-muted">This board shows tasks created by company delegations. Stored statuses are open, active, blocked, and done. Queued, timed out, and cancelled are not stored by the task API.</p>
       <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tasks" aria-label="Search tasks" />
       <div className="app-kanban">
@@ -626,45 +637,75 @@ function TasksBoard({
 }
 
 function CompanyWorkflows({ apiKey, onError }: { apiKey: string; onError: (value: string | null) => void }) {
+  const t = useT();
   const [rows, setRows] = useState<WorkflowRecord[]>([]);
+  const [name, setName] = useState("");
+  const [steps, setSteps] = useState("");
+  const [busy, setBusy] = useState("");
+  const reload = () => listWorkflows(apiKey).then(setRows);
   useEffect(() => {
-    listWorkflows(apiKey).then(setRows).catch((err) => onError(paneError(err)));
+    reload().catch((err) => onError(paneError(err)));
   }, [apiKey, onError]);
+  const create = async (event: FormEvent) => {
+    event.preventDefault();
+    const parsed = steps.split("\n").map((line) => line.trim()).filter(Boolean).map((prompt) => ({ title: prompt.slice(0, 80), prompt }));
+    if (!name.trim() || parsed.length === 0) return;
+    setBusy("create");
+    onError(null);
+    try {
+      await createWorkflow({ name: name.trim(), steps: parsed }, apiKey);
+      setName("");
+      setSteps("");
+      await reload();
+    } catch (err) {
+      onError(paneError(err));
+    } finally {
+      setBusy("");
+    }
+  };
   return (
     <div className="app-company-body">
-      <h3>Workflows</h3>
-      <p className="app-muted">Workflows are stored on this workspace. They are not isolated per company yet. A run is successful only when the workflow API returns that status.</p>
-      {rows.length === 0 && <p className="app-muted">No workflows yet. Create them in Automation.</p>}
+      <p className="app-kicker">{t("company.professional")}</p>
+      <h3>{t("company.routines")}</h3>
+      <p className="app-muted">{t("company.routinesLead")}</p>
+      {rows.length === 0 && <p className="app-muted">{t("company.routinesEmpty")}</p>}
       <ul className="app-plain-list">
         {rows.map((workflow) => {
           const last = workflow.runs?.[workflow.runs.length - 1];
           return (
             <li key={workflow.workflowId}>
               <strong>{workflow.name}</strong>
-              <span>{workflow.status || "saved"} · Last run: {last?.status || "Not run"}</span>
-              <button type="button" className="app-card-action" onClick={() => {
+              <span>{workflow.status || "saved"} · {last?.status || "—"}</span>
+              <button type="button" className="app-card-action" disabled={busy === workflow.workflowId} onClick={() => {
+                setBusy(workflow.workflowId);
                 void runWorkflow(workflow.workflowId, apiKey)
-                  .then(() => listWorkflows(apiKey).then(setRows))
-                  .catch((err) => onError(paneError(err)));
-              }}>Run</button>
+                  .then(() => reload())
+                  .catch((err) => onError(paneError(err)))
+                  .finally(() => setBusy(""));
+              }}>{busy === workflow.workflowId ? t("company.running") : t("company.run")}</button>
             </li>
           );
         })}
       </ul>
-      <p className="app-muted">Pause, resume, schedule editing, and cancel are not available on the current workflow API.</p>
-      <Link to="/workflows">Open Automation</Link>
+      <h3>{t("company.createRoutine")}</h3>
+      <form className="app-form" onSubmit={(event) => void create(event)}>
+        <label>{t("company.routineName")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("company.routineSteps")}<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder={t("company.routineStepsHint")} /></label>
+        <button type="submit" className="app-card-action" disabled={busy === "create"}>{t("company.saveRoutine")}</button>
+      </form>
     </div>
   );
 }
 
 function CompanyConnections({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [connectors, setConnectors] = useState<ConnectConnector[]>([]);
   useEffect(() => {
     fetchConnectCatalog(apiKey).then((catalog) => setConnectors(catalog.connectors || [])).catch((err: unknown) => onError(paneError(err)));
   }, [apiKey, onError]);
   return (
     <div className="app-company-body">
-      <h3>Connections</h3>
+      <h3>{t("company.connections")}</h3>
       <p className="app-muted">Connections belong to the signed-in workspace. A company does not get a separate credential store. An account is shown as connected only when the connections API returns it.</p>
       <p>{company.business?.facebookConnected ? "A Facebook Page is connected for Social business." : "Facebook is not connected."}</p>
       {company.business?.note && <p className="app-muted">{company.business.note}</p>}
@@ -683,13 +724,14 @@ function CompanyConnections({ apiKey, company, onError }: { apiKey: string; comp
 }
 
 function CompanyKnowledge({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [docs, setDocs] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
   const [query, setQuery] = useState("");
   const reload = (q?: string) => listKnowledgeDocs(apiKey, q).then(setDocs).catch((err) => onError(paneError(err)));
   useEffect(() => { void reload(); }, [apiKey]);
   return (
     <div className="app-company-body">
-      <h3>Knowledge</h3>
+      <h3>{t("company.knowledge")}</h3>
       <p className="app-muted">Knowledge search uses the workspace document store. Company-only document permissions are not configured, so this list is the workspace library plus documents saved from this company&apos;s finished work.</p>
       <form className="app-form" onSubmit={(event) => { event.preventDefault(); void reload(query); }}>
         <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -711,13 +753,14 @@ function CompanyKnowledge({ apiKey, company, onError }: { apiKey: string; compan
 }
 
 function Performance({ company }: { company: CompanySnapshot }) {
+  const t = useT();
   const tasks = company.tasks || [];
   const done = tasks.filter((task) => task.status === "done").length;
   const blocked = tasks.filter((task) => task.status === "blocked").length;
   const rate = tasks.length ? `${Math.round((done / tasks.length) * 100)}%` : "Not available";
   return (
     <div className="app-company-body">
-      <h3>Performance</h3>
+      <h3>{t("company.performance")}</h3>
       <p className="app-muted">These figures are counted from this company&apos;s stored tasks and delegations. Revenue, orders, leads, and response time are not available because this company has no measured sales source attached.</p>
       <div className="app-dash-kpis">
         <div className="app-dash-kpi"><span>Company tasks</span><strong>{tasks.length}</strong></div>
@@ -747,13 +790,14 @@ function Performance({ company }: { company: CompanySnapshot }) {
 }
 
 function Budget({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [costs, setCosts] = useState<{ count: number; estimatedUsd: number; actualUsd: number | null; actualAvailable: boolean; promptTokens: number; completionTokens: number } | null>(null);
   useEffect(() => {
     fetchCosts(apiKey).then(setCosts).catch((err) => onError(paneError(err)));
   }, [apiKey, onError]);
   return (
     <div className="app-company-body">
-      <h3>Budget and usage</h3>
+      <h3>{t("company.budgetUsage")}</h3>
       <p className="app-muted">Usage is the workspace cost ledger. A separate company budget cap is not configured, so agents are not stopped by a company spending limit.</p>
       <div className="app-dash-kpis">
         <div className="app-dash-kpi"><span>Estimated cost</span><strong>{costs ? `$${costs.estimatedUsd.toFixed(2)}` : "Loading"}</strong></div>
@@ -783,6 +827,7 @@ function CompanySettings({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(company.name);
   const [about, setAbout] = useState(company.about || "");
   const [industry, setIndustry] = useState(company.industry || "");
@@ -794,7 +839,7 @@ function CompanySettings({
   }, [company]);
   return (
     <div className="app-company-body">
-      <h3>Company settings</h3>
+      <h3>{t("company.companySettings")}</h3>
       <form className="app-form" onSubmit={(event) => {
         event.preventDefault();
         setBusy(true);

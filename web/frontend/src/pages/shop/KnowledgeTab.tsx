@@ -67,7 +67,7 @@ function Playground({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-export default function KnowledgeTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: Lang }) {
+export default function KnowledgeTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const loaded = useAsync(() => api<{ knowledge: Knowledge }>(`/shops/${shop.id}/knowledge`), [shop.id]);
   const [k, setK] = useState<Knowledge | null>(null);

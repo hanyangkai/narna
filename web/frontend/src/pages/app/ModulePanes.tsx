@@ -25,6 +25,7 @@ import {
   type CompanyTemplate,
   type WorkflowRecord,
 } from "../../api";
+import { useT } from "../../i18n";
 
 function paneError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
@@ -59,6 +60,7 @@ export function AgentsPane({
   skills: Array<{ skillId: string; name: string; tags?: string[]; description?: string; whenToUse?: string }>;
   onChanged: () => void;
 }) {
+  const t = useT();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
   const [name, setName] = useState("");
   const [whenToUse, setWhenToUse] = useState("");
@@ -90,8 +92,8 @@ export function AgentsPane({
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>My agents</h2>
-      {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
+      <h2>{t("agents.mine")}</h2>
+      {skills.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
       {([
         ["Company", (skill: { tags?: string[] }) => (skill.tags || []).includes("company") || (skill.tags || []).includes("agent-template")],
         ["Social business", (skill: { tags?: string[] }) => (skill.tags || []).includes("social-business")],
@@ -118,7 +120,7 @@ export function AgentsPane({
         );
       })}
 
-      <h2>Create agent</h2>
+      <h2>{t("agents.create")}</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
         <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
         <label>When to use<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder="Use when the task matches this skill" /></label>
@@ -126,7 +128,7 @@ export function AgentsPane({
         <button type="submit" className="app-card-action" disabled={busy}>Save agent</button>
       </form>
 
-      <h2>Add a skill</h2>
+      <h2>{t("agents.addSkill")}</h2>
       <p className="app-muted">Upload a SKILL.md file or a zip from Claude, Codex, NVIDIA, or Adobe. Chat sees the name and when to use it, and loads the instructions only when the task matches. A skill that needs a missing app connection stops and names that connection.</p>
       <label className="app-card-action">
         Upload skill file
@@ -143,7 +145,7 @@ export function AgentsPane({
         }} />
       </label>
 
-      <h2>Agent templates</h2>
+      <h2>{t("agents.templates")}</h2>
       <p className="app-muted">Role templates install automatically when you open this workspace. Re-install only if one was removed.</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
@@ -521,6 +523,7 @@ export function CompanyOverview({
 }
 
 export function WorkflowsPane({ apiKey }: { apiKey: string }) {
+  const t = useT();
   const [rows, setRows] = useState<WorkflowRecord[]>([]);
   const [name, setName] = useState("");
   const [steps, setSteps] = useState("");
@@ -554,18 +557,19 @@ export function WorkflowsPane({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>Create workflow</h2>
+      <p className="app-kicker">{t("company.professional")}</p>
+      <h2>{t("company.createRoutine")}</h2>
       <p className="app-muted">Each line is one step. Running the workflow executes those steps on the server through the shared Ask runtime.</p>
       <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>Steps<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder="Summarize this week's open orders" /></label>
-        <button type="submit" className="app-card-action" disabled={busy === "create"}>Save workflow</button>
+        <label>{t("company.routineName")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("company.routineSteps")}<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder={t("company.routineStepsHint")} /></label>
+        <button type="submit" className="app-card-action" disabled={busy === "create"}>{t("company.saveRoutine")}</button>
       </form>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       {rows.length === 0 && !error && (
         <div className="app-empty-panel">
-          <h2>No workflows yet</h2>
-          <p className="app-muted">Saved workflows appear here and can be run from this page.</p>
+          <h2>{t("company.routinesEmpty")}</h2>
+          <p className="app-muted">{t("company.routinesLead")}</p>
         </div>
       )}
       <ul className="app-cards">
@@ -583,7 +587,7 @@ export function WorkflowsPane({ apiKey }: { apiKey: string }) {
                 })
                 .catch((err) => setError(paneError(err)))
                 .finally(() => setBusy(""));
-            }}>{busy === row.workflowId ? "Running" : "Run"}</button>
+            }}>{busy === row.workflowId ? t("company.running") : t("company.run")}</button>
           </li>
         ))}
       </ul>
@@ -605,6 +609,7 @@ export function WorkflowsPane({ apiKey }: { apiKey: string }) {
 }
 
 export function KnowledgePane({ apiKey }: { apiKey: string }) {
+  const t = useT();
   const [rows, setRows] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
   const [query, setQuery] = useState("");
   const [title, setTitle] = useState("");
@@ -637,7 +642,7 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>Add knowledge</h2>
+      <h2>{t("knowledge.add")}</h2>
       <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later, including long results saved from finished company work. Memory in the context panel is separate from these files.</p>
       <form className="app-form" onSubmit={(event) => void saveText(event)}>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
@@ -674,11 +679,11 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       {rows.length === 0 && !error && (
         <div className="app-empty-panel">
-          <h2>No documents yet</h2>
+          <h2>{t("knowledge.empty")}</h2>
           <p className="app-muted">Saved documents and successful uploads appear here.</p>
         </div>
       )}
-      {rows.length > 0 && <h2>Documents</h2>}
+      {rows.length > 0 && <h2>{t("knowledge.documents")}</h2>}
       <ul className="app-cards">
         {rows.map((row) => (
           <li key={row.docId}>

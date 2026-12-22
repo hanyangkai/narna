@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import PaymentQr from "../../components/PaymentQr";
 import {
   checkoutCrypto,
@@ -21,6 +22,7 @@ function planLabel(plan: string): string {
 }
 
 export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: string) => void }) {
+  const t = useT();
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [target, setTarget] = useState<"cloud" | "team" | "business" | "">("");
@@ -82,13 +84,13 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
   return (
     <div className="app-plan-pane">
       <div className="app-settings-card">
-        <p><strong>Account plan</strong> {planLabel(current)}</p>
+        <p><strong>{t("settings.accountPlan")}</strong> {planLabel(current)}</p>
         {status?.email && <p className="app-muted">{status.email}</p>}
         {status?.planExpiresAt && <p className="app-muted">Renews or ends {status.planExpiresAt}</p>}
         {status?.agentTurnsHardCap != null && (
           <p className="app-muted">{status.agentTurnsInPeriod || 0} / {status.agentTurnsHardCap} agent turns this period</p>
         )}
-        <p className="app-muted">Upgrade this account here. Paid plans activate after USDC or USDT payment is confirmed.</p>
+        <p className="app-muted">{t("settings.upgradeNote")}</p>
       </div>
       {error && <p className="app-error">{error}</p>}
       <div className="app-plan-grid">
@@ -100,9 +102,9 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
               <h3>{planLabel(plan.plan)}</h3>
               <p className="app-plan-price">{plan.usd === 0 ? "Free" : plan.plan === "team" ? `$${plan.usd}/seat/mo` : `$${plan.usd}/mo`}</p>
               <p className="app-muted">{plan.seats || 1} seat{(plan.seats || 1) === 1 ? "" : "s"}</p>
-              {active ? <p><strong>Current plan</strong></p> : payable ? (
+              {active ? <p><strong>{t("settings.currentPlan")}</strong></p> : payable ? (
                 <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
-                  Upgrade
+                  {t("settings.upgrade")}
                 </button>
               ) : null}
             </article>

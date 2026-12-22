@@ -17,6 +17,7 @@ import {
   type ConnectConnector,
 } from "../../api";
 import { ProviderLogo } from "./ProviderLogo";
+import { useT } from "../../i18n";
 
 const STATUS_LABEL: Record<string, string> = {
   connected: "Connected",
@@ -80,6 +81,7 @@ function availability(row: ConnectConnector): string {
 }
 
 export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skills?: Array<{ skillId: string; name: string }> }) {
+  const t = useT();
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -239,16 +241,16 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         ) : null}
         {row.implemented && row.authType === "api_key" && compact ? (
           <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
-            {row.status === "connected" ? "Replace credential" : "Connect"}
+            {row.status === "connected" ? "Replace credential" : t("connections.connect")}
           </button>
         ) : null}
         {row.account && row.authType !== "shop" && row.implemented ? (
           <>
-            <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "test")}>Test connection</button>
+            <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "test")}>{t("connections.test")}</button>
             {confirmDisconnect === row.id ? (
               <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "disconnect")}>Confirm disconnect</button>
             ) : (
-              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setConfirmDisconnect(row.id)}>Disconnect</button>
+              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setConfirmDisconnect(row.id)}>{t("connections.disconnect")}</button>
             )}
             {row.authType === "oauth2" ? (
               <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connect(row, row.account?.access === "read_write" ? "read_write" : "read")}>
@@ -321,7 +323,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         </nav>
         {params.get("oauth") || note ? <p className="app-connect-note">{note}</p> : null}
         {error ? <p className="app-connect-error" role="alert">{error}</p> : null}
-        {!catalog ? <p className="app-muted">Loading connections…</p> : null}
+        {!catalog ? <p className="app-muted">{t("connections.loading")}</p> : null}
 
         {detailId && catalog && !detail ? <p className="app-connect-error">That application is not in the catalog.</p> : null}
         {detail ? (
