@@ -56,7 +56,7 @@ function connectError(err: unknown): string {
     const detail = parsed.detail;
     if (detail && typeof detail === "object") {
       const missing = detail.missing?.length ? ` Missing: ${detail.missing.join(", ")}.` : "";
-      const redirect = detail.redirectUri ? ` Register redirect URI ${detail.redirectUri}.` : "";
+      const redirect = detail.redirectUri ? ` Callback URI: ${detail.redirectUri}.` : "";
       return `${detail.detail || "Connection was not started."}${missing}${redirect}`;
     }
     if (typeof detail === "string") return detail;
@@ -532,6 +532,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
               OAuth client secrets stay on the server. This page shows variable names and the callback URL only. It never asks for a client secret.
             </p>
             <p>Callback URL: {catalog?.callbackUrl || "Sign in to load the callback URL."}</p>
+            <p>Google callback URL: {catalog?.googleCallbackUrl || catalog?.callbackUrl || "Sign in to load the Google callback URL."}</p>
             <ul className="app-connect-activity">
               {(catalog?.connectors || []).filter((row) => row.implemented && row.authType === "oauth2").map((row) => (
                 <li key={row.id}>

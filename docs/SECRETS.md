@@ -38,8 +38,9 @@ Optional channel bot tokens (only if you run NARNA’s shared Telegram/Discord b
 
 Auth callback URIs to register at Google/GitHub:
 
-- `https://api.narna.org/v1/auth/oauth/google/callback`
+- `https://api.narna.org/v1/auth/oauth/google/callback` (Google sign-in and Google connectors)
 - `https://api.narna.org/v1/auth/oauth/github/callback`
+- `https://api.narna.org/v1/connect/oauth/callback` (Microsoft, Slack, Notion, and the other non-Google OAuth apps)
 
 Webhook URLs: `./scripts/vps_social_webhooks.sh`
 

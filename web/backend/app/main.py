@@ -688,6 +688,12 @@ def auth_oauth_callback(
     from .social_login import finish_social_login
 
     site = os.environ.get("UAP_SITE_URL", "https://narna.org").rstrip("/")
+    if provider == "google":
+        from .connect_api import finish_google_connect_callback
+
+        connected = finish_google_connect_callback(code=code, state=state, error=error, site=site)
+        if connected is not None:
+            return connected
     if error:
         return RedirectResponse(url=f"{site}/account?oauth=error", status_code=302)
     try:

@@ -16,7 +16,9 @@ from uap.universal_connect.mcp_servers import connect_server, disconnect_server,
 from uap.universal_connect.oauth import (
     app_origin,
     begin_oauth,
+    drop_connect_state,
     finish_oauth,
+    pending_connect_state,
     redirect_uri,
     revoke_connection,
 )
@@ -34,15 +36,54 @@ def _workspace(org: Organization):
     return tenant_workspace(org.id)
 
 
-def _callback_url(request: Request) -> str:
+def _public_origin(request: Request) -> tuple[str, str]:
     forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
     forwarded_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
     scheme = forwarded_proto or request.url.scheme
     host = forwarded_host or request.url.netloc
     if host.split(":")[0] == "api.narna.org":
         scheme = "https"
+    return scheme, host
+
+
+def _callback_url(request: Request) -> str:
+    scheme, host = _public_origin(request)
     fallback = f"{scheme}://{host}/v1/connect/oauth/callback" if host else str(request.base_url).rstrip("/") + "/v1/connect/oauth/callback"
     return redirect_uri(fallback)
+
+
+def google_connect_redirect(request: Request) -> str:
+    """Google connect reuses the sign-in callback already registered on the OAuth client.
+
+    A dedicated connect callback is used only when an operator pins NARNA_CONNECT_REDIRECT.
+    """
+    explicit = redirect_uri("")
+    if explicit:
+        return explicit
+    from .social_login import auth_redirect_uri
+
+    scheme, host = _public_origin(request)
+    fallback = (
+        f"{scheme}://{host}/v1/auth/oauth/google/callback"
+        if host
+        else str(request.base_url).rstrip("/") + "/v1/auth/oauth/google/callback"
+    )
+    return auth_redirect_uri(fallback, "google")
+
+
+def finish_google_connect_callback(*, code: str, state: str, error: str, site: str):
+    """Complete a Google connector grant that returned on the sign-in callback."""
+    if not pending_connect_state(state):
+        return None
+    if error or not code or not state:
+        drop_connect_state(state)
+        return RedirectResponse(f"{site}/connections?oauth=error", status_code=302)
+    try:
+        result = finish_oauth(code=code, state=state)
+    except Exception:
+        return RedirectResponse(f"{site}/connections?oauth=error", status_code=302)
+    connector = str(result.get("connectorId") or "")
+    return RedirectResponse(f"{site}/connections?oauth=ok&connector={connector}", status_code=302)
 
 
 def _shop_account(connector_id: str, labels: list[str], status: str = "connected") -> dict[str, Any]:
@@ -154,6 +195,7 @@ def connect_catalog(
     payload["mcpServers"] = list_servers(_workspace(org))
     payload["webhook"] = ensure_hook(_workspace(org))
     payload["callbackUrl"] = _callback_url(request)
+    payload["googleCallbackUrl"] = google_connect_redirect(request)
     return payload
 
 
@@ -186,12 +228,13 @@ def connect_authorize(
     if not spec.get("implemented"):
         raise HTTPException(status_code=409, detail=f"{spec['name']} is not available to connect yet")
     access = str(body.get("access") or "read")
+    redirect = google_connect_redirect(request) if spec.get("provider") == "google" else _callback_url(request)
     try:
         result = begin_oauth(
             _workspace(org),
             connector_id,
             access=access,
-            redirect=_callback_url(request),
+            redirect=redirect,
             principal=f"org:{org.id}",
         )
     except ValueError as exc:
