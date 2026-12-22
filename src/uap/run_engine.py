@@ -1,0 +1,170 @@
+"""Resume a run after approval, denial, or process restart."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from .approval_store import ApprovalStore
+from .run_store import RunStore
+
+
+def _agent_for(workspace: Path, agent: Any | None = None) -> Any:
+    if agent is not None:
+        return agent
+    from .narna_agent import NarnaAgent
+
+    return NarnaAgent(workspace=workspace)
+
+
+def resume_approval(
+    workspace: str | Path,
+    approval_id: str,
+    *,
+    agent: Any | None = None,
+    deny: bool = False,
+) -> dict[str, Any]:
+    """Approve or deny once, then continue the run. A second click does not rerun the tool."""
+    root = Path(workspace)
+    store = ApprovalStore(root)
+    runs = RunStore(root)
+    row = store.get(approval_id)
+    if not row:
+        raise KeyError(approval_id)
+    if row.get("status") == "executed" and not deny:
+        run = _run_for_approval(runs, approval_id)
+        return {
+            "ok": True,
+            "approval": row,
+            "result": row.get("result") or {},
+            "run": run,
+            "continued": False,
+        }
+    if row.get("status") in {"denied", "executed"} and deny:
+        return {"ok": True, "approval": row, "result": {"denied": True}, "continued": False}
+    if row.get("status") != "pending":
+        raise ValueError("approval is no longer pending")
+
+    decided = store.decide(approval_id, status="denied" if deny else "approved")
+    runtime = _agent_for(root, agent)
+    run = _run_for_approval(runs, approval_id)
+    if deny:
+        continued = None
+        if run:
+            continued = runtime.ask(
+                "The previous tool call was denied. Do not retry that same call. Continue the task another way.",
+                session_id=str(run.get("sessionId") or "") or None,
+                skill_id=str(run.get("skillId") or "") or None,
+                project_id=str(run.get("projectId") or "") or None,
+                resume_run_id=str(run["runId"]),
+                capture_skill=False,
+            )
+            run = runs.get(str(run["runId"]))
+        return {"ok": True, "approval": decided, "result": {"denied": True}, "run": run, "ask": continued, "continued": True}
+
+    pending = (run or {}).get("pendingCall")
+    if isinstance(pending, dict):
+        call_id = str(pending.get("callId") or approval_id)
+    else:
+        call_id = str(pending or approval_id)
+    run_id = str((run or {}).get("runId") or approval_id)
+    if run and not runs.claim_call(run_id, call_id):
+        current = store.get(approval_id) or decided
+        return {
+            "ok": True,
+            "approval": current,
+            "result": current.get("result") or {},
+            "run": runs.get(run_id),
+            "continued": False,
+        }
+
+    args = dict((decided or {}).get("args") or {})
+    args["approved"] = True
+    tool = str((decided or {}).get("tool") or "")
+    if run:
+        run["inFlight"] = {"tool": tool, "args": args, "callId": call_id}
+        run["status"] = "running"
+        runs.save(run)
+    if tool == "workflow_approval":
+        from .agent_workflows import WorkflowStore
+
+        workflow_id = str(args.get("workflowId") or "")
+
+        def _ask(prompt: str) -> dict[str, Any]:
+            return runtime.ask(prompt, channel="workflow", capture_skill=False)
+
+        result = {"resumed": WorkflowStore(root).resume(workflow_id, ask_fn=_ask)}
+    else:
+        result = runtime.tools.call(tool, args)
+    executed = store.mark_executed(approval_id, result)
+    continued = None
+    if run:
+        run = runs.get(run_id) or run
+        run["inFlight"] = None
+        trace = list(run.get("toolTrace") or [])
+        trace.append({"tool": tool, "args": args, "result": result, "approvalId": approval_id})
+        run["toolTrace"] = trace
+        messages = list(run.get("messages") or [])
+        messages.append(
+            {
+                "role": "user",
+                "content": "Approved tool result (JSON). Continue the task.\n"
+                + json.dumps({"tool": tool, "result": result}, ensure_ascii=False)[:8000],
+            }
+        )
+        run["messages"] = messages
+        run["pendingApprovalId"] = None
+        run["pendingCall"] = None
+        runs.save(run)
+        continued = runtime.ask(
+            "The approved tool has finished. Continue the task and give the final result.",
+            session_id=str(run.get("sessionId") or "") or None,
+            skill_id=str(run.get("skillId") or "") or None,
+            project_id=str(run.get("projectId") or "") or None,
+            resume_run_id=run_id,
+            capture_skill=False,
+        )
+        run = runs.get(run_id)
+    if run and run.get("sessionId"):
+        runtime.sessions.append(
+            str(run["sessionId"]),
+            role="assistant",
+            content="Đã duyệt và chạy công cụ.\n" + json.dumps(result, ensure_ascii=False)[:4000],
+            meta={"approvalId": approval_id, "runId": run.get("runId")},
+        )
+    return {"ok": True, "approval": executed, "result": result, "run": run, "ask": continued, "continued": True}
+
+
+def resume_open_runs(workspace: str | Path, *, agent: Any | None = None) -> list[dict[str, Any]]:
+    """Continue runs left running. Unknown external calls become needs_human."""
+    root = Path(workspace)
+    runs = RunStore(root)
+    runtime = _agent_for(root, agent)
+    resumed: list[dict[str, Any]] = []
+    for row in runs.list_runs():
+        if row.get("status") != "running":
+            continue
+        if row.get("inFlight"):
+            row["status"] = "needs_human"
+            row["answer"] = "An external action may already have run. A person needs to check before anything is sent again."
+            runs.save(row)
+            resumed.append(row)
+            continue
+        continued = runtime.ask(
+            "Continue the unfinished task from the saved checkpoint. Do not repeat a tool call that already finished.",
+            session_id=str(row.get("sessionId") or "") or None,
+            skill_id=str(row.get("skillId") or "") or None,
+            project_id=str(row.get("projectId") or "") or None,
+            resume_run_id=str(row["runId"]),
+            capture_skill=False,
+        )
+        resumed.append(runs.get(str(row["runId"])) or {"ask": continued})
+    return resumed
+
+
+def _run_for_approval(runs: RunStore, approval_id: str) -> dict[str, Any] | None:
+    for row in runs.list_runs():
+        if row.get("pendingApprovalId") == approval_id:
+            return row
+    return None

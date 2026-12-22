@@ -980,6 +980,12 @@ load();
     from uap.desktop_os import install_desktop_os
 
     install_desktop_os(app, ws)
+    try:
+        from uap.run_engine import resume_open_runs
+
+        resume_open_runs(ws)
+    except Exception:
+        pass
     _install_desktop_company(app, ws)
 
     @app.get("/")

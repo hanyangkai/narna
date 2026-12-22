@@ -131,18 +131,11 @@ def approval_approve(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from uap.approval_store import ApprovalStore
     from uap.narna_agent import NarnaAgent
+    from uap.run_engine import resume_approval
 
     _, ws, _principal_id = _require(request, org, db, "approval.decide")
     resolved = _resolved(request, org, db)
-    store = ApprovalStore(ws)
-    try:
-        row = store.decide(approval_id, status="approved")
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
-    if not row:
-        raise HTTPException(status_code=404, detail="approval not found")
     from .main import _router_for_org
 
     agent = NarnaAgent(
@@ -150,37 +143,19 @@ def approval_approve(
         tenant_id=tenant_id_for_org(resolved.id),
         router=_router_for_org(resolved),
     )
-    args = dict(row.get("args") or {})
-    args["approved"] = True
-    if str(row.get("tool") or "") == "workflow_approval":
-        from uap.agent_workflows import WorkflowStore
-
-        workflow_id = str((row.get("args") or {}).get("workflowId") or "")
-
-        def _ask(prompt: str) -> dict[str, Any]:
-            from .business_context import ask_files_for_org
-
-            return agent.ask(
-                prompt,
-                channel="workflow",
-                capture_skill=False,
-                principal=_principal_id,
-                files=ask_files_for_org(db, resolved.id, account_name=str(resolved.name or "")),
-            )
-
-        result = {"resumed": WorkflowStore(ws).resume(workflow_id, ask_fn=_ask)}
-    else:
-        result = agent.tools.call(str(row.get("tool") or ""), args)
-    executed = store.mark_executed(approval_id, result)
-    session_id = row.get("sessionId")
-    if session_id:
-        agent.sessions.append(
-            str(session_id),
-            role="assistant",
-            content="Đã duyệt và chạy công cụ.\n" + json.dumps(result, ensure_ascii=False)[:4000],
-            meta={"approvalId": approval_id},
-        )
-    return {"ok": True, "approval": executed, "result": result}
+    try:
+        resumed = resume_approval(ws, approval_id, agent=agent)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="approval not found") from e
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return {
+        "ok": True,
+        "approval": resumed.get("approval"),
+        "result": resumed.get("result"),
+        "run": resumed.get("run"),
+        "ask": resumed.get("ask"),
+    }
 
 
 @router.post("/v1/agent/approvals/{approval_id}/deny")
@@ -190,16 +165,25 @@ def approval_deny(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from uap.approval_store import ApprovalStore
+    from uap.narna_agent import NarnaAgent
+    from uap.run_engine import resume_approval
 
     _, ws, _principal_id = _require(request, org, db, "approval.decide")
+    resolved = _resolved(request, org, db)
+    from .main import _router_for_org
+
+    agent = NarnaAgent(
+        workspace=ws,
+        tenant_id=tenant_id_for_org(resolved.id),
+        router=_router_for_org(resolved),
+    )
     try:
-        row = ApprovalStore(ws).decide(approval_id, status="denied")
+        resumed = resume_approval(ws, approval_id, agent=agent, deny=True)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="approval not found") from e
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
-    if not row:
-        raise HTTPException(status_code=404, detail="approval not found")
-    return {"ok": True, "approval": row}
+    return {"ok": True, "approval": resumed.get("approval"), "run": resumed.get("run"), "ask": resumed.get("ask")}
 
 
 @router.get("/v1/agent/action-policy")

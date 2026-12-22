@@ -36,6 +36,10 @@ def execute_company_objective(
         raise KeyError(company_id)
     store.mark_delegation_running(company_id, delegation_id)
     touch_lease(workspace, delegation_id)
+    from .run_store import RunStore
+
+    runs = RunStore(workspace)
+    parent = runs.create(goal=str(objective.get("title") or ""), sessionId=delegation_id)
     tasks = TaskStore(workspace)
     outputs: list[dict[str, Any]] = []
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
@@ -65,6 +69,13 @@ def execute_company_objective(
         dept = departments[index] if index < len(departments) else {}
         skill_id = str(dept.get("headSkillId") or "") or None
         tasks.update(task_id, status="active")
+        child = runs.create(
+            goal=str(objective.get("title") or ""),
+            parentRunId=parent["runId"],
+            skillId=skill_id,
+        )
+        parent["childRunIds"] = list(parent.get("childRunIds") or []) + [child["runId"]]
+        runs.save(parent)
         result = call_ask(
             ask_fn,
             (

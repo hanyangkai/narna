@@ -226,7 +226,8 @@ def evaluate_tool_action(
     policy = ActionPolicy(workspace)
     level = policy.level_for(tool)
     cfg = policy.load()
-    require_from = int(cfg.get("requireApprovalFrom") or 3)
+    raw_require = cfg.get("requireApprovalFrom")
+    require_from = 3 if raw_require is None or raw_require == "" else int(raw_require)
     if require_approval_from is not None:
         agent_from = max(0, min(4, int(require_approval_from)))
         require_from = min(require_from, agent_from)

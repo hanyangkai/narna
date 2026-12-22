@@ -186,6 +186,7 @@ class NarnaAgent:
         turn_id: str | None = None,
         skill_id: str | None = None,
         project_id: str | None = None,
+        resume_run_id: str | None = None,
         response_format: str | None = None,
         thinking: bool = False,
     ) -> dict[str, Any]:
@@ -198,7 +199,17 @@ class NarnaAgent:
         )
         sid = str(session["sessionId"])
         self._active_session_id = sid
-        self.sessions.append(sid, role="user", content=msg)
+        from .run_store import RunStore
+
+        runs = RunStore(self.workspace)
+        run = runs.get(resume_run_id) if resume_run_id else None
+        if run is None:
+            run = runs.create(sessionId=sid, skillId=skill_id, projectId=project_id, goal=msg)
+        else:
+            run["status"] = "running"
+            runs.save(run)
+        if not resume_run_id:
+            self.sessions.append(sid, role="user", content=msg)
         self.fts.index_turn(session_id=sid, role="user", content=msg)
         self.fts.observe_user_message(msg)
         self.memory_md.observe_user_message(msg)
@@ -450,8 +461,10 @@ class NarnaAgent:
             messages[-1]["content"] = blob[:keep]
             context_trimmed = True
 
+        if resume_run_id and run.get("messages"):
+            messages = list(run.get("messages") or [])
         models_used: list[str] = []
-        tool_trace: list[dict[str, Any]] = []
+        tool_trace: list[dict[str, Any]] = list(run.get("toolTrace") or []) if resume_run_id else []
         draft = ""
         usage = {"promptTokens": 0, "completionTokens": 0}
         latency_ms = 0
@@ -474,7 +487,6 @@ class NarnaAgent:
                 and ask_mode not in {"quality", "critical"}
                 and (
                     not use_tools
-                    or bool(tool_trace)
                     or (_ == 0 and not tools_needed)
                 )
             )
@@ -513,7 +525,7 @@ class NarnaAgent:
                 result = self.router.complete(
                     messages=messages,
                     task="reason",
-                    tools=openai_tools if not tool_trace else None,
+                    tools=openai_tools,
                     response_format="json" if want_json else None,
                     thinking=want_thinking,
                 )
@@ -576,6 +588,17 @@ class NarnaAgent:
                         "level": gate.get("level"),
                         "error": f"tool {name} is outside this agent's permission scope",
                     }
+                repeats = sum(
+                    1
+                    for item in tool_trace
+                    if item.get("tool") == name and item.get("args") == args
+                )
+                if repeats >= 3:
+                    draft = "Stopped because the same tool call repeated three times."
+                    run["status"] = "failed"
+                    runs.save(run)
+                    break
+                call_id = str(call.get("id") or f"{name}:{repeats}")
                 if gate.get("decision") != "allow":
                     out = {
                         "ok": False,
@@ -603,8 +626,19 @@ class NarnaAgent:
                         if not allowed_connection:
                             out = {"ok": False, "code": "grant_denied", "error": f"tool {name} is not granted to this agent"}
                         else:
-                            out = self.tools.call(name, args)
+                            level = int(gate.get("level") or 0)
+                            if level >= 1:
+                                run["inFlight"] = {"tool": name, "args": args, "callId": call_id}
+                                runs.save(run)
+                            if level >= 1 and not runs.claim_call(str(run["runId"]), call_id):
+                                out = {"ok": True, "deduped": True}
+                            else:
+                                out = self.tools.call(name, args)
+                            run["inFlight"] = None
                 tool_trace.append({"tool": name, "args": args, "result": out})
+                run["toolTrace"] = tool_trace
+                run["messages"] = messages
+                runs.save(run)
                 if name == "web_fetch" and out.get("ok"):
                     sources.append({"type": "url", "name": str(args.get("url") or "")})
                 if out.get("ok") and out.get("source"):
@@ -637,6 +671,12 @@ class NarnaAgent:
                     f"Mã duyệt: {held_approval.get('approvalId')}. "
                     "Mở hộp duyệt để đồng ý hoặc từ chối. Công cụ chưa được chạy."
                 )
+                run["status"] = "waiting_approval"
+                run["pendingApprovalId"] = held_approval.get("approvalId")
+                run["pendingCall"] = {"callId": str(held_approval.get("approvalId") or ""), "approvalId": held_approval.get("approvalId")}
+                run["messages"] = messages
+                run["toolTrace"] = tool_trace
+                runs.save(run)
                 break
             if not any(c.get("id") for c in calls):
                 messages.append(
@@ -856,6 +896,13 @@ class NarnaAgent:
                 structured = {"text": draft, "valid": False}
                 structured_valid = False
 
+        if run.get("status") == "running":
+            run["status"] = "done"
+            run["answer"] = draft
+            run["messages"] = messages
+            run["toolTrace"] = tool_trace
+            runs.save(run)
+
         return {
             "answer": draft,
             "dqs": adqa.get("dqs"),
@@ -881,6 +928,8 @@ class NarnaAgent:
             "adqa": adqa,
             "challenge": challenge_note or None,
             "toolsUsed": tool_trace,
+            "runId": run.get("runId"),
+            "runStatus": run.get("status"),
             "skillSaved": skill_saved,
             "hubPublished": hub_published,
             "channel": channel,

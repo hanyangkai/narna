@@ -246,6 +246,15 @@ def on_startup() -> None:
     start_jobs_ticker()
     from .shop.commerce.jobs import start_worker
     start_worker()
+    from uap.run_engine import resume_open_runs
+    from .tenants import cloud_data_root
+
+    for tenant_dir in cloud_data_root().glob("*"):
+        if tenant_dir.is_dir():
+            try:
+                resume_open_runs(tenant_dir)
+            except Exception:
+                logger.exception("run resume failed")
 
 
 @app.post("/v1/agent/jobs/tick-all")
