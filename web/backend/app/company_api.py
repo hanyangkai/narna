@@ -447,3 +447,132 @@ def company_delegate(
         "delegation": delegation,
         "company": store.snapshot(company_id),
     }
+
+
+def _company_sync(db: Session, org_id: int, ws) -> None:
+    from .workspace_records import sync_workspace
+
+    sync_workspace(db, org_id, ws)
+
+
+@router.get("/v1/companies/{company_id}/customization")
+def company_customization_get(
+    company_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import get_customization
+
+    _resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    try:
+        row = get_customization(ws, company_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    return {"ok": True, **row}
+
+
+@router.patch("/v1/companies/{company_id}/customization/draft")
+def company_customization_draft(
+    company_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import DraftConflict, save_draft
+
+    permission = "policy.write" if isinstance(body.get("rules"), dict) else "workspace.write"
+    resolved, ws, principal = _require(request, org, db, permission)
+    if body.get("baseVersion") is None:
+        raise HTTPException(status_code=400, detail="baseVersion is required")
+    try:
+        row = save_draft(ws, company_id, body, base_version=int(body["baseVersion"]))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    except DraftConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    _company_sync(db, resolved.id, ws)
+    if permission == "policy.write":
+        _audit(ws, "company.policy.draft", {"companyId": company_id, "principal": principal})
+    return {"ok": True, **row}
+
+
+@router.post("/v1/companies/{company_id}/customization/publish")
+def company_customization_publish(
+    company_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import get_customization, publish
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        current = get_customization(ws, company_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    draft = current.get("draft") if isinstance(current.get("draft"), dict) else {}
+    if draft.get("rules") and draft.get("rules") != (current.get("published") or {}).get("rules"):
+        resolved, ws, principal = _require(request, org, db, "policy.write")
+    row = publish(ws, company_id)
+    _company_sync(db, resolved.id, ws)
+    _audit(ws, "company.published", {"companyId": company_id, "version": row.get("publishedVersion"), "principal": principal})
+    return {"ok": True, **row}
+
+
+@router.get("/v1/companies/{company_id}/customization/versions")
+def company_customization_versions(
+    company_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import list_versions
+
+    _resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    try:
+        rows = list_versions(ws, company_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    return {"ok": True, "versions": rows}
+
+
+@router.post("/v1/companies/{company_id}/customization/versions/{version}/restore")
+def company_customization_restore(
+    company_id: str,
+    version: int,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import restore_version
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = restore_version(ws, company_id, version)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="version not found") from exc
+    _company_sync(db, resolved.id, ws)
+    _audit(ws, "company.restored", {"companyId": company_id, "fromVersion": version, "principal": principal})
+    return {"ok": True, **row}
+
+
+@router.post("/v1/companies/{company_id}/save-as-template")
+def company_save_as_template(
+    company_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.company_customize import save_as_template
+
+    _resolved, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        template = save_as_template(ws, company_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="company not found") from exc
+    _audit(ws, "company.template.saved", {"companyId": company_id, "principal": principal})
+    return {"ok": True, "template": template}

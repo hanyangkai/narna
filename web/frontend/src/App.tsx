@@ -70,6 +70,7 @@ export default function App() {
             <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
             <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
             <Route path="/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/companies/:companyId/customize" element={<AppWorkspace />} />
             <Route path="/companies/:companyId/:section" element={<AppWorkspace />} />
             <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
             <Route path="/workflows" element={<AppWorkspace />} />

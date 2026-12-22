@@ -2265,3 +2265,29 @@ export async function archiveEmployee(employeeId: string, apiKey: string): Promi
 export async function unarchiveEmployee(employeeId: string, apiKey: string): Promise<EmployeeDetail> {
   return osJson(`/v1/employees/${encodeURIComponent(employeeId)}/unarchive`, apiKey, { method: "POST", body: "{}" });
 }
+
+export type CompanyCustomization = {
+  baseVersion: number;
+  published: { brand?: { voice?: string }; rules?: { blockedTools?: string[] } };
+  draft?: { brand?: { voice?: string }; rules?: { blockedTools?: string[] } } | null;
+  approvalPolicyNotes?: string[];
+};
+
+export async function getCompanyCustomization(companyId: string, apiKey: string): Promise<CompanyCustomization> {
+  return osJson(`/v1/companies/${encodeURIComponent(companyId)}/customization`, apiKey);
+}
+
+export async function patchCompanyDraft(companyId: string, apiKey: string, body: Record<string, unknown>): Promise<CompanyCustomization> {
+  return osJson(`/v1/companies/${encodeURIComponent(companyId)}/customization/draft`, apiKey, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function publishCompanyCustomization(companyId: string, apiKey: string): Promise<CompanyCustomization> {
+  return osJson(`/v1/companies/${encodeURIComponent(companyId)}/customization/publish`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function saveCompanyTemplate(companyId: string, apiKey: string): Promise<void> {
+  await osJson(`/v1/companies/${encodeURIComponent(companyId)}/save-as-template`, apiKey, { method: "POST", body: "{}" });
+}

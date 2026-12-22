@@ -810,10 +810,13 @@ function Budget({ apiKey, company, onError }: { apiKey: string; company: Company
         <div className="app-dash-kpi"><span>Completion tokens</span><strong>{costs?.completionTokens ?? "—"}</strong></div>
         <div className="app-dash-kpi"><span>Company budget cap</span><strong>Not configured</strong></div>
       </div>
-      <h4>Approval policies</h4>
-      {(company.approvalPolicies || []).length === 0 && <p className="app-muted">No approval policy stored on this company.</p>}
+      <h4>{t("company.customize")}</h4>
+      <p><a href={`/companies/${company.companyId}/customize`}>{t("company.openCustomize")}</a></p>
+      <h4>{t("company.approvalNotes")}</h4>
+      <p className="app-muted">{t("company.approvalNotesHelp")}</p>
+      {(company.approvalPolicies || []).length === 0 && <p className="app-muted">{t("company.approvalNotesEmpty")}</p>}
       <ul className="app-plain-list">
-        {(company.approvalPolicies || []).map((policy) => <li key={policy}><strong>{policy}</strong></li>)}
+        {(company.approvalPolicies || []).map((policy) => <li key={policy}>{policy}</li>)}
       </ul>
     </div>
   );

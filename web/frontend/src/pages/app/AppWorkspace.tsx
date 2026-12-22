@@ -39,6 +39,7 @@ import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
 import { AgentProfile, AgentsPane, KnowledgePane, WorkflowsPane } from "./ModulePanes";
 import { EmployeeCustomize } from "./EmployeeCustomize";
+import { CompanyCustomize } from "./CompanyCustomize";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
@@ -889,7 +890,10 @@ export default function AppWorkspace() {
         {apiKey && page === "company" && !selectedCompany && (
           <p className="app-muted" style={{ padding: "16px 24px" }}>{t("company.loading")}</p>
         )}
-        {apiKey && page === "company" && selectedCompany && (
+        {apiKey && page === "company" && companyId && location.pathname.endsWith("/customize") && (
+          <CompanyCustomize apiKey={apiKey} companyId={companyId} />
+        )}
+        {apiKey && page === "company" && selectedCompany && !location.pathname.endsWith("/customize") && (
           <CompanyCommand
             apiKey={apiKey}
             company={selectedCompany}
