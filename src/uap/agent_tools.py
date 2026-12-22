@@ -1212,6 +1212,31 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "description": "List saved artifacts.",
         "parameters": {},
     },
+    {
+        "name": "social_channels_list",
+        "description": "List sales channels connected for this account. Does not return tokens.",
+        "parameters": {"shopId": "int"},
+    },
+    {
+        "name": "social_inbox_read",
+        "description": "Read the sales inbox for this account.",
+        "parameters": {"shopId": "int"},
+    },
+    {
+        "name": "social_draft_create",
+        "description": "Create a sales post draft. Does not publish.",
+        "parameters": {"shopId": "int", "text": "string", "platform": "string"},
+    },
+    {
+        "name": "social_schedule",
+        "description": "Publish or schedule an approved sales draft. Needs approval.",
+        "parameters": {"shopId": "int", "draftId": "int", "when": "string"},
+    },
+    {
+        "name": "social_reply",
+        "description": "Reply to a customer on a connected sales channel. Needs approval. Shopee buyer chat is not automated.",
+        "parameters": {"shopId": "int", "platform": "string", "conversationId": "int", "text": "string"},
+    },
 ]
 
 
@@ -1296,6 +1321,11 @@ class AgentToolbelt:
             "knowledge_search": self._knowledge_search,
             "artifact_save": self._artifact_save,
             "artifact_list": self._artifact_list,
+            "social_channels_list": self._social_tool("social_channels_list"),
+            "social_inbox_read": self._social_tool("social_inbox_read"),
+            "social_draft_create": self._social_tool("social_draft_create"),
+            "social_schedule": self._social_tool("social_schedule"),
+            "social_reply": self._social_tool("social_reply"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 
@@ -1321,6 +1351,14 @@ class AgentToolbelt:
                 approved=action in WRITE_ACTIONS,
                 actor="agent",
             )
+
+        return _run
+
+    def _social_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .social_outbox import write_request
+
+            return write_request(self.workspace, tool_name, args)
 
         return _run
 

@@ -1,0 +1,122 @@
+"""Sales-channel tool requests. The worker writes files and never sees channel tokens."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from .ids import new_id
+
+_TOOLS = {
+    "social_channels_list",
+    "social_inbox_read",
+    "social_draft_create",
+    "social_schedule",
+    "social_reply",
+}
+_WRITE = {"social_schedule", "social_reply"}
+_SAFE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_PROCESSOR: Callable[[Path, str], dict[str, Any]] | None = None
+
+TOKEN_MARKERS = ("token", "access_token", "page_token", "token_enc", "EAAB")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def set_processor(processor: Callable[[Path, str], dict[str, Any]] | None) -> None:
+    global _PROCESSOR
+    _PROCESSOR = processor
+
+
+def outbox_dir(workspace: str | Path) -> Path:
+    path = Path(workspace) / ".uap" / "outbox"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _clean_args(args: dict[str, Any]) -> dict[str, Any]:
+    cleaned: dict[str, Any] = {}
+    for key, value in dict(args or {}).items():
+        lowered = str(key).lower()
+        if any(marker in lowered for marker in ("token", "secret", "password", "key")):
+            continue
+        if isinstance(value, str) and value.startswith("EAAB"):
+            continue
+        cleaned[str(key)] = value
+    return cleaned
+
+
+def write_request(workspace: str | Path, tool: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    if tool not in _TOOLS:
+        return {"ok": False, "error": f"unknown social tool: {tool}"}
+    platform = str((args or {}).get("platform") or "").strip().lower()
+    if tool == "social_reply" and platform in {"shopee", "shp"}:
+        return {"ok": False, "error": "Shopee buyer chat cannot be automated."}
+    request_id = new_id("out")
+    row = {
+        "requestId": request_id,
+        "tool": tool,
+        "args": _clean_args(args or {}),
+        "status": "queued",
+        "createdAt": _now(),
+    }
+    path = outbox_dir(workspace) / f"{request_id}.json"
+    path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if _PROCESSOR is not None:
+        return _PROCESSOR(Path(workspace), request_id)
+    return {"ok": True, "queued": True, "requestId": request_id, "published": False}
+
+
+def load_request(workspace: str | Path, request_id: str) -> dict[str, Any] | None:
+    if not _SAFE.fullmatch(str(request_id or "")):
+        return None
+    path = outbox_dir(workspace) / f"{request_id}.json"
+    if not path.is_file():
+        return None
+    row = json.loads(path.read_text(encoding="utf-8"))
+    return row if isinstance(row, dict) else None
+
+
+def save_request(workspace: str | Path, row: dict[str, Any]) -> None:
+    request_id = str(row.get("requestId") or "")
+    if not _SAFE.fullmatch(request_id):
+        raise ValueError("invalid outbox id")
+    path = outbox_dir(workspace) / f"{request_id}.json"
+    path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def org_id_from_workspace(workspace: str | Path) -> int | None:
+    name = Path(workspace).name
+    if not name.startswith("org_"):
+        return None
+    try:
+        return int(name.split("_", 1)[1])
+    except ValueError:
+        return None
+
+
+def needs_approval(tool: str) -> bool:
+    return tool in _WRITE
+
+
+def public_result(payload: dict[str, Any]) -> dict[str, Any]:
+    """Drop token-like fields before a result is stored or returned."""
+    cleaned: dict[str, Any] = {}
+    for key, value in payload.items():
+        lowered = str(key).lower()
+        if any(marker in lowered for marker in ("token", "secret", "password")):
+            continue
+        if isinstance(value, str) and "EAAB" in value:
+            continue
+        if isinstance(value, dict):
+            cleaned[key] = public_result(value)
+        elif isinstance(value, list):
+            cleaned[key] = [public_result(item) if isinstance(item, dict) else item for item in value]
+        else:
+            cleaned[key] = value
+    return cleaned

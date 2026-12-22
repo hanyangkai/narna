@@ -177,6 +177,9 @@ app.include_router(employee_router)
 from .runs_api import router as runs_router
 
 app.include_router(runs_router)
+from .social_outbox import install_social_processor
+
+install_social_processor()
 install_shop(app)
 from .shop.commerce.access import install_shop_access
 install_shop_access(app)
