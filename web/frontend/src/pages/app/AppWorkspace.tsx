@@ -40,6 +40,8 @@ import { PlanPane } from "./PlanPane";
 import { AgentProfile, AgentsPane, KnowledgePane, WorkflowsPane } from "./ModulePanes";
 import { EmployeeCustomize } from "./EmployeeCustomize";
 import { CompanyCustomize } from "./CompanyCustomize";
+import { ProjectChatBar, ProjectsPane } from "./ProjectsPane";
+import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
@@ -188,11 +190,12 @@ function TrialReply({ text }: { text: string }) {
   );
 }
 
-function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
+function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "projects" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
   const paths: Record<typeof name, string> = {
     chat: "M5 6h14v9H9l-4 3V6Z",
     companies: "M4 20V9l8-5 8 5v11M9 20v-6h6v6",
     agents: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 19c.8-2.6 2.9-4 5.5-4s4.7 1.4 5.5 4",
+    projects: "M5 7h14v12H5V7Zm3-3h8v3H8V4Z",
     workflows: "M5 5h6v6H5V5Zm8 8h6v6h-6v-6ZM11 8h3v4",
     knowledge: "M7 4h8l3 3v13H7V4Zm8 0v3h3",
     integrations: "M9 8a3 3 0 0 1 0 6H7a3 3 0 0 1 0-6h2Zm6 2a3 3 0 0 1 0 6h-2a3 3 0 0 1 0-6h2Zm-5 2h4",
@@ -233,8 +236,10 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
+  if (/^\/projects\/[^/]+/.test(pathname)) return "project";
+  if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/agents") || pathname.startsWith("/app/agents")) return "agents";
   if (pathname.startsWith("/companies/") || pathname.startsWith("/app/companies/")) return "company";
@@ -254,6 +259,7 @@ export default function AppWorkspace() {
   const conversationId = params.conversationId;
   const agentId = params.agentId;
   const companyId = params.companyId;
+  const projectId = params.projectId;
   const companySection = (COMPANY_SECTIONS.some(([id]) => id === params.section) ? params.section : "overview") as CompanySection;
   const { t, lang, setLang } = useLang();
 
@@ -589,6 +595,7 @@ export default function AppWorkspace() {
         sessionId: sessionId || undefined,
         files,
         skillId: apiKey ? skill || undefined : undefined,
+        projectId: apiKey ? projectId || undefined : undefined,
         llmProvider: selectedModel.provider,
         llmModel: selectedModel.model || undefined,
         signal: controller.signal,
@@ -772,11 +779,8 @@ export default function AppWorkspace() {
           <NavLink to="/" end onClick={() => setDrawer(false)} aria-label={t("nav.chat")}><NavGlyph name="chat" /><span className="app-nav-label">{t("nav.chat")}</span></NavLink>
           <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.companies")}><NavGlyph name="companies" /><span className="app-nav-label">{t("nav.companies")}</span></NavLink>
           <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
-          <p className="app-nav-group app-nav-label">{t("nav.business")}</p>
+          <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
-          <p className="app-nav-group app-nav-label">{t("nav.platform")}</p>
-          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
-          <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.knowledge")}><NavGlyph name="knowledge" /><span className="app-nav-label">{t("nav.knowledge")}</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
         </nav>
         <label className="app-search">
@@ -842,7 +846,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "agents" ? t("page.agents") : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "companies" ? t("page.companies") : page === "workflows" ? t("page.routines") : page === "knowledge" ? t("page.knowledge") : page === "connections" || page === "integrations" ? t("page.connections") : page === "social" ? t("page.social") : page === "settings" ? t("page.settings") : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "agents" ? t("page.agents") : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "companies" ? t("page.companies") : page === "workflows" ? t("page.routines") : page === "knowledge" ? t("page.knowledge") : page === "connections" || page === "integrations" ? t("page.connections") : page === "social" ? t("page.social") : page === "settings" ? t("page.settings") : page === "projects" || page === "project" ? t("page.projects") : page}</h1>
           </div>
           <div className="app-top-actions">
             <button type="button" className="app-theme-btn" onClick={() => setLang(lang === "en" ? "vi" : "en")} aria-label={lang === "en" ? t("header.toVi") : t("header.toEn")}>
@@ -909,9 +913,10 @@ export default function AppWorkspace() {
             }}
           />
         )}
-        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
+        {apiKey && page === "project" && projectId && <ProjectChatBar apiKey={apiKey} projectId={projectId} />}
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
           <ChatPane
-            page={page}
+            page={page === "project" ? "chat" : page}
             loading={loadingSession}
             items={items}
             streamText={streamText}
@@ -958,6 +963,7 @@ export default function AppWorkspace() {
           />
         )}
 
+        {apiKey && page === "projects" && <ProjectsPane apiKey={apiKey} />}
         {apiKey && page === "companies" && (
           <CompanyDirectory
             apiKey={apiKey}
@@ -1001,6 +1007,8 @@ export default function AppWorkspace() {
                 </select>
               </label>
               {apiKey && <p><Link to="/settings/models">{t("settings.models")}</Link></p>}
+              {apiKey && <p><Link to="/connections">{t("settings.connections")}</Link> · <Link to="/knowledge">{t("settings.knowledge")}</Link></p>}
+              {apiKey && <SettingsExtras apiKey={apiKey} />}
               {apiKey && <p className="app-muted">{t("settings.modelsNote")}</p>}
               <p><Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
             </div>

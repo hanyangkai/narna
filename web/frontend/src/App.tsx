@@ -10,6 +10,10 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
+const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
+const BusinessEn = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessEn })));
+const FacebookShopVi = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi })));
+const FacebookShopEn = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopEn })));
 
 function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
@@ -82,6 +86,12 @@ export default function App() {
             <Route path="/connections/:providerId/:connectionId" element={<AppWorkspace />} />
             <Route path="/admin/integrations" element={<AppWorkspace />} />
             <Route path="/settings" element={<AppWorkspace />} />
+            <Route path="/projects" element={<AppWorkspace />} />
+            <Route path="/projects/:projectId" element={<AppWorkspace />} />
+            <Route path="/business" element={<BusinessVi />} />
+            <Route path="/en/business" element={<BusinessEn />} />
+            <Route path="/facebook-shop" element={<FacebookShopVi />} />
+            <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />
             <Route path="/signup" element={<Signup />} />

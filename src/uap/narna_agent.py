@@ -145,6 +145,29 @@ class NarnaAgent:
         finally:
             self._delegate_depth -= 1
 
+    def _project_lines(self, project_id: str, *, include_brief: bool) -> list[str]:
+        from .agent_projects import ProjectStore
+        from .knowledge_docs import KnowledgeDocStore
+
+        project = ProjectStore(self.workspace).get(project_id)
+        if not project:
+            return []
+        lines = [f"Active project {project.get('name') or project_id}"]
+        if include_brief and project.get("goal"):
+            lines.append(f"Project goal: {project.get('goal')}")
+        if include_brief and project.get("instructions"):
+            lines.append(f"Project: {project.get('instructions')}")
+        for note in project.get("memory") or []:
+            text = note.get("text") if isinstance(note, dict) else note
+            if str(text or "").strip():
+                lines.append(f"Project memory: {text}")
+        docs = KnowledgeDocStore(self.workspace)
+        for doc_id in project.get("knowledgeDocIds") or []:
+            doc = docs.get(str(doc_id))
+            if doc:
+                lines.append(f"Project document {doc.get('title') or doc_id}: {str(doc.get('text') or doc.get('body') or '')[:400]}")
+        return lines
+
     def ask(
         self,
         message: str,
@@ -162,6 +185,7 @@ class NarnaAgent:
         principal: str | None = None,
         turn_id: str | None = None,
         skill_id: str | None = None,
+        project_id: str | None = None,
         response_format: str | None = None,
         thinking: bool = False,
     ) -> dict[str, Any]:
@@ -220,7 +244,7 @@ class NarnaAgent:
             from .employees import resolve_skill_id
 
             skill_id = resolve_skill_id(self.workspace, skill_id)
-            resolved_config = resolve_effective_config(self.workspace, skill_id=skill_id)
+            resolved_config = resolve_effective_config(self.workspace, skill_id=skill_id, project_id=project_id)
             employee_id = str(resolved_config.get("employeeId") or "") or None
             if employee_id:
                 from .employees import EmployeeStore
@@ -266,6 +290,8 @@ class NarnaAgent:
         if learned:
             skill_lines.append("Lessons from earlier tasks in this workspace:")
             skill_lines.extend(learned)
+        if project_id:
+            skill_lines.extend(self._project_lines(project_id, include_brief=not bool(skill_id)))
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()

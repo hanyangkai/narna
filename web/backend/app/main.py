@@ -2361,6 +2361,11 @@ def agent_ask(
     from uap.narna_agent import NarnaAgent
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if body.projectId:
+        from uap.agent_projects import ProjectStore
+
+        if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
+            raise HTTPException(status_code=404, detail="project not found")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -2402,6 +2407,7 @@ def agent_ask(
             mode=str(body.mode or "cheap"),
             principal=principal,
             skill_id=body.skillId,
+            project_id=body.projectId,
             response_format=body.responseFormat,
             thinking=bool(body.thinking),
         )
@@ -2854,6 +2860,8 @@ def agent_project_create(
         project = ProjectStore(tenant_workspace(resolved.id)).create(
             name=str(body.get("name") or ""),
             goal=str(body.get("goal") or ""),
+            instructions=str(body.get("instructions") or ""),
+            company_id=str(body.get("companyId") or "") or None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -2878,6 +2886,9 @@ def agent_project_update(
             goal=str(body["goal"]) if "goal" in body else None,
             status=str(body["status"]) if "status" in body else None,
             session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            instructions=str(body["instructions"]) if "instructions" in body else None,
+            memory=body["memory"] if isinstance(body.get("memory"), list) else None,
+            knowledge_doc_ids=body["knowledgeDocIds"] if isinstance(body.get("knowledgeDocIds"), list) else None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -3694,6 +3705,11 @@ def agent_ask_stream(
     import json as _json
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if body.projectId:
+        from uap.agent_projects import ProjectStore
+
+        if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
+            raise HTTPException(status_code=404, detail="project not found")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -3755,6 +3771,7 @@ def agent_ask_stream(
                     on_token=_on_token,
                     turn_id=turn_id,
                     skill_id=body.skillId,
+                    project_id=body.projectId,
                     response_format=body.responseFormat,
                     thinking=bool(body.thinking),
                 )

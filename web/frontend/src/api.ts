@@ -546,7 +546,8 @@ export async function askNarna(
     llmBaseUrl?: string;
     llmModel?: string;
     mode?: string;
-  skillId?: string;
+    skillId?: string;
+    projectId?: string;
   responseFormat?: string;
   thinking?: boolean;
   signal?: AbortSignal;
@@ -571,6 +572,7 @@ export async function askNarna(
   };
   if (opts?.mode) payload.mode = opts.mode;
   if (opts?.skillId) payload.skillId = opts.skillId;
+  if (opts?.projectId) payload.projectId = opts.projectId;
   if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
   if (opts?.thinking) payload.thinking = true;
   if (opts?.llmProvider) payload.llmProvider = opts.llmProvider;
@@ -847,7 +849,9 @@ export type AgentProject = {
   projectId: string;
   name: string;
   goal: string;
+  instructions?: string;
   status: string;
+  memory?: Array<{ text?: string } | string>;
   sessionId?: string | null;
   updatedAt?: string;
 };
@@ -868,7 +872,7 @@ export async function listAgentProjects(apiKey?: string): Promise<AgentProject[]
 }
 
 export async function createAgentProject(
-  body: { name: string; goal?: string },
+  body: { name: string; goal?: string; instructions?: string },
   apiKey?: string
 ): Promise<AgentProject> {
   const res = await fetch(`${API_BASE}/v1/agent/projects`, {
@@ -883,7 +887,7 @@ export async function createAgentProject(
 
 export async function updateAgentProject(
   projectId: string,
-  body: { status?: string; sessionId?: string },
+  body: { status?: string; sessionId?: string; goal?: string; instructions?: string; memory?: Array<{ text: string }> },
   apiKey?: string
 ): Promise<AgentProject> {
   const res = await fetch(`${API_BASE}/v1/agent/projects/${encodeURIComponent(projectId)}`, {
