@@ -57,5 +57,5 @@ else
   systemctl reload nginx
 fi
 
-echo "OK https://${DOMAIN}/ — ShopApp mounts at / on this host"
+echo "OK https://${DOMAIN}/ — shop host opens Social business at /social-business"
 curl -fsS -o /dev/null -w "https://${DOMAIN}/ → %{http_code}\n" "https://${DOMAIN}/" || true

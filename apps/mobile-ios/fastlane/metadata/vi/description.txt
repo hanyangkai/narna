@@ -1,0 +1,21 @@
+Nana Shop là trợ lý AI cho chủ shop bán hàng qua Facebook Page.
+
+Nana đọc tin nhắn Messenger và bình luận trên Page của bạn, trả lời khách theo thông tin sản phẩm, giá và chính sách mà bạn nhập, rồi ghi lại đơn hàng khi khách chốt. Câu nào Nana không chắc, Nana chuyển cho bạn thay vì tự đoán.
+
+BẠN LÀM ĐƯỢC GÌ TRÊN IPHONE
+• Inbox: xem hội thoại, những khách đang cần người thật, tự trả lời hoặc tạm dừng AI cho từng khách
+• Đơn hàng: xem đơn Nana ghi được, xác nhận, cập nhật trạng thái
+• Tổng quan: đơn hôm nay, đơn mới, tin nhắn AI đã dùng trong tháng
+• Trợ lý Nana: hỏi bằng tiếng Việt, ví dụ "tóm tắt đơn hôm nay"
+• Kiến thức shop: sản phẩm, giá, khuyến mãi, phí ship, câu hỏi thường gặp
+• Page & bài đăng: soạn, đăng hoặc hẹn giờ bài trên Page
+
+CẦN GÌ ĐỂ DÙNG
+• Một Facebook Page bạn quản trị. Hiện tại Nana Shop chỉ hoạt động với Facebook Page.
+• Tạo tài khoản ngay trong app bằng email. Gói Free dùng được 1 Page và 300 tin nhắn AI mỗi tháng.
+
+QUYỀN RIÊNG TƯ
+Nana chỉ xử lý tin nhắn của Page bạn đã kết nối, không bán dữ liệu, không theo dõi quảng cáo. Bạn có thể xoá tài khoản và toàn bộ dữ liệu ngay trong app (Thêm → Xoá tài khoản).
+
+Chính sách: https://narna.org/privacy
+Hỗ trợ: https://narna.org/support

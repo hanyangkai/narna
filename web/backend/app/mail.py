@@ -177,6 +177,49 @@ If you didn't request this, ignore this email.
     return _send(to, "Your NARNA sign-in link", text, html)
 
 
+def send_shop_welcome_email(*, to: str, name: str) -> bool:
+    """Nana Shop seller welcome (Vietnamese). No API key: the web keeps them signed in."""
+    base = site_url()
+    text = f"""Chào {name},
+
+Tài khoản Nana Shop của bạn đã sẵn sàng (gói Free, 300 tin nhắn AI mỗi tháng).
+
+Vào Nana: {base}/shop
+Bước tiếp theo: kết nối Facebook Page, dạy Nana sản phẩm, giá và chính sách, rồi nhắn thử như khách.
+
+Lần sau đăng nhập: mở {base}/shop, chọn "Đăng nhập" và nhập email này. Nana gửi link đăng nhập vào email cho bạn.
+
+Cần hỗ trợ: trả lời email này hoặc viết tới ed@narna.org.
+
+— Nana
+"""
+    html = f"""<p>Chào <strong>{name}</strong>,</p>
+<p>Tài khoản Nana Shop của bạn đã sẵn sàng (gói Free, 300 tin nhắn AI mỗi tháng).</p>
+<p><a href="{base}/shop" style="display:inline-block;padding:12px 20px;background:#0e7490;color:#fff;border-radius:8px;text-decoration:none">Vào Nana</a></p>
+<p>Bước tiếp theo: kết nối Facebook Page, dạy Nana sản phẩm, giá và chính sách, rồi nhắn thử như khách.</p>
+<p style="color:#666;font-size:13px">Lần sau đăng nhập: mở {base}/shop, chọn «Đăng nhập» và nhập email này. Cần hỗ trợ: ed@narna.org.</p>"""
+    return _send(to, "Chào mừng bạn đến với Nana Shop", text, html)
+
+
+def send_shop_recovery_email(*, to: str, token: str) -> bool:
+    base = site_url()
+    link = f"{base}/account/recover?token={token}&next=shop"
+    text = f"""Link đăng nhập Nana Shop
+
+Bấm link dưới đây để đăng nhập (dùng được 1 lần, hết hạn sau 1 giờ):
+
+{link}
+
+Nếu bạn không yêu cầu, hãy bỏ qua email này.
+
+— Nana
+"""
+    html = f"""<p>Bấm nút dưới đây để đăng nhập Nana Shop:</p>
+<p><a href="{link}" style="display:inline-block;padding:12px 20px;background:#0e7490;color:#fff;border-radius:8px;text-decoration:none">Đăng nhập Nana</a></p>
+<p style="color:#666;font-size:12px">Link dùng được 1 lần, hết hạn sau 1 giờ. Nếu bạn không yêu cầu, hãy bỏ qua email này.</p>"""
+    return _send(to, "Link đăng nhập Nana Shop", text, html)
+
+
 def send_payment_confirmed_email(
     *,
     to: str,

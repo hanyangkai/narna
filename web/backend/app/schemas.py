@@ -72,6 +72,10 @@ class ApiKeyResponse(BaseModel):
 class SignupRequest(BaseModel):
     email: str
     name: str = ""
+    # Optional password for email+password login (8–64 chars). Omit for magic-link-only accounts.
+    password: str | None = None
+    # "shop" = Nana Shop seller signup: Vietnamese emails, no API-key wording.
+    product: str = ""
 
 
 class SignupResponse(BaseModel):
@@ -86,6 +90,33 @@ class SignupResponse(BaseModel):
     emailSent: bool = False
 
 
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    """Same credential shape as recovery/claim — client stores apiKey as the session."""
+
+    ok: bool = True
+    apiKey: str
+    email: str | None = None
+    plan: str
+    name: str = ""
+    orgId: int | None = None
+    role: str = "owner"
+    message: str = "Signed in."
+
+
+class SetPasswordRequest(BaseModel):
+    password: str
+
+
+class SetPasswordResponse(BaseModel):
+    ok: bool = True
+    message: str = "Password updated."
+
+
 class AccountMeResponse(BaseModel):
     ok: bool = True
     orgId: int
@@ -98,34 +129,9 @@ class AccountMeResponse(BaseModel):
     hasPassword: bool = False
 
 
-class PasswordSetRequest(BaseModel):
-    password: str
-
-
-class PasswordSetResponse(BaseModel):
-    ok: bool = True
-    email: str | None = None
-    hasPassword: bool = True
-
-
-class LoginRequest(BaseModel):
-    email: str
-    password: str
-
-
-class LoginResponse(BaseModel):
-    ok: bool = True
-    orgId: int
-    email: str | None = None
-    name: str
-    plan: str
-    apiKey: str
-    keyPrefix: str
-    message: str
-
-
 class RecoveryRequest(BaseModel):
     email: str
+    product: str = ""
 
 
 class RecoveryResponse(BaseModel):
@@ -147,12 +153,19 @@ class RecoveryClaimResponse(BaseModel):
     message: str
 
 
+class AuthSocialProvider(BaseModel):
+    id: str
+    name: str
+    available: bool = False
+
+
 class AuthConfigResponse(BaseModel):
     ok: bool = True
     smtpConfigured: bool = False
     siteUrl: str = "https://narna.org"
     paymentRail: str = "usdc_usdt"
     proUsd: float = 20.0
+    socialProviders: list[AuthSocialProvider] = Field(default_factory=list)
 
 
 class BillingCheckoutRequest(BaseModel):
@@ -262,6 +275,9 @@ class AgentAskRequest(BaseModel):
     llmModel: str | None = None
     # cheap | quality | critical — multi-model consensus (NGS-0028 modes)
     mode: str | None = None
+    skillId: str | None = None
+    responseFormat: str | None = None
+    thinking: bool = False
 
 
 class AgentOutcomeRequest(BaseModel):
@@ -304,7 +320,7 @@ class AgentSkillMarkdownImportRequest(BaseModel):
 
 
 class AgentModelsPutRequest(BaseModel):
-    provider: str = "openrouter"  # openrouter|openai|ollama|mock
+    provider: str = "openrouter"  # openrouter|openai|ollama|gemini|mock
     apiKey: str | None = None
     baseUrl: str | None = None
     modelCheap: str | None = None

@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ...auth import get_org_from_api_key
+from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from .. import config, deletion
@@ -22,8 +22,8 @@ from . import export, mock_data, privacy
 from .dashboard import build_dashboard, resolve_range
 from .identity import merge_customers, sync_shop
 from .models import CrmCustomer, CrmNote, CrmOrderExt, CrmReminder
-from .records import (PAYMENT_STATUSES, SHIPPING_STATUSES, VN_TZ, norm_payment_method, norm_payment_status,
-                      norm_shipping_status)
+from .records import (PAYMENT_STATUSES, SHIPPING_STATUSES, active_tz, norm_payment_method, norm_payment_status,
+                      norm_shipping_status, use_shop_timezone)
 
 router = APIRouter(prefix="/v1/shop", tags=["shop-crm"])
 
@@ -35,6 +35,7 @@ def _shop(db: Session, org: Organization, shop_id: int) -> Shop:
     shop = db.get(Shop, shop_id)
     if shop is None or shop.org_id != org.id:
         raise HTTPException(status_code=404, detail="shop not found")
+    use_shop_timezone(shop)
     return shop
 
 
@@ -47,7 +48,7 @@ def _customer(db: Session, shop: Shop, cid: int) -> CrmCustomer:
 
 def _local_aware(dt: datetime) -> datetime:
     """Naive client datetimes are Vietnam local time. Stored as UTC (SQLite keeps no tz)."""
-    return (dt.replace(tzinfo=VN_TZ) if dt.tzinfo is None else dt).astimezone(timezone.utc)
+    return (dt.replace(tzinfo=active_tz()) if dt.tzinfo is None else dt).astimezone(timezone.utc)
 
 
 def _range(start: date | None, end: date | None) -> tuple[date, date]:
@@ -61,7 +62,7 @@ def _range(start: date | None, end: date | None) -> tuple[date, date]:
 @router.get("/shops/{shop_id}/dashboard")
 def dashboard(shop_id: int, start: date | None = FromQ, end: date | None = ToQ,
               granularity: str = Query("day", pattern="^(day|week|month)$"),
-              org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+              org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     s, e = _range(start, end)
     return build_dashboard(db, shop, s, e, granularity)
@@ -73,7 +74,7 @@ def list_customers(shop_id: int, segment: str = Query("", pattern="^(|new|return
                    tag: str = "", q: str = "", sort: str = Query("ltv", pattern="^(ltv|orders|recent|name)$"),
                    limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                    vip_min: int = Query(cust.DEFAULT_VIP_MIN, ge=0), inactive_days: int = Query(cust.DEFAULT_INACTIVE_DAYS, ge=1, le=3650),
-                   org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                   org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return cust.list_customers(db, shop.id, segment=segment, tag=tag, q=q, sort=sort, limit=limit, offset=offset,
                                vip_min=vip_min, inactive_days=inactive_days)
@@ -82,7 +83,7 @@ def list_customers(shop_id: int, segment: str = Query("", pattern="^(|new|return
 @router.get("/shops/{shop_id}/crm/customers/{cid}")
 def get_customer(shop_id: int, cid: int, vip_min: int = Query(cust.DEFAULT_VIP_MIN, ge=0),
                  inactive_days: int = Query(cust.DEFAULT_INACTIVE_DAYS, ge=1, le=3650),
-                 org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                 org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     d = cust.customer_detail(db, shop.id, cid, vip_min=vip_min, inactive_days=inactive_days)
     if d is None:
@@ -92,9 +93,13 @@ def get_customer(shop_id: int, cid: int, vip_min: int = Query(cust.DEFAULT_VIP_M
 
 @router.get("/shops/{shop_id}/crm/customers/{cid}/timeline")
 def customer_timeline(shop_id: int, cid: int, limit: int = Query(50, ge=1, le=200), before: datetime | None = None,
-                      org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                      lang: str | None = None,
+                      org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    out = cust.timeline(db, shop.id, cid, limit=limit, before=_local_aware(before) if before else None)
+    out = cust.timeline(
+        db, shop.id, cid, limit=limit, before=_local_aware(before) if before else None,
+        lang=lang or "vi", currency=getattr(shop, "currency", None) or "VND",
+    )
     if out is None:
         raise HTTPException(status_code=404, detail="customer not found")
     return out
@@ -106,7 +111,7 @@ class CustomerPatch(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/crm/customers/{cid}")
-def patch_customer(shop_id: int, cid: int, body: CustomerPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_customer(shop_id: int, cid: int, body: CustomerPatch, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     c = _customer(db, shop, cid)
@@ -128,7 +133,7 @@ class MergeBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/crm/customers/{cid}/merge")
-def merge_customer(shop_id: int, cid: int, body: MergeBody, org: Organization = Depends(get_org_from_api_key),
+def merge_customer(shop_id: int, cid: int, body: MergeBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     """Fold profile `source_id` into `cid` (identities, notes, reminders, tags). Irreversible."""
     shop = _shop(db, org, shop_id)
@@ -143,7 +148,7 @@ def merge_customer(shop_id: int, cid: int, body: MergeBody, org: Organization = 
 
 
 @router.delete("/shops/{shop_id}/crm/customers/{cid}")
-def erase_customer(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+def erase_customer(shop_id: int, cid: int, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     """Privacy erasure: removes the profile, notes, reminders, linked conversations and order PII."""
     shop = _shop(db, org, shop_id)
@@ -156,7 +161,7 @@ class NoteBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/crm/customers/{cid}/notes")
-def add_note(shop_id: int, cid: int, body: NoteBody, org: Organization = Depends(get_org_from_api_key),
+def add_note(shop_id: int, cid: int, body: NoteBody, org: Organization = Depends(get_shop_org),
              db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _customer(db, shop, cid)
@@ -167,7 +172,7 @@ def add_note(shop_id: int, cid: int, body: NoteBody, org: Organization = Depends
 
 
 @router.delete("/shops/{shop_id}/crm/customers/{cid}/notes/{nid}")
-def delete_note(shop_id: int, cid: int, nid: int, org: Organization = Depends(get_org_from_api_key),
+def delete_note(shop_id: int, cid: int, nid: int, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     n = db.get(CrmNote, nid)
@@ -190,7 +195,7 @@ class ReminderPatch(BaseModel):
 
 
 @router.post("/shops/{shop_id}/crm/customers/{cid}/reminders")
-def add_reminder(shop_id: int, cid: int, body: ReminderBody, org: Organization = Depends(get_org_from_api_key),
+def add_reminder(shop_id: int, cid: int, body: ReminderBody, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _customer(db, shop, cid)
@@ -208,7 +213,7 @@ def _reminder(db: Session, shop: Shop, rid: int) -> CrmReminder:
 
 
 @router.patch("/shops/{shop_id}/crm/reminders/{rid}")
-def patch_reminder(shop_id: int, rid: int, body: ReminderPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_reminder(shop_id: int, rid: int, body: ReminderPatch, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     r = _reminder(db, shop, rid)
@@ -223,7 +228,7 @@ def patch_reminder(shop_id: int, rid: int, body: ReminderPatch, org: Organizatio
 
 
 @router.delete("/shops/{shop_id}/crm/reminders/{rid}")
-def delete_reminder(shop_id: int, rid: int, org: Organization = Depends(get_org_from_api_key),
+def delete_reminder(shop_id: int, rid: int, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     db.delete(_reminder(db, shop, rid))
@@ -233,7 +238,7 @@ def delete_reminder(shop_id: int, rid: int, org: Organization = Depends(get_org_
 
 @router.get("/shops/{shop_id}/crm/reminders")
 def list_reminders(shop_id: int, status: str = Query("open", pattern="^(open|due|done)$"),
-                   limit: int = Query(100, ge=1, le=500), org: Organization = Depends(get_org_from_api_key),
+                   limit: int = Query(100, ge=1, le=500), org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     """Follow-ups across all customers: `due` = open and already due."""
     shop = _shop(db, org, shop_id)
@@ -260,7 +265,7 @@ class OrderFactsPatch(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/crm/orders/{order_id}")
-def patch_order_facts(shop_id: int, order_id: int, body: OrderFactsPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_order_facts(shop_id: int, order_id: int, body: OrderFactsPatch, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     """Record how an order was paid / shipped (owner marks 'đã nhận tiền', 'đang giao'…)."""
     shop = _shop(db, org, shop_id)
@@ -314,7 +319,7 @@ def _csv_response(text: str, filename: str) -> Response:
 def export_customers(shop_id: int, segment: str = Query("", pattern="^(|new|returning|vip|unpaid|inactive|lead)$"),
                      tag: str = "", vip_min: int = Query(cust.DEFAULT_VIP_MIN, ge=0),
                      inactive_days: int = Query(cust.DEFAULT_INACTIVE_DAYS, ge=1, le=3650),
-                     org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> Response:
+                     org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> Response:
     shop = _shop(db, org, shop_id)
     text = export.customers_csv(db, shop.id, segment=segment, tag=tag, vip_min=vip_min, inactive_days=inactive_days)
     return _csv_response(text, f"khach-hang-{shop.id}.csv")
@@ -322,7 +327,7 @@ def export_customers(shop_id: int, segment: str = Query("", pattern="^(|new|retu
 
 @router.get("/shops/{shop_id}/crm/export/orders.csv")
 def export_orders(shop_id: int, start: date | None = FromQ, end: date | None = ToQ,
-                  org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> Response:
+                  org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> Response:
     shop = _shop(db, org, shop_id)
     if (start is None) != (end is None):
         raise HTTPException(status_code=422, detail="provide both `from` and `to`, or neither")
@@ -332,6 +337,11 @@ def export_orders(shop_id: int, start: date | None = FromQ, end: date | None = T
 
 
 # --------------------------------------------------------------------------- mock fixtures
+def _require_mock() -> None:
+    if config.is_live():
+        raise HTTPException(status_code=409, detail="Dữ liệu mẫu chỉ có ở chế độ thử nghiệm")
+
+
 _LIVE_DEMO_DEFAULT = "demo-review@narna.org"
 
 
@@ -351,7 +361,7 @@ def _require_demo_allowed(org: Organization) -> None:
 
 
 @router.post("/shops/{shop_id}/crm/demo-data")
-def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get_org_from_api_key),
+def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     """Load clearly-fake customers, orders and chats. Live mode: allowlisted reviewer emails only."""
     shop = _shop(db, org, shop_id)
@@ -359,8 +369,17 @@ def seed_demo(shop_id: int, reset: bool = False, org: Organization = Depends(get
     return mock_data.seed_demo(db, shop, reset=reset)
 
 
+@router.post("/shops/{shop_id}/crm/support-inbox-demo")
+def seed_support_inbox(shop_id: int, org: Organization = Depends(get_shop_org),
+                       db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Mock mode only: idempotent curated buyer threads (stock/sizing/shipping) for the Customer Support inbox."""
+    shop = _shop(db, org, shop_id)
+    _require_mock()
+    return mock_data.seed_support_inbox(db, shop)
+
+
 @router.delete("/shops/{shop_id}/crm/demo-data")
-def clear_demo(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def clear_demo(shop_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _require_demo_allowed(org)

@@ -45,6 +45,17 @@ def test_code_verifier_has_zalo_required_shape():
         assert len(v) == 43 and any(c.islower() for c in v) and any(c.isupper() for c in v) and any(c.isdigit() for c in v)
 
 
+def test_live_zalo_connect_reports_missing_shop_secret(client, make_shop, monkeypatch):
+    shop = make_shop("bebe")
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_ZALO_APP_ID", "123456")
+    monkeypatch.delenv("NANA_SHOP_SECRET_KEY", raising=False)
+    started = shop.post("/channels/zalo/oauth/connect-url")
+    assert started.status_code == 503
+    assert started.json()["code"] == "not_configured"
+    assert "NANA_SHOP_SECRET_KEY" in started.json()["detail"]
+
+
 def test_oauth_flow_uses_pkce_and_stores_encrypted_tokens(client, make_shop, zl, db):
     shop = make_shop("bebe")
     out = shop.post("/channels/zalo/oauth/connect-url").json()
@@ -111,7 +122,8 @@ def test_webhook_signature_variants(client, make_shop, zl):
     setup(client, make_shop)
     ev = fixtures.zalo_event(OA, "u1", "Tã quần XXL giá bao nhiêu?")
     assert zalo_hook(client, ev).status_code == 200
-    assert zalo_hook(client, ev, secret=None).status_code == 401
+    unsigned = zalo_hook(client, ev, secret=None)  # Zalo's URL check may be unsigned: ack, process nothing
+    assert unsigned.status_code == 200 and unsigned.json()["status"] == "ignored"
     assert zalo_hook(client, ev, secret="wrong").status_code == 403
     assert zalo_hook(client, ev, app_id="other-app").status_code == 403
     assert zalo_hook(client, fixtures.zalo_event(OA, "u1", "giá bao nhiêu"), tamper=True).status_code == 403
@@ -124,10 +136,16 @@ def test_signature_is_computed_over_raw_bytes_including_unicode_escapes(client, 
     assert zalo_hook(client, fixtures.zalo_event(OA, "u3", "Tã quần XXL giá?"), ensure_ascii=False).status_code == 200
 
 
-def test_webhook_without_server_secret_is_503(client, make_shop, monkeypatch):
+def test_webhook_without_server_secret_acks_and_drops(client, make_shop, monkeypatch, db):
+    # Zalo only saves the Webhook URL after a 200, which can come before the OA Secret Key is configured.
+    shop = setup(client, make_shop)
     monkeypatch.delenv("NANA_ZALO_OA_SECRET_KEY")
     r = client.post(WEBHOOK, content=b"{}", headers={"X-ZEvent-Signature": "mac=00"})
-    assert r.status_code == 503
+    assert r.status_code == 200 and r.json()["status"] == "ignored"
+    ev = fixtures.zalo_event(OA, "u9", "giá bao nhiêu")
+    r = client.post(WEBHOOK, content=json.dumps(ev).encode(), headers={"X-ZEvent-Signature": "mac=00"})
+    assert r.status_code == 200 and r.json()["status"] == "ignored"
+    assert db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id).count() == 0
 
 
 # ------------------------------------------------------------------ messages

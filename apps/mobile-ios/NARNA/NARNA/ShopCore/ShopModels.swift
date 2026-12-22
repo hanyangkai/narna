@@ -18,9 +18,12 @@ struct ShopSummary: Codable, Equatable, Identifiable {
     let effectivePlan: String
     let planName: String
     let planExpiresAt: String?
+    let language: String?
+    let currency: String?
+    let timezone: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, preset, plan
+        case id, name, preset, plan, language, currency, timezone
         case effectivePlan = "effective_plan"
         case planName = "plan_name"
         case planExpiresAt = "plan_expires_at"

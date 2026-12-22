@@ -54,10 +54,15 @@ def result_from_json(data: dict[str, Any] | None) -> ReplyResult:
     )
 
 
+# gemini-2.5-* is closed to API keys created in late 2026; 3.5-flash-lite works on the free tier.
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+
+
 class GeminiProvider(LLMProvider):
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash-lite", transport: Transport | None = None):
+    def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL, transport: Transport | None = None):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
@@ -115,24 +120,113 @@ class OpenAICompatProvider(LLMProvider):
         return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
 
 
+class FallbackProvider(LLMProvider):
+    """Try providers in order; move on when one raises (quota 429, outage) or returns nothing usable.
+
+    Free tiers (Gemini, OpenRouter :free) hit rate limits often, so a second free provider keeps replies flowing.
+    """
+
+    def __init__(self, providers: list[LLMProvider]):
+        self.providers = providers
+        self.name = "+".join(p.name for p in providers)
+
+    def generate_reply(self, req: ReplyRequest) -> ReplyResult:
+        last: ReplyResult | None = None
+        err: Exception | None = None
+        for p in self.providers:
+            try:
+                res = p.generate_reply(req)
+            except Exception as e:  # noqa: BLE001
+                err = e
+                continue
+            if res.handoff_reason not in ("llm_unparseable", "llm_empty"):
+                return res
+            last = res
+        if last is not None:
+            return last
+        raise err or RuntimeError("no LLM provider")
+
+    def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
+        for p in self.providers:
+            try:
+                out = p.complete_json(system, prompt)
+            except Exception:  # noqa: BLE001
+                continue
+            if out:
+                return out
+        return None
+
+
 _provider: LLMProvider | None = None
 
 
-def build_provider() -> LLMProvider:
-    from .mock import MockProvider
+def _openrouter(model: str = "") -> LLMProvider:
+    p = OpenAICompatProvider(
+        config.env("NANA_OPENROUTER_API_KEY"),
+        model or config.env("NANA_OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL),
+        "https://openrouter.ai/api/v1",
+    )
+    p.name = "openrouter"
+    return p
 
-    if not config.is_live():
-        return MockProvider()
+
+def gemini_api_key() -> str:
+    """Same env aliases as Ask hosted-free so one Gemini key powers /ask and /shop."""
+    return (
+        config.env("NANA_GEMINI_API_KEY")
+        or config.env("GEMINI_API_KEY")
+        or config.env("GOOGLE_API_KEY")
+        or config.env("UAP_GEMINI_API_KEY")
+    )
+
+
+def _primary() -> LLMProvider | None:
     kind = config.env("NANA_SHOP_LLM_PROVIDER", "gemini").lower()
-    if kind == "gemini" and config.env("NANA_GEMINI_API_KEY"):
-        return GeminiProvider(config.env("NANA_GEMINI_API_KEY"), config.env("NANA_SHOP_LLM_MODEL", "gemini-2.5-flash-lite"))
+    gemini_key = gemini_api_key()
+    if kind == "gemini" and gemini_key:
+        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
     if kind in ("openai", "deepseek") and config.env("NANA_OPENAI_API_KEY"):
         return OpenAICompatProvider(
             config.env("NANA_OPENAI_API_KEY"),
             config.env("NANA_SHOP_LLM_MODEL", "gpt-4o-mini"),
             config.env("NANA_OPENAI_BASE_URL", "https://api.openai.com/v1"),
         )
-    return MockProvider()
+    if kind == "openrouter" and config.env("NANA_OPENROUTER_API_KEY"):
+        return _openrouter(config.env("NANA_SHOP_LLM_MODEL"))
+    # Auto-detect Gemini even when NANA_SHOP_LLM_PROVIDER is unset/mis-set but a key exists.
+    if gemini_key and kind in {"", "gemini", "auto"}:
+        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+    return None
+
+
+def build_provider() -> LLMProvider:
+    """Primary provider, plus OpenRouter as fallback when NANA_OPENROUTER_API_KEY is set.
+
+    When the shared Ask router is configured for a live provider, Shop uses that same
+    router. Mock mode keeps the shop mock, because shop replies need structured JSON.
+    In live mode, a Gemini free key is used when no other shop provider is configured.
+    """
+    import os
+
+    from .mock import MockProvider
+
+    if not config.is_live():
+        return MockProvider()
+    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if router not in ("", "mock"):
+        from .router_provider import RouterProvider
+
+        return RouterProvider()
+    chain = [p for p in [_primary()] if p]
+    if not chain and gemini_api_key():
+        chain.append(
+            GeminiProvider(gemini_api_key(), config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+        )
+    if config.env("NANA_OPENROUTER_API_KEY") and not (chain and chain[0].name == "openrouter"):
+        chain.append(_openrouter())
+    if not chain:
+        return MockProvider()
+    return chain[0] if len(chain) == 1 else FallbackProvider(chain)
 
 
 def get_provider() -> LLMProvider:

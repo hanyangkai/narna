@@ -15,6 +15,8 @@ KNOWN_KEYS = (
     "model",
     "shellBackend",
     "browserEnabled",
+    "desktopMode",
+    "workspaceUrl",
 )
 
 
@@ -69,9 +71,10 @@ def save_narna_config(data: dict[str, Any], home: Path | None = None, *, as_yaml
     root = Path(home) if home else default_home()
     root.mkdir(parents=True, exist_ok=True)
     clean = {k: data[k] for k in KNOWN_KEYS if k in data and data[k] is not None}
-    # preserve unknown keys from previous load
+    # Keep Cloud link and other Desktop keys that are not model settings.
     prev = load_narna_config(root)
-    merged = {**prev, **clean}
+    extra = {k: v for k, v in data.items() if k not in KNOWN_KEYS and v is not None}
+    merged = {**prev, **clean, **extra}
     if as_yaml or _yaml_path(root).exists():
         path = _yaml_path(root)
         try:
@@ -164,7 +167,7 @@ def router_from_config(
     provider_override: str | None = None,
 ) -> Any:
     """Build ModelRouter from ~/.narna BYOK config (desktop + CLI)."""
-    from .model_router import ModelRouter
+    from .model_router import ModelRouter, infer_provider
 
     cfg = load_narna_config(home)
     provider = (provider_override or cfg.get("provider") or "mock").lower()
@@ -172,6 +175,11 @@ def router_from_config(
     base_url = cfg.get("baseUrl") or None
     if not api_key and provider != "ollama":
         provider = "mock"
+    elif api_key:
+        inferred = infer_provider(api_key, provider)
+        if inferred != provider:
+            provider = inferred
+            base_url = None
     models: dict[str, str] = {}
     model = cfg.get("model")
     if model:

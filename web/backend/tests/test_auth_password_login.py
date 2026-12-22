@@ -15,11 +15,11 @@ def test_set_password_and_login_issues_api_key(client, owner, db):
     assert bad.status_code == 401
 
     set_r = client.post(
-        "/v1/auth/password",
+        "/v1/auth/set-password",
         json={"password": "ReviewerDemoPass!234"},
         headers=owner["headers"],
     )
-    assert set_r.status_code == 200 and set_r.json()["hasPassword"] is True
+    assert set_r.status_code == 200 and set_r.json()["ok"] is True
 
     login = client.post(
         "/v1/auth/login",

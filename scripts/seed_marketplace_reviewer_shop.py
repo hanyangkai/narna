@@ -55,8 +55,8 @@ def main() -> None:
     print("org", me.get("orgId"), me.get("email"), "plan", me.get("plan"))
 
     if PASSWORD:
-        out = _req("POST", "/v1/auth/password", {"password": PASSWORD})
-        print("password set:", out.get("hasPassword"), "email", out.get("email"))
+        out = _req("POST", "/v1/auth/set-password", {"password": PASSWORD})
+        print("password set:", out.get("ok"), "email", me.get("email"))
 
     shops = _req("GET", "/v1/shop/shops").get("shops") or []
     if shops:

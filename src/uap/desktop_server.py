@@ -60,6 +60,9 @@ class AskBody(BaseModel):
     llmApiKey: str | None = None
     llmBaseUrl: str | None = None
     model: str | None = None
+    skillId: str | None = None
+    responseFormat: str | None = None
+    thinking: bool = False
 
 
 class ConfigBody(BaseModel):
@@ -100,6 +103,173 @@ def _device_id(cfg: dict[str, Any], ws: Path) -> str:
     did = "desktop_" + hashlib.sha256(seed).hexdigest()[:16]
     cfg["cloudDeviceId"] = did
     return did
+
+
+def _install_desktop_company(app: FastAPI, ws: Path) -> None:
+    """AI Company APIs for the local Desktop app. Reuses CompanyStore, not a second runtime."""
+
+    @app.get("/v1/company-templates")
+    def company_templates_list() -> dict[str, Any]:
+        from uap.company_templates import list_company_templates
+
+        rows = list_company_templates()
+        return {"ok": True, "templates": rows, "count": len(rows)}
+
+    @app.get("/v1/company-templates/{template_id}")
+    def company_template_get(template_id: str) -> dict[str, Any]:
+        from uap.company_templates import get_company_template
+
+        row = get_company_template(template_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="template not found")
+        return {"ok": True, "template": row}
+
+    @app.get("/v1/companies")
+    def companies_list() -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        rows = CompanyStore(ws).list_companies()
+        return {"ok": True, "companies": rows, "count": len(rows)}
+
+    @app.post("/v1/companies")
+    def company_deploy(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        store = CompanyStore(ws)
+        try:
+            if body.get("templateId"):
+                row = store.deploy_from_template(
+                    str(body.get("templateId")),
+                    name=str(body.get("name") or ""),
+                    about=str(body.get("about") or ""),
+                    industry=str(body.get("industry") or ""),
+                    principal="desktop",
+                )
+            else:
+                departments = body.get("departments") if isinstance(body.get("departments"), list) else []
+                row = store.deploy_custom(
+                    name=str(body.get("name") or ""),
+                    industry=str(body.get("industry") or ""),
+                    about=str(body.get("about") or ""),
+                    department_names=[str(item) for item in departments],
+                    principal="desktop",
+                )
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="template not found") from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        snapshot = store.snapshot(row["companyId"]) or row
+        return {"ok": True, "company": snapshot}
+
+    @app.get("/v1/companies/{company_id}")
+    def company_get(company_id: str) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        snapshot = CompanyStore(ws).snapshot(company_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="company not found")
+        return {"ok": True, "company": snapshot}
+
+    @app.post("/v1/companies/{company_id}/objectives")
+    def company_objective_create(company_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.company_store import CompanyStore
+
+        try:
+            objective = CompanyStore(ws).add_objective(
+                company_id,
+                title=str(body.get("title") or ""),
+                detail=str(body.get("detail") or ""),
+            )
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="company not found") from e
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "objective": objective}
+
+    @app.post("/v1/companies/{company_id}/delegate")
+    def company_delegate(company_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_tasks import TaskStore
+        from uap.company_store import CompanyStore
+        from uap.narna_config import make_agent
+        from uap.workforce import WorkforceStore
+
+        store = CompanyStore(ws)
+        company = store.get(company_id)
+        if company is None:
+            raise HTTPException(status_code=404, detail="company not found")
+        objective_id = str(body.get("objectiveId") or "")
+        objective = next((item for item in company.get("objectives") or [] if item.get("objectiveId") == objective_id), None)
+        if objective is None:
+            title = str(body.get("title") or "").strip()
+            if not title:
+                raise HTTPException(status_code=400, detail="objectiveId or title is required")
+            try:
+                objective = store.add_objective(company_id, title=title, detail=str(body.get("detail") or ""))
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            company = store.get(company_id) or company
+
+        tasks = TaskStore(ws)
+        task_ids: list[str] = []
+        for dept in company.get("departments") or []:
+            created = tasks.create(
+                title=f"{dept.get('name')}: {objective['title']}"[:160],
+                detail=(
+                    f"Company {company.get('name')} · objective {objective['objectiveId']}\n"
+                    f"{objective.get('detail') or objective['title']}\n"
+                    "Prepare work, cite evidence, and wait for approval before external actions."
+                ),
+                assignee=str((dept.get("agentIds") or [None])[0] or "") or None,
+            )
+            task_ids.append(str(created["taskId"]))
+
+        try:
+            delegation = store.record_delegation(
+                company_id,
+                objective_id=str(objective["objectiveId"]),
+                task_ids=task_ids,
+                workforce_run_id=None,
+            )
+        except (KeyError, ValueError) as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+        if body.get("runWorkforce", True):
+            from uap.company_execution import execute_company_objective
+
+            def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
+                return make_agent(ws).ask(
+                    prompt,
+                    channel="company-ceo",
+                    capture_skill=False,
+                    principal="desktop",
+                    skill_id=skill_id,
+                )
+
+            def _run() -> None:
+                try:
+                    execute_company_objective(
+                        ws,
+                        company_id,
+                        objective=objective,
+                        task_ids=task_ids,
+                        delegation_id=str(delegation["delegationId"]),
+                        ask_fn=_ask,
+                    )
+                except Exception:
+                    return
+
+            if body.get("background", True):
+                import threading
+
+                threading.Thread(target=_run, name="desktop-company-ceo-run", daemon=True).start()
+            else:
+                _run()
+        return {
+            "ok": True,
+            "objective": objective,
+            "delegation": delegation,
+            "company": store.snapshot(company_id),
+        }
 
 
 def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> FastAPI:
@@ -181,6 +351,14 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             cfg["baseUrl"] = body.baseUrl.strip() or None
         if body.model is not None:
             cfg["model"] = body.model.strip() or None
+        key = str(cfg.get("apiKey") or "").strip()
+        if key:
+            from uap.model_router import infer_provider
+
+            inferred = infer_provider(key, str(cfg.get("provider") or "openrouter"))
+            if inferred != cfg["provider"]:
+                cfg["provider"] = inferred
+                cfg["baseUrl"] = None
         save_config(ws, cfg)
         return {"ok": True, **get_config()}
 
@@ -193,10 +371,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         api_key = (body.llmApiKey or cfg.get("apiKey") or "").strip() or None
         base_url = body.llmBaseUrl or cfg.get("baseUrl") or None
         if body.llmProvider or body.llmApiKey or body.llmBaseUrl or body.model:
-            from uap.model_router import ModelRouter
+            from uap.model_router import ModelRouter, infer_provider
 
             if not api_key:
                 provider = "mock"
+            else:
+                provider = infer_provider(api_key, provider)
             models: dict[str, str] = {}
             model = body.model or cfg.get("model")
             if model:
@@ -220,10 +400,146 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 challenge=bool(body.challenge),
                 mode=body.mode or "cheap",
                 channel="desktop",
+                principal="desktop",
+                skill_id=body.skillId,
+                response_format=body.responseFormat,
+                thinking=bool(body.thinking),
             )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
             raise HTTPException(status_code=502, detail=str(e)) from e
+        from uap.ask_audit import ask_completed_payload
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
+
+        record_ask_cost(ws, out, provider=str(getattr(agent.router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload=ask_completed_payload(out, principal="desktop"),
+        )
         return {"ok": True, **out}
+
+    @app.get("/v1/agent/sessions")
+    def agent_sessions_list(q: str | None = None, limit: int = 50, archived: bool = False, folder: str | None = None) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        sessions = AgentSessionStore(ws).list_sessions(query=q, limit=limit, include_archived=archived, folder=folder)
+        return {"ok": True, "sessions": sessions, "count": len(sessions)}
+
+    @app.get("/v1/agent/sessions/{session_id}")
+    def agent_session_get(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        row = AgentSessionStore(ws).get(session_id)
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.patch("/v1/agent/sessions/{session_id}")
+    def agent_session_rename(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        store = AgentSessionStore(ws)
+        try:
+            row = None
+            if "title" in body:
+                row = store.rename(session_id, str(body.get("title") or ""))
+            if "archived" in body or "folder" in body:
+                row = store.organize(
+                    session_id,
+                    archived=bool(body.get("archived")) if "archived" in body else None,
+                    folder=str(body.get("folder") or "") if "folder" in body else None,
+                )
+            if row is None and "title" not in body and "archived" not in body and "folder" not in body:
+                raise ValueError("title, archived, or folder is required")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not row:
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "session": row}
+
+    @app.delete("/v1/agent/sessions/{session_id}")
+    def agent_session_delete(session_id: str) -> dict[str, Any]:
+        from uap.agent_session import AgentSessionStore
+
+        if not AgentSessionStore(ws).delete(session_id):
+            raise HTTPException(status_code=404, detail="session not found")
+        return {"ok": True, "sessionId": session_id}
+
+    @app.get("/v1/agent/templates")
+    def agent_templates_list() -> dict[str, Any]:
+        from uap.agent_templates import list_templates
+
+        templates = list_templates()
+        return {"ok": True, "templates": templates, "count": len(templates)}
+
+    @app.post("/v1/agent/templates/{template_id}/install")
+    def agent_template_install(template_id: str) -> dict[str, Any]:
+        from uap.agent_templates import install_template
+
+        try:
+            out = install_template(ws, template_id)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="template not found") from e
+        return {"ok": True, **out}
+
+    @app.post("/v1/agent/skills")
+    def agent_skill_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        name = str(body.get("name") or "").strip()
+        skill_body = str(body.get("body") or "").strip()
+        if not name or not skill_body:
+            raise HTTPException(status_code=400, detail="name and body are required")
+        skill = SkillStore(ws).save(name=name[:80], body=skill_body[:20000], tags=["agent-builder"])
+        return {"ok": True, "skill": skill}
+
+    @app.delete("/v1/agent/skills/{skill_id}")
+    def agent_skill_delete(skill_id: str) -> dict[str, Any]:
+        from uap.agent_skills import SkillStore
+
+        if not SkillStore(ws).delete(skill_id):
+            raise HTTPException(status_code=404, detail="skill not found")
+        return {"ok": True, "skillId": skill_id}
+
+    @app.get("/v1/agent/projects")
+    def agent_projects_list() -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        projects = ProjectStore(ws).list_projects()
+        return {"ok": True, "projects": projects, "count": len(projects)}
+
+    @app.post("/v1/agent/projects")
+    def agent_project_create(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).create(
+                name=str(body.get("name") or ""),
+                goal=str(body.get("goal") or ""),
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"ok": True, "project": project}
+
+    @app.patch("/v1/agent/projects/{project_id}")
+    def agent_project_update(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from uap.agent_projects import ProjectStore
+
+        try:
+            project = ProjectStore(ws).update(
+                project_id,
+                name=str(body["name"]) if "name" in body else None,
+                goal=str(body["goal"]) if "goal" in body else None,
+                status=str(body["status"]) if "status" in body else None,
+                session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not project:
+            raise HTTPException(status_code=404, detail="project not found")
+        return {"ok": True, "project": project}
 
     @app.get("/v1/agent/status")
     def agent_status() -> dict[str, Any]:
@@ -259,6 +575,23 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
 
         agent = make_agent(ws)
         return {"ok": True, "skills": agent.skills.list_skills()[:50]}
+
+    @app.post("/v1/policy/evaluate")
+    def policy_evaluate(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.policy import PolicyEngine
+
+        permission = str(body.get("permission") or "").strip()
+        if not permission:
+            raise HTTPException(status_code=400, detail="permission required")
+        decision = PolicyEngine(ws).evaluate(
+            policy_ref=str(body.get("policyRef") or "local-default@0.0.0"),
+            agent_permissions=body.get("grants") if isinstance(body.get("grants"), list) else [],
+            permission=permission,
+            parameters=body.get("parameters") if isinstance(body.get("parameters"), dict) else {},
+            agent_id=str(body.get("agentId") or "desktop"),
+            run_id=str(body.get("runId") or "desktop"),
+        )
+        return {"ok": True, "decision": decision}
 
     @app.get("/v1/agent/traces")
     def agent_traces(limit: int = 20) -> dict[str, Any]:
@@ -301,6 +634,97 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         if not store.delete(job_id):
             raise HTTPException(status_code=404, detail="job not found")
         return {"ok": True, "jobId": job_id, "deleted": True}
+
+    def _local_channels() -> dict[str, Any]:
+        status = gateway_status()
+        raw = status.get("channels") or {}
+        if isinstance(raw, dict) and isinstance(raw.get("channels"), dict):
+            raw = raw["channels"]
+        if isinstance(raw, dict):
+            return raw
+        return {}
+
+    def _cloud_link() -> tuple[str, str]:
+        from uap.cloud_client import default_cloud_url
+
+        cfg = load_config(ws)
+        key = str(cfg.get("cloudApiKey") or "").strip()
+        base = str(cfg.get("cloudApiUrl") or default_cloud_url()).strip()
+        return key, base
+
+    @app.get("/v1/desktop/social")
+    def desktop_social() -> dict[str, Any]:
+        from uap.cloud_client import cloud_get
+
+        key, base = _cloud_link()
+        out: dict[str, Any] = {
+            "ok": True,
+            "linked": bool(key),
+            "channels": _local_channels(),
+            "shops": [],
+            "pages": [],
+            "posts": [],
+            "conversations": [],
+            "comments": [],
+        }
+        if not key:
+            out["note"] = "Liên kết NARNA Cloud để mở Page, bài đăng và hộp thư của shop."
+            return out
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        if not isinstance(shops, dict) or shops.get("ok") is False:
+            out["ok"] = False
+            out["error"] = (shops.get("error") if isinstance(shops, dict) else None) or "Không đọc được shop trên Cloud."
+            return out
+        rows = shops.get("shops") or []
+        out["shops"] = rows
+        if not rows:
+            out["note"] = "Cloud chưa có shop. Tạo shop trên web rồi mở lại Mạng xã hội."
+            return out
+        shop_id = rows[0].get("id")
+        prefix = f"/v1/shop/shops/{shop_id}"
+        for field, path in (
+            ("pages", "/pages"),
+            ("posts", "/posts"),
+            ("conversations", "/conversations"),
+            ("comments", "/comments"),
+        ):
+            payload = cloud_get(path=prefix + path, api_key=key, base_url=base)
+            if isinstance(payload, list):
+                out[field] = payload
+                continue
+            if not isinstance(payload, dict) or payload.get("ok") is False:
+                out[field] = []
+                out["error"] = (payload.get("error") if isinstance(payload, dict) else None) or out.get("error")
+                continue
+            out[field] = payload.get(field) or []
+        out["shopId"] = shop_id
+        out["shopName"] = rows[0].get("name")
+        return out
+
+    @app.post("/v1/desktop/social/posts")
+    def desktop_social_post(body: dict[str, Any]) -> dict[str, Any]:
+        from uap.cloud_client import cloud_get, cloud_post
+
+        key, base = _cloud_link()
+        if not key:
+            raise HTTPException(status_code=400, detail="Link NARNA Cloud API key in Cloud tab")
+        message = str(body.get("message") or "").strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="message is required")
+        shops = cloud_get(path="/v1/shop/shops", api_key=key, base_url=base)
+        rows = shops.get("shops") or []
+        if shops.get("ok") is False or not rows:
+            raise HTTPException(status_code=400, detail=str(shops.get("error") or "Chưa có shop trên Cloud."))
+        shop_id = rows[0].get("id")
+        created = cloud_post(
+            path=f"/v1/shop/shops/{shop_id}/posts",
+            api_key=key,
+            base_url=base,
+            body={"message": message},
+        )
+        if created.get("ok") is False:
+            raise HTTPException(status_code=int(created.get("status") or 502), detail=str(created.get("error") or "Không soạn được bài."))
+        return {"ok": True, **created}
 
     @app.get("/v1/gateway/status")
     def gateway_status() -> dict[str, Any]:
@@ -362,11 +786,81 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             os.environ["UAP_BROWSER_ENABLED"] = "1"
         return out
 
+    @app.get("/v1/desktop/workspace")
+    def get_workspace_target() -> dict[str, Any]:
+        cfg = load_config(ws)
+        url = str(cfg.get("workspaceUrl") or os.environ.get("NARNA_WORKSPACE_URL") or "").strip()
+        return {
+            "ok": True,
+            "mode": str(cfg.get("desktopMode") or "agent"),
+            "workspaceUrl": url,
+            "agentUrl": "/",
+        }
+
+    @app.put("/v1/desktop/workspace")
+    def put_workspace_target(body: dict[str, Any]) -> dict[str, Any]:
+        cfg = load_config(ws)
+        mode = str(body.get("mode") or cfg.get("desktopMode") or "agent").strip()
+        if mode not in ("agent", "workspace"):
+            raise HTTPException(status_code=400, detail="mode must be agent or workspace")
+        url = str(body.get("workspaceUrl") or "").strip()
+        if url and not (url.startswith("https://") or url.startswith("http://127.0.0.1") or url.startswith("http://localhost")):
+            raise HTTPException(status_code=400, detail="workspace URL must be https, or local http")
+        cfg["desktopMode"] = mode
+        cfg["workspaceUrl"] = url
+        save_config(ws, cfg)
+        return get_workspace_target()
+
+    @app.get("/business")
+    def business_launcher() -> HTMLResponse:
+        return HTMLResponse("""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>NARNA Business</title>
+<style>
+body{font-family:sans-serif;background:#f4f7fa;color:#0f172a;margin:40px auto;max-width:560px}
+label,input,button{display:block;width:100%;margin:8px 0;font:inherit}
+input,button{padding:10px;border-radius:8px;border:1px solid #cbd5e1}
+button{background:#0e4a5c;color:#fff;border:0;cursor:pointer}
+a{color:#0e4a5c}
+</style></head><body>
+<h1>NARNA</h1>
+<p>Open the same business workspace used by the web app. The local agent stays available for offline Ask.</p>
+<label>Workspace URL <input id="url" placeholder="https://narna.org/shop"></label>
+<button id="save" type="button">Save and open workspace</button>
+<p><a href="/">Open local agent</a></p>
+<script>
+async function load(){const r=await fetch('/v1/desktop/workspace');const j=await r.json();document.getElementById('url').value=j.workspaceUrl||'';if(j.mode==='workspace'&&j.workspaceUrl){location.replace(j.workspaceUrl);}}
+document.getElementById('save').onclick=async()=>{
+  const workspaceUrl=document.getElementById('url').value.trim();
+  const r=await fetch('/v1/desktop/workspace',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'workspace',workspaceUrl})});
+  if(!r.ok){alert('Could not save the workspace URL');return;}
+  if(workspaceUrl) location.href=workspaceUrl;
+};
+load();
+</script></body></html>""")
+
     @app.get("/v1/desktop/update")
     def desktop_update() -> dict[str, Any]:
         from uap.desktop_update import check_update
 
         return check_update()
+
+    @app.post("/v1/desktop/update/download")
+    def desktop_update_download() -> dict[str, Any]:
+        from uap.desktop_update import download_update
+
+        return download_update(str(ws / "updates"))
+
+    @app.post("/v1/desktop/update/install")
+    def desktop_update_install() -> dict[str, Any]:
+        from uap.desktop_update import install_update
+
+        return install_update(str(ws / "updates"), relaunch=True)
+
+    @app.get("/v1/desktop/tray")
+    def desktop_tray() -> dict[str, Any]:
+        from uap.desktop_tray import tray_status
+
+        return tray_status()
 
     @app.get("/v1/agent/memory")
     def agent_memory_status() -> dict[str, Any]:
@@ -481,11 +975,20 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         applied = apply_sync_pull(ws, pulled) if not pulled.get("empty") else {}
         return {"ok": True, "pulled": pulled, "applied": applied}
 
+    from uap.desktop_os import install_desktop_os
+
+    install_desktop_os(app, ws)
+    _install_desktop_company(app, ws)
+
     @app.get("/")
     def index() -> HTMLResponse:
         html = assets / "index.html"
         if html.is_file():
-            return HTMLResponse(html.read_text(encoding="utf-8"))
+            banner = (
+                '<p style="margin:0;padding:10px 16px;background:#e6f7fa;font:14px sans-serif">'
+                '<a href="/business">Open business workspace</a> · local agent stays on this page</p>'
+            )
+            return HTMLResponse(banner + html.read_text(encoding="utf-8"))
         return HTMLResponse("<h1>NARNA Desktop</h1><p>UI missing.</p>")
 
     @app.get("/ask")

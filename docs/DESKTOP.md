@@ -1,4 +1,4 @@
-﻿# NARNA Desktop
+# NARNA Desktop
 
 Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cloud account required.
 
@@ -6,39 +6,33 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 
 | Platform | Download | Run |
 |----------|----------|-----|
-| **Windows** | [NARNA-Desktop-windows.zip](https://github.com/hanyangkai/narna/releases/latest) | `NARNA-Desktop.exe` |
-| **macOS** | [NARNA-Desktop-macos.zip](https://github.com/hanyangkai/narna/releases/latest) | see Gatekeeper below |
-| **Any OS (recommended if zip blocked)** | `pip install "narna[desktop]"` | `narna desktop` |
+| **Windows** | [NARNA-Desktop-Setup.exe](https://github.com/hanyangkai/narna/releases/latest) (recommended) or [portable zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Installer → Start menu, or unzip → `NARNA.exe` |
+| **macOS** | [NARNA-Desktop-macos.zip](https://narna.org/dl/NARNA-Desktop-macos.zip) | Unzip → drag `NARNA.app` to Applications → open |
+| **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
-Browser opens at `http://127.0.0.1:8765/`.
+The packaged app opens NARNA in **its own window** (no terminal, no browser tab).
+Closing the window hides to the **system tray** (Open / Quit from the tray icon);
+Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
+`app` extra and PyInstaller builds). Logs go to `~/.narna/desktop.log`.
 
-### macOS — Apple blocks “unidentified developer”
+`narna desktop --business --window` opens the saved business workspace. If no URL is saved yet, the launcher asks for it, for example `https://narna.org/shop`. The desktop window then uses the same login, shops, and server jobs as the browser. The local agent remains at `/` for offline Ask. Closing the desktop window does not cancel a job already queued on the server. An available update can be downloaded to `~/.narna/updates`. The running app is not replaced by that download.
 
-The GitHub zip is **not Apple-notarized** yet (unsigned PyInstaller build). Gatekeeper shows *“cannot be opened because Apple cannot check it for malicious software”* or *“damaged”*.
+Windows signing runs only when `NARNA_WINDOWS_CERT` is set. macOS signing and notarization run only when `NARNA_MACOS_SIGN_IDENTITY` and `NARNA_MACOS_NOTARY_PROFILE` are set. Without those credentials the build stays unsigned or ad-hoc signed.
 
-**Fix A — Terminal (fastest):**
+### macOS — first launch
 
-```bash
-# after unzip, path is usually ~/Downloads/NARNA-Desktop
-xattr -cr ~/Downloads/NARNA-Desktop
-chmod +x ~/Downloads/NARNA-Desktop/NARNA-Desktop
-~/Downloads/NARNA-Desktop/NARNA-Desktop
-```
+The app is ad-hoc signed but not Apple-notarized yet, so macOS may block the
+first launch. Open **System Settings → Privacy & Security**, scroll down and
+click **Open Anyway**, then open NARNA again. (On older macOS: right-click
+`NARNA.app` → **Open** → **Open**.) After that it opens normally.
 
-Or from the repo:
+### Windows — SmartScreen
 
-```bash
-bash scripts/macos_fix_gatekeeper.sh ~/Downloads/NARNA-Desktop
-```
-
-**Fix B — Finder:** Right-click `NARNA-Desktop` → **Open** → **Open** (first time only). Do not double-click.
-
-**Fix C — skip the zip** (needs Python 3.11+):
-
-```bash
-pip install "narna[desktop]"
-narna desktop
-```
+The exe is not code-signed yet. If you see *“Windows protected your PC”*,
+click **More info → Run anyway**. The window uses Microsoft Edge WebView2,
+which ships with Windows 10/11. Prefer the Setup installer when available;
+the portable zip also auto-clears Mark of the Web so pythonnet can load after
+a browser download.
 
 ## How it works (Hermes-style)
 
@@ -73,8 +67,8 @@ narna gateway run        # poll Telegram etc. (needs bot tokens)
 
 | Path | Needs Python? | Command |
 |------|---------------|---------|
-| **Portable Windows zip** | No | Unzip → `NARNA-Desktop.exe` |
-| **Portable macOS zip** | No | Unzip → `NARNA-Desktop` |
+| **Windows Setup / portable zip** | No | Setup.exe, or unzip → `NARNA.exe` |
+| **Portable macOS zip** | No | Unzip → `NARNA.app` |
 | **pip** | Yes 3.11+ | `pip install "narna[desktop]" && narna desktop` |
 | **install.ps1 / install.sh** | Yes | See [`desktop/README.md`](../desktop/README.md) |
 

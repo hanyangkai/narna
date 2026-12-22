@@ -249,6 +249,13 @@ def tool_shell_exec(args: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return {"ok": False, "error": f"binary not allowlisted: {bin_name}"}
     cwd.mkdir(parents=True, exist_ok=True)
     timeout = int(args.get("timeout") or 15)
+    from .tenant_sandbox import SandboxError, run_shell_in_sandbox, sandbox_mode
+
+    if sandbox_mode() == "docker":
+        try:
+            return run_shell_in_sandbox(parts, cwd=cwd, timeout=timeout)
+        except SandboxError as exc:
+            return {"ok": False, "error": str(exc), "backend": "sandbox"}
     backend = (os.environ.get("UAP_SHELL_BACKEND") or "local").strip().lower()
     fallback_local = str(os.environ.get("UAP_SHELL_FALLBACK_LOCAL") or "").strip().lower() in {
         "1",
@@ -1160,6 +1167,51 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "description": "OpenAI TTS (BYOK) → save mp3 under .uap/audio/.",
         "parameters": {"text": "string", "voice": "string", "name": "string", "apiKey": "string"},
     },
+    {
+        "name": "task_create",
+        "description": "Create a business task in this workspace.",
+        "parameters": {"title": "string", "detail": "string", "projectId": "string"},
+    },
+    {
+        "name": "task_list",
+        "description": "List saved tasks.",
+        "parameters": {"status": "string", "projectId": "string"},
+    },
+    {
+        "name": "task_update",
+        "description": "Update a task status or title.",
+        "parameters": {"taskId": "string", "status": "string", "title": "string"},
+    },
+    {
+        "name": "project_create",
+        "description": "Create a business project.",
+        "parameters": {"name": "string", "goal": "string"},
+    },
+    {
+        "name": "project_list",
+        "description": "List business projects.",
+        "parameters": {},
+    },
+    {
+        "name": "knowledge_ingest",
+        "description": "Save a knowledge document for later retrieval.",
+        "parameters": {"title": "string", "text": "string", "visibility": "string"},
+    },
+    {
+        "name": "knowledge_search",
+        "description": "Search knowledge documents this workspace is allowed to read.",
+        "parameters": {"query": "string"},
+    },
+    {
+        "name": "artifact_save",
+        "description": "Save an Ask artifact.",
+        "parameters": {"title": "string", "text": "string"},
+    },
+    {
+        "name": "artifact_list",
+        "description": "List saved artifacts.",
+        "parameters": {},
+    },
 ]
 
 
@@ -1235,13 +1287,52 @@ class AgentToolbelt:
             "skill_export_md": self._skill_export_md,
             "skill_import_md": self._skill_import_md,
             "text_to_speech": self._text_to_speech,
+            "task_create": self._task_create,
+            "task_list": self._task_list,
+            "task_update": self._task_update,
+            "project_create": self._project_create,
+            "project_list": self._project_list,
+            "knowledge_ingest": self._knowledge_ingest,
+            "knowledge_search": self._knowledge_search,
+            "artifact_save": self._artifact_save,
+            "artifact_list": self._artifact_list,
         }
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        for tool_name in TOOL_ACTIONS:
+            self._handlers[tool_name] = self._connect_tool(tool_name)
 
     def specs(self) -> list[dict[str, Any]]:
-        return list(TOOL_SPECS)
+        from .universal_connect.mcp_servers import tool_specs
+        from .universal_connect.runtime import TOOL_SPECS as CONNECT_TOOL_SPECS
+
+        return list(TOOL_SPECS) + list(CONNECT_TOOL_SPECS) + tool_specs(self.workspace)
+
+    def _connect_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .universal_connect.runtime import TOOL_ACTIONS, WRITE_ACTIONS, execute_action
+
+            action = TOOL_ACTIONS[tool_name]
+            # Write tools reach here only after the Ask approval gate allows them.
+            return execute_action(
+                self.workspace,
+                action,
+                args,
+                approved=action in WRITE_ACTIONS,
+                actor="agent",
+            )
+
+        return _run
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         fn = self._handlers.get(name)
+        if not fn and name.startswith("mcp_"):
+            def _mcp(args: dict[str, Any], tool_name: str = name) -> dict[str, Any]:
+                from .universal_connect.mcp_servers import call_tool
+
+                return call_tool(self.workspace, tool_name, args)
+
+            fn = _mcp
         if not fn:
             return {"ok": False, "error": f"unknown tool: {name}"}
         timeout = 25
@@ -1267,6 +1358,10 @@ class AgentToolbelt:
             timeout = 90
         if name == "http_request":
             timeout = 30
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        if name in TOOL_ACTIONS or name.startswith("mcp_"):
+            timeout = 40
         if name in {"grep_workspace", "read_url_head"}:
             timeout = 20
         if name == "parallel_delegate":
@@ -1676,6 +1771,13 @@ class AgentToolbelt:
         row = self.skills.get(sid)
         if not row:
             return {"ok": False, "error": f"unknown skill: {sid}"}
+        from .agent_control import AgentControlStore
+
+        control = AgentControlStore(self.workspace)
+        if control.is_disabled(sid):
+            return {"ok": False, "error": f"agent disabled: {sid}", "disabled": True}
+        if control.is_paused(sid):
+            return {"ok": False, "error": f"agent paused: {sid}", "paused": True}
         return {"ok": True, "skill": row}
 
     def _skill_save(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -1723,3 +1825,105 @@ class AgentToolbelt:
 
     def _text_to_speech(self, args: dict[str, Any]) -> dict[str, Any]:
         return tool_text_to_speech(args, workspace=self.workspace)
+
+    def _task_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_tasks import TaskStore
+
+        try:
+            row = TaskStore(self.workspace).create(
+                title=str(args.get("title") or ""),
+                detail=str(args.get("detail") or ""),
+                project_id=str(args.get("projectId") or "") or None,
+            )
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "task": row}
+
+    def _task_list(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_tasks import TaskStore
+
+        rows = TaskStore(self.workspace).list_tasks(
+            project_id=str(args.get("projectId") or "") or None,
+            status=str(args.get("status") or "") or None,
+        )
+        return {"ok": True, "tasks": rows, "count": len(rows)}
+
+    def _task_update(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_tasks import TaskStore
+
+        task_id = str(args.get("taskId") or "")
+        try:
+            row = TaskStore(self.workspace).update(
+                task_id,
+                title=str(args["title"]) if args.get("title") else None,
+                status=str(args["status"]) if args.get("status") else None,
+            )
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        if not row:
+            return {"ok": False, "error": "task not found"}
+        return {"ok": True, "task": row}
+
+    def _project_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_projects import ProjectStore
+
+        try:
+            row = ProjectStore(self.workspace).create(
+                name=str(args.get("name") or ""),
+                goal=str(args.get("goal") or ""),
+            )
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "project": row}
+
+    def _project_list(self, _args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_projects import ProjectStore
+
+        rows = ProjectStore(self.workspace).list_projects()
+        return {"ok": True, "projects": rows, "count": len(rows)}
+
+    def _knowledge_ingest(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .knowledge_docs import KnowledgeDocStore
+
+        try:
+            row = KnowledgeDocStore(self.workspace).ingest(
+                title=str(args.get("title") or ""),
+                text=str(args.get("text") or ""),
+                visibility=str(args.get("visibility") or "tenant"),
+                owner=str(args.get("owner") or "") or None,
+                department_id=str(args.get("departmentId") or "") or None,
+            )
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "document": {k: v for k, v in row.items() if k != "text"}}
+
+    def _knowledge_search(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_departments import DepartmentStore
+        from .knowledge_docs import KnowledgeDocStore
+
+        principal = str(args.get("principal") or "") or None
+        departments = DepartmentStore(self.workspace).departments_for(principal)
+        hits = KnowledgeDocStore(self.workspace).search(
+            str(args.get("query") or ""),
+            principal=principal,
+            departments=departments,
+        )
+        return {"ok": True, "hits": hits, "count": len(hits)}
+
+    def _artifact_save(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_artifacts import ArtifactStore
+
+        try:
+            row = ArtifactStore(self.workspace).save(
+                title=str(args.get("title") or ""),
+                text=str(args.get("text") or ""),
+            )
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "artifact": row}
+
+    def _artifact_list(self, _args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_artifacts import ArtifactStore
+
+        rows = ArtifactStore(self.workspace).list_artifacts()
+        return {"ok": True, "artifacts": rows, "count": len(rows)}

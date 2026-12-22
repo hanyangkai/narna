@@ -9,10 +9,17 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from ..http import HttpError, Transport
+
+
+def _carrier_now() -> datetime:
+    """'Last updated' time the fake carrier reports: now, rounded UP to the second (carriers send
+    whole seconds), so a status set in the mock is never older than a shipment created this second."""
+    return datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=1)
 
 # province_id -> (name, extension_names)
 GHN_PROVINCES: dict[int, tuple[str, list[str]]] = {
@@ -131,7 +138,7 @@ class MockCarrier:
             o = self.orders[code]
             return ok({"order_code": code, "client_order_code": o["client_code"], "status": o["status"],
                        "cod_amount": o["request"].get("cod_amount", 0), "leadtime": "2026-12-20T16:59:59Z",
-                       "updated_date": "2026-12-15T04:49:47.811Z"})
+                       "updated_date": _carrier_now().strftime("%Y-%m-%dT%H:%M:%S.000Z")})
         raise HttpError(404, "not found")
 
     # ---- GHTK --------------------------------------------------------------------
@@ -192,7 +199,7 @@ class MockCarrier:
                 return {"success": False, "message": "Không tìm thấy đơn hàng"}
             return {"success": True, "message": "", "order": {
                 "label_id": code, "partner_id": o["client_code"], "status": o["status"], "status_text": "",
-                "modified": "2026-12-15 11:49:47", "message": "", "ship_money": "30400",
+                "modified": (_carrier_now() + timedelta(hours=7)).strftime("%Y-%m-%d %H:%M:%S"), "message": "", "ship_money": "30400",
                 "pick_money": (o["request"].get("order") or {}).get("pick_money", 0)}}
         return {"success": False, "message": "not found"}
 

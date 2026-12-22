@@ -30,7 +30,12 @@ struct ShopBillingView: View {
                     }
                 }
 
-                ForEach(vm.plans) { p in planCard(p) }
+                if ShopFeatureFlags.vietQRUpgradeEnabled {
+                    ForEach(vm.plans) { p in planCard(p) }
+                } else {
+                    // App Store edition: current plan only, no prices, purchase buttons or links.
+                    ForEach(vm.plans.filter { $0.key == currentPlan }) { p in currentPlanCard(p) }
+                }
 
                 if let inv = vm.invoice { invoiceCard(inv) }
             }
@@ -66,10 +71,17 @@ struct ShopBillingView: View {
                 if ShopFeatureFlags.vietQRUpgradeEnabled {
                     Button("Nâng cấp \(p.name)") { Task { await vm.startUpgrade(plan: p.key) } }
                         .buttonStyle(.borderedProminent)
-                } else {
-                    Text("Nâng cấp gói tại shop.narna.org").font(.footnote).foregroundColor(.secondary)
                 }
             }
+        }
+    }
+
+    private func currentPlanCard(_ p: ShopPlan) -> some View {
+        ShopCard(title: p.name) {
+            ForEach(p.perks, id: \.self) { perk in
+                Label(perk, systemImage: "checkmark").font(.footnote)
+            }
+            ShopBadge(text: "Gói hiện tại", tone: .ok)
         }
     }
 

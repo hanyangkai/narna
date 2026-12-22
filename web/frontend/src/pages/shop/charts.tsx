@@ -2,23 +2,25 @@ import { useState } from "react";
 import { channelColor, channelLabel, fmtDay, vndShort, type Granularity, type SeriesPoint } from "./crmApi";
 
 /** Revenue-per-bucket bar chart (pure CSS, scales to any width, tap/hover a bar for its numbers). */
-export function RevenueBars({ series, granularity }: { series: SeriesPoint[]; granularity: Granularity }) {
+export function RevenueBars({ series, granularity, lang = "vi", money }: { series: SeriesPoint[]; granularity: Granularity; lang?: "vi" | "en"; money?: (n: number) => string }) {
+  const en = lang === "en";
   const [sel, setSel] = useState<number | null>(null);
   const max = Math.max(1, ...series.map((s) => s.revenue));
   const shown = sel !== null ? series[sel] : null;
-  const label = (s: SeriesPoint) => (granularity === "week" ? `Tuần ${fmtDay(s.bucket)}` : fmtDay(s.bucket, granularity));
+  const amount = (n: number) => (money ? money(n) : vndShort(n));
+  const label = (s: SeriesPoint) => (granularity === "week" ? `${en ? "Week" : "Tuần"} ${fmtDay(s.bucket)}` : fmtDay(s.bucket, granularity));
   return (
     <div className="crm-chart">
       <div className="crm-chart-read" aria-live="polite">
         {shown ? (
           <>
-            <strong>{label(shown)}</strong> · {vndShort(shown.revenue)} · {shown.orders} đơn
+            <strong>{label(shown)}</strong> · {amount(shown.revenue)} · {shown.orders} {en ? "orders" : "đơn"}
           </>
         ) : (
-          <span className="shop-muted">Chạm vào cột để xem chi tiết</span>
+          <span className="shop-muted">{en ? "Tap a bar for details" : "Chạm vào cột để xem chi tiết"}</span>
         )}
       </div>
-      <div className="crm-bars" role="img" aria-label="Biểu đồ doanh thu theo thời gian">
+      <div className="crm-bars" role="img" aria-label={en ? "Revenue over time" : "Biểu đồ doanh thu theo thời gian"}>
         {series.map((s, i) => {
           const chans = Object.entries(s.by_channel);
           return (
@@ -26,7 +28,7 @@ export function RevenueBars({ series, granularity }: { series: SeriesPoint[]; gr
               type="button"
               key={s.bucket}
               className={`crm-bar-col ${sel === i ? "crm-bar-sel" : ""}`}
-              title={`${label(s)}: ${vndShort(s.revenue)} (${s.orders} đơn)`}
+              title={`${label(s)}: ${amount(s.revenue)} (${s.orders} ${en ? "orders" : "đơn"})`}
               onClick={() => setSel(sel === i ? null : i)}
               onMouseEnter={() => setSel(i)}
             >
@@ -48,13 +50,13 @@ export function RevenueBars({ series, granularity }: { series: SeriesPoint[]; gr
   );
 }
 
-export function ChannelLegend({ channels }: { channels: string[] }) {
+export function ChannelLegend({ channels, lang = "vi" }: { channels: string[]; lang?: "vi" | "en" }) {
   return (
     <div className="crm-legend">
       {channels.map((c) => (
         <span key={c}>
           <i style={{ background: channelColor(c) }} />
-          {channelLabel(c)}
+          {channelLabel(c, lang)}
         </span>
       ))}
     </div>

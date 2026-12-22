@@ -97,25 +97,38 @@ private struct ShopCloseKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
+private struct ShopCanCloseKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
     var shopClose: () -> Void {
         get { self[ShopCloseKey.self] }
         set { self[ShopCloseKey.self] = newValue }
+    }
+
+    /// False when the shop is the app's root screen (App Store edition): there is nothing to go back to.
+    var shopCanClose: Bool {
+        get { self[ShopCanCloseKey.self] }
+        set { self[ShopCanCloseKey.self] = newValue }
     }
 }
 
 /// Leading "Thoát Shop" button so the owner can always get back to the existing Nana AI screens.
 struct ShopCloseButton: ViewModifier {
     @Environment(\.shopClose) private var close
+    @Environment(\.shopCanClose) private var canClose
 
     func body(content: Content) -> some View {
         content.toolbar {
             ToolbarItem(placement: .navigation) {
-                Button {
-                    close()
-                } label: {
-                    Label("Thoát Shop", systemImage: "chevron.backward")
-                        .labelStyle(.titleAndIcon)
+                if canClose {
+                    Button {
+                        close()
+                    } label: {
+                        Label("Thoát Shop", systemImage: "chevron.backward")
+                            .labelStyle(.titleAndIcon)
+                    }
                 }
             }
         }

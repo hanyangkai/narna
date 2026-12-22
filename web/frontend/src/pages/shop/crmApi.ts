@@ -12,7 +12,8 @@ export const CHANNEL_LABEL: Record<string, string> = {
   lazada: "Lazada",
   unknown: "Khác",
 };
-export const channelLabel = (c: string): string => CHANNEL_LABEL[c] ?? c;
+export const channelLabel = (c: string, lang: "vi" | "en" = "vi"): string =>
+  c === "unknown" && lang === "en" ? "Other" : CHANNEL_LABEL[c] ?? c;
 
 export const CHANNEL_COLOR: Record<string, string> = {
   messenger: "#2563eb",
@@ -29,6 +30,14 @@ export const PAYMENT_LABEL: Record<string, string> = { paid: "Đã thanh toán",
 export const METHOD_LABEL: Record<string, string> = { vietqr: "VietQR", bank_transfer: "Chuyển khoản", cod: "COD", cash: "Tiền mặt", momo: "MoMo", zalopay: "ZaloPay", card: "Thẻ", marketplace: "Sàn TMĐT", unknown: "Chưa rõ" };
 export const SHIPPING_LABEL: Record<string, string> = { pending: "Chờ xử lý", packed: "Đã đóng gói", in_transit: "Đang giao", delivered: "Đã giao", returned: "Hoàn hàng", failed: "Giao thất bại", unknown: "Chưa rõ" };
 export const SEGMENT_LABEL: Record<string, string> = { new: "Mới", returning: "Quay lại", vip: "VIP", unpaid: "Chưa thanh toán", inactive: "Lâu không mua", lead: "Tiềm năng" };
+const PAYMENT_EN: Record<string, string> = { paid: "Paid", unpaid: "Unpaid", cod: "COD pending", partial: "Partially paid", refunded: "Refunded" };
+const METHOD_EN: Record<string, string> = { vietqr: "VietQR", bank_transfer: "Bank transfer", cod: "COD", cash: "Cash", momo: "MoMo", zalopay: "ZaloPay", card: "Card", marketplace: "Marketplace", unknown: "Unknown" };
+const SHIPPING_EN: Record<string, string> = { pending: "Pending", packed: "Packed", in_transit: "In transit", delivered: "Delivered", returned: "Returned", failed: "Delivery failed", unknown: "Unknown" };
+const SEGMENT_EN: Record<string, string> = { new: "New", returning: "Returning", vip: "VIP", unpaid: "Unpaid", inactive: "Inactive", lead: "Lead" };
+export const paymentLabel = (s: string, lang: "vi" | "en" = "vi") => (lang === "en" ? PAYMENT_EN[s] : PAYMENT_LABEL[s]) ?? s;
+export const methodLabel = (s: string, lang: "vi" | "en" = "vi") => (lang === "en" ? METHOD_EN[s] : METHOD_LABEL[s]) ?? s;
+export const shippingLabel = (s: string, lang: "vi" | "en" = "vi") => (lang === "en" ? SHIPPING_EN[s] : SHIPPING_LABEL[s]) ?? s;
+export const segmentLabel = (s: string, lang: "vi" | "en" = "vi") => (lang === "en" ? SEGMENT_EN[s] : SEGMENT_LABEL[s]) ?? s;
 
 export type Delta = number | null;
 export type Kpis = {
@@ -68,6 +77,8 @@ export type Dashboard = {
   quota: { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean; plan: string };
   quota_history: { period: string; ai_replies: number }[];
   followups: { open: number; due: number };
+  currency?: string;
+  timezone?: string;
 };
 export type Granularity = "day" | "week" | "month";
 
@@ -127,15 +138,29 @@ export function vndShort(n: number | null | undefined): string {
   return `${Math.round(n).toLocaleString("vi-VN")}đ`;
 }
 
-export function fmtDuration(sec: number | null | undefined): string {
+export function fmtDuration(sec: number | null | undefined, lang: "vi" | "en" = "vi"): string {
   if (sec === null || sec === undefined) return "—";
-  if (sec < 60) return `${Math.round(sec)} giây`;
-  if (sec < 3600) return `${Math.round(sec / 60)} phút`;
-  return `${(Math.round((sec / 3600) * 10) / 10).toLocaleString("vi-VN")} giờ`;
+  if (sec < 60) return `${Math.round(sec)} ${lang === "en" ? "sec" : "giây"}`;
+  if (sec < 3600) return `${Math.round(sec / 60)} ${lang === "en" ? "min" : "phút"}`;
+  return `${(Math.round((sec / 3600) * 10) / 10).toLocaleString(lang === "en" ? "en-US" : "vi-VN")} ${lang === "en" ? "hr" : "giờ"}`;
 }
 
-export const vnToday = (): string => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-export const vnDaysAgo = (n: number): string => new Date(Date.now() + 7 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
+export function shopToday(tz = "Asia/Ho_Chi_Minh"): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  } catch {
+    return new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  }
+}
+
+export function shopDaysAgo(n: number, tz = "Asia/Ho_Chi_Minh"): string {
+  const [y, m, d] = shopToday(tz).split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d - n));
+  return dt.toISOString().slice(0, 10);
+}
+
+export const vnToday = (): string => shopToday();
+export const vnDaysAgo = (n: number): string => shopDaysAgo(n);
 
 export const fmtDay = (iso: string, gran: Granularity = "day"): string => {
   const [y, m, d] = iso.split("-");

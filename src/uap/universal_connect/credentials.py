@@ -1,0 +1,82 @@
+"""Verify and store API-key connections. A failed provider call stores nothing."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from . import provider_api
+from .audit import record
+from .manifests import CONNECTORS
+from .vault import ConnectVault
+
+
+def connect_credentials(workspace: Path, connector_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    spec = CONNECTORS.get(connector_id)
+    if not spec or not spec.get("implemented") or spec["authType"] != "api_key":
+        raise ValueError("this connector does not accept pasted credentials")
+    vault = ConnectVault(workspace)
+    if connector_id == "trello":
+        token = str(body.get("token") or "").strip()
+        api_key = str(body.get("apiKey") or "").strip()
+        if not token:
+            raise ValueError("Trello token is required")
+        identity = provider_api.trello_identity(token, api_key)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=token,
+            refresh_token=str(identity.get("apiKey") or api_key),
+            expires_at="",
+            scopes=["trello.read"],
+            access="read",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+        )
+    elif connector_id == "shopify":
+        shop = str(body.get("shop") or "").strip()
+        token = str(body.get("token") or "").strip()
+        if not shop or not token:
+            raise ValueError("Shop domain and Admin API token are required")
+        identity = provider_api.shopify_identity(shop, token)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=token,
+            refresh_token="",
+            expires_at="",
+            scopes=["shopify.read"],
+            access="read",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+            meta={"shop": identity.get("shop") or shop},
+        )
+    elif connector_id == "woocommerce":
+        store = str(body.get("storeUrl") or "").strip()
+        key = str(body.get("consumerKey") or "").strip()
+        secret = str(body.get("consumerSecret") or "").strip()
+        if not store or not key or not secret:
+            raise ValueError("Store URL, consumer key, and consumer secret are required")
+        identity = provider_api.woocommerce_identity(store, key, secret)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=key,
+            refresh_token=secret,
+            expires_at="",
+            scopes=["woocommerce.read"],
+            access="read",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+            meta={"storeUrl": identity.get("storeUrl") or store},
+        )
+    else:
+        raise ValueError("unsupported credential connector")
+    record(workspace, "credentials.connected", {"connectorId": connector_id, "accountLabel": account.get("accountLabel")})
+    return {"ok": True, "account": account}

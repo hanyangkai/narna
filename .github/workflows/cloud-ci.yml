@@ -8,6 +8,7 @@ on:
       - "web/frontend/**"
       - "tests/**"
       - "pyproject.toml"
+      - ".github/workflows/cloud-ci.yml"
   pull_request:
     paths:
       - "src/**"
@@ -15,6 +16,7 @@ on:
       - "web/frontend/**"
       - "tests/**"
       - "pyproject.toml"
+      - ".github/workflows/cloud-ci.yml"
 
 jobs:
   shop-backend:
@@ -45,6 +47,8 @@ jobs:
           cache-dependency-path: web/frontend/package-lock.json
       - run: npm ci
         working-directory: web/frontend
+      - run: npm test
+        working-directory: web/frontend
       - run: npm run build
         working-directory: web/frontend
 
@@ -58,9 +62,11 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[dev,cloud]"
-          pip install -r web/backend/requirements.txt
+          pip install -r web/backend/requirements.txt pytest
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+      - name: Well-known dev key tests
+        run: python -m pytest tests/test_well_known_dev_key.py -q
       - name: Adapter e2e stubs
         run: |
           python examples/e2e_openai.py

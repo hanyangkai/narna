@@ -20,13 +20,14 @@ from . import tools
 _RETURN_DAYS = re.compile(r"(\d+)\s*ngày")
 
 
-def list_state(db: Session, shop: Shop) -> dict[str, Any]:
-    from .catalog import AGENTS
+def list_state(db: Session, shop: Shop, lang: str | None = None) -> dict[str, Any]:
+    from .catalog import AGENTS, localized_agent_name
 
+    language = lang or "vi"
     return {
-        "agents": [{"key": key, "name": name, "skills": list(keys)} for key, name, keys in AGENTS],
+        "agents": [{"key": key, "name": localized_agent_name(key, name, language), "skills": list(keys)} for key, name, keys in AGENTS],
         "connectors": enabled_connectors(db, shop),
-        "skills": [_public(skill, _setting(db, shop, skill.key)) for skill in SKILLS.values()],
+        "skills": [_public(skill, _setting(db, shop, skill.key), language) for skill in SKILLS.values()],
     }
 
 
@@ -53,7 +54,7 @@ def update_setting(db: Session, shop: Shop, key: str, *, enabled: bool | None, t
     return _public(skill, row)
 
 
-def run(db: Session, shop: Shop, *, text: str = "", agent: str | None = None, skill: str | None = None) -> dict[str, Any]:
+def run(db: Session, shop: Shop, *, text: str = "", agent: str | None = None, skill: str | None = None, lang: str | None = None) -> dict[str, Any]:
     connectors = enabled_connectors(db, shop)
     if skill:
         chosen = SKILLS.get(skill)
@@ -63,7 +64,7 @@ def run(db: Session, shop: Shop, *, text: str = "", agent: str | None = None, sk
             return _idle(connectors, reason="wrong_agent")
         if not _enabled(db, shop, chosen.key):
             return _idle(connectors, reason="disabled", skill=chosen)
-        return _execute(db, shop, chosen, text, connectors)
+        return _execute(db, shop, chosen, text, connectors, lang)
     try:
         pool = skills_for_agent(agent)
     except KeyError:
@@ -72,7 +73,7 @@ def run(db: Session, shop: Shop, *, text: str = "", agent: str | None = None, sk
     chosen = _match(ranked, text, db, shop)
     if chosen is None:
         return _idle(connectors, reason="no_match")
-    return _execute(db, shop, chosen, text, connectors)
+    return _execute(db, shop, chosen, text, connectors, lang)
 
 
 def render(template: str, values: dict[str, Any]) -> str:
@@ -82,19 +83,22 @@ def render(template: str, values: dict[str, Any]) -> str:
     return re.sub(r"\{(\w+)\}", repl, template).strip()
 
 
-def _execute(db: Session, shop: Shop, skill: Skill, text: str, connectors: list[str]) -> dict[str, Any]:
-    templates = _effective_templates(db, shop, skill)
+def _execute(db: Session, shop: Shop, skill: Skill, text: str, connectors: list[str], lang: str | None = None) -> dict[str, Any]:
+    from .catalog import localized_skill, preview_templates
+
+    templates = preview_templates(skill, _effective_templates(db, shop, skill), lang or "vi")
     log = tools.ToolLog()
-    replies = _dispatch(db, shop, skill, text, templates, log)
+    replies = _dispatch(db, shop, skill, text, templates, log, lang or "vi")
     unknown = set(log.used) - set(skill.tools)
     if unknown:
         raise RuntimeError(f"{skill.key} called tools it does not declare: {sorted(unknown)}")
+    shown = localized_skill(skill, lang or "vi")
     return {
         "matched": True,
         "reason": "ok",
         "skill": skill.key,
         "agent": skill.agent,
-        "name": skill.name,
+        "name": shown["name"],
         "reply": replies[0] if replies else "",
         "replies": replies,
         "steps": list(skill.steps),
@@ -104,9 +108,9 @@ def _execute(db: Session, shop: Shop, skill: Skill, text: str, connectors: list[
     }
 
 
-def _dispatch(db: Session, shop: Shop, skill: Skill, text: str, templates: dict[str, str], log: tools.ToolLog) -> list[str]:
+def _dispatch(db: Session, shop: Shop, skill: Skill, text: str, templates: dict[str, str], log: tools.ToolLog, lang: str = "vi") -> list[str]:
     if skill.key == "consult_close":
-        return _consult_close(db, shop, text, templates, log)
+        return _consult_close(db, shop, text, templates, log, lang)
     if skill.key == "faq_script":
         return _faq(db, shop, text, templates)
     if skill.key == "order_status":
@@ -120,7 +124,7 @@ def _dispatch(db: Session, shop: Shop, skill: Skill, text: str, templates: dict[
     return [templates.get("unknown", "")]
 
 
-def _consult_close(db: Session, shop: Shop, text: str, templates: dict[str, str], log: tools.ToolLog) -> list[str]:
+def _consult_close(db: Session, shop: Shop, text: str, templates: dict[str, str], log: tools.ToolLog, lang: str = "vi") -> list[str]:
     k = tools.knowledge_of(db, shop)
     draft = tools.draft_from_message(db, shop, text)
     items = draft.get("items") or []
@@ -130,16 +134,20 @@ def _consult_close(db: Session, shop: Shop, text: str, templates: dict[str, str]
             product = matched[0]
             items = [{"name": product["name"], "qty": 1, "unit_price": product.get("price") or 0, "unit": product.get("unit") or ""}]
     if not items:
-        return [render(templates["need_info"], {"missing": "tên sản phẩm"})]
+        missing_product = "product name" if lang == "en" else "tên sản phẩm"
+        return [render(templates["need_info"], {"missing": missing_product})]
     product = items[0]
     values = {
         "product": product["name"],
         "price": format_vnd(product.get("unit_price") or 0),
-        "unit": product.get("unit") or "sản phẩm",
+        "unit": product.get("unit") or ("item" if lang == "en" else "sản phẩm"),
     }
     if not has_order_intent(text):
         return [render(templates["consult"], values)]
     missing = draft_missing({**draft, "items": items})
+    if lang == "en":
+        labels = {"sản phẩm/số lượng": "product and quantity", "họ tên": "full name", "số điện thoại": "phone number", "địa chỉ nhận hàng": "delivery address"}
+        missing = [labels.get(item, item) for item in missing]
     if missing:
         return [render(templates["need_info"], {"missing": ", ".join(missing)})]
     order = tools.create_order(db, shop, {**draft, "items": items}, log)
@@ -241,14 +249,17 @@ def _best_faq(k: dict[str, Any], text: str) -> dict[str, str] | None:
     return None if best is None else best[1]
 
 
-def _public(skill: Skill, row: ShopSkillSetting) -> dict[str, Any]:
+def _public(skill: Skill, row: ShopSkillSetting, lang: str = "vi") -> dict[str, Any]:
+    from .catalog import localized_skill
+
+    shown = localized_skill(skill, lang)
     return {
         "key": skill.key,
-        "name": skill.name,
+        "name": shown["name"],
         "agent": skill.agent,
-        "trigger": skill.trigger,
-        "inputs": list(skill.inputs),
-        "steps": list(skill.steps),
+        "trigger": shown["trigger"],
+        "inputs": shown["inputs"],
+        "steps": shown["steps"],
         "tools": list(skill.tools),
         "enabled": bool(row.enabled),
         "templates": _effective_templates_from(skill, row),

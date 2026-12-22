@@ -6,10 +6,12 @@ export default function Recover() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get("token") || "";
+  const nextShop = params.get("next") === "shop";
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(token));
-  const [copied, setCopied] = useState(false);
+
+  const nextPath = params.get("next") || "";
 
   useEffect(() => {
     if (!token) return;
@@ -18,20 +20,17 @@ export default function Recover() {
       .then((out) => {
         setApiKey(out.apiKey);
         localStorage.setItem("uap_api_key", out.apiKey);
+        const dest =
+          nextShop || nextPath === "shop"
+            ? "/social-business"
+            : nextPath.startsWith("/") && !nextPath.startsWith("//")
+              ? nextPath
+              : "/app";
+        navigate(dest, { replace: true });
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
-  }, [token]);
-
-  const onCopy = async () => {
-    if (!apiKey) return;
-    try {
-      await navigator.clipboard.writeText(apiKey);
-      setCopied(true);
-    } catch {
-      setError("Copy failed");
-    }
-  };
+  }, [token, nextPath, nextShop, navigate]);
 
   if (!token) {
     return (
@@ -55,21 +54,10 @@ export default function Recover() {
 
       {error && <div className="error">{error}</div>}
 
-      {apiKey && (
+      {apiKey && !error && (
         <div className="card signup-card">
-          <p>Your new API key:</p>
-          <pre className="code-block mono signup-key">{apiKey}</pre>
-          <div className="land-cta">
-            <button type="button" className="btn btn-primary" onClick={onCopy}>
-              {copied ? "Copied ✓" : "Copy key"}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => navigate("/checkout")}>
-              Upgrade Pro →
-            </button>
-            <Link to="/billing" className="btn btn-secondary">
-              Billing
-            </Link>
-          </div>
+          <p>Opening your workspace…</p>
+          <Link to="/" className="btn btn-primary">Continue</Link>
         </div>
       )}
     </div>
