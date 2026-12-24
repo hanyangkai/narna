@@ -2,12 +2,16 @@ import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   acceptNetworkInvite,
+  coordinateNetwork,
   createNetworkInvite,
   decideNetworkMessage,
   endNetworkConnection,
   listNetwork,
   listNetworkMessages,
+  loadNetworkAvailability,
   proposeNetworkMessage,
+  replyNetwork,
+  saveNetworkAvailability,
   saveNetworkRule,
   type NetworkConnection,
   type NetworkMessage,
@@ -29,7 +33,6 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
   const t = useT();
   const [params] = useSearchParams();
   const [connections, setConnections] = useState<NetworkConnection[]>([]);
-  const [note, setNote] = useState("");
   const [invite, setInvite] = useState("");
   const [token, setToken] = useState(params.get("invite") || "");
   const [openId, setOpenId] = useState("");
@@ -38,11 +41,12 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
   const [rule, setRule] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [availability, setAvailability] = useState("");
+  const [plan, setPlan] = useState("");
 
   const load = () => {
     listNetwork(apiKey).then((data) => {
       setConnections(data.connections || []);
-      setNote(data.note || "");
     }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
   };
 
@@ -50,7 +54,10 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
     listNetworkMessages(connectionId, apiKey).then(setMessages).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
   };
 
-  useEffect(() => { load(); }, [apiKey]);
+  useEffect(() => {
+    load();
+    loadNetworkAvailability(apiKey).then(setAvailability).catch(() => undefined);
+  }, [apiKey]);
 
   useEffect(() => {
     const incoming = params.get("invite") || "";
@@ -76,7 +83,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
       <div className="app-panel-inner app-panel-wide">
         <h2>{t("network.title")}</h2>
         <p className="app-muted">{t("network.lead")}</p>
-        <p className="app-muted">{note}</p>
+        <p className="app-muted">{t("network.storageNote")}</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         <div className="app-form">
           <button type="button" className="app-card-action" onClick={() => {
@@ -123,6 +130,21 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
+              saveNetworkAvailability(availability, apiKey).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+            }}>
+              <label>{t("network.availability")}<input value={availability} onChange={(event) => setAvailability(event.target.value)} /></label>
+              <button type="submit" className="app-card-action">{t("network.saveAvailability")}</button>
+            </form>
+            <form className="app-form" onSubmit={(event) => {
+              event.preventDefault();
+              if (!plan.trim()) return;
+              coordinateNetwork(openId, plan, apiKey).then(() => { setPlan(""); loadMessages(openId); }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+            }}>
+              <label>{t("network.coordinate")}<input value={plan} onChange={(event) => setPlan(event.target.value)} /></label>
+              <button type="submit" className="app-card-action">{t("network.coordinate")}</button>
+            </form>
+            <form className="app-form" onSubmit={(event) => {
+              event.preventDefault();
               if (!draft.trim()) return;
               proposeNetworkMessage(openId, draft, apiKey).then(() => {
                 setDraft("");
@@ -139,6 +161,9 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
                   <p className="app-muted">{message.mine ? t("network.you") : t("network.peer")}</p>
                   <p>{message.text}</p>
                   <p className="app-muted">{message.status}{message.reason ? ` · ${message.reason}` : ""}</p>
+                  {message.status === "delivered" && message.mine === false && !message.repliedBy && (
+                    <button type="button" className="app-card-action" onClick={() => { void replyNetwork(openId, message.messageId, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("network.reply")}</button>
+                  )}
                   {message.status === "held" && message.mine !== false && (
                     <>
                       <button type="button" className="app-card-action" onClick={() => { void decideNetworkMessage(message.messageId, true, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("runs.approve")}</button>

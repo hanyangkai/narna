@@ -215,6 +215,25 @@ def connect_activity(org: Organization = Depends(get_org_from_api_key)) -> dict[
     return {"events": activity(_workspace(org))}
 
 
+@router.post("/v1/connect/oauth-app")
+def connect_oauth_app(
+    body: dict[str, Any],
+    org: Organization = Depends(get_org_from_api_key),
+) -> dict[str, Any]:
+    from uap.universal_connect.oauth_apps import save_oauth_app
+
+    try:
+        saved = save_oauth_app(
+            _workspace(org),
+            provider=str(body.get("provider") or ""),
+            client_id=str(body.get("clientId") or ""),
+            client_secret=str(body.get("clientSecret") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **saved}
+
+
 @router.post("/v1/connect/{connector_id}/authorize")
 def connect_authorize(
     connector_id: str,

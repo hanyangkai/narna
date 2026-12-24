@@ -143,7 +143,7 @@ def begin_oauth(
     from .providers import oauth_credentials
 
     provider = str(spec["provider"])
-    client_id, _secret, missing = oauth_credentials(provider)
+    client_id, _secret, missing = oauth_credentials(provider, str(workspace))
     if missing:
         label = "Google" if provider == "google" else provider
         return {
@@ -242,7 +242,7 @@ def finish_oauth(*, code: str, state: str) -> dict[str, Any]:
     provider = str(CONNECTORS[connector_id]["provider"])
     from .providers import endpoint, oauth_credentials
 
-    client_id, secret, missing = oauth_credentials(provider)
+    client_id, secret, missing = oauth_credentials(provider, str(workspace))
     if missing:
         raise RuntimeError("OAuth client credentials are not configured")
     verifier = unseal(str(pending.get("verifier") or ""))
@@ -336,7 +336,7 @@ def refresh_access_token(workspace: Path, connector_id: str) -> str:
     provider = str(CONNECTORS[connector_id]["provider"])
     from .providers import endpoint, oauth_credentials
 
-    client_id, secret, missing = oauth_credentials(provider)
+    client_id, secret, missing = oauth_credentials(provider, str(workspace))
     if missing:
         raise RuntimeError("OAuth client credentials are not configured")
     refresh_form = {

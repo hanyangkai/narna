@@ -11,6 +11,7 @@ import {
   fetchConnectGrants,
   rotateConnectWebhook,
   saveConnectGrants,
+  saveConnectOauthApp,
   testConnector,
   testMcpServer,
   type ConnectCatalog,
@@ -106,6 +107,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
   const [grantPicks, setGrantPicks] = useState<string[]>([]);
   const [wizard, setWizard] = useState<{ id: string; step: number; access: "read" | "read_write" } | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState("");
+  const [oauthProvider, setOauthProvider] = useState("google");
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
 
   const parts = location.pathname.replace(/^\/app/, "").split("/").filter(Boolean);
   const setupRoute = parts[0] === "admin" || parts[1] === "setup";
@@ -530,11 +534,26 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         {!detailId && tab === "setup" ? (
           <section>
             <h3>Operator setup</h3>
-            <p className="app-muted">
-              OAuth client secrets stay on the server. This page shows variable names and the callback URL only. It never asks for a client secret.
-            </p>
+            <p className="app-muted">{t("connections.oauthLead")}</p>
             <p>Callback URL: {catalog?.callbackUrl || "Sign in to load the callback URL."}</p>
             <p>Google callback URL: {catalog?.googleCallbackUrl || catalog?.callbackUrl || "Sign in to load the Google callback URL."}</p>
+            <form className="app-connect-fields" onSubmit={(event) => {
+              event.preventDefault();
+              setBusy("oauth-app");
+              setError("");
+              saveConnectOauthApp(apiKey, { provider: oauthProvider, clientId: oauthClientId, clientSecret: oauthClientSecret })
+                .then(() => { setOauthClientSecret(""); setNote(t("connections.oauthApp")); return reload(); })
+                .catch((err: unknown) => setError(connectError(err)))
+                .finally(() => setBusy(""));
+            }}>
+              <select value={oauthProvider} onChange={(event) => setOauthProvider(event.target.value)} aria-label="OAuth provider">
+                {["google", "microsoft", "slack", "notion"].map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+              </select>
+              <input value={oauthClientId} onChange={(event) => setOauthClientId(event.target.value)} placeholder={t("connections.clientId")} aria-label={t("connections.clientId")} />
+              <input type="password" value={oauthClientSecret} onChange={(event) => setOauthClientSecret(event.target.value)} placeholder={t("connections.clientSecret")} aria-label={t("connections.clientSecret")} />
+              <button type="submit" className="app-card-action" disabled={Boolean(busy)}>{t("connections.oauthApp")}</button>
+            </form>
+            {catalog?.oauthApps?.length ? <p className="app-muted">{catalog.oauthApps.join(", ")}</p> : null}
             <ul className="app-connect-activity">
               {(catalog?.connectors || []).filter((row) => row.implemented && row.authType === "oauth2").map((row) => (
                 <li key={row.id}>

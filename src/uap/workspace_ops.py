@@ -75,6 +75,34 @@ class GoalStore:
             return row
         raise KeyError("goal not found")
 
+    def note_progress(self, text: str, *, source: str = "work") -> list[dict[str, Any]]:
+        """Update open goals whose title appears in finished work. Do not mark them done."""
+        blob = " ".join(str(text or "").lower().split())
+        if not blob:
+            return []
+        updated: list[dict[str, Any]] = []
+        stop = {"the", "and", "for", "with", "this", "that", "from", "goal", "muc", "tieu"}
+        for row in self._read():
+            if row.get("status") != "open":
+                continue
+            title = " ".join(str(row.get("title") or "").lower().split())
+            words = [word for word in re.findall(r"[a-z0-9à-ỹ]{4,}", title) if word not in stop]
+            hits = [word for word in words if word in blob]
+            needed = 1 if len(words) <= 1 else 2
+            if len(hits) < needed:
+                continue
+            snippet = " ".join(str(text or "").split())[:180]
+            row["progress"] = f"Updated from {source}: {snippet}"[:240]
+            row["updatedFrom"] = source
+            row["updatedAt"] = _iso()
+            updated.append(dict(row))
+        if updated:
+            rows = self._read()
+            by_id = {str(row.get("goalId")): row for row in updated}
+            merged = [by_id.get(str(row.get("goalId")), row) for row in rows]
+            self.path.write_text(json.dumps(merged[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return updated
+
 
 class NotificationStore:
     def __init__(self, workspace: str | Path | None = None) -> None:

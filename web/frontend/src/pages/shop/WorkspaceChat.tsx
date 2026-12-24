@@ -339,8 +339,14 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
               {(item.meta?.pendingApprovals || []).map((approval) => (
                 <div key={approval.approvalId} className="shop-workspace-approve">
                   <span>Cần duyệt {approval.approvalId}</span>
-                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "approve", apiKey())}>Duyệt</button>
-                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "deny", apiKey())}>Từ chối</button>
+                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "approve", apiKey()).then((result) => {
+                    const answer = result.ask?.answer || result.run?.answer;
+                    if (answer) setItems((prev) => [...prev, { role: "assistant", text: answer, meta: result.ask as AgentAskResponse | undefined }]);
+                  })}>Duyệt</button>
+                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "deny", apiKey()).then((result) => {
+                    const answer = result.ask?.answer || result.run?.answer;
+                    if (answer) setItems((prev) => [...prev, { role: "assistant", text: answer }]);
+                  })}>Từ chối</button>
                 </div>
               ))}
             </article>

@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
+  actBrowser,
+  bindOwnerChannel,
   cancelWorkRun,
   createGoal,
   createProductImage,
@@ -12,8 +14,10 @@ import {
   loadMachine,
   loadOwnerChannels,
   loadRunNotifyPrefs,
+  runShopReview,
   saveRunNotifyPrefs,
   saveScopedMemory,
+  takeoverBrowser,
   updateGoal,
   updateScopedMemory,
   watchBrowser,
@@ -64,6 +68,10 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [bindNote, setBindNote] = useState("");
+  const [typed, setTyped] = useState("");
+  const [review, setReview] = useState("");
+  const [pageUrl, setPageUrl] = useState("https://example.com");
 
   const load = () => {
     Promise.all([
@@ -89,9 +97,9 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 8000);
+    const timer = window.setInterval(load, browser?.open ? 2500 : 8000);
     return () => window.clearInterval(timer);
-  }, [apiKey]);
+  }, [apiKey, browser?.open]);
 
   const run = (work: Promise<unknown>) => {
     setBusy(true);
@@ -194,7 +202,7 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
                     <button type="button" className="app-card-action" disabled={busy} onClick={() => run(updateGoal(goal.goalId, { status: "done" }, apiKey))}>{t("desk.markDone")}</button>
                   </form>
                 )}
-                {goal.status === "done" && goal.progress ? <p className="app-muted">{goal.progress}</p> : null}
+                {goal.progress ? <p className="app-muted">{goal.progress}</p> : null}
               </li>
             ))}
           </ul>
@@ -232,14 +240,61 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
         </section>
 
         <section>
+          <h3>{t("desk.shopReview")}</h3>
+          <p className="app-muted">{t("desk.shopReviewLead")}</p>
+          <button type="button" className="app-card-action" disabled={busy} onClick={() => {
+            setBusy(true);
+            setError(null);
+            runShopReview(apiKey).then((result) => { setReview(result.report.text); load(); }).catch((err: unknown) => setError(fail(err, t("desk.loadError")))).finally(() => setBusy(false));
+          }}>{t("desk.shopReview")}</button>
+          {review ? <pre className="app-muted">{review}</pre> : null}
+        </section>
+
+        <section>
           <h3>{t("desk.browser")}</h3>
+          <p className="app-muted">{t("desk.browserLive")}</p>
           <button type="button" className="app-card-action" onClick={() => load()}>{t("desk.refreshBrowser")}</button>
+          <form className="app-form" onSubmit={(event) => {
+            event.preventDefault();
+            if (!pageUrl.trim()) return;
+            run(actBrowser(apiKey, { action: "navigate", url: pageUrl.trim() }).then((watch) => setBrowser(watch)));
+          }}>
+            <label>{t("desk.openPage")}<input value={pageUrl} onChange={(event) => setPageUrl(event.target.value)} /></label>
+            <button type="submit" className="app-card-action" disabled={busy}>{t("desk.openPage")}</button>
+          </form>
           {!browser?.open && <p className="app-muted">{t("desk.browserClosed")}</p>}
           {browser?.open && (
             <>
               <p>{browser.title || browser.url}</p>
               {browser.url && browser.title ? <p className="app-muted">{browser.url}</p> : null}
-              {browser.image && <img className="app-browser-shot" alt={browser.title || t("desk.browser")} src={`data:image/png;base64,${browser.image}`} />}
+              <button type="button" className="app-card-action" disabled={busy} onClick={() => run(takeoverBrowser(apiKey, !browser.takeover).then((watch) => setBrowser(watch)))}>
+                {browser.takeover ? t("desk.handBack") : t("desk.takeOver")}
+              </button>
+              {browser.image && (
+                <img
+                  className={`app-browser-shot ${browser.takeover ? "is-live" : ""}`}
+                  alt={browser.title || t("desk.browser")}
+                  src={`data:image/png;base64,${browser.image}`}
+                  onClick={(event) => {
+                    if (!browser.takeover) return;
+                    const image = event.currentTarget;
+                    const rect = image.getBoundingClientRect();
+                    const x = Math.round((event.clientX - rect.left) * (browser.width || image.naturalWidth) / rect.width);
+                    const y = Math.round((event.clientY - rect.top) * (browser.height || image.naturalHeight) / rect.height);
+                    run(actBrowser(apiKey, { action: "click", x, y }).then((watch) => setBrowser(watch)));
+                  }}
+                />
+              )}
+              {browser.takeover ? (
+                <form className="app-form" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!typed.trim()) return;
+                  run(actBrowser(apiKey, { action: "type", text: typed }).then((watch) => { setBrowser(watch); setTyped(""); }));
+                }}>
+                  <label>{t("desk.typeBrowser")}<input value={typed} onChange={(event) => setTyped(event.target.value)} /></label>
+                  <button type="submit" className="app-card-action" disabled={busy}>{t("desk.sendKeys")}</button>
+                </form>
+              ) : null}
             </>
           )}
         </section>
@@ -274,6 +329,16 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
             <label>{t("runs.notifyTo")}<input value={deliverTo} onChange={(event) => setDeliverTo(event.target.value)} /></label>
             <button type="submit" className="app-card-action">{t("runs.notifySave")}</button>
           </form>
+          <p className="app-muted">{t("desk.bindHint")}</p>
+          <button type="button" className="app-card-action" disabled={channels != null && !channels.telegramConfigured} onClick={() => {
+            bindOwnerChannel(apiKey, "telegram").then((row) => setBindNote(row.instruction)).catch((err: unknown) => setError(fail(err, t("desk.loadError"))));
+          }}>{t("desk.bindTelegram")}</button>
+          <button type="button" className="app-card-action" disabled={channels != null && !channels.whatsappConfigured} onClick={() => {
+            bindOwnerChannel(apiKey, "whatsapp").then((row) => setBindNote(row.instruction)).catch((err: unknown) => setError(fail(err, t("desk.loadError"))));
+          }}>{t("desk.bindWhatsapp")}</button>
+          {channels?.bound?.telegram ? <p className="app-muted">Telegram · {channels.bound.telegram}</p> : null}
+          {channels?.bound?.whatsapp ? <p className="app-muted">WhatsApp · {channels.bound.whatsapp}</p> : null}
+          {bindNote ? <p role="status">{bindNote}</p> : null}
         </section>
 
         <section>
@@ -287,8 +352,8 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
 
         <section>
           <h3>{t("desk.machine")}</h3>
-          <p>{machine?.note}</p>
-          <p className="app-muted">{t("desk.sandbox")}: {machine?.sandbox.mode || "—"} · {machine?.sandbox.memory || "—"} · {machine?.sandbox.cpus || "—"}</p>
+          <p>{t("desk.machineNote")}</p>
+          <p className="app-muted">{t("desk.sandbox")}: {machine?.sandbox.mode || "—"} · {machine?.sandbox.memory || "—"} · {machine?.sandbox.cpus || "—"} · {t("desk.sandboxMax")}: {machine?.sandbox.max ?? "—"}</p>
         </section>
       </div>
     </div>
