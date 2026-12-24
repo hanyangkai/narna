@@ -1,22 +1,30 @@
-import { FormEvent, useEffect, useState } from "react";
-import { createAgentJob, createMemberInvite, deleteAgentJob, fetchMembers, listAgentJobs, loanStatus } from "../../api";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { createMemberInvite, fetchMembers, fetchOrganization, listWorkflows, loanStatus, saveOrganization, type WorkflowRecord } from "../../api";
 import { useT } from "../../i18n";
 
 export function SettingsExtras({ apiKey }: { apiKey: string }) {
   const t = useT();
-  const [jobs, setJobs] = useState<Array<{ jobId: string; prompt: string; nextRunAt?: string | null }>>([]);
+  const [routines, setRoutines] = useState<WorkflowRecord[]>([]);
   const [members, setMembers] = useState<Array<{ principal: string; name: string; role: string }>>([]);
-  const [prompt, setPrompt] = useState("");
-  const [schedule, setSchedule] = useState("");
   const [invite, setInvite] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loansOn, setLoansOn] = useState(false);
   const [inviteExpiry, setInviteExpiry] = useState("");
+  const [org, setOrg] = useState({ name: "", industry: "", about: "", timezone: "UTC", budgetUsd: null as number | null });
+  const [orgReady, setOrgReady] = useState(false);
 
   const load = () => {
-    listAgentJobs(apiKey).then(setJobs).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+    listWorkflows(apiKey).then((rows) => setRoutines(rows.filter((row) => row.nextRunAt && !row.paused))).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
     fetchMembers(apiKey).then((row) => setMembers(row.members || [])).catch(() => setMembers([]));
     loanStatus(apiKey).then((row) => setLoansOn(Boolean(row.enabled))).catch(() => setLoansOn(false));
+    fetchOrganization(apiKey).then((row) => setOrg({
+      name: row.name || "",
+      industry: row.industry || "",
+      about: row.about || "",
+      timezone: row.timezone || "UTC",
+      budgetUsd: row.budgetUsd ?? null,
+    })).then(() => setOrgReady(true)).catch(() => setOrgReady(false));
   };
 
   useEffect(() => {
@@ -25,34 +33,35 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="app-settings-card">
+      <h3>{t("settings.timezone")}</h3>
+      <p className="app-muted">{t("settings.timezoneLead")}</p>
+      <label className="app-setting">
+        {t("settings.timezone")}
+        <select value={org.timezone} disabled={!orgReady} onChange={(event) => {
+          const timezone = event.target.value;
+          setOrg((current) => {
+            const next = { ...current, timezone };
+            void saveOrganization(next, apiKey).then(() => setError(null)).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+            return next;
+          });
+        }}>
+          {Array.from(new Set([org.timezone, "Asia/Saigon", "UTC", "Asia/Bangkok", "Asia/Tokyo", "Europe/London", "America/New_York"])).map((zone) => (
+            <option key={zone} value={zone}>{zone}</option>
+          ))}
+        </select>
+      </label>
       <h3>{t("settings.schedule")}</h3>
+      <p className="app-muted">{t("settings.scheduleLead")}</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
-      <form className="app-form" onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        void createAgentJob({ prompt, schedule: schedule || undefined }, apiKey).then(() => { setPrompt(""); setSchedule(""); setError(null); load(); }).catch((err: unknown) => {
-          const raw = err instanceof Error ? err.message : t("settings.loadError");
-          try {
-            const parsed = JSON.parse(raw) as { detail?: string };
-            setError(typeof parsed.detail === "string" ? parsed.detail : raw);
-          } catch {
-            setError(raw);
-          }
-        });
-      }}>
-        <label>{t("settings.schedulePrompt")}<input value={prompt} onChange={(event) => setPrompt(event.target.value)} required /></label>
-        <label>{t("settings.scheduleWhen")}<input value={schedule} onChange={(event) => setSchedule(event.target.value)} /></label>
-        <button type="submit" className="app-card-action">{t("settings.addSchedule")}</button>
-      </form>
-      <ul>{jobs.map((job) => (
-        <li key={job.jobId}>
-          <p>{job.prompt}{job.nextRunAt ? ` · ${new Date(job.nextRunAt).toLocaleString()}` : ""}</p>
-          <button type="button" className="app-card-action" onClick={() => {
-            void deleteAgentJob(job.jobId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
-          }}>{t("settings.cancelSchedule")}</button>
+      {routines.length === 0 && <p className="app-muted">{t("settings.scheduleEmpty")}</p>}
+      <ul>{routines.map((row) => (
+        <li key={row.workflowId}>
+          <p>{row.name}{row.nextRunAt ? ` · ${new Date(row.nextRunAt).toLocaleString()}` : ""}</p>
         </li>
       ))}</ul>
+      <p><Link to="/workflows">{t("settings.openRoutines")}</Link> · <Link to="/">{t("workflow.commandHint")}</Link></p>
       <h3>{t("settings.members")}</h3>
-      <ul>{members.map((member) => <li key={member.principal}>{member.name} · {member.role}</li>)}</ul>
+      <ul>{members.map((member) => <li key={member.principal}>{member.name} · {member.role === "owner" ? t("settings.roleOwner") : member.role === "member" ? t("settings.roleMember") : member.role}</li>)}</ul>
       <button type="button" className="app-card-action" onClick={() => {
         void createMemberInvite("member", apiKey).then((row) => { setInvite(row.token); setInviteExpiry(row.expiresAt || ""); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
       }}>{t("settings.invite")}</button>

@@ -2393,6 +2393,7 @@ def organization_put(
     from uap.org_profile import OrgProfileStore
 
     _, ws, principal = _require(request, org, db, "member.manage")
+    previous = str(OrgProfileStore(ws).get().get("timezone") or "UTC")
     try:
         profile = OrgProfileStore(ws).save(
             name=str(body.get("name") or ""),
@@ -2403,6 +2404,10 @@ def organization_put(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if str(profile.get("timezone") or "UTC") != previous:
+        from uap.agent_workflows import WorkflowStore
+
+        WorkflowStore(ws).retarget_timezone(previous, str(profile.get("timezone") or "UTC"))
     _audit(ws, "organization.updated", {"principal": principal})
     return {"ok": True, "organization": profile}
 

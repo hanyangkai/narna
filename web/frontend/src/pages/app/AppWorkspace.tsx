@@ -16,6 +16,8 @@ import {
   fetchCompany,
   fetchGuestModelCatalog,
   fetchGuestQuota,
+  fetchOrganization,
+  saveOrganization,
   ensureCompany,
   getAgentSession,
   listAgentSessions,
@@ -53,6 +55,7 @@ import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import { useLang } from "../../i18n";
+import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
 const KEY = "uap_api_key";
@@ -74,11 +77,7 @@ type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: 
 type ChatItem = { role: "user" | "assistant"; text: string; meta?: ChatMeta };
 type Skill = { skillId: string; name: string; tags?: string[] };
 
-const STARTERS = [
-  "Research this and recommend the next action",
-  "Turn this request into a checklist and execute the first step",
-  "Find the risk in this plan and what to do about it",
-];
+const STARTERS = ["chat.starterReport", "chat.starterMorning", "chat.starterReview"] as const;
 
 function storedKey(): string {
   return localStorage.getItem(KEY) || "";
@@ -399,6 +398,24 @@ export default function AppWorkspace() {
     };
     loadCatalog(0);
     fetchBillingStatus(apiKey).then((status) => setPlanName(status.plan || "free")).catch(() => setPlanName("free"));
+    fetchOrganization(apiKey).then((row) => {
+      let browserZone = "";
+      try {
+        browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+      } catch {
+        browserZone = "";
+      }
+      if (!row.updatedAt && row.timezone === "UTC" && browserZone && browserZone !== "UTC") {
+        return saveOrganization({
+          name: row.name || "",
+          industry: row.industry || "",
+          about: row.about || "",
+          timezone: browserZone,
+          budgetUsd: row.budgetUsd ?? null,
+        }, apiKey);
+      }
+      return undefined;
+    }).catch(() => undefined);
   }, [apiKey]);
 
   useEffect(() => {
@@ -574,8 +591,8 @@ export default function AppWorkspace() {
   const runAsk = async (message: string, skill?: string) => {
     if (catalogStatus === "loading") return;
     if (catalogStatus === "error") return;
-    if (!liveAvailable || !selectedModel) {
-      setError(apiKey ? "No live model is configured for this account." : "No live model is configured for guest chat.");
+    if (!apiKey && (!liveAvailable || !selectedModel)) {
+      setError("No live model is configured for guest chat.");
       return;
     }
     if (!apiKey && guestRemaining === 0) {
@@ -602,8 +619,8 @@ export default function AppWorkspace() {
         files,
         skillId: apiKey ? skill || undefined : undefined,
         projectId: apiKey ? projectId || undefined : undefined,
-        llmProvider: selectedModel.provider,
-        llmModel: selectedModel.model || undefined,
+        llmProvider: selectedModel?.provider,
+        llmModel: selectedModel?.model || undefined,
         signal: controller.signal,
         onStatus: (phase) => setStatus(phase === "reason" ? "Working with tools and workspace context" : "Reading the task"),
         onTurn: (turnId) => {
@@ -814,18 +831,20 @@ export default function AppWorkspace() {
         </div>
         <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
         <nav className="app-links" aria-label={t("nav.workspace")}>
-          <p className="app-nav-group app-nav-label">{t("nav.workspace")}</p>
+          <p className="app-nav-group app-nav-label">{t("nav.doWork")}</p>
           <NavLink to="/" end onClick={() => setDrawer(false)} aria-label={t("nav.chat")}><NavGlyph name="chat" /><span className="app-nav-label">{t("nav.chat")}</span></NavLink>
+          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workflows")}><NavGlyph name="workflows" /><span className="app-nav-label">{t("nav.workflows")}</span></NavLink>
+          <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
+          <NavLink to="/desk" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.desk")}><NavGlyph name="desk" /><span className="app-nav-label">{t("nav.desk")}</span></NavLink>
+          <p className="app-nav-group app-nav-label">{t("nav.companyGroup")}</p>
           <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.companies")}><NavGlyph name="companies" /><span className="app-nav-label">{t("nav.companies")}</span></NavLink>
           <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
           <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
-          <NavLink to="/desk" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.desk")}><NavGlyph name="desk" /><span className="app-nav-label">{t("nav.desk")}</span></NavLink>
-          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workflows")}><NavGlyph name="workflows" /><span className="app-nav-label">{t("nav.workflows")}</span></NavLink>
-          <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
-          <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
-          <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
+          <p className="app-nav-group app-nav-label">{t("nav.adminGroup")}</p>
           <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
+          <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
+          <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
         </nav>
         <label className="app-search">
@@ -959,7 +978,7 @@ export default function AppWorkspace() {
           />
         )}
         {apiKey && page === "project" && projectId && <ProjectChatBar apiKey={apiKey} projectId={projectId} />}
-        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections" && companySection !== "workflows")) ? (
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections" && companySection !== "workflows" && companySection !== "settings")) ? (
           <ChatPane
             page={page === "project" ? "chat" : page}
             loading={loadingSession}
@@ -972,6 +991,7 @@ export default function AppWorkspace() {
             files={files}
             setFiles={setFiles}
             liveAvailable={liveAvailable}
+            signedIn={Boolean(apiKey)}
             catalogStatus={catalogStatus}
             mode={mode}
             setMode={(next) => { if (!apiKey && next !== "chat") { openAccount(); return; } setMode(next); }}
@@ -1196,6 +1216,7 @@ function ChatPane(props: {
   files: Array<{ name: string; text: string }>;
   setFiles: (files: Array<{ name: string; text: string }>) => void;
   liveAvailable: boolean;
+  signedIn: boolean;
   catalogStatus: "loading" | "ready" | "error";
   mode: Mode;
   setMode: (mode: Mode) => void;
@@ -1216,7 +1237,7 @@ function ChatPane(props: {
   onDecide?: (approvalId: string, decision: "approve" | "deny") => void;
   board?: RunsBoard | null;
   logRef: RefObject<HTMLDivElement>;
-  starters: string[];
+  starters: readonly string[];
   guestLocked?: boolean;
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
@@ -1227,7 +1248,7 @@ function ChatPane(props: {
     ? (props.selectedCompany?.name || t("chat.selectCompany"))
     : props.mode === "agent"
       ? (props.selectedSkill?.name || t("chat.narnaAgent"))
-      : (props.liveAvailable ? t("chat.usesTools") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noLiveModel"));
+      : (props.liveAvailable ? t("chat.usesTools") : props.catalogStatus === "loading" ? t("chat.loadingModels") : props.signedIn ? t("chat.noLiveNote") : t("chat.noLiveModel"));
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`}>
       <div className="app-log" ref={props.logRef}>
@@ -1243,16 +1264,16 @@ function ChatPane(props: {
             ))}
           </div>
         ) : null}
-        {props.loading && <p className="app-muted">Loading conversation…</p>}
+        {props.loading && <p className="app-muted">{t("chat.loadingConversation")}</p>}
         {empty && props.page !== "company" && (
           <div className="app-welcome">
             <p className="app-kicker">NARNA</p>
-            <h2>{props.page === "agent" && props.selectedSkill ? `Assign work to ${props.selectedSkill.name}` : props.page === "company" && props.selectedCompany ? `Delegate to ${props.selectedCompany.name}` : "What should the agent do?"}</h2>
-            <p>{props.page === "agent" ? "The task runs through the agent runtime with this agent." : props.page === "company" ? "The AI CEO plans the objective, department agents execute it, and blocked results stay visible." : "Assign a task. Signed-in chat uses the default company, workspace skills, and Social business knowledge when those sources exist."}</p>
+            <h2>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : t("chat.welcomeTitle")}</h2>
+            <p>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : t("chat.welcomeLead")}</p>
             {props.page === "chat" && (
               <div className="app-starters">
                 {props.starters.map((starter) => (
-                  <button key={starter} type="button" onClick={() => props.setInput(starter)}>{starter}</button>
+                  <button key={starter} type="button" onClick={() => props.setInput(t(starter as TranslationKey))}>{t(starter as TranslationKey)}</button>
                 ))}
               </div>
             )}
@@ -1262,6 +1283,9 @@ function ChatPane(props: {
           <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
             <p className="app-msg-role">{item.role === "user" ? t("chat.you") : "NARNA"}</p>
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
+            {item.role === "assistant" && item.meta?.workflowId ? (
+              <p className="app-muted"><Link to="/workflows">{t("chat.openWorkflow")}</Link></p>
+            ) : null}
             {item.role === "assistant" && item.meta?.toolsUsed?.length ? (
               <div className="app-tool-results">
                 {item.meta.toolsUsed.map((tool, toolIndex) => {
@@ -1328,6 +1352,9 @@ function ChatPane(props: {
         {props.selectedCompany && props.mode === "company" && (
           <p className="app-muted">{t("chat.delegating")} {props.selectedCompany.name}. {t("chat.delegatingNote")}</p>
         )}
+        {props.signedIn && !props.liveAvailable && props.catalogStatus === "ready" && (
+          <p className="app-muted">{t("chat.noLiveNote")}</p>
+        )}
         {props.files.length > 0 && (
           <ul className="app-files">
             {props.files.map((file) => (
@@ -1342,7 +1369,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
+          placeholder={props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
@@ -1356,7 +1383,7 @@ function ChatPane(props: {
             {t("chat.attach")}
             <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
-          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable)}>{t("chat.send")}</button>}
+          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
         </div>
         </div>
       </form>

@@ -517,7 +517,7 @@ export function WorkflowsPane({ apiKey }: { apiKey: string }) {
   const t = useT();
   return (
     <div className="app-panel"><div className="app-panel-inner app-panel-wide">
-      <p className="app-kicker">{t("company.professional")}</p>
+      <p className="app-kicker">{t("workflow.kicker")}</p>
       <WorkflowBoard apiKey={apiKey} />
     </div></div>
   );

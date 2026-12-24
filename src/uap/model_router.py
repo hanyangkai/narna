@@ -514,6 +514,8 @@ class ModelRouter:
         marker = "User question:\n"
         if marker in question:
             question = question.split(marker, 1)[1]
+        elif question.lstrip().startswith("Prior Decision Memory:"):
+            question = "the requested task"
         snippet = " ".join(question.strip().split())[:240]
         if str(response_format or "").strip().lower() == "json":
             content = json.dumps(

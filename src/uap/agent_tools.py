@@ -1701,7 +1701,25 @@ class AgentToolbelt:
         message = str(args.get("message") or args.get("query") or "").strip()
         if not message:
             return {"ok": False, "error": "message required"}
-        handled = handle_workflow_chat(self.workspace, message, session_id=getattr(self, "session_id", None))
+        def _run_routine(workflow_id: str) -> dict[str, Any]:
+            from .agent_workflows import WorkflowStore
+            from .model_router import ModelRouter
+            from .narna_agent import NarnaAgent
+
+            router = ModelRouter(provider=self.llm_provider, api_key=self.llm_api_key, base_url=self.llm_base_url)
+            agent = NarnaAgent(workspace=self.workspace, router=router)
+            return WorkflowStore(self.workspace).run(
+                workflow_id,
+                ask_fn=lambda text: agent.ask(text, channel="workflow", capture_skill=False, use_tools=True),
+                deliver=False,
+            )
+
+        handled = handle_workflow_chat(
+            self.workspace,
+            message,
+            session_id=getattr(self, "session_id", None),
+            runner=_run_routine,
+        )
         if not handled:
             return {"ok": False, "error": "not a routine command"}
         return {"ok": True, **handled}

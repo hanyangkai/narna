@@ -306,22 +306,48 @@ class NarnaAgent:
         if channel != "workflow" and not resume_run_id:
             from .workflow_chat import handle_workflow_chat
 
-            handled = handle_workflow_chat(self.workspace, msg, session_id=sid)
+            def _run_routine(workflow_id: str) -> dict[str, Any]:
+                from .agent_workflows import WorkflowStore
+
+                return WorkflowStore(self.workspace).run(
+                    workflow_id,
+                    ask_fn=lambda text: self.ask(
+                        text,
+                        channel="workflow",
+                        capture_skill=False,
+                        use_tools=True,
+                    ),
+                    deliver=False,
+                )
+
+            handled = handle_workflow_chat(self.workspace, msg, session_id=sid, runner=_run_routine)
             if handled:
                 answer = str(handled.get("answer") or "")
-                self.sessions.append(sid, role="assistant", content=answer, meta={"workflowId": handled.get("workflowId")})
-                run["status"] = "done"
+                pending_id = str(handled.get("pendingApprovalId") or "")
+                status = str(handled.get("status") or "done")
+                self.sessions.append(
+                    sid,
+                    role="assistant",
+                    content=answer,
+                    meta={"workflowId": handled.get("workflowId"), "status": status},
+                )
+                run["status"] = status if status in {"waiting_approval", "failed", "error"} else "done"
                 run["answer"] = answer
+                if pending_id:
+                    run["pendingApprovalId"] = pending_id
                 runs.save(run)
-                return {
+                payload = {
                     "answer": answer,
                     "sessionId": sid,
                     "runId": run.get("runId"),
-                    "runStatus": "done",
+                    "runStatus": run["status"],
                     "channel": channel,
                     "toolsUsed": [],
                     "workflowId": handled.get("workflowId"),
                 }
+                if pending_id:
+                    payload["pendingApprovals"] = [{"approvalId": pending_id}]
+                return payload
             from .shop_review import build_shop_review, sales_from_files, save_shop_review, wants_shop_review
 
             if wants_shop_review(msg):
@@ -503,7 +529,13 @@ class NarnaAgent:
         if sum(len(str(item.get("content") or "")) for item in messages) > context_budget:
             blob = str(messages[-1].get("content") or "")
             keep = max(2000, context_budget - len(system) - 40)
-            messages[-1]["content"] = blob[:keep]
+            marker = "\n\nUser question:\n"
+            if marker in blob and len(blob) > keep:
+                head, question = blob.rsplit(marker, 1)
+                room = max(0, keep - len(marker) - len(question))
+                messages[-1]["content"] = head[:room] + marker + question
+            else:
+                messages[-1]["content"] = blob[:keep]
             context_trimmed = True
 
         if resume_run_id and run.get("messages"):
@@ -992,6 +1024,11 @@ class NarnaAgent:
                     run["status"] = "needs_human"
             else:
                 run["status"] = "done"
+                if channel == "workflow":
+                    from .execution_integrity import execution_block_reason
+
+                    if execution_block_reason({"answer": draft, "modelsUsed": models_used}):
+                        run["status"] = "failed"
             runs.save(run)
             try:
                 from .run_checker import notify_run

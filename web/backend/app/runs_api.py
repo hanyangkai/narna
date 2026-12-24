@@ -94,6 +94,12 @@ def runs_board(
     runs = RunStore(ws).list_runs()
     approvals = ApprovalStore(ws).list_approvals(status="pending")
     jobs = AgentJobStore(ws).list_jobs()
+    from uap.agent_workflows import WorkflowStore
+
+    routine_names = {
+        str(row.get("workflowId")): str(row.get("name") or "")
+        for row in WorkflowStore(ws).list_workflows()
+    }
     decide = []
     for row in approvals:
         decide.append(
@@ -110,16 +116,22 @@ def runs_board(
         )
     decide.extend(_shop_approvals(db, resolved.id))
     working = [_public_run(row) for row in runs if row.get("status") in {"running", "waiting_approval", "queued", "checking"}]
-    upcoming = [
-        {
-            "jobId": row.get("jobId"),
-            "prompt": row.get("prompt"),
-            "enabled": row.get("enabled"),
-            "nextRunAt": row.get("nextRunAt"),
-        }
-        for row in jobs
-        if row.get("enabled")
-    ]
+    upcoming = []
+    for row in jobs:
+        if not row.get("enabled"):
+            continue
+        prompt = str(row.get("prompt") or "")
+        label = prompt
+        if prompt.startswith("workflow:"):
+            label = routine_names.get(prompt.split(":", 1)[1]) or prompt
+        upcoming.append(
+            {
+                "jobId": row.get("jobId"),
+                "prompt": label,
+                "enabled": row.get("enabled"),
+                "nextRunAt": row.get("nextRunAt"),
+            }
+        )
     finished = [
         _public_run(row)
         for row in runs

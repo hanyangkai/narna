@@ -322,6 +322,23 @@ def watch_browser(workspace: Path | str) -> dict[str, Any]:
     }
 
 
+def close_all_browser_sessions() -> None:
+    """Close every open browser. Tests reuse tenant paths after the database resets."""
+    with _lock:
+        sessions = list(_sessions.values())
+        _sessions.clear()
+
+    def _close() -> None:
+        for sess in sessions:
+            try:
+                sess.close()
+            except Exception:
+                pass
+
+    if sessions:
+        call_browser(_close)
+
+
 def get_browser_session(workspace: Path | str) -> BrowserSession:
     key = str(Path(workspace).resolve())
     with _lock:

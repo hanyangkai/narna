@@ -14,9 +14,9 @@ logger = logging.getLogger("uap-cloud.jobs")
 
 def _interval_sec() -> int:
     try:
-        return max(60, int(os.environ.get("UAP_AGENT_JOBS_TICK_SEC", "300")))
+        return max(60, int(os.environ.get("UAP_AGENT_JOBS_TICK_SEC", "60")))
     except Exception:
-        return 300
+        return 60
 
 
 def _enabled() -> bool:
