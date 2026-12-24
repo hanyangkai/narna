@@ -3862,6 +3862,21 @@ def agent_jobs_list(
     return {"ok": True, "jobs": jobs, "count": len(jobs)}
 
 
+@app.delete("/v1/agent/jobs/{job_id}")
+def agent_jobs_delete(
+    job_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_jobs import AgentJobStore
+
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if not AgentJobStore(tenant_workspace(resolved.id)).delete(job_id):
+        raise HTTPException(status_code=404, detail="job not found")
+    return {"ok": True, "jobId": job_id, "deleted": True}
+
+
 @app.post("/v1/agent/jobs")
 def agent_jobs_create(
     body: AgentJobCreateRequest,

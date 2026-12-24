@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   acceptNetworkInvite,
   createNetworkInvite,
@@ -13,32 +14,62 @@ import {
 } from "../../api";
 import { useT } from "../../i18n";
 
+function fail(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  try {
+    const parsed = JSON.parse(raw) as { detail?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
+  } catch {
+    return raw || fallback;
+  }
+  return raw || fallback;
+}
+
 export function NetworkPane({ apiKey }: { apiKey: string }) {
   const t = useT();
+  const [params] = useSearchParams();
   const [connections, setConnections] = useState<NetworkConnection[]>([]);
   const [note, setNote] = useState("");
   const [invite, setInvite] = useState("");
-  const [token, setToken] = useState("");
+  const [token, setToken] = useState(params.get("invite") || "");
   const [openId, setOpenId] = useState("");
   const [messages, setMessages] = useState<NetworkMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [rule, setRule] = useState("");
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = () => {
     listNetwork(apiKey).then((data) => {
       setConnections(data.connections || []);
       setNote(data.note || "");
-    }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+    }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+  };
+
+  const loadMessages = (connectionId: string) => {
+    listNetworkMessages(connectionId, apiKey).then(setMessages).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
   };
 
   useEffect(() => { load(); }, [apiKey]);
 
+  useEffect(() => {
+    const incoming = params.get("invite") || "";
+    if (incoming) setToken(incoming);
+  }, [params]);
+
+  useEffect(() => {
+    if (!openId) return;
+    const timer = window.setInterval(() => loadMessages(openId), 5000);
+    return () => window.clearInterval(timer);
+  }, [openId, apiKey]);
+
   const open = (connection: NetworkConnection) => {
     setOpenId(connection.connectionId);
     setRule(connection.rule);
-    listNetworkMessages(connection.connectionId, apiKey).then(setMessages).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+    loadMessages(connection.connectionId);
   };
+
+  const inviteLink = invite ? `${window.location.origin}/network?invite=${encodeURIComponent(invite)}` : "";
 
   return (
     <div className="app-panel">
@@ -49,54 +80,69 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         <div className="app-form">
           <button type="button" className="app-card-action" onClick={() => {
-            createNetworkInvite(apiKey).then((row) => setInvite(row.token)).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+            setError(null);
+            createNetworkInvite(apiKey).then((row) => { setInvite(row.token); setCopied(false); }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
           }}>{t("network.createInvite")}</button>
-          {invite && <p>{t("network.inviteOnce")}: <code>{invite}</code></p>}
+          {invite && (
+            <>
+              <p>{t("network.inviteOnce")}: <code>{invite}</code></p>
+              <p>{t("network.inviteLink")}: <code>{inviteLink}</code></p>
+              <button type="button" className="app-card-action" onClick={() => {
+                void navigator.clipboard.writeText(inviteLink).then(() => setCopied(true)).catch(() => setError(t("network.copyFailed")));
+              }}>{copied ? t("network.copied") : t("network.copyLink")}</button>
+            </>
+          )}
           <form onSubmit={(event: FormEvent) => {
             event.preventDefault();
-            acceptNetworkInvite(token, apiKey).then(() => { setToken(""); load(); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+            if (!token.trim()) return;
+            acceptNetworkInvite(token.trim(), apiKey).then(() => { setToken(""); load(); }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
           }}>
             <label>{t("network.accept")}<input value={token} onChange={(event) => setToken(event.target.value)} /></label>
             <button type="submit" className="app-card-action">{t("network.join")}</button>
           </form>
         </div>
+        {connections.length === 0 && <p className="app-muted">{t("network.empty")}</p>}
         <ul>
           {connections.map((connection) => (
             <li key={connection.connectionId}>
               <button type="button" className="app-card-action" onClick={() => open(connection)}>{connection.peerLabel}</button>
-              <button type="button" className="app-card-action" onClick={() => { void endNetworkConnection(connection.connectionId, apiKey).then(load); }}>{t("network.end")}</button>
+              <button type="button" className="app-card-action" onClick={() => { void endNetworkConnection(connection.connectionId, apiKey).then(() => { if (openId === connection.connectionId) setOpenId(""); load(); }).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("network.end")}</button>
             </li>
           ))}
         </ul>
         {openId && (
           <section>
             <h3>{t("network.rule")}</h3>
+            <p className="app-muted">{t("network.ruleHint")}</p>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
-              saveNetworkRule(openId, rule, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+              saveNetworkRule(openId, rule, apiKey).then(load).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
-              <label>{t("network.rule")}<input value={rule} onChange={(event) => setRule(event.target.value)} /></label>
+              <label>{t("network.rule")}<textarea value={rule} onChange={(event) => setRule(event.target.value)} rows={4} /></label>
               <button type="submit" className="app-card-action">{t("network.saveRule")}</button>
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
+              if (!draft.trim()) return;
               proposeNetworkMessage(openId, draft, apiKey).then(() => {
                 setDraft("");
-                return listNetworkMessages(openId, apiKey);
-              }).then(setMessages).catch((err: unknown) => setError(err instanceof Error ? err.message : t("network.loadError")));
+                loadMessages(openId);
+              }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
               <label>{t("network.message")}<input value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
               <button type="submit" className="app-card-action">{t("network.send")}</button>
             </form>
+            {messages.length === 0 && <p className="app-muted">{t("network.noMessages")}</p>}
             <ul>
               {messages.map((message) => (
                 <li key={message.messageId}>
+                  <p className="app-muted">{message.mine ? t("network.you") : t("network.peer")}</p>
                   <p>{message.text}</p>
                   <p className="app-muted">{message.status}{message.reason ? ` · ${message.reason}` : ""}</p>
-                  {message.status === "held" && (
+                  {message.status === "held" && message.mine !== false && (
                     <>
-                      <button type="button" className="app-card-action" onClick={() => { void decideNetworkMessage(message.messageId, true, apiKey).then(() => listNetworkMessages(openId, apiKey)).then(setMessages); }}>{t("runs.approve")}</button>
-                      <button type="button" className="app-card-action" onClick={() => { void decideNetworkMessage(message.messageId, false, apiKey).then(() => listNetworkMessages(openId, apiKey)).then(setMessages); }}>{t("network.drop")}</button>
+                      <button type="button" className="app-card-action" onClick={() => { void decideNetworkMessage(message.messageId, true, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("runs.approve")}</button>
+                      <button type="button" className="app-card-action" onClick={() => { void decideNetworkMessage(message.messageId, false, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("network.drop")}</button>
                     </>
                   )}
                 </li>

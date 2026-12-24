@@ -1,6 +1,13 @@
 import { FormEvent, useEffect, useState } from "react";
-import { decideRunApproval, listRuns, loadRunNotifyPrefs, saveRunNotifyPrefs, type RunsBoard } from "../../api";
+import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, loadRunNotifyPrefs, saveRunNotifyPrefs, type RunsBoard } from "../../api";
 import { useT } from "../../i18n";
+
+function when(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
 
 export function RunsPane({ apiKey }: { apiKey: string }) {
   const t = useT();
@@ -15,10 +22,12 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
 
   useEffect(() => {
     load();
+    const timer = window.setInterval(load, 8000);
     loadRunNotifyPrefs(apiKey).then((prefs) => {
       setChannel(prefs.channel || "");
       setDeliverTo(prefs.deliverTo || "");
     }).catch(() => undefined);
+    return () => window.clearInterval(timer);
   }, [apiKey]);
 
   const sourceLabel = (source: string) => {
@@ -62,10 +71,15 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
                 <p>{item.content || item.target}</p>
                 <p className="app-muted">{t("runs.destination")}: {item.destination || item.target || "—"} · {t("runs.risk")}: {item.risk ?? "—"}</p>
                 <button type="button" className="app-card-action" onClick={() => {
-                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined)
+                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined, "approve")
                     .then(load)
                     .catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
                 }}>{t("runs.approve")}</button>
+                <button type="button" className="app-card-action" onClick={() => {
+                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: false } : undefined, "deny")
+                    .then(load)
+                    .catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+                }}>{t("runs.deny")}</button>
               </li>
             ))}
           </ul>
@@ -73,12 +87,26 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("runs.working")}</h3>
           {(board?.groups.working || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.working || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {run.status}</li>)}</ul>
+          <ul>{(board?.groups.working || []).map((run) => (
+            <li key={run.runId}>
+              <p>{run.goal || run.runId} · {run.status}</p>
+              <button type="button" className="app-card-action" onClick={() => {
+                void cancelWorkRun(run.runId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+              }}>{t("runs.cancel")}</button>
+            </li>
+          ))}</ul>
         </section>
         <section>
           <h3>{t("runs.upcoming")}</h3>
           {(board?.groups.upcoming || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.upcoming || []).map((job) => <li key={job.jobId}>{job.prompt}</li>)}</ul>
+          <ul>{(board?.groups.upcoming || []).map((job) => (
+            <li key={job.jobId}>
+              <p>{job.prompt}{job.nextRunAt ? ` · ${when(job.nextRunAt)}` : ""}</p>
+              {job.jobId && <button type="button" className="app-card-action" onClick={() => {
+                void deleteAgentJob(job.jobId || "", apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
+              }}>{t("runs.cancel")}</button>}
+            </li>
+          ))}</ul>
         </section>
         <section>
           <h3>{t("runs.finished")}</h3>

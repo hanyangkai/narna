@@ -922,7 +922,7 @@ export async function listDecisionTraces(apiKey?: string): Promise<DecisionTrace
 }
 
 export async function listAgentJobs(apiKey?: string): Promise<
-  Array<{ jobId: string; prompt: string; enabled?: boolean; everyMinutes?: number | null }>
+  Array<{ jobId: string; prompt: string; enabled?: boolean; everyMinutes?: number | null; nextRunAt?: string | null }>
 > {
   const res = await fetch(`${API_BASE}/v1/agent/jobs`, { headers: askHeaders(apiKey) });
   if (!res.ok) throw new Error(await res.text());
@@ -938,6 +938,14 @@ export async function createAgentJob(
     method: "POST",
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function deleteAgentJob(jobId: string, apiKey?: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/v1/agent/jobs/${encodeURIComponent(jobId)}`, {
+    method: "DELETE",
+    headers: askHeaders(apiKey),
   });
   if (!res.ok) throw new Error(await res.text());
 }
@@ -1575,7 +1583,7 @@ export async function createGoal(body: { title: string; target?: string; kpi?: s
   await osJson("/v1/agent/goals", apiKey, { method: "POST", body: JSON.stringify(body) });
 }
 
-export type WorkspaceGoal = { goalId: string; title: string; target?: string; kpi?: string; status?: string; progress?: string };
+export type WorkspaceGoal = { goalId: string; title: string; target?: string; kpi?: string; status?: string; progress?: string; companyId?: string };
 
 export async function listGoals(apiKey?: string): Promise<WorkspaceGoal[]> {
   const data = await osJson<{ goals?: WorkspaceGoal[] }>("/v1/agent/goals", apiKey);
@@ -1741,7 +1749,7 @@ export async function endNetworkConnection(connectionId: string, apiKey?: string
   await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/end`, apiKey, { method: "POST", body: "{}" });
 }
 
-export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string };
+export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string; mine?: boolean };
 
 export async function listNetworkMessages(connectionId: string, apiKey?: string): Promise<NetworkMessage[]> {
   const data = await osJson<{ messages?: NetworkMessage[] }>(`/v1/agent/network/${encodeURIComponent(connectionId)}/messages`, apiKey);
@@ -2414,7 +2422,7 @@ export type RunsBoard = {
   groups: {
     decide: RunApproval[];
     working: WorkRun[];
-    upcoming: Array<{ jobId?: string; prompt?: string }>;
+    upcoming: Array<{ jobId?: string; prompt?: string; nextRunAt?: string | null }>;
     finished: WorkRun[];
   };
   runs: WorkRun[];
@@ -2428,17 +2436,23 @@ export async function decideRunApproval(
   approvalId: string,
   apiKey: string,
   shop?: { shopId?: number; approve?: boolean },
+  decision: "approve" | "deny" = "approve",
 ): Promise<void> {
+  const approve = shop?.approve ?? decision === "approve";
   if (shop?.shopId) {
     const res = await fetch(`${API_BASE}/v1/shop/shops/${shop.shopId}/commerce/approvals/${encodeURIComponent(approvalId)}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ approve: shop.approve !== false, note: "" }),
+      body: JSON.stringify({ approve, note: "" }),
     });
     if (!res.ok) throw new Error(await res.text());
     return;
   }
-  await decideApproval(approvalId, "approve", apiKey);
+  await decideApproval(approvalId, approve ? "approve" : "deny", apiKey);
+}
+
+export async function cancelWorkRun(runId: string, apiKey: string): Promise<void> {
+  await osJson(`/v1/agent/runs/${encodeURIComponent(runId)}/cancel`, apiKey, { method: "POST" });
 }
 
 export async function saveRunNotifyPrefs(apiKey: string, channel: string, deliverTo: string): Promise<void> {

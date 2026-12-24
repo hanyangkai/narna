@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
+  cancelWorkRun,
   createGoal,
   createProductImage,
   decideRunApproval,
+  deleteAgentJob,
   forgetScopedMemory,
   listGoals,
   listRuns,
@@ -18,10 +20,29 @@ import {
   type BrowserWatch,
   type MachineStatus,
   type OwnerChannels,
+  type RunApproval,
   type RunsBoard,
   type WorkspaceGoal,
 } from "../../api";
 import { useT } from "../../i18n";
+
+function when(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
+}
+
+function fail(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || "");
+  try {
+    const parsed = JSON.parse(raw) as { detail?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
+  } catch {
+    return raw || fallback;
+  }
+  return raw || fallback;
+}
 
 export function DeskPane({ apiKey }: { apiKey: string }) {
   const t = useT();
@@ -37,7 +58,12 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
   const [memoryText, setMemoryText] = useState("");
   const [imagePrompt, setImagePrompt] = useState("");
   const [images, setImages] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState("");
+  const [editText, setEditText] = useState("");
+  const [progress, setProgress] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = () => {
     Promise.all([
@@ -50,31 +76,54 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
       loadRunNotifyPrefs(apiKey),
     ]).then(([runs, goalRows, memoryRows, watch, machineRow, channelRow, prefs]) => {
       setBoard(runs);
-      setGoals(goalRows);
+      setGoals(goalRows.filter((goal) => !goal.companyId));
       setMemories(memoryRows);
       setBrowser(watch);
       setMachine(machineRow);
       setChannels(channelRow);
       setChannel(prefs.channel || "");
       setDeliverTo(prefs.deliverTo || "");
-    }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("desk.loadError")));
+      setProgress(Object.fromEntries(goalRows.map((goal) => [goal.goalId, goal.progress || ""])));
+    }).catch((err: unknown) => setError(fail(err, t("desk.loadError"))));
   };
 
-  useEffect(() => { load(); }, [apiKey]);
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(load, 8000);
+    return () => window.clearInterval(timer);
+  }, [apiKey]);
+
+  const run = (work: Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    work.then(() => load()).catch((err: unknown) => setError(fail(err, t("desk.loadError")))).finally(() => setBusy(false));
+  };
 
   const onGoal = (event: FormEvent) => {
     event.preventDefault();
-    createGoal({ title: goalTitle }, apiKey).then(() => { setGoalTitle(""); load(); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("desk.loadError")));
+    if (!goalTitle.trim()) return;
+    run(createGoal({ title: goalTitle }, apiKey).then(() => setGoalTitle("")));
   };
 
   const onMemory = (event: FormEvent) => {
     event.preventDefault();
-    saveScopedMemory({ category: "user", text: memoryText }, apiKey).then(() => { setMemoryText(""); load(); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("desk.loadError")));
+    if (!memoryText.trim()) return;
+    run(saveScopedMemory({ category: "user", text: memoryText }, apiKey).then(() => setMemoryText("")));
   };
 
   const onImage = (event: FormEvent) => {
     event.preventDefault();
-    createProductImage(imagePrompt, apiKey).then((result) => setImages(result.images || [])).catch((err: unknown) => setError(err instanceof Error ? err.message : t("desk.loadError")));
+    if (!imagePrompt.trim()) return;
+    setBusy(true);
+    setError(null);
+    createProductImage(imagePrompt, apiKey)
+      .then((result) => setImages(result.images || []))
+      .catch((err: unknown) => setError(fail(err, t("desk.loadError"))))
+      .finally(() => setBusy(false));
+  };
+
+  const decide = (item: RunApproval, decision: "approve" | "deny") => {
+    run(decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: decision === "approve" } : undefined, decision));
   };
 
   return (
@@ -82,7 +131,9 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
       <div className="app-panel-inner app-panel-wide">
         <h2>{t("desk.title")}</h2>
         <p className="app-muted">{t("desk.lead")}</p>
+        <button type="button" className="app-card-action" onClick={() => load()}>{t("desk.refresh")}</button>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
+        {notice && <p className="app-muted" role="status">{notice}</p>}
 
         <section>
           <h3>{t("desk.decide")}</h3>
@@ -91,9 +142,8 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
             {(board?.groups.decide || []).map((item) => (
               <li key={`${item.source}-${item.approvalId}`}>
                 <p>{item.content || item.action}</p>
-                <button type="button" className="app-card-action" onClick={() => {
-                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined).then(load);
-                }}>{t("runs.approve")}</button>
+                <button type="button" className="app-card-action" disabled={busy} onClick={() => decide(item, "approve")}>{t("runs.approve")}</button>
+                <button type="button" className="app-card-action" disabled={busy} onClick={() => decide(item, "deny")}>{t("runs.deny")}</button>
               </li>
             ))}
           </ul>
@@ -102,25 +152,49 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("desk.working")}</h3>
           {(board?.groups.working || []).length === 0 && <p className="app-muted">{t("desk.empty")}</p>}
-          <ul>{(board?.groups.working || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {run.status}</li>)}</ul>
+          <ul>
+            {(board?.groups.working || []).map((runRow) => (
+              <li key={runRow.runId}>
+                <p>{runRow.goal || runRow.runId} · {runRow.status}</p>
+                <button type="button" className="app-card-action" disabled={busy} onClick={() => run(cancelWorkRun(runRow.runId, apiKey))}>{t("desk.cancel")}</button>
+              </li>
+            ))}
+          </ul>
           <h3>{t("desk.upcoming")}</h3>
           {(board?.groups.upcoming || []).length === 0 && <p className="app-muted">{t("desk.empty")}</p>}
-          <ul>{(board?.groups.upcoming || []).map((job) => <li key={job.jobId}>{job.prompt}</li>)}</ul>
+          <ul>
+            {(board?.groups.upcoming || []).map((job) => (
+              <li key={job.jobId}>
+                <p>{job.prompt}{job.nextRunAt ? ` · ${when(job.nextRunAt)}` : ""}</p>
+                {job.jobId && <button type="button" className="app-card-action" disabled={busy} onClick={() => run(deleteAgentJob(job.jobId || "", apiKey))}>{t("desk.cancel")}</button>}
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section>
           <h3>{t("desk.goals")}</h3>
+          <p className="app-muted">{t("desk.goalsLead")}</p>
           <form className="app-form" onSubmit={onGoal}>
             <label>{t("desk.goalTitle")}<input value={goalTitle} onChange={(event) => setGoalTitle(event.target.value)} /></label>
-            <button type="submit" className="app-card-action">{t("desk.addGoal")}</button>
+            <button type="submit" className="app-card-action" disabled={busy}>{t("desk.addGoal")}</button>
           </form>
+          {goals.length === 0 && <p className="app-muted">{t("desk.empty")}</p>}
           <ul>
             {goals.map((goal) => (
               <li key={goal.goalId}>
-                <p><strong>{goal.title}</strong> · {goal.status || "open"}{goal.progress ? ` · ${goal.progress}` : ""}</p>
+                <p><strong>{goal.title}</strong> · {goal.status || "open"}{goal.target ? ` · ${goal.target}` : ""}</p>
                 {goal.status !== "done" && (
-                  <button type="button" className="app-card-action" onClick={() => { void updateGoal(goal.goalId, { status: "done" }, apiKey).then(load); }}>{t("desk.markDone")}</button>
+                  <form className="app-form" onSubmit={(event) => {
+                    event.preventDefault();
+                    run(updateGoal(goal.goalId, { progress: progress[goal.goalId] || "" }, apiKey));
+                  }}>
+                    <label>{t("desk.progress")}<input value={progress[goal.goalId] || ""} onChange={(event) => setProgress((current) => ({ ...current, [goal.goalId]: event.target.value }))} /></label>
+                    <button type="submit" className="app-card-action" disabled={busy}>{t("desk.saveProgress")}</button>
+                    <button type="button" className="app-card-action" disabled={busy} onClick={() => run(updateGoal(goal.goalId, { status: "done" }, apiKey))}>{t("desk.markDone")}</button>
+                  </form>
                 )}
+                {goal.status === "done" && goal.progress ? <p className="app-muted">{goal.progress}</p> : null}
               </li>
             ))}
           </ul>
@@ -130,17 +204,28 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
           <h3>{t("desk.memory")}</h3>
           <form className="app-form" onSubmit={onMemory}>
             <label>{t("desk.memoryText")}<input value={memoryText} onChange={(event) => setMemoryText(event.target.value)} /></label>
-            <button type="submit" className="app-card-action">{t("desk.saveMemory")}</button>
+            <button type="submit" className="app-card-action" disabled={busy}>{t("desk.saveMemory")}</button>
           </form>
           <ul>
             {memories.map((row) => (
               <li key={row.memoryId}>
-                <p>{row.text}</p>
-                <button type="button" className="app-card-action" onClick={() => {
-                  const next = window.prompt(t("desk.editMemory"), row.text);
-                  if (next) void updateScopedMemory(row.memoryId, next, apiKey).then(load);
-                }}>{t("desk.edit")}</button>
-                <button type="button" className="app-card-action" onClick={() => { void forgetScopedMemory(row.memoryId, apiKey).then(load); }}>{t("desk.forget")}</button>
+                {editingId === row.memoryId ? (
+                  <form className="app-form" onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!editText.trim()) return;
+                    run(updateScopedMemory(row.memoryId, editText, apiKey).then(() => setEditingId("")));
+                  }}>
+                    <label>{t("desk.editMemory")}<input value={editText} onChange={(event) => setEditText(event.target.value)} /></label>
+                    <button type="submit" className="app-card-action" disabled={busy}>{t("desk.saveMemory")}</button>
+                    <button type="button" className="app-card-action" onClick={() => setEditingId("")}>{t("desk.cancelEdit")}</button>
+                  </form>
+                ) : (
+                  <>
+                    <p>{row.text}</p>
+                    <button type="button" className="app-card-action" onClick={() => { setEditingId(row.memoryId); setEditText(row.text); }}>{t("desk.edit")}</button>
+                    <button type="button" className="app-card-action" disabled={busy} onClick={() => run(forgetScopedMemory(row.memoryId, apiKey))}>{t("desk.forget")}</button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -148,10 +233,12 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
 
         <section>
           <h3>{t("desk.browser")}</h3>
+          <button type="button" className="app-card-action" onClick={() => load()}>{t("desk.refreshBrowser")}</button>
           {!browser?.open && <p className="app-muted">{t("desk.browserClosed")}</p>}
           {browser?.open && (
             <>
               <p>{browser.title || browser.url}</p>
+              {browser.url && browser.title ? <p className="app-muted">{browser.url}</p> : null}
               {browser.image && <img className="app-browser-shot" alt={browser.title || t("desk.browser")} src={`data:image/png;base64,${browser.image}`} />}
             </>
           )}
@@ -168,7 +255,10 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
           </p>
           <form className="app-form" onSubmit={(event) => {
             event.preventDefault();
-            saveRunNotifyPrefs(apiKey, channel, deliverTo).catch((err: unknown) => setError(err instanceof Error ? err.message : t("desk.loadError")));
+            setError(null);
+            saveRunNotifyPrefs(apiKey, channel, deliverTo)
+              .then(() => setNotice(t("desk.noticeSaved")))
+              .catch((err: unknown) => setError(fail(err, t("desk.loadError"))));
           }}>
             <label>{t("runs.notify")}
               <select value={channel} onChange={(event) => setChannel(event.target.value)}>
@@ -188,7 +278,7 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
           <h3>{t("desk.image")}</h3>
           <form className="app-form" onSubmit={onImage}>
             <label>{t("desk.imagePrompt")}<input value={imagePrompt} onChange={(event) => setImagePrompt(event.target.value)} /></label>
-            <button type="submit" className="app-card-action">{t("desk.makeImage")}</button>
+            <button type="submit" className="app-card-action" disabled={busy}>{t("desk.makeImage")}</button>
           </form>
           {images.map((src) => <img key={src.slice(0, 48)} className="app-browser-shot" alt={t("desk.image")} src={src} />)}
         </section>
