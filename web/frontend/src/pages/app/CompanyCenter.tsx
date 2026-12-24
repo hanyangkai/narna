@@ -312,7 +312,7 @@ export function CompanyCommand({
       {section === "ceo" && <CeoDesk company={company} liveAvailable={liveAvailable} />}
       {section === "organization" && <Organization apiKey={apiKey} company={company} onCompany={onCompany} onError={setError} />}
       {section === "tasks" && <TasksBoard apiKey={apiKey} company={company} onCompany={onCompany} onError={setError} />}
-      {section === "workflows" && <CompanyWorkflows apiKey={apiKey} onError={setError} />}
+      {section === "workflows" && <CompanyWorkflows apiKey={apiKey} companyId={company.companyId} onError={setError} />}
       {section === "connections" && <CompanyConnections apiKey={apiKey} company={company} onError={setError} />}
       {section === "knowledge" && <CompanyKnowledge apiKey={apiKey} company={company} onError={setError} />}
       {section === "performance" && <Performance company={company} />}
@@ -637,13 +637,13 @@ function TasksBoard({
   );
 }
 
-function CompanyWorkflows({ apiKey }: { apiKey: string; onError: (value: string | null) => void }) {
+function CompanyWorkflows({ apiKey, companyId }: { apiKey: string; companyId: string; onError: (value: string | null) => void }) {
   const t = useT();
   return (
     <div className="app-company-body">
       <p className="app-kicker">{t("company.professional")}</p>
       <h3>{t("company.routines")}</h3>
-      <WorkflowBoard apiKey={apiKey} />
+      <WorkflowBoard apiKey={apiKey} companyId={companyId} />
     </div>
   );
 }

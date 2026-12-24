@@ -1,7 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  arriveWorkflow,
   createWorkflow,
+  decideApproval,
+  deleteWorkflow,
   draftWorkflow,
   fireWorkflowEvent,
   listWorkflows,
@@ -13,7 +16,7 @@ import {
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
 
-type StartWhen = "manual" | "hourly" | "daily" | "monday" | "event";
+type StartWhen = "manual" | "hourly" | "daily" | "weekdays" | "monday" | "once" | "location" | "event";
 type StepType = "action" | "task" | "condition" | "approval";
 
 type DraftStep = {
@@ -24,7 +27,8 @@ type DraftStep = {
 };
 
 const STEP_TYPES: StepType[] = ["action", "task", "condition", "approval"];
-const STARTS: StartWhen[] = ["manual", "hourly", "daily", "monday", "event"];
+const STARTS: StartWhen[] = ["manual", "hourly", "daily", "weekdays", "monday", "once", "location", "event"];
+const TIMED: StartWhen[] = ["daily", "weekdays", "monday", "once"];
 
 function paneError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
@@ -57,17 +61,46 @@ function zoneChoices(current: string): string[] {
   return Array.from(new Set([current, "Asia/Saigon", "UTC", "Asia/Bangkok", "Asia/Tokyo", "Europe/London", "America/New_York"].filter(Boolean)));
 }
 
-function startFromNode(node?: WorkflowNode): { when: StartWhen; eventName: string; timezone: string } {
-  const schedule = String(node?.schedule || "").toLowerCase();
+function clockFrom(text: string): string {
+  const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (!match) return "09:00";
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
+}
+
+function startFromNode(node?: WorkflowNode): {
+  when: StartWhen;
+  eventName: string;
+  timezone: string;
+  clock: string;
+  onceAt: string;
+  place: string;
+  latitude: string;
+  longitude: string;
+} {
+  const schedule = String(node?.schedule || node?.prompt || "").toLowerCase();
   const eventName = String(node?.event || "");
   const timezone = String(node?.timezone || browserZone());
+  const clock = clockFrom(schedule);
+  const onceMatch = schedule.match(/once\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/);
+  const base = {
+    eventName: "",
+    timezone,
+    clock,
+    onceAt: onceMatch ? `${onceMatch[1]}T${onceMatch[2]}` : "",
+    place: String(node?.place || ""),
+    latitude: node?.latitude == null ? "" : String(node.latitude),
+    longitude: node?.longitude == null ? "" : String(node.longitude),
+  };
   if (eventName || String(node?.prompt || "").startsWith("event:")) {
-    return { when: "event", eventName: eventName || String(node?.prompt || "").split(":")[1] || "", timezone };
+    return { ...base, when: "event", eventName: eventName || String(node?.prompt || "").split(":")[1] || "" };
   }
-  if (schedule.includes("hour") || String(node?.prompt || "").toLowerCase().includes("hour")) return { when: "hourly", eventName: "", timezone };
-  if (schedule.includes("monday") || schedule.includes("thứ hai") || schedule.includes("weekly")) return { when: "monday", eventName: "", timezone };
-  if (schedule.includes("daily") || schedule.includes("mỗi ngày") || schedule.includes("every day")) return { when: "daily", eventName: "", timezone };
-  return { when: "manual", eventName: "", timezone };
+  if (schedule.startsWith("location:") || node?.place) return { ...base, when: "location", place: base.place || schedule.split(":")[1] || "" };
+  if (schedule.startsWith("once ")) return { ...base, when: "once" };
+  if (schedule.includes("hour")) return { ...base, when: "hourly" };
+  if (schedule.includes("weekday") || schedule.includes("ngày trong tuần")) return { ...base, when: "weekdays" };
+  if (schedule.includes("monday") || schedule.includes("thứ hai") || schedule.includes("weekly")) return { ...base, when: "monday" };
+  if (schedule.includes("daily") || schedule.includes("mỗi ngày") || schedule.includes("every day")) return { ...base, when: "daily" };
+  return { ...base, when: "manual" };
 }
 
 function stepsFromWorkflow(row: WorkflowRecord): DraftStep[] {
@@ -81,22 +114,41 @@ function stepsFromWorkflow(row: WorkflowRecord): DraftStep[] {
   return steps.length ? steps : [blankStep()];
 }
 
-function scheduleValue(when: StartWhen): string {
+function scheduleValue(when: StartWhen, clock: string, onceAt: string, place: string): string {
   if (when === "hourly") return "hourly";
-  if (when === "daily") return "daily";
-  if (when === "monday") return "every monday";
+  if (when === "daily") return `daily ${clock}`;
+  if (when === "weekdays") return `weekdays ${clock}`;
+  if (when === "monday") return `every monday ${clock}`;
+  if (when === "once") return onceAt ? `once ${onceAt.replace("T", " ")}` : "";
+  if (when === "location") return place.trim() ? `location:${place.trim()}` : "";
   return "";
 }
 
-function buildNodes(when: StartWhen, eventName: string, timezone: string, steps: DraftStep[], startTitle: string): { nodes: WorkflowNode[]; edges: Array<{ from: string; to: string; when: string }> } {
+function buildNodes(
+  when: StartWhen,
+  eventName: string,
+  timezone: string,
+  clock: string,
+  onceAt: string,
+  place: string,
+  latitude: string,
+  longitude: string,
+  steps: DraftStep[],
+  startTitle: string,
+): { nodes: WorkflowNode[]; edges: Array<{ from: string; to: string; when: string }> } {
+  const schedule = scheduleValue(when, clock, onceAt, place);
   const trigger: WorkflowNode = {
     nodeId: "step_1",
     type: "trigger",
     title: startTitle,
-    prompt: when === "event" ? `event:${eventName.trim()}` : scheduleValue(when) || "manual",
-    schedule: scheduleValue(when) || undefined,
+    prompt: when === "event" ? `event:${eventName.trim()}` : schedule || "manual",
+    schedule: schedule || undefined,
     event: when === "event" ? eventName.trim() : undefined,
-    timezone: when === "hourly" || when === "daily" || when === "monday" ? timezone : undefined,
+    timezone: when === "hourly" || TIMED.includes(when) ? timezone : undefined,
+    place: when === "location" ? place.trim() : undefined,
+    latitude: when === "location" && latitude ? Number(latitude) : undefined,
+    longitude: when === "location" && longitude ? Number(longitude) : undefined,
+    radiusMeters: when === "location" ? 200 : undefined,
   };
   const nodes: WorkflowNode[] = [trigger];
   steps.forEach((step, index) => {
@@ -113,60 +165,125 @@ function buildNodes(when: StartWhen, eventName: string, timezone: string, steps:
   return { nodes, edges };
 }
 
-function statusLabel(t: (key: TranslationKey) => string, status?: string): string {
+function statusLabel(t: (key: TranslationKey) => string, status?: string, paused?: boolean): string {
+  if (paused) return t("workflow.status.paused");
   const key = `workflow.status.${status || "idle"}`;
-  const known = ["workflow.status.idle", "workflow.status.saved", "workflow.status.running", "workflow.status.done", "workflow.status.failed", "workflow.status.error", "workflow.status.waiting_approval"];
+  const known = ["workflow.status.idle", "workflow.status.saved", "workflow.status.running", "workflow.status.done", "workflow.status.failed", "workflow.status.error", "workflow.status.waiting_approval", "workflow.status.denied", "workflow.status.paused"];
   return known.includes(key) ? t(key as TranslationKey) : (status || t("workflow.status.idle"));
+}
+
+function startLabel(t: (key: TranslationKey) => string, row: WorkflowRecord): string {
+  const trigger = (row.nodes || []).find((node) => node.type === "trigger");
+  const start = startFromNode(trigger);
+  if (start.when === "event") return `${t("workflow.when.event")}: ${row.eventName || start.eventName}`;
+  if (start.when === "location") return `${t("workflow.when.location")}: ${row.locationPlace || start.place}`;
+  if (start.when === "hourly" || start.when === "manual") return t(`workflow.when.${start.when}` as TranslationKey);
+  if (start.when === "once") return `${t("workflow.when.once")} ${start.onceAt.replace("T", " ")}`;
+  return `${t(`workflow.when.${start.when}` as TranslationKey)} ${start.clock}`;
 }
 
 function outputText(t: (key: TranslationKey) => string, output: { type?: string; answer?: string; error?: string }): string {
   if (output.error) return output.error;
   const answer = output.answer || "";
-  if (output.type === "trigger") {
-    if (answer === "daily") return t("workflow.when.daily");
-    if (answer === "hourly") return t("workflow.when.hourly");
-    if (answer === "every monday") return t("workflow.when.monday");
-    if (answer === "manual") return t("workflow.when.manual");
-    if (answer && answer !== "manual") return `${t("workflow.when.event")}: ${answer}`;
-  }
+  if (output.type === "trigger") return answer;
   if (answer === "matched") return t("workflow.matched");
   if (answer === "skipped") return t("workflow.skipped");
   if (answer === "waiting for approval") return t("workflow.status.waiting_approval");
+  if (answer === "denied") return t("workflow.status.denied");
   return answer;
 }
 
-function formatWhen(value?: string): string {
+function formatWhen(value?: string, timeZone?: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  try {
+    return date.toLocaleString(undefined, timeZone ? { timeZone } : undefined);
+  } catch {
+    return date.toLocaleString();
+  }
 }
 
-export function WorkflowBoard({ apiKey }: { apiKey: string }) {
+function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (value: number) => (value * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId?: string }) {
   const t = useT();
   const [rows, setRows] = useState<WorkflowRecord[]>([]);
   const [name, setName] = useState("");
   const [when, setWhen] = useState<StartWhen>("manual");
   const [eventName, setEventName] = useState("");
   const [timezone, setTimezone] = useState(browserZone);
+  const [clock, setClock] = useState("09:00");
+  const [onceAt, setOnceAt] = useState("");
+  const [place, setPlace] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [sources, setSources] = useState("");
+  const [boundaries, setBoundaries] = useState("");
   const [steps, setSteps] = useState<DraftStep[]>([blankStep()]);
   const [description, setDescription] = useState("");
   const [editingId, setEditingId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
+  const [locationNote, setLocationNote] = useState("");
   const zones = useMemo(() => zoneChoices(timezone), [timezone]);
+  const upcoming = useMemo(
+    () => rows.filter((row) => row.nextRunAt && !row.paused).slice().sort((a, b) => String(a.nextRunAt).localeCompare(String(b.nextRunAt))),
+    [rows],
+  );
 
-  const reload = () => listWorkflows(apiKey).then(setRows);
+  const reload = () => listWorkflows(apiKey, companyId).then(setRows);
 
   useEffect(() => {
     reload().catch((err) => setError(paneError(err)));
-  }, [apiKey]);
+  }, [apiKey, companyId]);
+
+  useEffect(() => {
+    const watched = rows.filter((row) => row.locationPlace && !row.paused && row.location?.latitude != null && row.location?.longitude != null);
+    if (!watched.length || !navigator.geolocation) {
+      setLocationNote(watched.length ? t("workflow.locationUnsupported") : "");
+      return;
+    }
+    const watch = navigator.geolocation.watchPosition(
+      (position) => {
+        setLocationNote(t("workflow.locationWatching"));
+        for (const row of watched) {
+          const lat = Number(row.location?.latitude);
+          const lng = Number(row.location?.longitude);
+          const radius = Number(row.location?.radiusMeters || 200);
+          const inside = distanceMeters(position.coords.latitude, position.coords.longitude, lat, lng) <= radius;
+          const key = `narna-location-${row.workflowId}`;
+          const wasInside = sessionStorage.getItem(key) === "1";
+          sessionStorage.setItem(key, inside ? "1" : "0");
+          if (inside && !wasInside && row.status !== "running") {
+            void arriveWorkflow(row.workflowId, apiKey).then(() => reload()).catch((err) => setError(paneError(err)));
+          }
+        }
+      },
+      () => setLocationNote(t("workflow.locationDenied")),
+      { enableHighAccuracy: true, maximumAge: 15000 },
+    );
+    return () => navigator.geolocation.clearWatch(watch);
+  }, [rows, apiKey, companyId, t]);
 
   const resetForm = () => {
     setName("");
     setWhen("manual");
     setEventName("");
     setTimezone(browserZone());
+    setClock("09:00");
+    setOnceAt("");
+    setPlace("");
+    setLatitude("");
+    setLongitude("");
+    setSources("");
+    setBoundaries("");
     setSteps([blankStep()]);
     setDescription("");
     setEditingId("");
@@ -180,6 +297,13 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
     setWhen(start.when);
     setEventName(start.eventName);
     setTimezone(start.timezone || row.timezone || browserZone());
+    setClock(start.clock);
+    setOnceAt(start.onceAt);
+    setPlace(start.place || row.locationPlace || "");
+    setLatitude(start.latitude);
+    setLongitude(start.longitude);
+    setSources(row.sources || "");
+    setBoundaries(row.boundaries || "");
     setSteps(stepsFromWorkflow(row));
     setError(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -196,12 +320,32 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
       setName(draft.name || description.trim().slice(0, 80));
       setWhen(start.when);
       setEventName(start.eventName);
+      setClock(start.clock);
+      setOnceAt(start.onceAt);
+      setPlace(start.place);
+      setSources(draft.sources || "");
+      setBoundaries(draft.boundaries || "");
       setSteps(stepsFromWorkflow({ workflowId: "draft", name: draft.name, nodes: draft.nodes }));
     } catch (err) {
       setError(paneError(err));
     } finally {
       setBusy("");
     }
+  };
+
+  const useHere = () => {
+    if (!navigator.geolocation) {
+      setError(t("workflow.locationUnsupported"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatitude(String(position.coords.latitude));
+        setLongitude(String(position.coords.longitude));
+        setError(null);
+      },
+      () => setError(t("workflow.locationDenied")),
+    );
   };
 
   const save = async (event: FormEvent) => {
@@ -219,12 +363,23 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
       setError(t("workflow.needEvent"));
       return;
     }
-    const built = buildNodes(when, eventName, timezone, usable, t("workflow.startTitle"));
+    if (when === "once" && !onceAt) {
+      setError(t("workflow.needOnce"));
+      return;
+    }
+    if (when === "location" && (!place.trim() || !latitude || !longitude)) {
+      setError(t("workflow.needLocation"));
+      return;
+    }
+    const built = buildNodes(when, eventName, timezone, clock, onceAt, place, latitude, longitude, usable, t("workflow.startTitle"));
     setBusy("save");
     setError(null);
     try {
-      if (editingId) await updateWorkflow(editingId, { name: name.trim(), nodes: built.nodes, edges: built.edges }, apiKey);
-      else await createWorkflow({ name: name.trim(), nodes: built.nodes, edges: built.edges }, apiKey);
+      if (editingId) {
+        await updateWorkflow(editingId, { name: name.trim(), nodes: built.nodes, edges: built.edges, sources: sources.trim(), boundaries: boundaries.trim() }, apiKey);
+      } else {
+        await createWorkflow({ name: name.trim(), nodes: built.nodes, edges: built.edges, companyId, sources: sources.trim(), boundaries: boundaries.trim() }, apiKey);
+      }
       resetForm();
       await reload();
     } catch (err) {
@@ -248,6 +403,48 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
     }
   };
 
+  const pause = async (row: WorkflowRecord) => {
+    setBusy(row.workflowId);
+    setError(null);
+    try {
+      await updateWorkflow(row.workflowId, { paused: !row.paused }, apiKey);
+      await reload();
+    } catch (err) {
+      setError(paneError(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = async (row: WorkflowRecord) => {
+    if (!window.confirm(t("workflow.confirmDelete"))) return;
+    setBusy(row.workflowId);
+    setError(null);
+    try {
+      await deleteWorkflow(row.workflowId, apiKey);
+      if (editingId === row.workflowId) resetForm();
+      await reload();
+    } catch (err) {
+      setError(paneError(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const decide = async (row: WorkflowRecord, decision: "approve" | "deny") => {
+    if (!row.pendingApprovalId) return;
+    setBusy(row.workflowId);
+    setError(null);
+    try {
+      await decideApproval(row.pendingApprovalId, decision, apiKey);
+      await reload();
+    } catch (err) {
+      setError(paneError(err));
+    } finally {
+      setBusy("");
+    }
+  };
+
   const moveStep = (index: number, direction: -1 | 1) => {
     const next = index + direction;
     if (next < 0 || next >= steps.length) return;
@@ -260,6 +457,7 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
   return (
     <div className="app-workflow">
       <p className="app-muted">{t("workflow.lead")}</p>
+      {companyId && <p className="app-muted">{t("workflow.companyScope")}</p>}
       <ol className="app-workflow-guide">
         <li><span>1</span>{t("workflow.guideStart")}</li>
         <li><span>2</span>{t("workflow.guideSteps")}</li>
@@ -292,7 +490,13 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
               </label>
             ))}
           </fieldset>
-          {(when === "hourly" || when === "daily" || when === "monday") && (
+          {TIMED.includes(when) && when !== "once" && (
+            <label>{t("workflow.clock")}<input type="time" value={clock} onChange={(event) => setClock(event.target.value || "09:00")} required /></label>
+          )}
+          {when === "once" && (
+            <label>{t("workflow.onceAt")}<input type="datetime-local" value={onceAt} onChange={(event) => setOnceAt(event.target.value)} required /></label>
+          )}
+          {(when === "hourly" || TIMED.includes(when)) && (
             <label>
               {t("workflow.timezone")}
               <select value={timezone} onChange={(event) => setTimezone(event.target.value)}>
@@ -303,12 +507,21 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
           {when === "event" && (
             <label>{t("workflow.eventName")}<input value={eventName} onChange={(event) => setEventName(event.target.value)} placeholder={t("workflow.eventHint")} required /></label>
           )}
+          {when === "location" && (
+            <>
+              <label>{t("workflow.place")}<input value={place} onChange={(event) => setPlace(event.target.value)} required /></label>
+              <button type="button" className="app-card-action" onClick={useHere}>{t("workflow.useHere")}</button>
+              <p className="app-muted">{latitude && longitude ? `${latitude}, ${longitude}` : t("workflow.locationNeedPin")}</p>
+            </>
+          )}
           <p className="app-muted">{t(`workflow.whenNote.${when}` as TranslationKey)}</p>
         </section>
 
         <section className="app-workflow-stage">
           <h3><span>2</span>{t("workflow.guideSteps")}</h3>
           <p className="app-muted">{t("workflow.stepsLead")}</p>
+          <label>{t("workflow.sources")}<textarea value={sources} onChange={(event) => setSources(event.target.value)} rows={2} placeholder={t("workflow.sourcesHint")} /></label>
+          <label>{t("workflow.boundaries")}<textarea value={boundaries} onChange={(event) => setBoundaries(event.target.value)} rows={2} placeholder={t("workflow.boundariesHint")} /></label>
           <ol className="app-workflow-steps">
             {steps.map((step, index) => (
               <li key={step.key}>
@@ -351,34 +564,51 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
       {error && <p className="app-error-inline" role="alert">{error}</p>}
 
       <section className="app-workflow-stage">
+        <h3>{t("workflow.upcoming")}</h3>
+        {upcoming.length === 0 && <p className="app-muted">{t("workflow.upcomingEmpty")}</p>}
+        <ul className="app-workflow-upcoming">
+          {upcoming.map((row) => (
+            <li key={`up-${row.workflowId}`}>
+              <strong>{row.name}</strong>
+              <span>{formatWhen(row.nextRunAt, row.timezone)}</span>
+            </li>
+          ))}
+        </ul>
+        {locationNote && <p className="app-muted">{locationNote}</p>}
+      </section>
+
+      <section className="app-workflow-stage">
         <h3><span>4</span>{t("workflow.guideRun")}</h3>
         <p className="app-muted">{t("workflow.savedLead")}</p>
-        {rows.length === 0 && !error && <p className="app-muted">{t("company.routinesEmpty")}</p>}
+        {rows.length === 0 && !error && <p className="app-muted">{companyId ? t("workflow.companyEmpty") : t("company.routinesEmpty")}</p>}
         <ul className="app-workflow-list">
           {rows.map((row) => {
-            const trigger = (row.nodes || []).find((node) => node.type === "trigger");
-            const start = startFromNode(trigger);
             const visible = (row.nodes || []).filter((node) => node.type !== "trigger");
             const last = row.runs?.[row.runs.length - 1];
-            const locked = row.status === "running" || row.status === "waiting_approval";
+            const locked = row.status === "running" || row.status === "waiting_approval" || Boolean(row.paused);
             return (
               <li key={row.workflowId} className="app-workflow-card">
                 <div className="app-workflow-card-head">
                   <div>
                     <strong>{row.name}</strong>
-                    <p>{statusLabel(t, row.status)}</p>
+                    <p>{statusLabel(t, row.status, row.paused)}</p>
                   </div>
                   <div className="app-workflow-actions">
-                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void run(row)}>
+                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId || row.status === "running" || Boolean(row.paused)} onClick={() => void run(row)}>
                       {busy === row.workflowId ? t("company.running") : row.eventName ? t("workflow.runEvent") : t("company.run")}
                     </button>
                     <button type="button" className="app-card-action" disabled={locked} onClick={() => startEdit(row)}>{t("workflow.edit")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void pause(row)}>{row.paused ? t("workflow.resume") : t("workflow.pause")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void remove(row)}>{t("workflow.delete")}</button>
                   </div>
                 </div>
                 <dl className="app-workflow-meta">
-                  <div><dt>{t("workflow.when")}</dt><dd>{start.when === "event" ? `${t("workflow.when.event")}: ${row.eventName || start.eventName}` : t(`workflow.when.${start.when}` as TranslationKey)}</dd></div>
-                  {(row.timezone || start.timezone) && start.when !== "manual" && start.when !== "event" && <div><dt>{t("workflow.timezone")}</dt><dd>{row.timezone || start.timezone}</dd></div>}
-                  {row.nextRunAt && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt)}</dd></div>}
+                  <div><dt>{t("workflow.when")}</dt><dd>{startLabel(t, row)}</dd></div>
+                  {row.timezone && <div><dt>{t("workflow.timezone")}</dt><dd>{row.timezone}</dd></div>}
+                  {row.nextRunAt && !row.paused && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt, row.timezone)}</dd></div>}
+                  {row.sources && <div><dt>{t("workflow.sources")}</dt><dd>{row.sources}</dd></div>}
+                  {row.boundaries && <div><dt>{t("workflow.boundaries")}</dt><dd>{row.boundaries}</dd></div>}
+                  {row.sessionId && <div><dt>{t("workflow.chat")}</dt><dd><Link to={`/chat/${row.sessionId}`}>{t("workflow.openChat")}</Link></dd></div>}
                 </dl>
                 <ol className="app-workflow-saved-steps">
                   {visible.map((node, index) => (
@@ -393,14 +623,18 @@ export function WorkflowBoard({ apiKey }: { apiKey: string }) {
                   ))}
                 </ol>
                 {row.status === "waiting_approval" && (
-                  <p className="app-workflow-wait">{t("workflow.waiting")} <Link to="/companies">{t("workflow.openApprovals")}</Link></p>
+                  <div className="app-workflow-wait">
+                    <p>{t("workflow.waiting")}</p>
+                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId} onClick={() => void decide(row, "approve")}>{t("workflow.approve")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId} onClick={() => void decide(row, "deny")}>{t("workflow.deny")}</button>
+                  </div>
                 )}
                 <div className="app-workflow-result">
                   <h4>{t("workflow.lastRun")}</h4>
                   {!last && <p className="app-muted">{t("workflow.noRun")}</p>}
                   {last && (
                     <>
-                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt)}` : ""}</p>
+                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt, row.timezone)}` : ""}</p>
                       <ol>
                         {(last.outputs || []).map((output, index) => (
                           <li key={`${row.workflowId}-out-${index}`}>

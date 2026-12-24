@@ -17,6 +17,32 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _coord(value: Any) -> float | None:
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number < -180 or number > 180:
+        return None
+    return number
+
+
+def _radius(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        meters = int(value)
+    except (TypeError, ValueError):
+        return None
+    return max(50, min(meters, 5000))
+
+
+def _clean_text(value: Any, limit: int) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
 class WorkflowStore:
     def __init__(self, workspace: str | Path | None = None) -> None:
         self.workspace = Path(workspace) if workspace else Path.cwd()
@@ -34,14 +60,17 @@ class WorkflowStore:
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
-    def list_workflows(self) -> list[dict[str, Any]]:
+    def list_workflows(self, company_id: str | None = None) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
+        wanted = str(company_id or "").strip()
         for path in self.root.glob("*.json"):
             try:
                 row = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 continue
             if isinstance(row, dict) and row.get("workflowId"):
+                if wanted and str(row.get("companyId") or "") != wanted:
+                    continue
                 rows.append(row)
         rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return rows
@@ -77,10 +106,14 @@ class WorkflowStore:
                     "type": kind,
                     "title": str(item.get("title") or f"Bước {index + 1}")[:80],
                     "prompt": prompt[:4000],
-                    "schedule": str(item.get("schedule") or "")[:80] or None,
+                    "schedule": str(item.get("schedule") or "")[:160] or None,
                     "contains": str(item.get("contains") or "")[:120] or None,
                     "event": str(item.get("event") or "")[:80] or None,
                     "timezone": str(item.get("timezone") or "")[:64] or None,
+                    "place": str(item.get("place") or "")[:80] or None,
+                    "latitude": _coord(item.get("latitude")),
+                    "longitude": _coord(item.get("longitude")),
+                    "radiusMeters": _radius(item.get("radiusMeters")),
                     "next": str(item.get("next") or "")[:80] or None,
                     "otherwise": str(item.get("otherwise") or "")[:80] or None,
                 }
@@ -96,6 +129,10 @@ class WorkflowStore:
         steps: list[dict[str, Any]] | None = None,
         nodes: list[dict[str, Any]] | None = None,
         edges: list[dict[str, Any]] | None = None,
+        company_id: str | None = None,
+        session_id: str | None = None,
+        sources: str | None = None,
+        boundaries: str | None = None,
     ) -> dict[str, Any]:
         cleaned = " ".join(str(name or "").split())[:80]
         if not cleaned:
@@ -108,6 +145,11 @@ class WorkflowStore:
             "nodes": normalized,
             "edges": self._normalize_edges(normalized, edges),
             "status": "idle",
+            "paused": False,
+            "companyId": _clean_text(company_id, 80) or None,
+            "sessionId": _clean_text(session_id, 80) or None,
+            "sources": _clean_text(sources, 1000),
+            "boundaries": _clean_text(boundaries, 1000),
             "runs": [],
             "createdAt": _now(),
             "updatedAt": _now(),
@@ -121,18 +163,37 @@ class WorkflowStore:
         from .org_profile import OrgProfileStore
         from .workspace_ops import NotificationStore, next_schedule_run, schedule_minutes
 
+        if row.get("paused"):
+            self._write(row)
+            return
         trigger = next((node for node in (row.get("nodes") or []) if node.get("type") == "trigger"), None)
         event_name = str((trigger or {}).get("event") or "")
         prompt = str((trigger or {}).get("prompt") or "")
+        schedule = str((trigger or {}).get("schedule") or prompt or "")
+        from .workspace_ops import parse_schedule
+
+        parsed = parse_schedule(schedule)
+        if parsed.get("kind") == "location" or schedule.lower().startswith("location:"):
+            row["locationPlace"] = str((trigger or {}).get("place") or parsed.get("place") or schedule.split(":", 1)[-1]).strip()[:80]
+            row["location"] = {
+                "place": row["locationPlace"],
+                "latitude": (trigger or {}).get("latitude"),
+                "longitude": (trigger or {}).get("longitude"),
+                "radiusMeters": (trigger or {}).get("radiusMeters") or 200,
+            }
+            self._write(row)
+            return
         if event_name or prompt.startswith("event:"):
             row["eventName"] = event_name or prompt.split(":", 1)[-1].strip()
             self._write(row)
             return
-        schedule = (trigger or {}).get("schedule") or prompt
         minutes = schedule_minutes(schedule)
         if not minutes:
             return
         zone = str((trigger or {}).get("timezone") or OrgProfileStore(self.workspace).get().get("timezone") or "UTC")
+        nxt = next_schedule_run(str(schedule), zone)
+        if parsed.get("kind") == "once" and not nxt:
+            raise ValueError("one-time start must be in the future")
         job = AgentJobStore(self.workspace).create(
             prompt=f"workflow:{row['workflowId']}",
             every_minutes=minutes,
@@ -143,7 +204,7 @@ class WorkflowStore:
         row["scheduleJobId"] = job["jobId"]
         row["scheduleMinutes"] = minutes
         row["timezone"] = zone
-        row["nextRunAt"] = job.get("nextRunAt") or next_schedule_run(str(schedule), zone)
+        row["nextRunAt"] = job.get("nextRunAt") or nxt
         self._write(row)
         NotificationStore(self.workspace).add(
             kind="workflow.scheduled",
@@ -157,7 +218,7 @@ class WorkflowStore:
         job_id = str(row.get("scheduleJobId") or "")
         if job_id:
             AgentJobStore(self.workspace).delete(job_id)
-        for key in ("scheduleJobId", "scheduleMinutes", "nextRunAt", "eventName"):
+        for key in ("scheduleJobId", "scheduleMinutes", "nextRunAt", "eventName", "locationPlace", "location"):
             row.pop(key, None)
 
     def update_graph(
@@ -167,6 +228,10 @@ class WorkflowStore:
         name: str | None = None,
         nodes: list[dict[str, Any]] | None = None,
         edges: list[dict[str, Any]] | None = None,
+        sources: str | None = None,
+        boundaries: str | None = None,
+        company_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any] | None:
         row = self.get(workflow_id)
         if not row:
@@ -176,6 +241,14 @@ class WorkflowStore:
             if not cleaned:
                 raise ValueError("name is required")
             row["name"] = cleaned
+        if sources is not None:
+            row["sources"] = _clean_text(sources, 1000)
+        if boundaries is not None:
+            row["boundaries"] = _clean_text(boundaries, 1000)
+        if company_id is not None:
+            row["companyId"] = _clean_text(company_id, 80) or None
+        if session_id is not None:
+            row["sessionId"] = _clean_text(session_id, 80) or None
         if nodes is not None:
             normalized = self._normalize_nodes(nodes=nodes)
             row["nodes"] = normalized
@@ -242,6 +315,8 @@ class WorkflowStore:
             raise ValueError("event name is required")
         ran: list[dict[str, Any]] = []
         for row in self.list_workflows():
+            if row.get("paused"):
+                continue
             if str(row.get("eventName") or "") == event:
                 ran.append(self.run(str(row["workflowId"]), ask_fn=ask_fn))
         return ran
@@ -251,11 +326,15 @@ class WorkflowStore:
         workflow_id: str,
         *,
         ask_fn: Callable[[str], dict[str, Any]],
+        deliver: bool = False,
     ) -> dict[str, Any]:
         row = self.get(workflow_id)
         if not row:
             raise KeyError("workflow not found")
+        if row.get("paused"):
+            raise ValueError("workflow is paused")
         row["status"] = "running"
+        row["deliverOnFinish"] = bool(deliver or row.get("sessionId"))
         self._write(row)
         nodes = list(row.get("nodes") or row.get("steps") or [])
         current_id = str((nodes[0] or {}).get("nodeId") or "") if nodes else ""
@@ -341,6 +420,7 @@ class WorkflowStore:
                     }
                     row["runs"] = list(row.get("runs") or [])[-19:] + [run]
                     self._write(row)
+                    self._deliver(row)
                     return row
                 if kind == "task":
                     from .agent_tasks import TaskStore
@@ -358,10 +438,15 @@ class WorkflowStore:
                     )
                     current_id = self._follow(row, step, None) or ""
                     continue
+                prompt = str(step.get("prompt") or "")
+                if row.get("sources"):
+                    prompt += "\n\nOnly use these sources: " + str(row.get("sources"))
+                if row.get("boundaries"):
+                    prompt += "\n\nDo not do these things unless a person is present: " + str(row.get("boundaries"))
                 try:
-                    result = ask_fn(str(step.get("prompt") or ""))
+                    result = ask_fn(prompt)
                 except Exception:
-                    result = ask_fn(str(step.get("prompt") or ""))
+                    result = ask_fn(prompt)
                 from .execution_integrity import execution_block_reason
 
                 blocked = execution_block_reason(result)
@@ -395,6 +480,7 @@ class WorkflowStore:
             }
             row["runs"] = list(row.get("runs") or [])[-19:] + [run]
             self._write(row)
+            self._deliver(row)
             raise
         run = {
             "runId": new_id("wfr"),
@@ -411,6 +497,7 @@ class WorkflowStore:
             text=f"{row.get('name')} {row.get('status')}",
             ref=str(row.get("workflowId")),
         )
+        self._deliver(row)
         return row
 
     def resume(
@@ -422,6 +509,8 @@ class WorkflowStore:
         row = self.get(workflow_id)
         if not row:
             raise KeyError("workflow not found")
+        if row.get("paused"):
+            raise ValueError("workflow is paused")
         if row.get("status") != "waiting_approval":
             raise ValueError("workflow is not waiting for approval")
         nodes = list(row.get("nodes") or row.get("steps") or [])
@@ -445,24 +534,201 @@ class WorkflowStore:
             previous=previous,
         )
 
+    def set_paused(self, workflow_id: str, paused: bool) -> dict[str, Any] | None:
+        row = self.get(workflow_id)
+        if not row:
+            return None
+        row["paused"] = bool(paused)
+        self._clear_schedule(row)
+        self._write(row)
+        if not paused:
+            self._schedule(row)
+            return self.get(workflow_id)
+        return row
 
-def draft_workflow(description: str) -> dict[str, Any]:
+    def delete(self, workflow_id: str) -> bool:
+        row = self.get(workflow_id)
+        if not row:
+            return False
+        if row.get("status") == "running":
+            raise ValueError("workflow is running")
+        self._clear_schedule(row)
+        self._path(workflow_id).unlink(missing_ok=True)
+        return True
+
+    def deny_approval(self, workflow_id: str) -> dict[str, Any] | None:
+        row = self.get(workflow_id)
+        if not row:
+            return None
+        if row.get("status") != "waiting_approval":
+            return row
+        outputs = list(row.get("resumeOutputs") or [])
+        outputs.append({"type": "approval", "title": "Duyệt", "answer": "denied"})
+        row["status"] = "denied"
+        row["pendingApprovalId"] = None
+        row["resumeIndex"] = None
+        row["resumeNodeId"] = None
+        row["runs"] = list(row.get("runs") or [])[-19:] + [
+            {"runId": new_id("wfr"), "status": "denied", "outputs": outputs, "finishedAt": _now()}
+        ]
+        self._write(row)
+        self._deliver(row)
+        return row
+
+    def refresh_schedule(self, workflow_id: str) -> dict[str, Any] | None:
+        from .agent_jobs import AgentJobStore
+
+        row = self.get(workflow_id)
+        if not row:
+            return None
+        job_id = str(row.get("scheduleJobId") or "")
+        job = AgentJobStore(self.workspace).get(job_id) if job_id else None
+        if job and job.get("enabled") and job.get("nextRunAt"):
+            row["nextRunAt"] = job.get("nextRunAt")
+        else:
+            row["nextRunAt"] = None
+        self._write(row)
+        return row
+
+    def arrive(self, workflow_id: str, *, ask_fn: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
+        row = self.get(workflow_id)
+        if not row:
+            raise KeyError("workflow not found")
+        if not row.get("locationPlace"):
+            raise ValueError("workflow is not waiting for a location")
+        return self.run(workflow_id, ask_fn=ask_fn, deliver=True)
+
+    def upcoming(self, company_id: str | None = None) -> list[dict[str, Any]]:
+        rows = [
+            row
+            for row in self.list_workflows(company_id)
+            if row.get("nextRunAt") and not row.get("paused")
+        ]
+        rows.sort(key=lambda item: str(item.get("nextRunAt") or ""))
+        return rows
+
+    def _deliver(self, row: dict[str, Any]) -> None:
+        if not row.get("deliverOnFinish") and not row.get("sessionId"):
+            return
+        from .agent_session import AgentSessionStore
+
+        sessions = AgentSessionStore(self.workspace)
+        session_id = str(row.get("sessionId") or "")
+        if not session_id:
+            created = sessions.get_or_create(None, channel="workflow")
+            session_id = str(created["sessionId"])
+            row["sessionId"] = session_id
+        last = (row.get("runs") or [{}])[-1]
+        lines = [f"Kết quả quy trình {row.get('name')}: {row.get('status')}"]
+        for item in last.get("outputs") or []:
+            title = str(item.get("title") or item.get("type") or "bước")
+            answer = str(item.get("answer") or item.get("error") or "").strip()
+            if answer:
+                lines.append(f"- {title}: {answer}")
+        sessions.append(
+            session_id,
+            role="assistant",
+            content="\n".join(lines)[:8000],
+            meta={"workflowId": row.get("workflowId"), "status": row.get("status")},
+        )
+        row["deliverOnFinish"] = False
+        self._write(row)
+
+
+def _clock_suffix(text: str) -> str:
+    from .workspace_ops import parse_clock
+
+    clock = parse_clock(text)
+    if not clock:
+        return ""
+    return f" {clock[0]:02d}:{clock[1]:02d}"
+
+
+def _field_after(text: str, labels: tuple[str, ...]) -> str:
+    lowered = text.lower()
+    stops = ("nguồn:", "sources:", "source:", "không được:", "không làm:", "do not:", "don't:")
+    for label in labels:
+        index = lowered.find(label)
+        if index < 0:
+            continue
+        rest = text[index + len(label):]
+        cut = len(rest)
+        rest_lower = rest.lower()
+        for stop in stops:
+            found = rest_lower.find(stop)
+            if found >= 0:
+                cut = min(cut, found)
+        return rest[:cut].strip(" :：-.")[:1000]
+    return ""
+
+
+def draft_workflow(description: str, timezone_name: str | None = None) -> dict[str, Any]:
+    from datetime import timedelta
+
+    from .org_profile import zone_info
+    from .workspace_ops import parse_clock
+
     text = " ".join(str(description or "").split())
     if len(text) < 8:
         raise ValueError("description is required")
     lowered = text.lower()
+    clock = _clock_suffix(lowered)
     schedule = None
-    if "thứ hai" in lowered or "monday" in lowered:
-        schedule = "every monday"
-    elif "mỗi ngày" in lowered or "daily" in lowered:
-        schedule = "daily"
-    nodes: list[dict[str, Any]] = [
-        {"type": "trigger", "title": "Khi chạy", "prompt": schedule or "manual", "schedule": schedule}
-    ]
+    place = ""
+    zone = zone_info(timezone_name or "Asia/Saigon")
+    local_now = datetime.now(zone)
+    if any(word in lowered for word in ("khi đến", "khi toi", "when i arrive", "arrive at", "địa điểm")):
+        place_match = re.search(r"(?:khi đến|arrive at|địa điểm)\s+(.+?)(?:\.|$)", lowered)
+        place = (place_match.group(1).strip() if place_match else "vị trí đã chọn")[:80]
+        schedule = f"location:{place}"
+    elif "ngày trong tuần" in lowered or "weekdays" in lowered or "weekday" in lowered:
+        schedule = f"weekdays{clock or ' 09:00'}"
+    elif "thứ hai" in lowered or "monday" in lowered:
+        schedule = "every monday" + clock
+    elif any(word in lowered for word in ("thứ ba", "tuesday", "thứ tư", "wednesday", "thứ năm", "thursday", "thứ sáu", "friday", "thứ bảy", "saturday", "chủ nhật", "sunday")):
+        day = next(
+            name
+            for name in ("tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật")
+            if name in lowered
+        )
+        schedule = f"every {day}{clock or ' 09:00'}"
+    elif any(word in lowered for word in ("mỗi ngày", "daily", "every day", "hàng ngày")):
+        schedule = "daily" + clock
+    elif clock and any(word in lowered for word in ("một lần", "once", "ngày mai", "tomorrow", "nhắc tôi", "remind me")):
+        day = local_now.date()
+        date_match = re.search(r"\b(20\d{2}-\d{2}-\d{2})\b", lowered)
+        if date_match:
+            day = datetime.strptime(date_match.group(1), "%Y-%m-%d").date()
+        elif "ngày mai" in lowered or "tomorrow" in lowered:
+            day = day + timedelta(days=1)
+        else:
+            hour, minute = parse_clock(lowered) or (9, 0)
+            target = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if target <= local_now:
+                day = day + timedelta(days=1)
+        schedule = f"once {day.isoformat()} {clock.strip()}"
+    trigger: dict[str, Any] = {
+        "type": "trigger",
+        "title": "Khi chạy",
+        "prompt": schedule or "manual",
+        "schedule": schedule,
+    }
+    if place:
+        trigger["place"] = place
+    nodes: list[dict[str, Any]] = [trigger]
     if any(word in lowered for word in ("nghiên cứu", "research", "đối thủ", "competitor")):
         nodes.append({"type": "action", "title": "Nghiên cứu", "prompt": text})
     nodes.append({"type": "task", "title": "Tạo việc", "prompt": text[:160]})
     if any(word in lowered for word in ("duyệt", "approval", "ceo")):
         nodes.append({"type": "approval", "title": "Chờ duyệt", "prompt": "Người phụ trách duyệt báo cáo"})
     nodes.append({"type": "action", "title": "Báo cáo", "prompt": f"Viết báo cáo ngắn cho: {text}"})
-    return {"name": text[:80], "nodes": nodes, "schedule": schedule}
+    sources = _field_after(text, ("nguồn:", "nguồn ", "sources:", "source:"))
+    boundaries = _field_after(text, ("không được:", "không làm:", "do not:", "don't:"))
+    return {
+        "name": text[:80],
+        "nodes": nodes,
+        "schedule": schedule,
+        "sources": sources,
+        "boundaries": boundaries,
+        "place": place or None,
+    }

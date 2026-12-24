@@ -1349,6 +1349,10 @@ export type WorkflowNode = {
   contains?: string;
   event?: string;
   timezone?: string;
+  place?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  radiusMeters?: number | null;
   next?: string;
   otherwise?: string;
 };
@@ -1362,6 +1366,14 @@ export type WorkflowRecord = {
   eventName?: string;
   nextRunAt?: string;
   scheduleJobId?: string;
+  paused?: boolean;
+  companyId?: string | null;
+  sessionId?: string | null;
+  sources?: string;
+  boundaries?: string;
+  locationPlace?: string;
+  location?: { place?: string; latitude?: number | null; longitude?: number | null; radiusMeters?: number | null };
+  pendingApprovalId?: string | null;
   runs?: Array<{
     runId: string;
     status?: string;
@@ -1370,13 +1382,14 @@ export type WorkflowRecord = {
   }>;
 };
 
-export async function listWorkflows(apiKey?: string): Promise<WorkflowRecord[]> {
-  const data = await osJson<{ workflows?: WorkflowRecord[] }>("/v1/agent/workflows", apiKey);
+export async function listWorkflows(apiKey?: string, companyId?: string): Promise<WorkflowRecord[]> {
+  const query = companyId ? `?companyId=${encodeURIComponent(companyId)}` : "";
+  const data = await osJson<{ workflows?: WorkflowRecord[] }>(`/v1/agent/workflows${query}`, apiKey);
   return data.workflows || [];
 }
 
 export async function createWorkflow(
-  body: { name: string; steps?: Array<{ title?: string; prompt: string }>; nodes?: WorkflowNode[]; edges?: Array<{ from: string; to: string; when?: string }> },
+  body: { name: string; steps?: Array<{ title?: string; prompt: string }>; nodes?: WorkflowNode[]; edges?: Array<{ from: string; to: string; when?: string }>; companyId?: string; sources?: string; boundaries?: string },
   apiKey?: string
 ): Promise<{ workflowId: string }> {
   const data = await osJson<{ workflow: { workflowId: string } }>("/v1/agent/workflows", apiKey, { method: "POST", body: JSON.stringify(body) });
@@ -1385,10 +1398,19 @@ export async function createWorkflow(
 
 export async function updateWorkflow(
   workflowId: string,
-  body: { name?: string; nodes?: WorkflowNode[]; edges?: Array<{ from: string; to: string; when?: string }> },
+  body: { name?: string; nodes?: WorkflowNode[]; edges?: Array<{ from: string; to: string; when?: string }>; paused?: boolean; sources?: string; boundaries?: string },
   apiKey?: string
 ): Promise<void> {
   await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export async function deleteWorkflow(workflowId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}`, apiKey, { method: "DELETE" });
+}
+
+export async function arriveWorkflow(workflowId: string, apiKey?: string): Promise<WorkflowRecord> {
+  const data = await osJson<{ workflow: WorkflowRecord }>(`/v1/agent/workflows/${encodeURIComponent(workflowId)}/arrive`, apiKey, { method: "POST" });
+  return data.workflow;
 }
 
 export async function runWorkflow(workflowId: string, apiKey?: string): Promise<WorkflowRecord> {
@@ -1779,8 +1801,8 @@ export async function decideNetworkMessage(messageId: string, approve: boolean, 
   });
 }
 
-export async function draftWorkflow(description: string, apiKey?: string): Promise<{ name: string; nodes: WorkflowNode[] }> {
-  const data = await osJson<{ draft: { name: string; nodes: WorkflowNode[] } }>("/v1/agent/workflows/draft", apiKey, {
+export async function draftWorkflow(description: string, apiKey?: string): Promise<{ name: string; nodes: WorkflowNode[]; sources?: string; boundaries?: string }> {
+  const data = await osJson<{ draft: { name: string; nodes: WorkflowNode[]; sources?: string; boundaries?: string } }>("/v1/agent/workflows/draft", apiKey, {
     method: "POST",
     body: JSON.stringify({ description }),
   });
