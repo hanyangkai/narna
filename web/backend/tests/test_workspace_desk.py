@@ -137,6 +137,8 @@ def test_memory_goals_browser_and_machine(client):
     channels = client.get("/v1/agent/owner-channels", headers=headers)
     assert channels.status_code == 200, channels.text
     assert channels.json()["whatsappConfigured"] is False
+    assert "UAP_WHATSAPP_TOKEN" in channels.json()["whatsappMissing"]
+    assert "NANA_ZALO_APP_ID" in channels.json()["zaloMissing"]
     blocked = client.patch("/v1/agent/runs/notify-prefs", headers=headers, json={"channel": "whatsapp", "deliverTo": "8490"})
     assert blocked.status_code == 409
     zalo = client.patch("/v1/agent/runs/notify-prefs", headers=headers, json={"channel": "zalo", "deliverTo": "zalo-user"})

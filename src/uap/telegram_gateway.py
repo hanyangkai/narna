@@ -13,6 +13,10 @@ def telegram_enabled() -> bool:
     return bool(os.environ.get("UAP_TELEGRAM_BOT_TOKEN", "").strip())
 
 
+def telegram_missing() -> list[str]:
+    return [] if telegram_enabled() else ["UAP_TELEGRAM_BOT_TOKEN"]
+
+
 def _token() -> str:
     return os.environ.get("UAP_TELEGRAM_BOT_TOKEN", "").strip()
 

@@ -122,6 +122,7 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
   const [insights, setInsights] = useState<Record<string, number> | null>(null);
   const st = STATUS[ch.status];
   const connected = ch.status !== "not_connected";
+  const serverBlocked = ch.mode === "live" && !ch.live_ready;
   const base = `/shops/${shop.id}/channels`;
 
   const run = async (fn: () => Promise<string | void>) => {
@@ -227,20 +228,20 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
 
       <div className="shop-post-actions">
         {ch.key === "facebook" && (
-          <button type="button" className="btn btn-primary" onClick={() => goto("content")}>
+          <button type="button" className="btn btn-primary" disabled={serverBlocked && !connected} onClick={() => goto("content")}>
             {connected ? (en ? "Manage Page" : "Quản lý Page") : en ? "Connect Page" : "Kết nối Page"}
           </button>
         )}
         {ch.key === "instagram" && (
           <>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={connectInstagram}>
+            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectInstagram}>
               {connected ? (en ? "Reconnect" : "Kết nối lại") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
             <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={connectOAuth}>
+          <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectOAuth}>
             {connected ? (en ? "Reconnect" : "Kết nối lại") : ch.key === "zalo" ? (en ? "Connect Zalo OA" : "Kết nối Zalo OA") : en ? "Connect Threads" : "Kết nối Threads"}
           </button>
         )}

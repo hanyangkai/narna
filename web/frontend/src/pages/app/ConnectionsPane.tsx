@@ -235,7 +235,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         {detailId !== row.id ? <Link className="app-card-action" to={`/connections/${row.id}`}>View details</Link> : null}
         {row.authType === "shop" ? <Link className="app-card-action" to={shopHref(row)}>Open in Social business</Link> : null}
         {row.implemented && row.authType === "oauth2" && row.status !== "connected" ? (
-          <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
+          <button type="button" className="app-card-action" disabled={Boolean(busy) || row.status === "needs_operator_credentials"} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
             Connect
           </button>
         ) : null}
@@ -278,7 +278,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         <p className="app-connect-status">{STATUS_LABEL[row.status] || row.status}</p>
         {row.account ? <p>{row.account.accountLabels?.join(", ") || row.account.accountLabel || "Connected account"}</p> : null}
         {row.actions.length ? <p className="app-connect-caps">{row.actions.map((action) => action.summary).join(" · ")}</p> : <p className="app-connect-caps">No executable actions are registered.</p>}
-        {row.missing?.length ? <p className="app-muted">Operator credentials are missing. Open details for the variable names.</p> : null}
+        {row.missing?.length ? <p className="app-muted">Server setup is missing: {row.missing.join(", ")}. A workspace user cannot finish this connection until those values are on the server.</p> : null}
         {row.setupNote && !row.implemented ? <p className="app-muted">{row.setupNote}</p> : null}
         {!compact && row.authType === "api_key" && row.implemented ? (
           <div className="app-connect-fields">

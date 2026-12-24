@@ -95,29 +95,30 @@ export function CompanySocialConnect({ onError }: { onError: (value: string | nu
       <ul className="app-company-social-list">
         {channels.map((channel) => {
           const connected = channel.status === "connected";
+          const serverBlocked = channel.mode === "live" && !channel.live_ready;
           return (
             <li key={channel.key} className="app-company-social-card">
               <div>
                 <strong>{channel.title}</strong>
                 <span>{connected ? t("company.socialConnected") : channel.status === "needs_reauth" ? t("company.socialReconnect") : t("company.socialDisconnected")}</span>
                 {channel.accounts[0]?.name ? <span className="app-muted">{channel.accounts[0].name}</span> : null}
-                {channel.mode === "live" && !channel.live_ready ? <span className="app-muted">{channel.missing_env.join(", ")}</span> : null}
+                {serverBlocked ? <span className="app-muted">{t("company.socialServerMissing")} {channel.missing_env.join(", ")}</span> : null}
               </div>
               {channel.key === "facebook" ? (
                 <form className="app-form" onSubmit={connectFacebook}>
-                  <label>{t("company.pageId")}<input value={pageId} onChange={(event) => setPageId(event.target.value)} inputMode="numeric" required /></label>
-                  <label>{t("company.pageToken")}<input type="password" autoComplete="off" value={pageToken} onChange={(event) => setPageToken(event.target.value)} required /></label>
+                  <label>{t("company.pageId")}<input value={pageId} onChange={(event) => setPageId(event.target.value)} inputMode="numeric" required disabled={serverBlocked} /></label>
+                  <label>{t("company.pageToken")}<input type="password" autoComplete="off" value={pageToken} onChange={(event) => setPageToken(event.target.value)} required disabled={serverBlocked} /></label>
                   <p className="app-muted">{t("company.pageTokenHint")}</p>
-                  <button type="submit" className="app-card-action app-card-action-primary" disabled={busy === "facebook" || !pageId.trim() || !pageToken.trim()}>
+                  <button type="submit" className="app-card-action app-card-action-primary" disabled={serverBlocked || busy === "facebook" || !pageId.trim() || !pageToken.trim()}>
                     {connected ? t("company.socialReconnect") : t("company.connectPage")}
                   </button>
                 </form>
               ) : (
                 <div className="app-company-social-actions">
                   {channel.key === "instagram" ? (
-                    <label>{t("company.instagramId")}<input value={igId} onChange={(event) => setIgId(event.target.value)} /></label>
+                    <label>{t("company.instagramId")}<input value={igId} onChange={(event) => setIgId(event.target.value)} disabled={serverBlocked} /></label>
                   ) : null}
-                  <button type="button" className="app-card-action app-card-action-primary" disabled={Boolean(busy)} onClick={() => connectChannel(channel)}>
+                  <button type="button" className="app-card-action app-card-action-primary" disabled={Boolean(busy) || serverBlocked} onClick={() => connectChannel(channel)}>
                     {connected ? t("company.socialReconnect") : t("company.connect")}
                   </button>
                 </div>

@@ -74,6 +74,46 @@ def ask_files_for_org(
     return merge_ask_files(existing, extra)
 
 
+def company_sales(db: Session, org_id: int) -> dict[str, Any]:
+    """Sum stored shop orders for the last 30 days. Missing shops stay unavailable."""
+    from datetime import date, timedelta
+
+    from .shop.crm.dashboard import build_dashboard
+    from .shop.models import Shop
+
+    shops = db.query(Shop).filter(Shop.org_id == org_id).order_by(Shop.id.asc()).all()
+    if not shops:
+        return {
+            "available": False,
+            "shopCount": 0,
+            "orders": 0,
+            "revenue": None,
+            "currency": "",
+            "days": 30,
+        }
+    end = date.today()
+    start = end - timedelta(days=29)
+    orders = 0
+    revenue = 0
+    currency = ""
+    for shop in shops:
+        dashboard = build_dashboard(db, shop, start, end)
+        kpis = dashboard.get("kpis") or {}
+        orders += int(kpis.get("orders") or 0)
+        revenue += int(kpis.get("revenue") or 0)
+        currency = currency or str(dashboard.get("currency") or "")
+    return {
+        "available": True,
+        "shopCount": len(shops),
+        "orders": orders,
+        "revenue": revenue,
+        "currency": currency,
+        "days": 30,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+    }
+
+
 def business_status(db: Session, org_id: int) -> dict[str, Any]:
     from .shop.models import Shop, ShopPage
 
