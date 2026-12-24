@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
+import { CompanySocialConnect } from "./CompanySocialConnect";
 import {
   createAgentTask,
   createCompanyDepartment,
@@ -706,22 +707,15 @@ function CompanyConnections({ apiKey, company, onError }: { apiKey: string; comp
   useEffect(() => {
     fetchConnectCatalog(apiKey).then((catalog) => setConnectors(catalog.connectors || [])).catch((err: unknown) => onError(paneError(err)));
   }, [apiKey, onError]);
+  const connected = connectors.filter((connector) => connector.status === "connected" || connector.account?.status === "connected");
   return (
     <div className="app-company-body">
-      <h3>{t("company.connections")}</h3>
-      <p className="app-muted">Connections belong to the signed-in workspace. A company does not get a separate credential store. An account is shown as connected only when the connections API returns it.</p>
-      <p>{company.business?.facebookConnected ? "A Facebook Page is connected for Social business." : "Facebook is not connected."}</p>
+      <CompanySocialConnect onError={onError} />
       {company.business?.note && <p className="app-muted">{company.business.note}</p>}
-      {connectors.length === 0 && <p className="app-muted">No connectors returned.</p>}
-      <ul className="app-plain-list">
-        {connectors.map((connector) => (
-          <li key={connector.id}>
-            <strong>{connector.name}</strong>
-            <span>{connector.account?.accountLabel || "No account"} · {connector.account?.status || connector.status || "Status not reported"}</span>
-          </li>
-        ))}
-      </ul>
-      <Link to="/connections">Manage connections</Link>
+      <h3>{t("company.appsTitle")}</h3>
+      <p className="app-muted">{t("company.appsLead")}</p>
+      <p className="app-muted">{connected.length}/{connectors.length} {t("company.socialConnected")}</p>
+      <Link className="app-card-action app-card-action-primary" to="/connections">{t("company.openConnections")}</Link>
     </div>
   );
 }

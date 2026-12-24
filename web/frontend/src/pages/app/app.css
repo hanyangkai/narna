@@ -1082,6 +1082,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-top: 1px solid var(--app-line);
 }
 .app-company-shell { padding: 8px 24px 12px; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.app-company-social { margin-bottom: 20px; }
+.app-company-social-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.app-company-social-card {
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.app-company-social-card > div:first-child { display: grid; gap: 2px; }
+.app-company-social-actions { display: grid; gap: 8px; justify-items: start; }
+.app-company-social-actions label, .app-company-social-card .app-form label { display: grid; gap: 4px; font-size: 0.92rem; }
+.app-main:has(.app-company-shell) .app-company-shell { padding-bottom: 24px; }
 .app-main:has(.app-company-shell) .app-chat {
   flex: 0 0 auto;
   min-height: 0;

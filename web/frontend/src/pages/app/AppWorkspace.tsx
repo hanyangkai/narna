@@ -51,7 +51,6 @@ import { useLang } from "../../i18n";
 import "./app.css";
 
 const KEY = "uap_api_key";
-const MODEL_KEY = "narna_app_model";
 const THEME_KEY = "narna_app_theme";
 const SIDEBAR_KEY = "narna_app_sidebar";
 
@@ -280,7 +279,6 @@ export default function AppWorkspace() {
   const [companies, setCompanies] = useState<CompanySnapshot[]>([]);
   const [templates, setTemplates] = useState<CompanyTemplate[]>([]);
   const [models, setModels] = useState<AgentModelChoice[]>([]);
-  const [modelId, setModelId] = useState(() => localStorage.getItem(MODEL_KEY) || "");
   const [liveAvailable, setLiveAvailable] = useState(false);
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
@@ -312,7 +310,7 @@ export default function AppWorkspace() {
   const turnRef = useRef<string>("");
   const logRef = useRef<HTMLDivElement>(null);
 
-  const selectedModel = models.find((model) => model.id === modelId) || models[0];
+  const selectedModel = models[0];
   const selectedSkill = skills.find((skill) => skill.skillId === (agentId || skillId));
   const selectedCompany = companies.find((company) => company.companyId === (companyId || companyChoice));
   const openSession = sessions.find((session) => session.sessionId === conversationId);
@@ -347,8 +345,6 @@ export default function AppWorkspace() {
           setModels(catalog.models);
           setLiveAvailable(catalog.liveAvailable);
           setCatalogStatus("ready");
-          const next = catalog.models[0];
-          if (next) setModelId(next.id);
         })
         .catch((err) => {
           setLiveAvailable(false);
@@ -379,12 +375,6 @@ export default function AppWorkspace() {
           setLiveAvailable(catalog.liveAvailable);
           setCatalogStatus("ready");
           setError((current) => (current === "No live model is configured for this account." ? null : current));
-          const saved = localStorage.getItem(MODEL_KEY) || "";
-          const next = catalog.models.find((model) => model.id === saved) || catalog.models[0];
-          if (next) {
-            setModelId(next.id);
-            localStorage.setItem(MODEL_KEY, next.id);
-          }
         })
         .catch((err) => {
           if (attempt < 1) {
@@ -789,6 +779,7 @@ export default function AppWorkspace() {
           <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
           <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
+          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
           <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
         </nav>
         <label className="app-search">
@@ -922,7 +913,7 @@ export default function AppWorkspace() {
           />
         )}
         {apiKey && page === "project" && projectId && <ProjectChatBar apiKey={apiKey} projectId={projectId} />}
-        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany))) ? (
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections")) ? (
           <ChatPane
             page={page === "project" ? "chat" : page}
             loading={loadingSession}
@@ -934,9 +925,6 @@ export default function AppWorkspace() {
             setInput={setInput}
             files={files}
             setFiles={setFiles}
-            models={models}
-            modelId={selectedModel?.id || ""}
-            setModelId={(id) => { setModelId(id); localStorage.setItem(MODEL_KEY, id); }}
             liveAvailable={liveAvailable}
             catalogStatus={catalogStatus}
             mode={mode}
@@ -1030,7 +1018,6 @@ export default function AppWorkspace() {
         <aside className="app-context">
           <h2>{t("header.context")}</h2>
           <p><strong>{t("chat.modeLabel")}</strong> {mode === "company" ? t("page.company") : t("page.agent")}</p>
-          <p><strong>{t("chat.model")}</strong> {selectedModel ? selectedModel.label : t("chat.noLiveModel")}</p>
           {selectedSkill && <p><strong>{t("page.agent")}</strong> {selectedSkill.name}</p>}
           {selectedCompany && <p><strong>{t("chat.company")}</strong> {selectedCompany.name}</p>}
           {runStatus && <p><strong>{t("chat.runStatus")}</strong> {runStatus}</p>}
@@ -1158,9 +1145,6 @@ function ChatPane(props: {
   setInput: (value: string) => void;
   files: Array<{ name: string; text: string }>;
   setFiles: (files: Array<{ name: string; text: string }>) => void;
-  models: AgentModelChoice[];
-  modelId: string;
-  setModelId: (id: string) => void;
   liveAvailable: boolean;
   catalogStatus: "loading" | "ready" | "error";
   mode: Mode;
@@ -1251,10 +1235,6 @@ function ChatPane(props: {
             <option value="chat">{t("page.agent")}</option>
             <option value="agent">{t("chat.namedAgent")}</option>
             <option value="company">{t("page.company")}</option>
-          </select>
-          <select value={props.modelId} onChange={(event) => props.setModelId(event.target.value)} aria-label={t("chat.model")} disabled={!props.liveAvailable}>
-            {!props.liveAvailable && <option value="">{props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModel")}</option>}
-            {props.models.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
           </select>
           {props.mode === "agent" && (
             <select value={props.skillId} onChange={(event) => props.setSkillId(event.target.value)} aria-label={t("page.agent")}>
