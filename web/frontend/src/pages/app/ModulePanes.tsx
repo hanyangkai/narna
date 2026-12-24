@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createAgentSkill,
-  createWorkflow,
   deleteAgentSkill,
   deleteKnowledgeDoc,
   deployCompany,
@@ -16,8 +15,6 @@ import {
   listAgentTemplates,
   listEmployees,
   listKnowledgeDocs,
-  listWorkflows,
-  runWorkflow,
   uploadKnowledgeFile,
   type AccountMe,
   type AgentTemplate,
@@ -25,8 +22,8 @@ import {
   type EmployeeRecord,
   type CompanySnapshot,
   type CompanyTemplate,
-  type WorkflowRecord,
 } from "../../api";
+import { WorkflowBoard } from "./WorkflowBoard";
 import { useT } from "../../i18n";
 
 function paneError(error: unknown): string {
@@ -518,86 +515,10 @@ export function CompanyOverview({
 
 export function WorkflowsPane({ apiKey }: { apiKey: string }) {
   const t = useT();
-  const [rows, setRows] = useState<WorkflowRecord[]>([]);
-  const [name, setName] = useState("");
-  const [steps, setSteps] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState("");
-  const [result, setResult] = useState<WorkflowRecord | null>(null);
-
-  const reload = () => listWorkflows(apiKey).then(setRows);
-
-  useEffect(() => {
-    reload().catch((err) => setError(paneError(err)));
-  }, [apiKey]);
-
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    const parsed = steps.split("\n").map((line) => line.trim()).filter(Boolean).map((prompt) => ({ title: prompt.slice(0, 80), prompt }));
-    if (!name.trim() || parsed.length === 0) return;
-    setBusy("create");
-    setError(null);
-    try {
-      await createWorkflow({ name: name.trim(), steps: parsed }, apiKey);
-      setName("");
-      setSteps("");
-      await reload();
-    } catch (err) {
-      setError(paneError(err));
-    } finally {
-      setBusy("");
-    }
-  };
-
   return (
-    <div className="app-panel"><div className="app-panel-inner">
+    <div className="app-panel"><div className="app-panel-inner app-panel-wide">
       <p className="app-kicker">{t("company.professional")}</p>
-      <h2>{t("company.createRoutine")}</h2>
-      <p className="app-muted">Each line is one step. Running the workflow executes those steps on the server through the shared Ask runtime.</p>
-      <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>{t("company.routineName")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>{t("company.routineSteps")}<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder={t("company.routineStepsHint")} /></label>
-        <button type="submit" className="app-card-action" disabled={busy === "create"}>{t("company.saveRoutine")}</button>
-      </form>
-      {error && <p className="app-error-inline" role="alert">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>{t("company.routinesEmpty")}</h2>
-          <p className="app-muted">{t("company.routinesLead")}</p>
-        </div>
-      )}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.workflowId}>
-            <strong>{row.name}</strong>
-            <span>{row.status || "saved"} · {(row.nodes || []).length} steps</span>
-            <button type="button" className="app-card-action" disabled={busy === row.workflowId} onClick={() => {
-              setBusy(row.workflowId);
-              setError(null);
-              void runWorkflow(row.workflowId, apiKey)
-                .then((workflow) => {
-                  setResult(workflow);
-                  return reload();
-                })
-                .catch((err) => setError(paneError(err)))
-                .finally(() => setBusy(""));
-            }}>{busy === row.workflowId ? t("company.running") : t("company.run")}</button>
-          </li>
-        ))}
-      </ul>
-      {result && (
-        <div className="app-empty-panel">
-          <h2>{result.name} · {result.status || "done"}</h2>
-          <ul className="app-plain-list">
-            {(result.runs?.[result.runs.length - 1]?.outputs || []).map((output, index) => (
-              <li key={`${result.workflowId}-${index}`}>
-                <strong>{output.title || output.type || "Step"}</strong>
-                <span>{output.error || output.answer || ""}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <WorkflowBoard apiKey={apiKey} />
     </div></div>
   );
 }

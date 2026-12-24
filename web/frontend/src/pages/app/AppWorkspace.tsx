@@ -783,6 +783,7 @@ export default function AppWorkspace() {
           <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
           <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
           <NavLink to="/desk" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.desk")}><NavGlyph name="desk" /><span className="app-nav-label">{t("nav.desk")}</span></NavLink>
+          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workflows")}><NavGlyph name="workflows" /><span className="app-nav-label">{t("nav.workflows")}</span></NavLink>
           <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
           <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
           <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
@@ -921,7 +922,7 @@ export default function AppWorkspace() {
           />
         )}
         {apiKey && page === "project" && projectId && <ProjectChatBar apiKey={apiKey} projectId={projectId} />}
-        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections")) ? (
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections" && companySection !== "workflows")) ? (
           <ChatPane
             page={page === "project" ? "chat" : page}
             loading={loadingSession}

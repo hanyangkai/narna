@@ -1348,6 +1348,7 @@ export type WorkflowNode = {
   schedule?: string;
   contains?: string;
   event?: string;
+  timezone?: string;
   next?: string;
   otherwise?: string;
 };
@@ -1357,6 +1358,10 @@ export type WorkflowRecord = {
   name: string;
   status?: string;
   nodes?: WorkflowNode[];
+  timezone?: string;
+  eventName?: string;
+  nextRunAt?: string;
+  scheduleJobId?: string;
   runs?: Array<{
     runId: string;
     status?: string;
@@ -1380,7 +1385,7 @@ export async function createWorkflow(
 
 export async function updateWorkflow(
   workflowId: string,
-  body: { name?: string; nodes?: WorkflowNode[] },
+  body: { name?: string; nodes?: WorkflowNode[]; edges?: Array<{ from: string; to: string; when?: string }> },
   apiKey?: string
 ): Promise<void> {
   await osJson(`/v1/agent/workflows/${encodeURIComponent(workflowId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) });
