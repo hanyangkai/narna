@@ -1575,6 +1575,17 @@ export async function createGoal(body: { title: string; target?: string; kpi?: s
   await osJson("/v1/agent/goals", apiKey, { method: "POST", body: JSON.stringify(body) });
 }
 
+export type WorkspaceGoal = { goalId: string; title: string; target?: string; kpi?: string; status?: string; progress?: string };
+
+export async function listGoals(apiKey?: string): Promise<WorkspaceGoal[]> {
+  const data = await osJson<{ goals?: WorkspaceGoal[] }>("/v1/agent/goals", apiKey);
+  return data.goals || [];
+}
+
+export async function updateGoal(goalId: string, body: { status?: string; progress?: string }, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/goals/${encodeURIComponent(goalId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) });
+}
+
 export async function cancelWorkforce(runId: string, apiKey?: string): Promise<void> {
   await osJson(`/v1/agent/workforce/${encodeURIComponent(runId)}/cancel`, apiKey, { method: "POST" });
 }
@@ -1667,6 +1678,89 @@ export async function saveScopedMemory(
   apiKey?: string
 ): Promise<void> {
   await osJson("/v1/agent/memory", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function updateScopedMemory(memoryId: string, text: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/memory/${encodeURIComponent(memoryId)}`, apiKey, { method: "PATCH", body: JSON.stringify({ text }) });
+}
+
+export async function forgetScopedMemory(memoryId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/memory/${encodeURIComponent(memoryId)}`, apiKey, { method: "DELETE" });
+}
+
+export type BrowserWatch = { open: boolean; url: string; title: string; text?: string; image?: string };
+
+export async function watchBrowser(apiKey?: string): Promise<BrowserWatch> {
+  return osJson("/v1/agent/browser", apiKey);
+}
+
+export type MachineStatus = {
+  filesPersist: boolean;
+  note: string;
+  sandbox: { mode?: string; max?: number; memory?: string; cpus?: string; ready?: boolean; running?: number };
+};
+
+export async function loadMachine(apiKey?: string): Promise<MachineStatus> {
+  return osJson("/v1/agent/machine", apiKey);
+}
+
+export type OwnerChannels = {
+  telegramConfigured: boolean;
+  whatsappConfigured: boolean;
+  zaloConnected: boolean;
+  zaloName: string;
+};
+
+export async function loadOwnerChannels(apiKey?: string): Promise<OwnerChannels> {
+  return osJson("/v1/agent/owner-channels", apiKey);
+}
+
+export async function createProductImage(prompt: string, apiKey?: string): Promise<{ text: string; images: string[] }> {
+  return osJson("/v1/agent/image", apiKey, { method: "POST", body: JSON.stringify({ prompt }) });
+}
+
+export type NetworkConnection = { connectionId: string; peerLabel: string; rule: string; status: string };
+
+export async function listNetwork(apiKey?: string): Promise<{ connections: NetworkConnection[]; note: string }> {
+  return osJson("/v1/agent/network", apiKey);
+}
+
+export async function createNetworkInvite(apiKey?: string): Promise<{ token: string; expiresAt: string }> {
+  return osJson("/v1/agent/network/invites", apiKey, { method: "POST", body: "{}" });
+}
+
+export async function acceptNetworkInvite(token: string, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/network/accept", apiKey, { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export async function saveNetworkRule(connectionId: string, rule: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/rule`, apiKey, { method: "PUT", body: JSON.stringify({ rule }) });
+}
+
+export async function endNetworkConnection(connectionId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/end`, apiKey, { method: "POST", body: "{}" });
+}
+
+export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string };
+
+export async function listNetworkMessages(connectionId: string, apiKey?: string): Promise<NetworkMessage[]> {
+  const data = await osJson<{ messages?: NetworkMessage[] }>(`/v1/agent/network/${encodeURIComponent(connectionId)}/messages`, apiKey);
+  return data.messages || [];
+}
+
+export async function proposeNetworkMessage(connectionId: string, text: string, apiKey?: string): Promise<NetworkMessage> {
+  const data = await osJson<{ message: NetworkMessage }>(`/v1/agent/network/${encodeURIComponent(connectionId)}/messages`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+  return data.message;
+}
+
+export async function decideNetworkMessage(messageId: string, approve: boolean, apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/network/messages/${encodeURIComponent(messageId)}/decide`, apiKey, {
+    method: "POST",
+    body: JSON.stringify({ approve }),
+  });
 }
 
 export async function draftWorkflow(description: string, apiKey?: string): Promise<{ name: string; nodes: WorkflowNode[] }> {

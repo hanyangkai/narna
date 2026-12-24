@@ -189,13 +189,24 @@ def notify_run(workspace: str | Path, run: dict[str, Any]) -> None:
         return
     channel = str((prefs or {}).get("channel") or "").strip().lower()
     target = str((prefs or {}).get("deliverTo") or "").strip()
-    if channel not in {"email", "telegram"} or not target:
+    if channel not in {"email", "telegram", "whatsapp", "zalo"} or not target:
+        return
+    text = f"{title}\n{ref}"
+    if channel == "zalo":
+        name = Path(workspace).name
+        if not name.startswith("org_"):
+            return
+        try:
+            from app.owner_notify import deliver_zalo
+        except Exception:
+            return
+        deliver_zalo(int(name[4:]), target, text)
         return
     from .job_delivery import deliver_job_result
 
     deliver_job_result(
         channel=channel,
         deliver_to=target,
-        out={"answer": f"{title}\n{ref}"},
+        out={"answer": text},
         job_id=run_id,
     )

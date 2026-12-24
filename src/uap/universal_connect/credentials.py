@@ -55,6 +55,60 @@ def connect_credentials(workspace: Path, connector_id: str, body: dict[str, Any]
             account_label=str(identity.get("accountLabel") or ""),
             meta={"shop": identity.get("shop") or shop},
         )
+    elif connector_id == "telegram":
+        token = str(body.get("token") or "").strip()
+        if not token:
+            raise ValueError("Telegram bot token is required")
+        identity = provider_api.telegram_identity(token)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=token,
+            refresh_token="",
+            expires_at="",
+            scopes=["telegram.read", "telegram.write"],
+            access="write",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+        )
+    elif connector_id == "stripe":
+        secret = str(body.get("secretKey") or body.get("token") or "").strip()
+        if not secret:
+            raise ValueError("Stripe secret key is required")
+        identity = provider_api.stripe_identity(secret)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=secret,
+            refresh_token="",
+            expires_at="",
+            scopes=["stripe.read"],
+            access="read",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+        )
+    elif connector_id == "discord":
+        token = str(body.get("token") or "").strip()
+        if not token:
+            raise ValueError("Discord bot token is required")
+        identity = provider_api.discord_identity(token)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=token,
+            refresh_token="",
+            expires_at="",
+            scopes=["discord.read", "discord.write"],
+            access="write",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+        )
     elif connector_id == "woocommerce":
         store = str(body.get("storeUrl") or "").strip()
         key = str(body.get("consumerKey") or "").strip()

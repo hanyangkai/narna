@@ -54,6 +54,23 @@ class GoalStore:
         self.path.write_text(json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row
 
+    def update(self, goal_id: str, *, status: str | None = None, progress: str | None = None) -> dict[str, Any]:
+        rows = self._read()
+        for row in rows:
+            if row.get("goalId") != goal_id:
+                continue
+            if status is not None:
+                cleaned = str(status).strip().lower()
+                if cleaned not in {"open", "done", "paused"}:
+                    raise ValueError("status must be open, done, or paused")
+                row["status"] = cleaned
+            if progress is not None:
+                row["progress"] = " ".join(str(progress).split())[:240]
+            row["updatedAt"] = _iso()
+            self.path.write_text(json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            return row
+        raise KeyError("goal not found")
+
 
 class NotificationStore:
     def __init__(self, workspace: str | Path | None = None) -> None:

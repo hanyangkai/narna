@@ -1407,11 +1407,15 @@ class AgentToolbelt:
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 fut = pool.submit(fn, dict(args or {}))
-                return fut.result(timeout=timeout)
+                result = fut.result(timeout=timeout)
         except concurrent.futures.TimeoutError:
             return {"ok": False, "error": f"tool timeout after {timeout}s", "tool": name}
         except Exception as e:
             return {"ok": False, "error": str(e), "tool": name}
+        from .secret_scrub import scrub
+
+        cleaned = scrub(result)
+        return cleaned if isinstance(cleaned, dict) else {"ok": True, "result": cleaned}
 
     def _shell_exec(self, args: dict[str, Any]) -> dict[str, Any]:
         cwd = (self.workspace / ".uap" / "agent-workspace").resolve()
@@ -1530,13 +1534,55 @@ class AgentToolbelt:
                 base = ""
         return key, provider, base
 
+    def _hosted_image(self, prompt: str) -> dict[str, Any] | None:
+        from .hosted_free import gemini_api_key
+
+        key = gemini_api_key()
+        if not key:
+            return None
+        model = "gemini-2.0-flash-preview-image-generation"
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+        }
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:300]}
+        images: list[str] = []
+        text = ""
+        for candidate in data.get("candidates") or []:
+            content = candidate.get("content") if isinstance(candidate, dict) else {}
+            for part in (content or {}).get("parts") or []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("text"):
+                    text = str(part.get("text") or "")[:2000]
+                inline = part.get("inlineData") or part.get("inline_data") or {}
+                if isinstance(inline, dict) and inline.get("data"):
+                    mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/png")
+                    images.append(f"data:{mime};base64,{inline['data']}")
+        if not images:
+            return {"ok": False, "error": "The hosted model did not return an image."}
+        return {"ok": True, "provider": "gemini", "model": model, "text": text, "images": images[:4]}
+
     def _image_gen(self, args: dict[str, Any]) -> dict[str, Any]:
         prompt = str(args.get("prompt") or "").strip()
         if not prompt:
             return {"ok": False, "error": "prompt required"}
         key, provider, base = self._llm_creds()
         if not key or not base:
-            return {"ok": False, "error": "BYOK API key required for image_gen"}
+            hosted = self._hosted_image(prompt)
+            if hosted is not None:
+                return hosted
+            return {"ok": False, "error": "Image generation needs a model key on this server or a saved provider key."}
         model = str(args.get("model") or "google/gemini-2.5-flash-image-preview")
         # OpenRouter image via chat completions with modalities
         body = {

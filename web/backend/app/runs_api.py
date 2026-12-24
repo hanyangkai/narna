@@ -162,9 +162,23 @@ def runs_save_notify_prefs(
 ) -> dict[str, Any]:
     _resolved, ws, _principal = _require(request, org, db, "workspace.write")
     channel = str(body.get("channel") or "").strip().lower()
-    if channel not in {"", "email", "telegram"}:
-        raise HTTPException(status_code=400, detail="channel must be email or telegram")
-    prefs = {"channel": channel, "deliverTo": str(body.get("deliverTo") or "").strip()[:200]}
+    if channel not in {"", "email", "telegram", "whatsapp", "zalo"}:
+        raise HTTPException(status_code=400, detail="channel must be email, telegram, whatsapp, or zalo")
+    deliver_to = str(body.get("deliverTo") or "").strip()[:200]
+    if channel and not deliver_to:
+        raise HTTPException(status_code=400, detail="deliverTo is required")
+    if channel == "whatsapp":
+        from uap.whatsapp_gateway import whatsapp_enabled
+
+        if not whatsapp_enabled():
+            raise HTTPException(status_code=409, detail="WhatsApp is not configured on this server")
+    if channel == "zalo":
+        from .owner_notify import channel_status
+
+        resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+        if not channel_status(db, resolved.id)["zaloConnected"]:
+            raise HTTPException(status_code=409, detail="Connect a Zalo Official Account in Sales first")
+    prefs = {"channel": channel, "deliverTo": deliver_to}
     path = _prefs_path(ws)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(prefs, indent=2) + "\n", encoding="utf-8")

@@ -557,6 +557,123 @@ def woocommerce_identity(store_url: str, key: str, secret: str) -> dict[str, Any
     return {"ok": True, "accountId": label, "accountLabel": label, "storeUrl": public_https_url(store_url) if not http_origin() else store_url}
 
 
+def telegram_identity(token: str) -> dict[str, Any]:
+    base = http_origin() or "https://api.telegram.org"
+    status, payload = request_json("GET", f"{base}/bot{quote(token, safe='')}/getMe")
+    result = payload.get("result") if isinstance(payload, dict) else None
+    if status != 200 or not isinstance(payload, dict) or not payload.get("ok") or not isinstance(result, dict):
+        return _fail(status, payload, "Telegram bot could not be verified")
+    label = str(result.get("username") or result.get("first_name") or "Telegram bot")
+    return {"ok": True, "accountId": str(result.get("id") or ""), "accountLabel": label}
+
+
+def telegram_updates(token: str, limit: int) -> dict[str, Any]:
+    base = http_origin() or "https://api.telegram.org"
+    status, payload = request_json("GET", f"{base}/bot{quote(token, safe='')}/getUpdates?limit={_limit(limit)}")
+    if status != 200 or not isinstance(payload, dict) or not payload.get("ok"):
+        return _fail(status, payload, "Telegram updates could not be listed")
+    return {"ok": True, "source": "telegram", "updates": payload.get("result") or []}
+
+
+def telegram_send(token: str, chat_id: str, text: str) -> dict[str, Any]:
+    if not chat_id or not text:
+        return {"ok": False, "code": "invalid_argument", "error": "chat id and text are required"}
+    base = http_origin() or "https://api.telegram.org"
+    status, payload = request_json(
+        "POST",
+        f"{base}/bot{quote(token, safe='')}/sendMessage",
+        payload={"chat_id": chat_id, "text": text[:4000]},
+    )
+    if status != 200 or not isinstance(payload, dict) or not payload.get("ok"):
+        return _fail(status, payload, "Telegram message was not sent")
+    return {"ok": True, "source": "telegram", "result": payload.get("result") or {}}
+
+
+def stripe_identity(secret: str) -> dict[str, Any]:
+    base = http_origin() or "https://api.stripe.com"
+    auth = base64.b64encode(f"{secret}:".encode()).decode()
+    status, payload = request_json("GET", f"{base}/v1/balance", headers={"Authorization": f"Basic {auth}"})
+    if status != 200 or not isinstance(payload, dict):
+        return _fail(status, payload, "Stripe account could not be verified")
+    return {"ok": True, "accountId": "stripe", "accountLabel": "Stripe", "livemode": bool(payload.get("livemode"))}
+
+
+def stripe_balance(secret: str) -> dict[str, Any]:
+    identity = stripe_identity(secret)
+    if not identity.get("ok"):
+        return identity
+    base = http_origin() or "https://api.stripe.com"
+    auth = base64.b64encode(f"{secret}:".encode()).decode()
+    status, payload = request_json("GET", f"{base}/v1/balance", headers={"Authorization": f"Basic {auth}"})
+    if status != 200 or not isinstance(payload, dict):
+        return _fail(status, payload, "Stripe balance could not be read")
+    return {
+        "ok": True,
+        "source": "stripe",
+        "available": payload.get("available") or [],
+        "pending": payload.get("pending") or [],
+        "livemode": bool(payload.get("livemode")),
+    }
+
+
+def stripe_charges(secret: str, limit: int) -> dict[str, Any]:
+    base = http_origin() or "https://api.stripe.com"
+    auth = base64.b64encode(f"{secret}:".encode()).decode()
+    status, payload = request_json(
+        "GET",
+        f"{base}/v1/charges?limit={_limit(limit)}",
+        headers={"Authorization": f"Basic {auth}"},
+    )
+    if status != 200 or not isinstance(payload, dict):
+        return _fail(status, payload, "Stripe charges could not be listed")
+    rows = []
+    for item in payload.get("data") or []:
+        if not isinstance(item, dict):
+            continue
+        rows.append(
+            {
+                "id": item.get("id"),
+                "amount": item.get("amount"),
+                "currency": item.get("currency"),
+                "status": item.get("status"),
+                "paid": item.get("paid"),
+            }
+        )
+    return {"ok": True, "source": "stripe", "charges": rows}
+
+
+def discord_identity(token: str) -> dict[str, Any]:
+    base = http_origin() or "https://discord.com/api/v10"
+    status, payload = request_json("GET", f"{base}/users/@me", headers={"Authorization": f"Bot {token}"})
+    if status != 200 or not isinstance(payload, dict) or not payload.get("id"):
+        return _fail(status, payload, "Discord bot could not be verified")
+    label = str(payload.get("username") or "Discord bot")
+    return {"ok": True, "accountId": str(payload.get("id")), "accountLabel": label}
+
+
+def discord_guilds(token: str) -> dict[str, Any]:
+    base = http_origin() or "https://discord.com/api/v10"
+    status, payload = request_json("GET", f"{base}/users/@me/guilds", headers={"Authorization": f"Bot {token}"})
+    if status != 200 or not isinstance(payload, list):
+        return _fail(status, payload, "Discord servers could not be listed")
+    return {"ok": True, "source": "discord", "guilds": [{"id": row.get("id"), "name": row.get("name")} for row in payload if isinstance(row, dict)]}
+
+
+def discord_send(token: str, channel_id: str, text: str) -> dict[str, Any]:
+    if not channel_id or not text:
+        return {"ok": False, "code": "invalid_argument", "error": "channel id and text are required"}
+    base = http_origin() or "https://discord.com/api/v10"
+    status, payload = request_json(
+        "POST",
+        f"{base}/channels/{quote(channel_id)}/messages",
+        headers={"Authorization": f"Bot {token}"},
+        payload={"content": text[:1900]},
+    )
+    if status not in {200, 201} or not isinstance(payload, dict):
+        return _fail(status, payload, "Discord message was not sent")
+    return {"ok": True, "source": "discord", "messageId": payload.get("id")}
+
+
 def woocommerce_orders(store_url: str, key: str, secret: str, limit: int) -> dict[str, Any]:
     base = http_origin() or public_https_url(store_url)
     auth = base64.b64encode(f"{key}:{secret}".encode()).decode()

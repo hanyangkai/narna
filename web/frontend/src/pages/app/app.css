@@ -567,6 +567,8 @@
 .app-panel { padding: 12px 28px 32px; overflow: auto; }
 .app-panel-inner { max-width: 760px; }
 .app-panel-inner.app-panel-wide { max-width: 1080px; }
+.app-browser-shot { display: block; max-width: 100%; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); margin: 8px 0 16px; }
+.app-panel section { margin: 0 0 22px; }
 .app-dash-head {
   display: flex;
   justify-content: space-between;

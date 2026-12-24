@@ -45,6 +45,8 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
               <option value="">{t("runs.none")}</option>
               <option value="email">{t("runs.email")}</option>
               <option value="telegram">{t("runs.telegram")}</option>
+              <option value="whatsapp">{t("desk.whatsapp")}</option>
+              <option value="zalo">{t("desk.zalo")}</option>
             </select>
           </label>
           <label>{t("runs.notifyTo")}<input value={deliverTo} onChange={(event) => setDeliverTo(event.target.value)} /></label>
