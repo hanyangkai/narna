@@ -510,6 +510,7 @@ export type AgentAskResponse = {
   hostedFree?: boolean;
   pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>;
   runStatus?: string;
+  workflowId?: string;
   artifactId?: string;
   thinkingRequested?: boolean;
   thinkingApplied?: boolean;
@@ -1386,7 +1387,7 @@ export type WorkflowRecord = {
     runId: string;
     status?: string;
     finishedAt?: string;
-    outputs?: Array<{ title?: string; type?: string; answer?: string; error?: string }>;
+    outputs?: Array<{ title?: string; type?: string; answer?: string; error?: string; blockedReason?: string | null }>;
   }>;
 };
 
@@ -1958,8 +1959,9 @@ export async function fetchOrganization(apiKey?: string): Promise<{
   about: string;
   timezone: string;
   budgetUsd: number | null;
+  updatedAt?: string | null;
 }> {
-  const data = await osJson<{ organization: { name: string; industry: string; about: string; timezone: string; budgetUsd: number | null } }>(
+  const data = await osJson<{ organization: { name: string; industry: string; about: string; timezone: string; budgetUsd: number | null; updatedAt?: string | null } }>(
     "/v1/agent/organization",
     apiKey
   );

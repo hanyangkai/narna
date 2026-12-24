@@ -38,6 +38,12 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
     return t("runs.sourceChat");
   };
 
+  const statusLabel = (status?: string) => {
+    const key = `runs.status.${status || ""}`;
+    const known = ["runs.status.failed", "runs.status.error", "runs.status.done", "runs.status.running", "runs.status.waiting_approval", "runs.status.delegated", "runs.status.cancelled", "runs.status.canceled"];
+    return known.includes(key) ? t(key as "runs.status.failed") : (status || t("runs.unknown"));
+  };
+
   const savePrefs = (event: FormEvent) => {
     event.preventDefault();
     saveRunNotifyPrefs(apiKey, channel, deliverTo).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
@@ -49,6 +55,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
     <div className="app-panel">
       <div className="app-panel-inner">
         <h2>{t("runs.title")}</h2>
+        <p className="app-muted">{t("runs.lead")}</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         <form className="app-form" onSubmit={savePrefs}>
           <label>{t("runs.notify")}
@@ -91,7 +98,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
           {(board?.groups.working || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
           <ul>{(board?.groups.working || []).map((run) => (
             <li key={run.runId}>
-              <p>{run.goal || run.runId} · {run.status}</p>
+              <p>{run.goal || run.runId} · {statusLabel(run.status)}</p>
               <button type="button" className="app-card-action" onClick={() => {
                 void cancelWorkRun(run.runId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
               }}>{t("runs.cancel")}</button>
@@ -113,7 +120,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("runs.finished")}</h3>
           {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {run.status}</li>)}</ul>
+          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {statusLabel(run.status)}</li>)}</ul>
         </section>
       </div>
     </div>

@@ -35,6 +35,13 @@ class WorkflowMuseGapTests(unittest.TestCase):
         self.assertIn("gửi email", draft["boundaries"])
         monday = draft_workflow("Mỗi thứ Hai, nghiên cứu đối thủ và gửi CEO duyệt")
         self.assertEqual(monday["schedule"], "every monday")
+        self.assertTrue(any(node["type"] == "action" for node in monday["nodes"]))
+        self.assertFalse(any(node.get("title") == "Tạo việc" for node in monday["nodes"]))
+        morning = draft_workflow("Mỗi sáng viết báo cáo doanh số")
+        self.assertEqual(morning["schedule"], "daily 07:30")
+        split = draft_workflow("Mỗi ngày lúc 08:00 đọc đơn rồi viết báo cáo")
+        actions = [node for node in split["nodes"] if node["type"] == "action"]
+        self.assertGreaterEqual(len(actions), 2)
 
     def test_company_pause_delete_and_chat_delivery(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
@@ -111,6 +118,67 @@ class WorkflowMuseGapTests(unittest.TestCase):
             reply = agent.ask("Tạm dừng quy trình " + rows[0]["name"], session_id=session["sessionId"], capture_skill=False)
             self.assertIn("tạm dừng", reply["answer"])
             self.assertTrue(WorkflowStore(td).get(rows[0]["workflowId"]).get("paused"))
+
+    def test_chat_command_runs_the_first_pass(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            session = AgentSessionStore(td).get_or_create(None, channel="web")
+            ran = {"count": 0}
+
+            def runner(workflow_id: str) -> dict:
+                ran["count"] += 1
+                return WorkflowStore(td).run(
+                    workflow_id,
+                    ask_fn=lambda prompt: {"answer": f"xong: {prompt}", "sessionId": "s", "dqs": 70},
+                )
+
+            created = handle_workflow_chat(
+                td,
+                "Mỗi sáng viết báo cáo doanh số",
+                session_id=session["sessionId"],
+                runner=runner,
+            )
+            self.assertIsNotNone(created)
+            self.assertEqual(ran["count"], 1)
+            self.assertIn("Đã chạy lần đầu", created["answer"])
+            self.assertIn("xong:", created["answer"])
+            held = handle_workflow_chat(
+                td,
+                "Chỉ lên lịch mỗi tối viết báo cáo tồn kho",
+                session_id=session["sessionId"],
+                runner=runner,
+            )
+            self.assertEqual(ran["count"], 1)
+            self.assertIn("chỉ lên lịch", held["answer"])
+            morning = next(row for row in WorkflowStore(td).list_workflows() if "doanh số" in str(row.get("name") or ""))
+            again = handle_workflow_chat(td, "Chạy quy trình " + str(morning.get("name")), runner=runner)
+            self.assertEqual(ran["count"], 2)
+            self.assertIn("Đã chạy quy trình", again["answer"])
+
+    def test_agent_command_creates_routine_and_marks_trial_run_failed(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            session = AgentSessionStore(td).get_or_create(None, channel="web")
+            agent = NarnaAgent(workspace=td, router=ModelRouter(provider="mock"))
+            reply = agent.ask(
+                "Mỗi sáng viết báo cáo doanh số",
+                session_id=session["sessionId"],
+                capture_skill=False,
+            )
+            self.assertIn("Đã tạo quy trình", reply["answer"])
+            self.assertIn("Đã chạy lần đầu: Thất bại", reply["answer"])
+            self.assertIn("mỗi ngày lúc 07:30", reply["answer"])
+            self.assertNotIn("daily 07:30", reply["answer"])
+            self.assertNotIn("T00:30:00Z", reply["answer"])
+            self.assertIn("Chưa có mô hình trực tiếp", reply["answer"])
+            self.assertIn("\n\n", reply["answer"])
+            messages = AgentSessionStore(td).get(session["sessionId"])["messages"]
+            self.assertEqual(sum(1 for item in messages if item.get("role") == "assistant"), 1)
+            self.assertNotIn("MEMORY.md", reply["answer"])
+            self.assertEqual(reply.get("runStatus"), "failed")
+            self.assertTrue(reply.get("workflowId"))
+            rows = WorkflowStore(td).list_workflows()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["status"], "failed")
+            self.assertTrue(rows[0].get("nextRunAt"))
 
     def test_deny_stops_a_waiting_routine(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:

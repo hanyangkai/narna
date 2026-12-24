@@ -81,6 +81,12 @@ def fresh_state():
     telegram.OUTBOX.clear()
     telegram.set_transport(None)
     yield
+    try:
+        from uap.browser_session import close_all_browser_sessions
+
+        close_all_browser_sessions()
+    except Exception:
+        pass
     set_graph(None)
     set_provider(None)
 

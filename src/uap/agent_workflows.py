@@ -334,7 +334,7 @@ class WorkflowStore:
         if row.get("paused"):
             raise ValueError("workflow is paused")
         row["status"] = "running"
-        row["deliverOnFinish"] = bool(deliver or row.get("sessionId"))
+        row["deliverOnFinish"] = bool(deliver)
         self._write(row)
         nodes = list(row.get("nodes") or row.get("steps") or [])
         current_id = str((nodes[0] or {}).get("nodeId") or "") if nodes else ""
@@ -575,6 +575,30 @@ class WorkflowStore:
         self._deliver(row)
         return row
 
+    def retarget_timezone(self, old_timezone: str, new_timezone: str) -> int:
+        """Move routines that still use the previous workspace clock onto the new clock."""
+        from .agent_jobs import AgentJobStore
+
+        changed = 0
+        old = str(old_timezone or "UTC")
+        new = str(new_timezone or "UTC")
+        if old == new:
+            return 0
+        for row in self.list_workflows():
+            if str(row.get("timezone") or "UTC") != old:
+                continue
+            nodes = [dict(node) for node in (row.get("nodes") or [])]
+            for node in nodes:
+                if node.get("type") == "trigger":
+                    node["timezone"] = new
+            row["nodes"] = nodes
+            row["timezone"] = new
+            self._clear_schedule(row)
+            self._write(row)
+            self._schedule(row)
+            changed += 1
+        return changed
+
     def refresh_schedule(self, workflow_id: str) -> dict[str, Any] | None:
         from .agent_jobs import AgentJobStore
 
@@ -608,7 +632,7 @@ class WorkflowStore:
         return rows
 
     def _deliver(self, row: dict[str, Any]) -> None:
-        if not row.get("deliverOnFinish") and not row.get("sessionId"):
+        if not row.get("deliverOnFinish"):
             return
         from .agent_session import AgentSessionStore
 
@@ -622,7 +646,9 @@ class WorkflowStore:
         lines = [f"Kết quả quy trình {row.get('name')}: {row.get('status')}"]
         for item in last.get("outputs") or []:
             title = str(item.get("title") or item.get("type") or "bước")
-            answer = str(item.get("answer") or item.get("error") or "").strip()
+            answer = str(item.get("blockedReason") or item.get("answer") or item.get("error") or "").strip()
+            if answer.startswith("No live model answered"):
+                answer = "Chưa có mô hình trực tiếp. Câu trả lời thử không được tính là kết quả việc."
             if answer:
                 lines.append(f"- {title}: {answer}")
         sessions.append(
@@ -662,6 +688,30 @@ def _field_after(text: str, labels: tuple[str, ...]) -> str:
     return ""
 
 
+def _work_text(text: str) -> str:
+    cleaned = text
+    for label in ("nguồn:", "nguồn ", "sources:", "source:", "không được:", "không làm:", "do not:", "don't:"):
+        index = cleaned.lower().find(label)
+        if index >= 0:
+            cleaned = cleaned[:index]
+    cleaned = re.sub(
+        r"(?i)\b(?:mỗi ngày|hàng ngày|every day|daily|mỗi sáng|buổi sáng|every morning|mỗi tối|buổi tối|every evening|mỗi giờ|hourly|every hour|mỗi tuần|weekly|ngày trong tuần|weekdays?|mỗi thứ\s+\S+|every\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|chủ nhật|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+        " ",
+        cleaned,
+    )
+    cleaned = re.sub(r"(?i)\b(?:lúc|at|vào)\s+\d{1,2}(?:[:h]\d{2})?(?:\s*(?:giờ|am|pm))?", " ", cleaned)
+    cleaned = re.sub(r"\b\d{1,2}[:h]\d{2}\b", " ", cleaned)
+    cleaned = re.sub(r"(?i)\b\d{1,2}\s*giờ(?:\s*\d{1,2})?\b", " ", cleaned)
+    cleaned = re.sub(r"(?i)\b(?:tạo quy trình|tao quy trinh|create routine|quy trình|routine|playbook)\b", " ", cleaned)
+    cleaned = re.sub(r"(?i)\b(?:chỉ lên lịch|không chạy ngay|schedule only|đừng chạy ngay)\b", " ", cleaned)
+    return " ".join(cleaned.split()).strip(" ,.;:") or text
+
+
+def _step_title(prompt: str) -> str:
+    words = prompt.split()
+    return " ".join(words[:8])[:80] or "Làm việc"
+
+
 def draft_workflow(description: str, timezone_name: str | None = None) -> dict[str, Any]:
     from datetime import timedelta
 
@@ -681,6 +731,8 @@ def draft_workflow(description: str, timezone_name: str | None = None) -> dict[s
         place_match = re.search(r"(?:khi đến|arrive at|địa điểm)\s+(.+?)(?:\.|$)", lowered)
         place = (place_match.group(1).strip() if place_match else "vị trí đã chọn")[:80]
         schedule = f"location:{place}"
+    elif any(word in lowered for word in ("mỗi giờ", "hourly", "every hour")):
+        schedule = "hourly"
     elif "ngày trong tuần" in lowered or "weekdays" in lowered or "weekday" in lowered:
         schedule = f"weekdays{clock or ' 09:00'}"
     elif "thứ hai" in lowered or "monday" in lowered:
@@ -692,6 +744,12 @@ def draft_workflow(description: str, timezone_name: str | None = None) -> dict[s
             if name in lowered
         )
         schedule = f"every {day}{clock or ' 09:00'}"
+    elif any(word in lowered for word in ("mỗi tuần", "weekly")):
+        schedule = "every monday" + (clock or " 09:00")
+    elif any(word in lowered for word in ("mỗi sáng", "buổi sáng", "every morning")):
+        schedule = "daily" + (clock or " 07:30")
+    elif any(word in lowered for word in ("mỗi tối", "buổi tối", "every evening")):
+        schedule = "daily" + (clock or " 18:00")
     elif any(word in lowered for word in ("mỗi ngày", "daily", "every day", "hàng ngày")):
         schedule = "daily" + clock
     elif clock and any(word in lowered for word in ("một lần", "once", "ngày mai", "tomorrow", "nhắc tôi", "remind me")):
@@ -715,17 +773,33 @@ def draft_workflow(description: str, timezone_name: str | None = None) -> dict[s
     }
     if place:
         trigger["place"] = place
+    work = _work_text(text)
+    parts = [part.strip(" .,") for part in re.split(r"\s+(?:rồi|sau đó|then)\s+", work, flags=re.I) if part.strip(" .,")]
+    if not parts:
+        parts = [work]
     nodes: list[dict[str, Any]] = [trigger]
-    if any(word in lowered for word in ("nghiên cứu", "research", "đối thủ", "competitor")):
-        nodes.append({"type": "action", "title": "Nghiên cứu", "prompt": text})
-    nodes.append({"type": "task", "title": "Tạo việc", "prompt": text[:160]})
-    if any(word in lowered for word in ("duyệt", "approval", "ceo")):
-        nodes.append({"type": "approval", "title": "Chờ duyệt", "prompt": "Người phụ trách duyệt báo cáo"})
-    nodes.append({"type": "action", "title": "Báo cáo", "prompt": f"Viết báo cáo ngắn cho: {text}"})
+    research = any(word in lowered for word in ("nghiên cứu", "nghien cuu", "research", "đối thủ", "doi thu", "competitor"))
+    if research and not any(any(word in part.lower() for word in ("nghiên cứu", "research", "đối thủ", "competitor")) for part in parts):
+        nodes.append({"type": "action", "title": "Nghiên cứu", "prompt": work})
+    wants_task = any(word in lowered for word in ("tạo việc", "tao viec", "create a task", "create task"))
+    wants_approval = any(word in lowered for word in ("duyệt", "duyet", "approval", "ceo"))
+    for part in parts:
+        part_lower = part.lower()
+        if wants_approval and any(word in part_lower for word in ("duyệt", "duyet", "approval")) and len(part.split()) <= 8:
+            nodes.append({"type": "approval", "title": "Chờ duyệt", "prompt": part})
+            continue
+        if wants_task and any(word in part_lower for word in ("tạo việc", "tao viec", "create task")):
+            nodes.append({"type": "task", "title": "Tạo việc", "prompt": part[:160]})
+            continue
+        nodes.append({"type": "action", "title": _step_title(part), "prompt": part})
+    if wants_approval and not any(node["type"] == "approval" for node in nodes):
+        nodes.append({"type": "approval", "title": "Chờ duyệt", "prompt": "Người phụ trách duyệt kết quả trước khi làm tiếp"})
+    if not any(node["type"] in {"action", "task"} for node in nodes):
+        nodes.append({"type": "action", "title": _step_title(work), "prompt": work})
     sources = _field_after(text, ("nguồn:", "nguồn ", "sources:", "source:"))
     boundaries = _field_after(text, ("không được:", "không làm:", "do not:", "don't:"))
     return {
-        "name": text[:80],
+        "name": _work_text(text)[:80],
         "nodes": nodes,
         "schedule": schedule,
         "sources": sources,

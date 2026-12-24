@@ -182,8 +182,11 @@ function startLabel(t: (key: TranslationKey) => string, row: WorkflowRecord): st
   return `${t(`workflow.when.${start.when}` as TranslationKey)} ${start.clock}`;
 }
 
-function outputText(t: (key: TranslationKey) => string, output: { type?: string; answer?: string; error?: string }): string {
+function outputText(t: (key: TranslationKey) => string, output: { type?: string; answer?: string; error?: string; blockedReason?: string | null }): string {
   if (output.error) return output.error;
+  if (output.blockedReason) {
+    return output.blockedReason.startsWith("No live model answered") ? t("workflow.noLiveResult") : output.blockedReason;
+  }
   const answer = output.answer || "";
   if (output.type === "trigger") return answer;
   if (answer === "matched") return t("workflow.matched");
@@ -232,6 +235,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   const [locationNote, setLocationNote] = useState("");
+  const [builderOpen, setBuilderOpen] = useState(false);
   const zones = useMemo(() => zoneChoices(timezone), [timezone]);
   const upcoming = useMemo(
     () => rows.filter((row) => row.nextRunAt && !row.paused).slice().sort((a, b) => String(a.nextRunAt).localeCompare(String(b.nextRunAt))),
@@ -287,6 +291,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
     setSteps([blankStep()]);
     setDescription("");
     setEditingId("");
+    setBuilderOpen(false);
   };
 
   const startEdit = (row: WorkflowRecord) => {
@@ -306,6 +311,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
     setBoundaries(row.boundaries || "");
     setSteps(stepsFromWorkflow(row));
     setError(null);
+    setBuilderOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -458,14 +464,109 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
     <div className="app-workflow">
       <p className="app-muted">{t("workflow.lead")}</p>
       {companyId && <p className="app-muted">{t("workflow.companyScope")}</p>}
+      <p><Link to="/">{t("workflow.commandHint")}</Link></p>
       <ol className="app-workflow-guide">
-        <li><span>1</span>{t("workflow.guideStart")}</li>
-        <li><span>2</span>{t("workflow.guideSteps")}</li>
-        <li><span>3</span>{t("workflow.guideSave")}</li>
-        <li><span>4</span>{t("workflow.guideRun")}</li>
+        <li><span>1</span>{t("workflow.guideCommand")}</li>
+        <li><span>2</span>{t("workflow.guideAuto")}</li>
+        <li><span>3</span>{t("workflow.guideResult")}</li>
       </ol>
 
-      <form className="app-workflow-form" onSubmit={(event) => void save(event)}>
+      {error && <p className="app-error-inline" role="alert">{error}</p>}
+
+      <section className="app-workflow-stage">
+        <h3>{t("workflow.upcoming")}</h3>
+        {upcoming.length === 0 && <p className="app-muted">{t("workflow.upcomingEmpty")}</p>}
+        <ul className="app-workflow-upcoming">
+          {upcoming.map((row) => (
+            <li key={`up-${row.workflowId}`}>
+              <strong>{row.name}</strong>
+              <span>{formatWhen(row.nextRunAt, row.timezone)}</span>
+            </li>
+          ))}
+        </ul>
+        {locationNote && <p className="app-muted">{locationNote}</p>}
+      </section>
+
+      <section className="app-workflow-stage">
+        <h3>{t("workflow.savedTitle")}</h3>
+        <p className="app-muted">{t("workflow.savedLead")}</p>
+        {rows.length === 0 && !error && <p className="app-muted">{companyId ? t("workflow.companyEmpty") : t("company.routinesEmpty")}</p>}
+        <ul className="app-workflow-list">
+          {rows.map((row) => {
+            const visible = (row.nodes || []).filter((node) => node.type !== "trigger");
+            const last = row.runs?.[row.runs.length - 1];
+            const locked = row.status === "running" || row.status === "waiting_approval" || Boolean(row.paused);
+            return (
+              <li key={row.workflowId} className="app-workflow-card">
+                <div className="app-workflow-card-head">
+                  <div>
+                    <strong>{row.name}</strong>
+                    <p>{statusLabel(t, row.status, row.paused)}</p>
+                  </div>
+                  <div className="app-workflow-actions">
+                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId || row.status === "running" || Boolean(row.paused)} onClick={() => void run(row)}>
+                      {busy === row.workflowId ? t("company.running") : row.eventName ? t("workflow.runEvent") : t("company.run")}
+                    </button>
+                    <button type="button" className="app-card-action" disabled={locked} onClick={() => startEdit(row)}>{t("workflow.edit")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void pause(row)}>{row.paused ? t("workflow.resume") : t("workflow.pause")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void remove(row)}>{t("workflow.delete")}</button>
+                  </div>
+                </div>
+                <dl className="app-workflow-meta">
+                  <div><dt>{t("workflow.when")}</dt><dd>{startLabel(t, row)}</dd></div>
+                  {row.timezone && <div><dt>{t("workflow.timezone")}</dt><dd>{row.timezone}</dd></div>}
+                  {row.nextRunAt && !row.paused && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt, row.timezone)}</dd></div>}
+                  {row.sources && <div><dt>{t("workflow.sources")}</dt><dd>{row.sources}</dd></div>}
+                  {row.boundaries && <div><dt>{t("workflow.boundaries")}</dt><dd>{row.boundaries}</dd></div>}
+                  {row.sessionId && <div><dt>{t("workflow.chat")}</dt><dd><Link to={`/chat/${row.sessionId}`}>{t("workflow.openChat")}</Link></dd></div>}
+                </dl>
+                <ol className="app-workflow-saved-steps">
+                  {visible.map((node, index) => (
+                    <li key={node.nodeId || `${row.workflowId}-${index}`}>
+                      <span>{index + 1}</span>
+                      <div>
+                        <strong>{node.title || t("workflow.step")}</strong>
+                        <em>{t(`workflow.type.${(STEP_TYPES.includes(node.type as StepType) ? node.type : "action")}` as TranslationKey)}</em>
+                        <p>{node.contains || node.prompt}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                {row.status === "waiting_approval" && (
+                  <div className="app-workflow-wait">
+                    <p>{t("workflow.waiting")}</p>
+                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId} onClick={() => void decide(row, "approve")}>{t("workflow.approve")}</button>
+                    <button type="button" className="app-card-action" disabled={busy === row.workflowId} onClick={() => void decide(row, "deny")}>{t("workflow.deny")}</button>
+                  </div>
+                )}
+                <div className="app-workflow-result">
+                  <h4>{t("workflow.lastRun")}</h4>
+                  {!last && <p className="app-muted">{t("workflow.noRun")}</p>}
+                  {last && (
+                    <>
+                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt, row.timezone)}` : ""}</p>
+                      <ol>
+                        {(last.outputs || []).filter((output) => output.type !== "trigger").map((output, index) => (
+                          <li key={`${row.workflowId}-out-${index}`}>
+                            <strong>{output.title || output.type || t("workflow.step")}</strong>
+                            <span>{outputText(t, output)}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <button type="button" className="app-card-action" onClick={() => setBuilderOpen((value) => !value)}>
+        {builderOpen ? t("workflow.hideBuilder") : t("workflow.showBuilder")}
+      </button>
+
+      {builderOpen && <form className="app-workflow-form" onSubmit={(event) => void save(event)}>
         <section className="app-workflow-stage">
           <h3>{editingId ? t("workflow.editTitle") : t("workflow.createTitle")}</h3>
           <label>
@@ -559,98 +660,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
             {editingId && <button type="button" className="app-card-action" onClick={resetForm}>{t("workflow.cancelEdit")}</button>}
           </div>
         </section>
-      </form>
-
-      {error && <p className="app-error-inline" role="alert">{error}</p>}
-
-      <section className="app-workflow-stage">
-        <h3>{t("workflow.upcoming")}</h3>
-        {upcoming.length === 0 && <p className="app-muted">{t("workflow.upcomingEmpty")}</p>}
-        <ul className="app-workflow-upcoming">
-          {upcoming.map((row) => (
-            <li key={`up-${row.workflowId}`}>
-              <strong>{row.name}</strong>
-              <span>{formatWhen(row.nextRunAt, row.timezone)}</span>
-            </li>
-          ))}
-        </ul>
-        {locationNote && <p className="app-muted">{locationNote}</p>}
-      </section>
-
-      <section className="app-workflow-stage">
-        <h3><span>4</span>{t("workflow.guideRun")}</h3>
-        <p className="app-muted">{t("workflow.savedLead")}</p>
-        {rows.length === 0 && !error && <p className="app-muted">{companyId ? t("workflow.companyEmpty") : t("company.routinesEmpty")}</p>}
-        <ul className="app-workflow-list">
-          {rows.map((row) => {
-            const visible = (row.nodes || []).filter((node) => node.type !== "trigger");
-            const last = row.runs?.[row.runs.length - 1];
-            const locked = row.status === "running" || row.status === "waiting_approval" || Boolean(row.paused);
-            return (
-              <li key={row.workflowId} className="app-workflow-card">
-                <div className="app-workflow-card-head">
-                  <div>
-                    <strong>{row.name}</strong>
-                    <p>{statusLabel(t, row.status, row.paused)}</p>
-                  </div>
-                  <div className="app-workflow-actions">
-                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId || row.status === "running" || Boolean(row.paused)} onClick={() => void run(row)}>
-                      {busy === row.workflowId ? t("company.running") : row.eventName ? t("workflow.runEvent") : t("company.run")}
-                    </button>
-                    <button type="button" className="app-card-action" disabled={locked} onClick={() => startEdit(row)}>{t("workflow.edit")}</button>
-                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void pause(row)}>{row.paused ? t("workflow.resume") : t("workflow.pause")}</button>
-                    <button type="button" className="app-card-action" disabled={busy === row.workflowId || row.status === "running"} onClick={() => void remove(row)}>{t("workflow.delete")}</button>
-                  </div>
-                </div>
-                <dl className="app-workflow-meta">
-                  <div><dt>{t("workflow.when")}</dt><dd>{startLabel(t, row)}</dd></div>
-                  {row.timezone && <div><dt>{t("workflow.timezone")}</dt><dd>{row.timezone}</dd></div>}
-                  {row.nextRunAt && !row.paused && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt, row.timezone)}</dd></div>}
-                  {row.sources && <div><dt>{t("workflow.sources")}</dt><dd>{row.sources}</dd></div>}
-                  {row.boundaries && <div><dt>{t("workflow.boundaries")}</dt><dd>{row.boundaries}</dd></div>}
-                  {row.sessionId && <div><dt>{t("workflow.chat")}</dt><dd><Link to={`/chat/${row.sessionId}`}>{t("workflow.openChat")}</Link></dd></div>}
-                </dl>
-                <ol className="app-workflow-saved-steps">
-                  {visible.map((node, index) => (
-                    <li key={node.nodeId || `${row.workflowId}-${index}`}>
-                      <span>{index + 1}</span>
-                      <div>
-                        <strong>{node.title || t("workflow.step")}</strong>
-                        <em>{t(`workflow.type.${(STEP_TYPES.includes(node.type as StepType) ? node.type : "action")}` as TranslationKey)}</em>
-                        <p>{node.contains || node.prompt}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-                {row.status === "waiting_approval" && (
-                  <div className="app-workflow-wait">
-                    <p>{t("workflow.waiting")}</p>
-                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy === row.workflowId} onClick={() => void decide(row, "approve")}>{t("workflow.approve")}</button>
-                    <button type="button" className="app-card-action" disabled={busy === row.workflowId} onClick={() => void decide(row, "deny")}>{t("workflow.deny")}</button>
-                  </div>
-                )}
-                <div className="app-workflow-result">
-                  <h4>{t("workflow.lastRun")}</h4>
-                  {!last && <p className="app-muted">{t("workflow.noRun")}</p>}
-                  {last && (
-                    <>
-                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt, row.timezone)}` : ""}</p>
-                      <ol>
-                        {(last.outputs || []).map((output, index) => (
-                          <li key={`${row.workflowId}-out-${index}`}>
-                            <strong>{output.title || output.type || t("workflow.step")}</strong>
-                            <span>{outputText(t, output)}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      </form>}
     </div>
   );
 }
