@@ -20,7 +20,22 @@ from .ids import new_id
 from .secret_scrub import scrub_text
 
 _LOCK = threading.Lock()
-_PRIVATE = ("password", "api key", "token", "salary", "bank", "secret", "mật khẩu", "lương")
+_PRIVATE = (
+    "password",
+    "api key",
+    "token",
+    "salary",
+    "bank",
+    "secret",
+    "mật khẩu",
+    "lương",
+    "cccd",
+    "số điện thoại",
+    "phone number",
+    "số tài khoản",
+    "account number",
+    "otp",
+)
 
 
 def _now() -> datetime:
@@ -207,5 +222,5 @@ class AgentNetwork:
                 continue
             if row.get("status") == "dropped" and row.get("fromWorkspace") != workspace_id:
                 continue
-            rows.append(row)
+            rows.append({**row, "mine": row.get("fromWorkspace") == workspace_id})
         return rows

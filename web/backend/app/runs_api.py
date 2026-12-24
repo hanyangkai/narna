@@ -111,7 +111,12 @@ def runs_board(
     decide.extend(_shop_approvals(db, resolved.id))
     working = [_public_run(row) for row in runs if row.get("status") in {"running", "waiting_approval", "queued", "checking"}]
     upcoming = [
-        {"jobId": row.get("jobId"), "prompt": row.get("prompt"), "enabled": row.get("enabled")}
+        {
+            "jobId": row.get("jobId"),
+            "prompt": row.get("prompt"),
+            "enabled": row.get("enabled"),
+            "nextRunAt": row.get("nextRunAt"),
+        }
         for row in jobs
         if row.get("enabled")
     ]

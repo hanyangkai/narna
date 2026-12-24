@@ -37,7 +37,7 @@ class GoalStore:
     def list_goals(self) -> list[dict[str, Any]]:
         return list(reversed(self._read()))
 
-    def add(self, *, title: str, target: str = "", kpi: str = "") -> dict[str, Any]:
+    def add(self, *, title: str, target: str = "", kpi: str = "", company_id: str = "") -> dict[str, Any]:
         cleaned = " ".join(str(title or "").split())[:160]
         if not cleaned:
             raise ValueError("title is required")
@@ -49,6 +49,9 @@ class GoalStore:
             "status": "open",
             "createdAt": _iso(),
         }
+        linked = " ".join(str(company_id or "").split())[:80]
+        if linked:
+            row["companyId"] = linked
         rows = self._read()
         rows.append(row)
         self.path.write_text(json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

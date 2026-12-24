@@ -281,6 +281,7 @@ class CompanyStore:
                 title=str(kpi.get("name") or "KPI"),
                 target=str(kpi.get("target") or ""),
                 kpi=str(kpi.get("kpiId") or ""),
+                company_id=company_id,
             )
             kpi_rows.append({**kpi, "goalId": goal.get("goalId")})
 

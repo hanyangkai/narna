@@ -1,10 +1,10 @@
 import { FormEvent, useEffect, useState } from "react";
-import { createAgentJob, createMemberInvite, fetchMembers, listAgentJobs, loanStatus } from "../../api";
+import { createAgentJob, createMemberInvite, deleteAgentJob, fetchMembers, listAgentJobs, loanStatus } from "../../api";
 import { useT } from "../../i18n";
 
 export function SettingsExtras({ apiKey }: { apiKey: string }) {
   const t = useT();
-  const [jobs, setJobs] = useState<Array<{ jobId: string; prompt: string }>>([]);
+  const [jobs, setJobs] = useState<Array<{ jobId: string; prompt: string; nextRunAt?: string | null }>>([]);
   const [members, setMembers] = useState<Array<{ principal: string; name: string; role: string }>>([]);
   const [prompt, setPrompt] = useState("");
   const [schedule, setSchedule] = useState("");
@@ -29,13 +29,28 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <form className="app-form" onSubmit={(event: FormEvent) => {
         event.preventDefault();
-        void createAgentJob({ prompt, schedule: schedule || undefined }, apiKey).then(() => { setPrompt(""); setSchedule(""); load(); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+        void createAgentJob({ prompt, schedule: schedule || undefined }, apiKey).then(() => { setPrompt(""); setSchedule(""); setError(null); load(); }).catch((err: unknown) => {
+          const raw = err instanceof Error ? err.message : t("settings.loadError");
+          try {
+            const parsed = JSON.parse(raw) as { detail?: string };
+            setError(typeof parsed.detail === "string" ? parsed.detail : raw);
+          } catch {
+            setError(raw);
+          }
+        });
       }}>
         <label>{t("settings.schedulePrompt")}<input value={prompt} onChange={(event) => setPrompt(event.target.value)} required /></label>
         <label>{t("settings.scheduleWhen")}<input value={schedule} onChange={(event) => setSchedule(event.target.value)} /></label>
         <button type="submit" className="app-card-action">{t("settings.addSchedule")}</button>
       </form>
-      <ul>{jobs.map((job) => <li key={job.jobId}>{job.prompt}</li>)}</ul>
+      <ul>{jobs.map((job) => (
+        <li key={job.jobId}>
+          <p>{job.prompt}{job.nextRunAt ? ` · ${new Date(job.nextRunAt).toLocaleString()}` : ""}</p>
+          <button type="button" className="app-card-action" onClick={() => {
+            void deleteAgentJob(job.jobId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+          }}>{t("settings.cancelSchedule")}</button>
+        </li>
+      ))}</ul>
       <h3>{t("settings.members")}</h3>
       <ul>{members.map((member) => <li key={member.principal}>{member.name} · {member.role}</li>)}</ul>
       <button type="button" className="app-card-action" onClick={() => {

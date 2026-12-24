@@ -1604,7 +1604,25 @@ def goals_list(
     from uap.workspace_ops import GoalStore
 
     _, ws, _principal = _require(request, org, db, "workspace.read")
-    rows = GoalStore(ws).list_goals()
+    linked: dict[str, str] = {}
+    try:
+        from uap.company_store import CompanyStore
+
+        for company in CompanyStore(ws).list_companies():
+            company_id = str(company.get("companyId") or "")
+            for kpi in company.get("kpis") or []:
+                goal_id = str((kpi or {}).get("goalId") or "")
+                if goal_id and company_id:
+                    linked[goal_id] = company_id
+    except Exception:
+        linked = {}
+    rows = []
+    for row in GoalStore(ws).list_goals():
+        item = dict(row)
+        goal_id = str(item.get("goalId") or "")
+        if not item.get("companyId") and goal_id in linked:
+            item["companyId"] = linked[goal_id]
+        rows.append(item)
     return {"ok": True, "goals": rows, "count": len(rows)}
 
 

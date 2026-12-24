@@ -105,6 +105,29 @@ def test_memory_goals_browser_and_machine(client):
     foreign = client.patch(f"/v1/agent/goals/{goal_id}", headers=other, json={"status": "paused"})
     assert foreign.status_code == 404
 
+    company = client.post("/v1/companies/ensure", headers=headers)
+    assert company.status_code == 200, company.text
+    listed_goals = client.get("/v1/agent/goals", headers=headers)
+    assert listed_goals.status_code == 200, listed_goals.text
+    rows = listed_goals.json()["goals"]
+    owner_goals = [row for row in rows if row["goalId"] == goal_id]
+    assert owner_goals and not owner_goals[0].get("companyId")
+    company_goals = [row for row in rows if row.get("companyId")]
+    assert company_goals
+    assert all(row.get("kpi") for row in company_goals)
+
+    job = client.post("/v1/agent/jobs", headers=headers, json={"prompt": "Call the supplier", "runAt": "2026-12-26T02:00:00Z"})
+    assert job.status_code == 200, job.text
+    job_id = job.json()["job"]["jobId"]
+    board = client.get("/v1/agent/runs", headers=headers)
+    assert any(row.get("jobId") == job_id and row.get("nextRunAt") for row in board.json()["groups"]["upcoming"])
+    removed = client.delete(f"/v1/agent/jobs/{job_id}", headers=headers)
+    assert removed.status_code == 200, removed.text
+    missing = client.delete(f"/v1/agent/jobs/{job_id}", headers=headers)
+    assert missing.status_code == 404
+    board_after = client.get("/v1/agent/runs", headers=headers)
+    assert all(row.get("jobId") != job_id for row in board_after.json()["groups"]["upcoming"])
+
     browser = client.get("/v1/agent/browser", headers=headers)
     assert browser.status_code == 200, browser.text
     assert browser.json()["open"] is False
@@ -177,6 +200,12 @@ def test_workspace_network_reviews_private_messages(client):
     seen = client.get(f"/v1/agent/network/{connection_id}/messages", headers=peer)
     assert any(row["text"].startswith("Which evening") for row in seen.json()["messages"])
 
+    phone = client.post(
+        f"/v1/agent/network/{connection_id}/messages",
+        headers=owner,
+        json={"text": "My phone number is private"},
+    )
+    assert phone.json()["message"]["status"] == "held"
     held = client.post(
         f"/v1/agent/network/{connection_id}/messages",
         headers=owner,
