@@ -193,11 +193,15 @@ function outputText(t: (key: TranslationKey) => string, output: { type?: string;
   return answer;
 }
 
-function formatWhen(value?: string): string {
+function formatWhen(value?: string, timeZone?: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  try {
+    return date.toLocaleString(undefined, timeZone ? { timeZone } : undefined);
+  } catch {
+    return date.toLocaleString();
+  }
 }
 
 function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -566,7 +570,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
           {upcoming.map((row) => (
             <li key={`up-${row.workflowId}`}>
               <strong>{row.name}</strong>
-              <span>{formatWhen(row.nextRunAt)}</span>
+              <span>{formatWhen(row.nextRunAt, row.timezone)}</span>
             </li>
           ))}
         </ul>
@@ -601,7 +605,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
                 <dl className="app-workflow-meta">
                   <div><dt>{t("workflow.when")}</dt><dd>{startLabel(t, row)}</dd></div>
                   {row.timezone && <div><dt>{t("workflow.timezone")}</dt><dd>{row.timezone}</dd></div>}
-                  {row.nextRunAt && !row.paused && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt)}</dd></div>}
+                  {row.nextRunAt && !row.paused && <div><dt>{t("workflow.nextRun")}</dt><dd>{formatWhen(row.nextRunAt, row.timezone)}</dd></div>}
                   {row.sources && <div><dt>{t("workflow.sources")}</dt><dd>{row.sources}</dd></div>}
                   {row.boundaries && <div><dt>{t("workflow.boundaries")}</dt><dd>{row.boundaries}</dd></div>}
                   {row.sessionId && <div><dt>{t("workflow.chat")}</dt><dd><Link to={`/chat/${row.sessionId}`}>{t("workflow.openChat")}</Link></dd></div>}
@@ -630,7 +634,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
                   {!last && <p className="app-muted">{t("workflow.noRun")}</p>}
                   {last && (
                     <>
-                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt)}` : ""}</p>
+                      <p>{statusLabel(t, last.status)}{last.finishedAt ? ` · ${formatWhen(last.finishedAt, row.timezone)}` : ""}</p>
                       <ol>
                         {(last.outputs || []).map((output, index) => (
                           <li key={`${row.workflowId}-out-${index}`}>
