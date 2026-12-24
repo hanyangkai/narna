@@ -115,7 +115,8 @@ def runs_board(
             }
         )
     decide.extend(_shop_approvals(db, resolved.id))
-    working = [_public_run(row) for row in runs if row.get("status") in {"running", "waiting_approval", "queued", "checking"}]
+    visible = [row for row in runs if str(row.get("channel") or "") not in {"company", "employee", "delegate", "network"} and not row.get("parentRunId")]
+    working = [_public_run(row) for row in visible if row.get("status") in {"running", "waiting_approval", "queued", "checking"}]
     upcoming = []
     for row in jobs:
         if not row.get("enabled"):
@@ -134,7 +135,7 @@ def runs_board(
         )
     finished = [
         _public_run(row)
-        for row in runs
+        for row in visible
         if row.get("status") in {"done", "failed", "needs_human", "cancelled"}
     ]
     return {

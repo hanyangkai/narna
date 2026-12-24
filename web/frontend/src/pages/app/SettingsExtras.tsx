@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { createMemberInvite, fetchMembers, fetchOrganization, listWorkflows, loanStatus, saveOrganization, type WorkflowRecord } from "../../api";
+import { activateOrganization, createMemberInvite, fetchMembers, fetchOrganization, joinOrganization, listOrganizations, listWorkflows, loanStatus, saveOrganization, type WorkflowRecord } from "../../api";
 import { useT } from "../../i18n";
 
 export function SettingsExtras({ apiKey }: { apiKey: string }) {
@@ -13,6 +13,8 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
   const [inviteExpiry, setInviteExpiry] = useState("");
   const [org, setOrg] = useState({ name: "", industry: "", about: "", timezone: "UTC", budgetUsd: null as number | null });
   const [orgReady, setOrgReady] = useState(false);
+  const [joinToken, setJoinToken] = useState("");
+  const [nameNote, setNameNote] = useState("");
 
   const load = () => {
     listWorkflows(apiKey).then((rows) => setRoutines(rows.filter((row) => row.nextRunAt && !row.paused))).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
@@ -33,6 +35,15 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="app-settings-card">
+      <h3>{t("settings.orgName")}</h3>
+      <label className="app-setting">
+        {t("settings.orgName")}
+        <input value={org.name} disabled={!orgReady} onChange={(event) => setOrg((current) => ({ ...current, name: event.target.value }))} />
+      </label>
+      <button type="button" className="app-card-action" disabled={!orgReady || !org.name.trim()} onClick={() => {
+        void saveOrganization(org, apiKey).then(() => { setNameNote(t("settings.nameSaved")); setError(null); }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+      }}>{t("settings.saveName")}</button>
+      {nameNote && <p className="app-muted">{nameNote}</p>}
       <h3>{t("settings.timezone")}</h3>
       <p className="app-muted">{t("settings.timezoneLead")}</p>
       <label className="app-setting">
@@ -67,6 +78,22 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
       }}>{t("settings.invite")}</button>
       {invite && <p>{t("settings.inviteToken")}: {invite}</p>}
       {inviteExpiry && <p>{t("settings.inviteExpires")}: {inviteExpiry}</p>}
+      <h3>{t("workspace.join")}</h3>
+      <form className="app-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (!joinToken.trim()) return;
+        void joinOrganization(joinToken.trim(), apiKey).then(async () => {
+          setError(null);
+          setNameNote(t("workspace.joined"));
+          const orgs = await listOrganizations(apiKey);
+          const joined = orgs.organizations.find((row) => !row.home && !row.active) || orgs.organizations.find((row) => !row.home);
+          if (joined) await activateOrganization(joined.orgId, apiKey);
+          window.location.assign("/");
+        }).catch((err: unknown) => setError(err instanceof Error ? err.message : t("settings.loadError")));
+      }}>
+        <label>{t("workspace.joinToken")}<input value={joinToken} onChange={(event) => setJoinToken(event.target.value)} /></label>
+        <button type="submit" className="app-card-action">{t("workspace.joinAction")}</button>
+      </form>
       {loansOn && <p>{t("settings.loansOn")}</p>}
     </div>
   );

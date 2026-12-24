@@ -43,6 +43,13 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
   const [error, setError] = useState<string | null>(null);
   const [availability, setAvailability] = useState("");
   const [plan, setPlan] = useState("");
+  const [savedNote, setSavedNote] = useState("");
+  const statusLabel = (status: string) => {
+    if (status === "delivered") return t("network.statusDelivered");
+    if (status === "held") return t("network.statusHeld");
+    if (status === "dropped") return t("network.statusDropped");
+    return status;
+  };
 
   const load = () => {
     listNetwork(apiKey).then((data) => {
@@ -130,10 +137,11 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
-              saveNetworkAvailability(availability, apiKey).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+              saveNetworkAvailability(availability, apiKey).then(() => setSavedNote(t("network.availabilitySaved"))).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
               <label>{t("network.availability")}<input value={availability} onChange={(event) => setAvailability(event.target.value)} /></label>
               <button type="submit" className="app-card-action">{t("network.saveAvailability")}</button>
+              {savedNote && <p className="app-muted">{savedNote}</p>}
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
@@ -141,7 +149,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
               coordinateNetwork(openId, plan, apiKey).then(() => { setPlan(""); loadMessages(openId); }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
               <label>{t("network.coordinate")}<input value={plan} onChange={(event) => setPlan(event.target.value)} /></label>
-              <button type="submit" className="app-card-action">{t("network.coordinate")}</button>
+              <button type="submit" className="app-card-action">{t("network.coordinateAction")}</button>
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
@@ -160,7 +168,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
                 <li key={message.messageId}>
                   <p className="app-muted">{message.mine ? t("network.you") : t("network.peer")}</p>
                   <p>{message.text}</p>
-                  <p className="app-muted">{message.status}{message.reason ? ` · ${message.reason}` : ""}</p>
+                  <p className="app-muted">{statusLabel(message.status)}{message.reason ? ` · ${message.reason}` : ""}</p>
                   {message.status === "delivered" && message.mine === false && !message.repliedBy && (
                     <button type="button" className="app-card-action" onClick={() => { void replyNetwork(openId, message.messageId, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("network.reply")}</button>
                   )}

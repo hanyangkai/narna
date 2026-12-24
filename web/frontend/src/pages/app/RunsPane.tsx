@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, loadOwnerChannels, loadRunNotifyPrefs, saveRunNotifyPrefs, type OwnerChannels, type RunsBoard } from "../../api";
 import { useT } from "../../i18n";
 
@@ -40,7 +41,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
 
   const statusLabel = (status?: string) => {
     const key = `runs.status.${status || ""}`;
-    const known = ["runs.status.failed", "runs.status.error", "runs.status.done", "runs.status.running", "runs.status.waiting_approval", "runs.status.delegated", "runs.status.cancelled", "runs.status.canceled"];
+    const known = ["runs.status.failed", "runs.status.error", "runs.status.done", "runs.status.running", "runs.status.waiting_approval", "runs.status.delegated", "runs.status.cancelled", "runs.status.canceled", "runs.status.needs_human"];
     return known.includes(key) ? t(key as "runs.status.failed") : (status || t("runs.unknown"));
   };
 
@@ -120,7 +121,13 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("runs.finished")}</h3>
           {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {statusLabel(run.status)}</li>)}</ul>
+          <ul>{(board?.groups.finished || []).map((run) => (
+            <li key={run.runId}>
+              <p>{run.goal || run.runId} · {statusLabel(run.status)}</p>
+              {run.answer && <p className="app-muted">{t("runs.result")}: {run.answer.slice(0, 280)}</p>}
+              {run.sessionId && <Link to={`/chat/${run.sessionId}`}>{t("runs.openChat")}</Link>}
+            </li>
+          ))}</ul>
         </section>
       </div>
     </div>

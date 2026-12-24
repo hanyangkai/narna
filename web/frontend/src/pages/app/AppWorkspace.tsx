@@ -18,6 +18,9 @@ import {
   fetchGuestQuota,
   fetchOrganization,
   saveOrganization,
+  listOrganizations,
+  activateOrganization,
+  createOrganization,
   ensureCompany,
   getAgentSession,
   listAgentSessions,
@@ -54,7 +57,7 @@ import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
-import { useLang } from "../../i18n";
+import { useLang, useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
@@ -181,6 +184,11 @@ function historyPreview(preview?: string): string {
   return text;
 }
 
+function TrialNote() {
+  const t = useT();
+  return <p className="app-trial-note">{t("chat.trial")} {TRIAL_NOTE}</p>;
+}
+
 function TrialReply({ text }: { text: string }) {
   const source = presentReply(text);
   if (!source.includes(TRIAL_NOTE)) return <AskMarkdown source={source} />;
@@ -189,7 +197,7 @@ function TrialReply({ text }: { text: string }) {
   return (
     <div className="app-trial">
       {lead.trim() ? <AskMarkdown source={lead.trim()} /> : null}
-      <p className="app-trial-note">Trial reply. {TRIAL_NOTE}</p>
+      <TrialNote />
       {body ? <AskMarkdown source={body} /> : null}
     </div>
   );
@@ -277,6 +285,8 @@ export default function AppWorkspace() {
   const { t, lang, setLang } = useLang();
 
   const [apiKey, setApiKey] = useState(storedKey);
+  const [workspaces, setWorkspaces] = useState<Array<{ orgId: number; name: string; active?: boolean }>>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">(readStoredTheme);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
   const [drawer, setDrawer] = useState(false);
@@ -398,6 +408,7 @@ export default function AppWorkspace() {
     };
     loadCatalog(0);
     fetchBillingStatus(apiKey).then((status) => setPlanName(status.plan || "free")).catch(() => setPlanName("free"));
+    listOrganizations(apiKey).then((row) => setWorkspaces(row.organizations || [])).catch(() => setWorkspaces([]));
     fetchOrganization(apiKey).then((row) => {
       let browserZone = "";
       try {
@@ -563,18 +574,18 @@ export default function AppWorkspace() {
     if (!list?.length) return;
     const incoming = [...list];
     if (files.length + incoming.length > MAX_FILES) {
-      setError(`Attach up to ${MAX_FILES} files.`);
+      setError(t("chat.attachLimit"));
       return;
     }
     try {
       const next: Array<{ name: string; text: string }> = [];
       for (const file of incoming) {
         if (!TEXT_EXT.test(file.name)) {
-          setError("Only .txt, .md, .csv, .json, .yaml, and .yml files can be attached.");
+          setError(t("chat.fileType"));
           return;
         }
         if (file.size > MAX_FILE_BYTES) {
-          setError(`${file.name} is larger than 200 KB.`);
+          setError(t("chat.fileSize").replace("{name}", file.name));
           return;
         }
         const text = (await file.text()).slice(0, 12000);
@@ -592,7 +603,7 @@ export default function AppWorkspace() {
     if (catalogStatus === "loading") return;
     if (catalogStatus === "error") return;
     if (!apiKey && (!liveAvailable || !selectedModel)) {
-      setError("No live model is configured for guest chat.");
+      setError(t("chat.guestNoModel"));
       return;
     }
     if (!apiKey && guestRemaining === 0) {
@@ -606,7 +617,7 @@ export default function AppWorkspace() {
     setItems((prev) => [...prev, { role: "user", text: message }]);
     setInput("");
     setStreamText("");
-    setStatus("Reading the task");
+    setStatus(t("chat.reading"));
     const controller = new AbortController();
     abortRef.current = controller;
     turnRef.current = "";
@@ -622,7 +633,7 @@ export default function AppWorkspace() {
         llmProvider: selectedModel?.provider,
         llmModel: selectedModel?.model || undefined,
         signal: controller.signal,
-        onStatus: (phase) => setStatus(phase === "reason" ? "Working with tools and workspace context" : "Reading the task"),
+        onStatus: (phase) => setStatus(phase === "reason" ? t("chat.working") : t("chat.reading")),
         onTurn: (turnId) => {
           turnRef.current = turnId;
         },
@@ -830,6 +841,31 @@ export default function AppWorkspace() {
           <Link to="/" className="app-wordmark">NARNA</Link>
         </div>
         <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
+        {apiKey && workspaces.length > 0 && (
+          <label className="app-workspace-switch app-nav-label">
+            {t("workspace.switch")}
+            <select
+              aria-label={t("workspace.switch")}
+              value={workspaces.find((row) => row.active)?.orgId || workspaces[0]?.orgId || ""}
+              onChange={(event) => {
+                const orgId = Number(event.target.value);
+                void activateOrganization(orgId, apiKey).then(() => window.location.assign("/")).catch((err: unknown) => setError(errorText(err)));
+              }}
+            >
+              {workspaces.map((row) => <option key={row.orgId} value={row.orgId}>{row.name}</option>)}
+            </select>
+          </label>
+        )}
+        {apiKey && (
+          <form className="app-workspace-create app-nav-label" onSubmit={(event) => {
+            event.preventDefault();
+            if (!workspaceName.trim()) return;
+            void createOrganization(workspaceName.trim(), apiKey).then(() => window.location.assign("/")).catch((err: unknown) => setError(errorText(err)));
+          }}>
+            <input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder={t("workspace.name")} aria-label={t("workspace.name")} />
+            <button type="submit">{t("workspace.create")}</button>
+          </form>
+        )}
         <nav className="app-links" aria-label={t("nav.workspace")}>
           <p className="app-nav-group app-nav-label">{t("nav.doWork")}</p>
           <NavLink to="/" end onClick={() => setDrawer(false)} aria-label={t("nav.chat")}><NavGlyph name="chat" /><span className="app-nav-label">{t("nav.chat")}</span></NavLink>
@@ -842,6 +878,7 @@ export default function AppWorkspace() {
           <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
           <p className="app-nav-group app-nav-label">{t("nav.adminGroup")}</p>
+          <NavLink to="/knowledge" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.knowledge")}><NavGlyph name="knowledge" /><span className="app-nav-label">{t("nav.knowledge")}</span></NavLink>
           <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
           <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
           <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>

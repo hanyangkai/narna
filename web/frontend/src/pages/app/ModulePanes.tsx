@@ -97,6 +97,7 @@ export function AgentsPane({
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>{t("agents.mine")}</h2>
+      <p className="app-muted">{t("agents.commandHint")}</p>
       {employees.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
       <ul className="app-cards">
         {employees.map((employee) => (
@@ -111,16 +112,16 @@ export function AgentsPane({
 
       <h2>{t("agents.create")}</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>When to use<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder="Use when the task matches this skill" /></label>
-        <label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save agent</button>
+        <label>{t("agents.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("agents.whenToUse")}<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} /></label>
+        <label>{t("agents.instructions")}<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("agents.save")}</button>
       </form>
 
       <h2>{t("agents.addSkill")}</h2>
-      <p className="app-muted">Upload a SKILL.md file or a zip from Claude, Codex, NVIDIA, or Adobe. Chat sees the name and when to use it, and loads the instructions only when the task matches. A skill that needs a missing app connection stops and names that connection.</p>
+      <p className="app-muted">{t("agents.uploadLead")}</p>
       <label className="app-card-action">
-        Upload skill file
+        {t("agents.upload")}
         <input type="file" accept=".md,.zip,text/markdown,application/zip" hidden onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -135,7 +136,7 @@ export function AgentsPane({
       </label>
 
       <h2>{t("agents.templates")}</h2>
-      <p className="app-muted">Role templates install automatically when you open this workspace. Re-install only if one was removed.</p>
+      <p className="app-muted">{t("agents.templatesLead")}</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
         {templates.map((template) => {
@@ -149,7 +150,7 @@ export function AgentsPane({
               <strong>{template.name}</strong>
               <span>{template.summary}</span>
               {installed ? (
-                <span className="app-badge">Ready</span>
+                <span className="app-badge">{t("agents.ready")}</span>
               ) : (
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => {
                   setBusy(true);
@@ -158,7 +159,7 @@ export function AgentsPane({
                     .then(() => onChanged())
                     .catch((err) => setError(paneError(err)))
                     .finally(() => setBusy(false));
-                }}>Install</button>
+                }}>{t("agents.install")}</button>
               )}
             </li>
           );
@@ -558,20 +559,20 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>{t("knowledge.add")}</h2>
-      <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later, including long results saved from finished company work. Memory in the context panel is separate from these files.</p>
+      <p className="app-muted">{t("knowledge.lead")}</p>
       <form className="app-form" onSubmit={(event) => void saveText(event)}>
-        <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-        <label>Text<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save document</button>
+        <label>{t("knowledge.title")}<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
+        <label>{t("knowledge.text")}<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("knowledge.save")}</button>
       </form>
       <label className="app-file-pick">
-        Upload PDF, DOCX, XLSX, CSV, TXT, Markdown, or HTML
+        {t("knowledge.upload")}
         <input type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.markdown,.html,.htm,.json" onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
           if (file.size > 2_000_000) {
-            setError("Files larger than 2 MB are not accepted.");
+            setError(t("knowledge.tooLarge"));
             return;
           }
           setBusy(true);
