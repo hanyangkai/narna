@@ -2921,6 +2921,27 @@ def agent_project_update(
     return {"ok": True, "project": project}
 
 
+def _channel_approval_command(org: Organization, text: str) -> str | None:
+    parts = " ".join(str(text or "").split()).split()
+    if len(parts) != 2 or parts[0].lower() not in {"approve", "deny"}:
+        return None
+    from uap.narna_agent import NarnaAgent
+    from uap.run_engine import resume_approval
+
+    ws = tenant_workspace(org.id)
+    agent = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(org.id), router=_router_for_org(org))
+    try:
+        resumed = resume_approval(ws, parts[1], agent=agent, deny=parts[0].lower() == "deny")
+    except KeyError:
+        return "That approval was not found in this workspace."
+    except ValueError as exc:
+        return str(exc)
+    ask = resumed.get("ask") if isinstance(resumed.get("ask"), dict) else {}
+    answer = str((ask or {}).get("answer") or "").strip()
+    verb = "Denied" if parts[0].lower() == "deny" else "Approved"
+    return f"{verb} {parts[1]}." + (f"\n{answer}" if answer else "")
+
+
 def _org_for_device_key(db: Session, device_key: str) -> Organization:
     import hashlib
 
@@ -2996,6 +3017,18 @@ async def agent_telegram_webhook(
     if not chat_id or not text:
         return {"ok": True, "ignored": True}
 
+    from uap.owner_bind import OwnerBindStore
+    from .tenants import cloud_data_root
+
+    binds = OwnerBindStore(cloud_data_root())
+    confirmed = binds.confirm(channel="telegram", external_id=str(chat_id), text=text)
+    if confirmed:
+        try:
+            send_telegram_message(chat_id, "This Telegram chat is now linked to your NARNA workspace.")
+        except Exception:
+            pass
+        return {"ok": True, "bound": True}
+
     from uap.gateway_pairing import gate_inbound
     from pathlib import Path
 
@@ -3014,7 +3047,17 @@ async def agent_telegram_webhook(
             pass
         return {"ok": True, "pairing": True, "paired": blocked.get("paired")}
 
-    resolved = _org_for_device_key(db, f"telegram:{chat_id}")
+    bound_org = binds.org_for("telegram", str(chat_id))
+    resolved = db.get(Organization, bound_org) if bound_org else None
+    if resolved is None:
+        resolved = _org_for_device_key(db, f"telegram:{chat_id}")
+    decision = _channel_approval_command(resolved, text)
+    if decision is not None:
+        try:
+            send_telegram_message(chat_id, decision)
+        except Exception:
+            pass
+        return {"ok": True, "approval": True}
     try:
         enforce_plan_limit(org=resolved, projected_agent_turns=1)
     except HTTPException as e:
@@ -3036,11 +3079,14 @@ async def agent_telegram_webhook(
         router=_router_for_org(resolved),
     )
     try:
+        from .business_context import ask_files_for_org
+
         out = agent.ask(
             text,
             channel="telegram",
             external_id=str(chat_id),
             use_tools=True,
+            files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
         )
     except Exception as e:
         try:
@@ -3226,7 +3272,28 @@ async def agent_whatsapp_webhook(
     if not frm or not text:
         return {"ok": True, "ignored": True}
 
-    resolved = _org_for_device_key(db, f"whatsapp:{frm}")
+    from uap.owner_bind import OwnerBindStore
+    from .tenants import cloud_data_root
+
+    binds = OwnerBindStore(cloud_data_root())
+    confirmed = binds.confirm(channel="whatsapp", external_id=str(frm), text=text)
+    if confirmed:
+        try:
+            send_whatsapp_message(frm, "This WhatsApp chat is now linked to your NARNA workspace.")
+        except Exception:
+            pass
+        return {"ok": True, "bound": True}
+    bound_org = binds.org_for("whatsapp", str(frm))
+    resolved = db.get(Organization, bound_org) if bound_org else None
+    if resolved is None:
+        resolved = _org_for_device_key(db, f"whatsapp:{frm}")
+    decision = _channel_approval_command(resolved, text)
+    if decision is not None:
+        try:
+            send_whatsapp_message(frm, decision)
+        except Exception:
+            pass
+        return {"ok": True, "approval": True}
     try:
         enforce_plan_limit(org=resolved, projected_agent_turns=1)
     except HTTPException as e:
@@ -3244,7 +3311,15 @@ async def agent_whatsapp_webhook(
         router=_router_for_org(resolved),
     )
     try:
-        out = agent.ask(text, channel="whatsapp", external_id=frm, use_tools=True)
+        from .business_context import ask_files_for_org
+
+        out = agent.ask(
+            text,
+            channel="whatsapp",
+            external_id=frm,
+            use_tools=True,
+            files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
+        )
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     bump_agent_turns(org=resolved, db=db)

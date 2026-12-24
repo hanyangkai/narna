@@ -121,6 +121,68 @@ def network_messages(
     return {"ok": True, "messages": rows}
 
 
+@router.put("/v1/agent/network/availability")
+def network_availability(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+    saved = _network().set_availability(workspace_id=_workspace_id(resolved.id), text=str(body.get("text") or ""))
+    return {"ok": True, **saved}
+
+
+@router.get("/v1/agent/network/availability")
+def network_availability_get(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, "availability": _network().availability(_workspace_id(resolved.id))}
+
+
+@router.post("/v1/agent/network/{connection_id}/coordinate")
+def network_coordinate(
+    connection_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+    try:
+        result = _network().coordinate(
+            connection_id=connection_id,
+            workspace_id=_workspace_id(resolved.id),
+            request=str(body.get("text") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result}
+
+
+@router.post("/v1/agent/network/{connection_id}/reply")
+def network_reply(
+    connection_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+    try:
+        result = _network().reply(
+            connection_id=connection_id,
+            workspace_id=_workspace_id(resolved.id),
+            message_id=str(body.get("messageId") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, **result}
+
+
 @router.post("/v1/agent/network/{connection_id}/messages")
 def network_propose(
     connection_id: str,

@@ -124,4 +124,8 @@ def format_agent_reply(out: dict[str, Any]) -> str:
     if tools:
         names = ", ".join(sorted({str(t.get("tool")) for t in tools}))
         badge += f"\nTools: {names}"
+    pending = out.get("pendingApprovals") or []
+    ids = [str(item.get("approvalId")) for item in pending if isinstance(item, dict) and item.get("approvalId")]
+    if ids:
+        badge += "\nWaiting for approval: " + ", ".join(ids) + ". Reply approve <id> or deny <id>."
     return (answer[:3500] + badge)[:4000]

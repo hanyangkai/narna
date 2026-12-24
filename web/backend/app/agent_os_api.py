@@ -1677,7 +1677,14 @@ def goals_list(
 ) -> dict[str, Any]:
     from uap.workspace_ops import GoalStore
 
-    _, ws, _principal = _require(request, org, db, "workspace.read")
+    resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    sales: dict[str, Any] = {}
+    try:
+        from .business_context import company_sales
+
+        sales = company_sales(db, resolved.id)
+    except Exception:
+        sales = {}
     linked: dict[str, str] = {}
     try:
         from uap.company_store import CompanyStore
@@ -1696,6 +1703,14 @@ def goals_list(
         goal_id = str(item.get("goalId") or "")
         if not item.get("companyId") and goal_id in linked:
             item["companyId"] = linked[goal_id]
+        kpi = f"{item.get('kpi') or ''} {item.get('title') or ''}".lower()
+        if sales.get("available") and any(word in kpi for word in ("order", "sale", "revenue", "đơn", "don hang", "doanh")):
+            currency = str(sales.get("currency") or "").strip()
+            item["progress"] = (
+                f"Last 30 days: {int(sales.get('orders') or 0)} orders, "
+                f"revenue {sales.get('revenue')}" + (f" {currency}" if currency else "")
+            )
+            item["updatedFrom"] = "shop sales"
         rows.append(item)
     return {"ok": True, "goals": rows, "count": len(rows)}
 
@@ -1759,6 +1774,88 @@ def browser_watch(
     return watch_browser(ws)
 
 
+@router.post("/v1/agent/browser/takeover")
+def browser_takeover(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.browser_session import peek_browser_session, set_takeover, watch_browser
+
+    _, ws, _principal = _require(request, org, db, "workspace.write")
+    active = bool(body.get("active"))
+    if active and peek_browser_session(ws) is None:
+        from uap.browser_session import get_browser_session, owner_control
+
+        try:
+            with owner_control():
+                get_browser_session(ws).navigate("https://example.com")
+        except Exception as exc:
+            raise HTTPException(status_code=409, detail=str(exc)[:300]) from exc
+    set_takeover(ws, active)
+    return watch_browser(ws)
+
+
+@router.post("/v1/agent/browser/act")
+def browser_act(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.browser_session import owner_control, peek_browser_session, takeover_active, watch_browser
+
+    _, ws, _principal = _require(request, org, db, "workspace.write")
+    action = str(body.get("action") or "").strip().lower()
+    if action != "navigate" and not takeover_active(ws):
+        raise HTTPException(status_code=409, detail="Take over the browser before clicking or typing.")
+    session = peek_browser_session(ws)
+    if session is None and action == "navigate":
+        from uap.browser_session import get_browser_session
+
+        session = get_browser_session(ws)
+    if session is None:
+        raise HTTPException(status_code=409, detail="The agent has not opened a browser in this workspace.")
+    try:
+        with owner_control():
+            if action == "click":
+                session.click_at(int(body.get("x") or 0), int(body.get("y") or 0))
+            elif action == "type":
+                session.type_keys(str(body.get("text") or ""))
+            elif action == "navigate":
+                url = str(body.get("url") or "").strip()
+                if not url.startswith(("http://", "https://")):
+                    raise HTTPException(status_code=400, detail="url must start with http(s)://")
+                session.navigate(url)
+            else:
+                raise HTTPException(status_code=400, detail="action must be click, type, or navigate")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail=str(exc)[:300]) from exc
+    return watch_browser(ws)
+
+
+@router.post("/v1/agent/shop-review")
+def shop_review_run(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.shop_review import build_shop_review, save_shop_review
+    from uap.workspace_ops import GoalStore
+
+    from .business_context import company_sales
+
+    resolved, ws, _principal = _require(request, org, db, "workspace.write")
+    sales = company_sales(db, resolved.id)
+    report = build_shop_review(sales)
+    artifact = save_shop_review(ws, report)
+    GoalStore(ws).note_progress(str(report.get("text") or ""), source="shop review")
+    return {"ok": True, "report": report, "artifact": artifact}
+
+
 @router.get("/v1/agent/machine")
 def machine_status(
     request: Request,
@@ -1790,7 +1887,47 @@ def owner_channels(
     from .owner_notify import channel_status
 
     resolved, _ws, _principal = _require(request, org, db, "workspace.read")
-    return {"ok": True, **channel_status(db, resolved.id)}
+    from uap.owner_bind import OwnerBindStore
+    from .tenants import cloud_data_root
+
+    status = channel_status(db, resolved.id)
+    status.update(OwnerBindStore(cloud_data_root()).status(resolved.id))
+    return {"ok": True, **status}
+
+
+@router.post("/v1/agent/owner-channels/bind")
+def owner_channel_bind(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.owner_bind import OwnerBindStore
+    from .owner_notify import channel_status
+    from .tenants import cloud_data_root
+
+    resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+    channel = str(body.get("channel") or "").strip().lower()
+    status = channel_status(db, resolved.id)
+    if channel == "telegram" and not status.get("telegramConfigured"):
+        raise HTTPException(status_code=409, detail="Telegram bot is not configured")
+    if channel == "whatsapp" and not status.get("whatsappConfigured"):
+        raise HTTPException(status_code=409, detail="WhatsApp is not configured")
+    if channel == "zalo":
+        raise HTTPException(
+            status_code=409,
+            detail="Zalo owner chat stays in Sales. Connect the Official Account there, then save the Zalo user id for notices.",
+        )
+    try:
+        issued = OwnerBindStore(cloud_data_root()).issue(org_id=resolved.id, channel=channel)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    instruction = (
+        f"Send {issued['code']} to the NARNA Telegram bot."
+        if channel == "telegram"
+        else f"Send {issued['code']} to the NARNA WhatsApp number."
+    )
+    return {"ok": True, **issued, "instruction": instruction}
 
 
 @router.post("/v1/agent/image")

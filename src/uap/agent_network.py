@@ -58,16 +58,17 @@ class AgentNetwork:
 
     def _read(self) -> dict[str, Any]:
         if not self.path.exists():
-            return {"invites": [], "connections": [], "messages": []}
+            return {"invites": [], "connections": [], "messages": [], "availability": {}}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except Exception:
-            return {"invites": [], "connections": [], "messages": []}
+            return {"invites": [], "connections": [], "messages": [], "availability": {}}
         if not isinstance(data, dict):
-            return {"invites": [], "connections": [], "messages": []}
+            return {"invites": [], "connections": [], "messages": [], "availability": {}}
         data.setdefault("invites", [])
         data.setdefault("connections", [])
         data.setdefault("messages", [])
+        data.setdefault("availability", {})
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
@@ -224,3 +225,63 @@ class AgentNetwork:
                 continue
             rows.append({**row, "mine": row.get("fromWorkspace") == workspace_id})
         return rows
+
+    def set_availability(self, *, workspace_id: str, text: str) -> dict[str, str]:
+        cleaned = scrub_text(" ".join(str(text or "").split()))[:240]
+        with _LOCK:
+            data = self._read()
+            data.setdefault("availability", {})[workspace_id] = cleaned
+            self._write(data)
+        return {"availability": cleaned}
+
+    def availability(self, workspace_id: str) -> str:
+        data = self._read()
+        return str((data.get("availability") or {}).get(workspace_id) or "")
+
+    def draft_coordination(self, request: str) -> str:
+        body = scrub_text(" ".join(str(request or "").split()))[:500]
+        if not body:
+            raise ValueError("request is required")
+        if body.endswith("?"):
+            return body
+        return f"Can we coordinate on this plan: {body}?"
+
+    def draft_reply(self, *, inbound: str, availability: str, rule: str) -> str:
+        question = " ".join(str(inbound or "").split())[:300]
+        note = scrub_text(" ".join(str(availability or "").split()))[:240]
+        rule_text = (rule or "").lower()
+        plan_rule = "plan" in rule_text or "availability" in rule_text or "kế hoạch" in rule_text
+        if note and plan_rule:
+            return f"Regarding “{question}”: our availability is {note}."
+        if note:
+            return f"Regarding “{question}”: I can share this planning note: {note}."
+        return f"Regarding “{question}”: we can continue planning after the owner adds availability."
+
+    def coordinate(self, *, connection_id: str, workspace_id: str, request: str) -> dict[str, Any]:
+        draft = self.draft_coordination(request)
+        message = self.propose(connection_id=connection_id, workspace_id=workspace_id, text=draft)
+        return {"draft": draft, "message": message}
+
+    def reply(self, *, connection_id: str, workspace_id: str, message_id: str) -> dict[str, Any]:
+        with _LOCK:
+            data = self._read()
+            self._connection(data, connection_id, workspace_id)
+            inbound = next((row for row in data["messages"] if row.get("messageId") == message_id), None)
+            if inbound is None or inbound.get("connectionId") != connection_id:
+                raise ValueError("message not found")
+            if inbound.get("toWorkspace") != workspace_id or inbound.get("status") != "delivered":
+                raise ValueError("only a delivered message to this workspace can be answered")
+            if inbound.get("repliedBy") == workspace_id:
+                raise ValueError("this message already has a reply")
+            rule = str((self._connection(data, connection_id, workspace_id).get("rules") or {}).get(workspace_id) or "")
+            availability = str((data.get("availability") or {}).get(workspace_id) or "")
+            draft = self.draft_reply(inbound=str(inbound.get("text") or ""), availability=availability, rule=rule)
+        message = self.propose(connection_id=connection_id, workspace_id=workspace_id, text=draft)
+        with _LOCK:
+            data = self._read()
+            for row in data["messages"]:
+                if row.get("messageId") == message_id:
+                    row["repliedBy"] = workspace_id
+                    row["replyId"] = message.get("messageId")
+            self._write(data)
+        return {"draft": draft, "message": message}

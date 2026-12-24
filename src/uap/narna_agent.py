@@ -322,6 +322,32 @@ class NarnaAgent:
                     "toolsUsed": [],
                     "workflowId": handled.get("workflowId"),
                 }
+            from .shop_review import build_shop_review, sales_from_files, save_shop_review, wants_shop_review
+
+            if wants_shop_review(msg):
+                report = build_shop_review(sales_from_files(files))
+                artifact = save_shop_review(self.workspace, report)
+                answer = str(report.get("text") or "")
+                self.sessions.append(sid, role="assistant", content=answer, meta={"shopReview": True, "artifactId": artifact.get("artifactId")})
+                run["status"] = "done"
+                run["answer"] = answer
+                runs.save(run)
+                try:
+                    from .workspace_ops import GoalStore
+
+                    GoalStore(self.workspace).note_progress(f"{msg} {answer}", source="shop review")
+                except Exception:
+                    pass
+                return {
+                    "answer": answer,
+                    "sessionId": sid,
+                    "runId": run.get("runId"),
+                    "runStatus": "done",
+                    "channel": channel,
+                    "toolsUsed": [],
+                    "artifactId": artifact.get("artifactId"),
+                    "shopReview": report,
+                }
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()
@@ -973,6 +999,13 @@ class NarnaAgent:
                 notify_run(self.workspace, run)
             except Exception:
                 pass
+            if run.get("status") == "done":
+                try:
+                    from .workspace_ops import GoalStore
+
+                    GoalStore(self.workspace).note_progress(f"{msg} {draft}", source="finished work")
+                except Exception:
+                    pass
 
         return {
             "answer": draft,

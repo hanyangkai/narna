@@ -117,7 +117,7 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
     any_ready = False
     for row in payload["connectors"]:
         account = accounts.get(row["id"])
-        ready, missing = connector_ready(row["id"])
+        ready, missing = connector_ready(row["id"], str(workspace))
         row["missing"] = missing
         if not row.get("implemented"):
             row["status"] = "not_available"
@@ -133,8 +133,11 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
             any_ready = True
         if ready and row.get("implemented"):
             any_ready = True
+    from .oauth_apps import configured_providers
+
     payload["oauthConfigured"] = any_ready
     payload["accounts"] = list(accounts.values())
+    payload["oauthApps"] = configured_providers(workspace)
     return payload
 
 

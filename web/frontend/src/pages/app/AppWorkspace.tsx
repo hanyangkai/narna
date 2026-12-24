@@ -4,6 +4,8 @@ import {
   appendAgentSessionMessage,
   askNarna,
   cancelAskTurn,
+  decideApproval,
+  listRuns,
   createAgentSession,
   createCompanyObjective,
   delegateCompanyObjective,
@@ -28,6 +30,7 @@ import {
   signupAccount,
   uploadKnowledgeFile,
   type AgentAskResponse,
+  type RunsBoard,
   type AgentModelChoice,
   type AgentSessionSummary,
   type CompanySnapshot,
@@ -294,6 +297,7 @@ export default function AppWorkspace() {
   const [skillId, setSkillId] = useState("");
   const [companyChoice, setCompanyChoice] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [runBoard, setRunBoard] = useState<RunsBoard | null>(null);
   const [input, setInput] = useState("");
   const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
   const [busy, setBusy] = useState(false);
@@ -736,6 +740,39 @@ export default function AppWorkspace() {
     void runAsk(message);
   };
 
+  useEffect(() => {
+    if (!apiKey) {
+      setRunBoard(null);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      listRuns(apiKey).then((board) => { if (!cancelled) setRunBoard(board); }).catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [apiKey]);
+
+  const decideChat = async (approvalId: string, decision: "approve" | "deny") => {
+    if (!apiKey) return;
+    try {
+      const result = await decideApproval(approvalId, decision, apiKey);
+      const answer = result.ask?.answer || result.run?.answer || "";
+      setItems((prev) => prev.map((item) => {
+        if (!item.meta?.pendingApprovals?.some((row) => row.approvalId === approvalId)) return item;
+        return { ...item, meta: { ...item.meta, pendingApprovals: (item.meta.pendingApprovals || []).filter((row) => row.approvalId !== approvalId) } };
+      }).concat(answer ? [{ role: "assistant" as const, text: answer, meta: { ...(result.ask || {}), answer, dqs: null, guardian: null, decisionId: "", sessionId: conversationId || activeSessionId || "", modelsUsed: [], sources: [], pendingApprovals: result.ask?.pendingApprovals } }] : []));
+      const board = await listRuns(apiKey);
+      setRunBoard(board);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const regenerate = async (index: number) => {
     const sessionId = activeSessionId || conversationId;
     if (!sessionId || busy) return;
@@ -952,6 +989,8 @@ export default function AppWorkspace() {
             onStop={stop}
             onCopy={(text) => void navigator.clipboard.writeText(text)}
             onRegenerate={(index) => void regenerate(index)}
+            onDecide={(approvalId, decision) => void decideChat(approvalId, decision)}
+            board={runBoard}
             logRef={logRef}
             starters={STARTERS}
             guestLocked={!apiKey && guestRemaining === 0}
@@ -1174,6 +1213,8 @@ function ChatPane(props: {
   onStop: () => void;
   onCopy: (text: string) => void;
   onRegenerate: (index: number) => void;
+  onDecide?: (approvalId: string, decision: "approve" | "deny") => void;
+  board?: RunsBoard | null;
   logRef: RefObject<HTMLDivElement>;
   starters: string[];
   guestLocked?: boolean;
@@ -1190,6 +1231,18 @@ function ChatPane(props: {
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`}>
       <div className="app-log" ref={props.logRef}>
+        {props.board && ((props.board.groups.decide || []).length > 0 || (props.board.groups.working || []).length > 0) ? (
+          <div className="app-chat-work">
+            {(props.board.groups.working || []).length > 0 ? <p><strong>{t("chat.workingNow")}</strong> {(props.board.groups.working || []).map((row) => row.goal || row.runId).join(" · ")}</p> : null}
+            {(props.board.groups.decide || []).map((item) => (
+              <div key={item.approvalId} className="app-approval">
+                <span>{item.content || item.action || item.approvalId}</span>
+                <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t("runs.approve")}</button>
+                <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {props.loading && <p className="app-muted">Loading conversation…</p>}
         {empty && props.page !== "company" && (
           <div className="app-welcome">
@@ -1224,6 +1277,13 @@ function ChatPane(props: {
                 })}
               </div>
             ) : null}
+            {(item.meta?.pendingApprovals || []).map((approval) => (
+              <div key={approval.approvalId} className="app-approval">
+                <span>{t("chat.needsApproval")} {approval.error || approval.approvalId}</span>
+                <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "approve")}>{t("runs.approve")}</button>
+                <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "deny")}>{t("runs.deny")}</button>
+              </div>
+            ))}
             {item.role === "assistant" && (
               <div className="app-msg-actions">
                 <button type="button" onClick={() => props.onCopy(item.text)}>{t("chat.copy")}</button>

@@ -84,7 +84,12 @@ def provider_of(connector_id: str) -> str:
     return str(CONNECTORS[connector_id]["provider"])
 
 
-def oauth_credentials(provider: str) -> tuple[str, str, list[str]]:
+def oauth_credentials(provider: str, workspace: str | None = None) -> tuple[str, str, list[str]]:
+    from .oauth_apps import load_oauth_app
+
+    owned = load_oauth_app(workspace, provider)
+    if owned:
+        return owned[0], owned[1], []
     if provider == "google":
         from .oauth import client_credentials
 
@@ -98,7 +103,7 @@ def oauth_credentials(provider: str) -> tuple[str, str, list[str]]:
     return "", "", [names[0], names[1]]
 
 
-def connector_ready(connector_id: str) -> tuple[bool, list[str]]:
+def connector_ready(connector_id: str, workspace: str | None = None) -> tuple[bool, list[str]]:
     spec = CONNECTORS[connector_id]
     if not spec.get("implemented"):
         return False, []
@@ -109,7 +114,7 @@ def connector_ready(connector_id: str) -> tuple[bool, list[str]]:
             # A caller may still paste a key with the token. The operator key is optional.
             return True, []
         return True, []
-    _client_id, _secret, missing = oauth_credentials(spec["provider"])
+    _client_id, _secret, missing = oauth_credentials(spec["provider"], workspace)
     return not missing, missing
 
 

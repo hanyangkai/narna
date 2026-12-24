@@ -71,6 +71,10 @@ def ask_files_for_org(
         extra.extend(company_context_files(org_id, account_name=account_name, principal=principal))
     except Exception:
         pass
+    try:
+        extra.append({"name": "shop-30-day.json", "text": json.dumps(company_sales(db, org_id), ensure_ascii=False)})
+    except Exception:
+        pass
     return merge_ask_files(existing, extra)
 
 

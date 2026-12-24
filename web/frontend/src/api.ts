@@ -509,6 +509,8 @@ export type AgentAskResponse = {
   mockMode?: boolean;
   hostedFree?: boolean;
   pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>;
+  runStatus?: string;
+  artifactId?: string;
   thinkingRequested?: boolean;
   thinkingApplied?: boolean;
 };
@@ -1295,8 +1297,14 @@ export async function listApprovals(apiKey?: string): Promise<Array<{ approvalId
   return data.approvals || [];
 }
 
-export async function decideApproval(approvalId: string, decision: "approve" | "deny", apiKey?: string): Promise<void> {
-  await osJson(`/v1/agent/approvals/${encodeURIComponent(approvalId)}/${decision}`, apiKey, { method: "POST" });
+export type ApprovalDecision = {
+  ok?: boolean;
+  ask?: { answer?: string; pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>; runStatus?: string };
+  run?: { answer?: string; status?: string };
+};
+
+export async function decideApproval(approvalId: string, decision: "approve" | "deny", apiKey?: string): Promise<ApprovalDecision> {
+  return osJson(`/v1/agent/approvals/${encodeURIComponent(approvalId)}/${decision}`, apiKey, { method: "POST" });
 }
 
 export async function listKnowledgeDocs(
@@ -1610,7 +1618,7 @@ export async function createGoal(body: { title: string; target?: string; kpi?: s
   await osJson("/v1/agent/goals", apiKey, { method: "POST", body: JSON.stringify(body) });
 }
 
-export type WorkspaceGoal = { goalId: string; title: string; target?: string; kpi?: string; status?: string; progress?: string; companyId?: string };
+export type WorkspaceGoal = { goalId: string; title: string; target?: string; kpi?: string; status?: string; progress?: string; companyId?: string; updatedFrom?: string };
 
 export async function listGoals(apiKey?: string): Promise<WorkspaceGoal[]> {
   const data = await osJson<{ goals?: WorkspaceGoal[] }>("/v1/agent/goals", apiKey);
@@ -1723,10 +1731,22 @@ export async function forgetScopedMemory(memoryId: string, apiKey?: string): Pro
   await osJson(`/v1/agent/memory/${encodeURIComponent(memoryId)}`, apiKey, { method: "DELETE" });
 }
 
-export type BrowserWatch = { open: boolean; url: string; title: string; text?: string; image?: string };
+export type BrowserWatch = { open: boolean; url: string; title: string; text?: string; image?: string; width?: number; height?: number; takeover?: boolean };
 
 export async function watchBrowser(apiKey?: string): Promise<BrowserWatch> {
   return osJson("/v1/agent/browser", apiKey);
+}
+
+export async function takeoverBrowser(apiKey: string, active: boolean): Promise<BrowserWatch> {
+  return osJson("/v1/agent/browser/takeover", apiKey, { method: "POST", body: JSON.stringify({ active }) });
+}
+
+export async function actBrowser(apiKey: string, body: { action: "click" | "type" | "navigate"; x?: number; y?: number; text?: string; url?: string }): Promise<BrowserWatch> {
+  return osJson("/v1/agent/browser/act", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function runShopReview(apiKey: string): Promise<{ report: { text: string; available?: boolean }; artifact?: { artifactId?: string } }> {
+  return osJson("/v1/agent/shop-review", apiKey, { method: "POST", body: "{}" });
 }
 
 export type MachineStatus = {
@@ -1747,7 +1767,12 @@ export type OwnerChannels = {
   zaloConnected: boolean;
   zaloName: string;
   zaloMissing?: string[];
+  bound?: Record<string, string>;
 };
+
+export async function bindOwnerChannel(apiKey: string, channel: "telegram" | "whatsapp"): Promise<{ code: string; instruction: string; expiresAt: string }> {
+  return osJson("/v1/agent/owner-channels/bind", apiKey, { method: "POST", body: JSON.stringify({ channel }) });
+}
 
 export async function loadOwnerChannels(apiKey?: string): Promise<OwnerChannels> {
   return osJson("/v1/agent/owner-channels", apiKey);
@@ -1779,7 +1804,7 @@ export async function endNetworkConnection(connectionId: string, apiKey?: string
   await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/end`, apiKey, { method: "POST", body: "{}" });
 }
 
-export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string; mine?: boolean };
+export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string; mine?: boolean; repliedBy?: string | null; replyId?: string | null };
 
 export async function listNetworkMessages(connectionId: string, apiKey?: string): Promise<NetworkMessage[]> {
   const data = await osJson<{ messages?: NetworkMessage[] }>(`/v1/agent/network/${encodeURIComponent(connectionId)}/messages`, apiKey);
@@ -1792,6 +1817,23 @@ export async function proposeNetworkMessage(connectionId: string, text: string, 
     body: JSON.stringify({ text }),
   });
   return data.message;
+}
+
+export async function coordinateNetwork(connectionId: string, text: string, apiKey?: string): Promise<{ draft: string; message: NetworkMessage }> {
+  return osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/coordinate`, apiKey, { method: "POST", body: JSON.stringify({ text }) });
+}
+
+export async function replyNetwork(connectionId: string, messageId: string, apiKey?: string): Promise<{ draft: string; message: NetworkMessage }> {
+  return osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/reply`, apiKey, { method: "POST", body: JSON.stringify({ messageId }) });
+}
+
+export async function saveNetworkAvailability(text: string, apiKey?: string): Promise<void> {
+  await osJson("/v1/agent/network/availability", apiKey, { method: "PUT", body: JSON.stringify({ text }) });
+}
+
+export async function loadNetworkAvailability(apiKey?: string): Promise<string> {
+  const data = await osJson<{ availability?: string }>("/v1/agent/network/availability", apiKey);
+  return data.availability || "";
 }
 
 export async function decideNetworkMessage(messageId: string, approve: boolean, apiKey?: string): Promise<void> {
@@ -2248,7 +2290,12 @@ export type ConnectCatalog = {
   webhook?: { hookId: string; path: string; secretSet: boolean };
   callbackUrl?: string;
   googleCallbackUrl?: string;
+  oauthApps?: string[];
 };
+
+export async function saveConnectOauthApp(apiKey: string, body: { provider: string; clientId: string; clientSecret: string }): Promise<void> {
+  await osJson("/v1/connect/oauth-app", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
 
 export async function fetchConnectCatalog(apiKey: string): Promise<ConnectCatalog> {
   return osJson<ConnectCatalog>("/v1/connect/catalog", apiKey);
