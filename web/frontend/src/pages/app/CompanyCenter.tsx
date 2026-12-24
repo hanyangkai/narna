@@ -15,17 +15,14 @@ import {
   listAgentSkills,
   listApprovals,
   listKnowledgeDocs,
-  createWorkflow,
-  listWorkflows,
-  runWorkflow,
   updateAgentTask,
   updateCompany,
   updateCompanyDepartment,
   type CompanySnapshot,
   type CompanyTemplate,
   type ConnectConnector,
-  type WorkflowRecord,
 } from "../../api";
+import { WorkflowBoard } from "./WorkflowBoard";
 
 export const COMPANY_SECTIONS = [
   ["overview", "company.overview"],
@@ -640,63 +637,13 @@ function TasksBoard({
   );
 }
 
-function CompanyWorkflows({ apiKey, onError }: { apiKey: string; onError: (value: string | null) => void }) {
+function CompanyWorkflows({ apiKey }: { apiKey: string; onError: (value: string | null) => void }) {
   const t = useT();
-  const [rows, setRows] = useState<WorkflowRecord[]>([]);
-  const [name, setName] = useState("");
-  const [steps, setSteps] = useState("");
-  const [busy, setBusy] = useState("");
-  const reload = () => listWorkflows(apiKey).then(setRows);
-  useEffect(() => {
-    reload().catch((err) => onError(paneError(err)));
-  }, [apiKey, onError]);
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    const parsed = steps.split("\n").map((line) => line.trim()).filter(Boolean).map((prompt) => ({ title: prompt.slice(0, 80), prompt }));
-    if (!name.trim() || parsed.length === 0) return;
-    setBusy("create");
-    onError(null);
-    try {
-      await createWorkflow({ name: name.trim(), steps: parsed }, apiKey);
-      setName("");
-      setSteps("");
-      await reload();
-    } catch (err) {
-      onError(paneError(err));
-    } finally {
-      setBusy("");
-    }
-  };
   return (
     <div className="app-company-body">
       <p className="app-kicker">{t("company.professional")}</p>
       <h3>{t("company.routines")}</h3>
-      <p className="app-muted">{t("company.routinesLead")}</p>
-      {rows.length === 0 && <p className="app-muted">{t("company.routinesEmpty")}</p>}
-      <ul className="app-plain-list">
-        {rows.map((workflow) => {
-          const last = workflow.runs?.[workflow.runs.length - 1];
-          return (
-            <li key={workflow.workflowId}>
-              <strong>{workflow.name}</strong>
-              <span>{workflow.status || "saved"} · {last?.status || "—"}</span>
-              <button type="button" className="app-card-action" disabled={busy === workflow.workflowId} onClick={() => {
-                setBusy(workflow.workflowId);
-                void runWorkflow(workflow.workflowId, apiKey)
-                  .then(() => reload())
-                  .catch((err) => onError(paneError(err)))
-                  .finally(() => setBusy(""));
-              }}>{busy === workflow.workflowId ? t("company.running") : t("company.run")}</button>
-            </li>
-          );
-        })}
-      </ul>
-      <h3>{t("company.createRoutine")}</h3>
-      <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>{t("company.routineName")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>{t("company.routineSteps")}<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder={t("company.routineStepsHint")} /></label>
-        <button type="submit" className="app-card-action" disabled={busy === "create"}>{t("company.saveRoutine")}</button>
-      </form>
+      <WorkflowBoard apiKey={apiKey} />
     </div>
   );
 }

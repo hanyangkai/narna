@@ -151,6 +151,15 @@ class WorkflowStore:
             ref=str(row.get("workflowId")),
         )
 
+    def _clear_schedule(self, row: dict[str, Any]) -> None:
+        from .agent_jobs import AgentJobStore
+
+        job_id = str(row.get("scheduleJobId") or "")
+        if job_id:
+            AgentJobStore(self.workspace).delete(job_id)
+        for key in ("scheduleJobId", "scheduleMinutes", "nextRunAt", "eventName"):
+            row.pop(key, None)
+
     def update_graph(
         self,
         workflow_id: str,
@@ -175,6 +184,13 @@ class WorkflowStore:
         elif edges is not None:
             row["edges"] = self._normalize_edges(list(row.get("nodes") or []), edges)
         self._write(row)
+        if nodes is not None:
+            self._clear_schedule(row)
+            self._write(row)
+            self._schedule(row)
+            refreshed = self.get(workflow_id)
+            if refreshed:
+                return refreshed
         return row
 
     def _normalize_edges(
@@ -241,11 +257,22 @@ class WorkflowStore:
             raise KeyError("workflow not found")
         row["status"] = "running"
         self._write(row)
-        outputs: list[dict[str, Any]] = []
-        previous = ""
+        nodes = list(row.get("nodes") or row.get("steps") or [])
+        current_id = str((nodes[0] or {}).get("nodeId") or "") if nodes else ""
+        return self._advance(row, ask_fn=ask_fn, current_id=current_id, outputs=[], previous="")
+
+    def _advance(
+        self,
+        row: dict[str, Any],
+        *,
+        ask_fn: Callable[[str], dict[str, Any]],
+        current_id: str,
+        outputs: list[dict[str, Any]],
+        previous: str,
+    ) -> dict[str, Any]:
+        workflow_id = str(row["workflowId"])
         nodes = list(row.get("nodes") or row.get("steps") or [])
         by_id = {str(node.get("nodeId")): node for node in nodes}
-        current_id = str((nodes[0] or {}).get("nodeId") or "") if nodes else ""
         seen: set[str] = set()
         try:
             while current_id and current_id in by_id:
@@ -398,97 +425,25 @@ class WorkflowStore:
         if row.get("status") != "waiting_approval":
             raise ValueError("workflow is not waiting for approval")
         nodes = list(row.get("nodes") or row.get("steps") or [])
-        start = int(row.get("resumeIndex") or 0)
+        current_id = str(row.get("resumeNodeId") or "")
+        if not current_id:
+            start = int(row.get("resumeIndex") or 0)
+            if 0 <= start < len(nodes):
+                current_id = str(nodes[start].get("nodeId") or "")
         outputs = list(row.get("resumeOutputs") or [])
         previous = str(row.get("resumePrevious") or "")
         row["status"] = "running"
         row["pendingApprovalId"] = None
+        row["resumeIndex"] = None
+        row["resumeNodeId"] = None
         self._write(row)
-        try:
-            for step in nodes[start:]:
-                kind = str(step.get("type") or "action")
-                if kind in {"trigger", "approval"}:
-                    if kind == "approval":
-                        row["status"] = "waiting_approval"
-                        row["resumeIndex"] = nodes.index(step) + 1
-                        row["resumeOutputs"] = outputs
-                        row["resumePrevious"] = previous
-                        self._write(row)
-                        return self.run(workflow_id, ask_fn=ask_fn)
-                    continue
-                if kind == "condition":
-                    needle = str(step.get("contains") or step.get("prompt") or "").lower()
-                    matched = bool(needle) and needle in previous.lower()
-                    outputs.append(
-                        {
-                            "stepId": step.get("stepId"),
-                            "title": step.get("title"),
-                            "type": kind,
-                            "matched": matched,
-                            "answer": "matched" if matched else "skipped",
-                        }
-                    )
-                    if not matched:
-                        break
-                    continue
-                if kind == "task":
-                    from .agent_tasks import TaskStore
-
-                    task = TaskStore(self.workspace).create(title=str(step.get("prompt") or step.get("title")))
-                    previous = task["title"]
-                    outputs.append(
-                        {
-                            "stepId": step.get("stepId"),
-                            "title": step.get("title"),
-                            "type": kind,
-                            "taskId": task["taskId"],
-                            "answer": task["title"],
-                        }
-                    )
-                    continue
-                try:
-                    result = ask_fn(str(step.get("prompt") or ""))
-                except Exception:
-                    result = ask_fn(str(step.get("prompt") or ""))
-                from .execution_integrity import execution_block_reason
-
-                blocked = execution_block_reason(result)
-                previous = str(result.get("answer") or "")
-                outputs.append(
-                    {
-                        "stepId": step.get("stepId"),
-                        "title": step.get("title"),
-                        "type": kind,
-                        "answer": previous[:4000],
-                        "sessionId": result.get("sessionId"),
-                        "dqs": result.get("dqs"),
-                        "blockedReason": blocked,
-                    }
-                )
-                if blocked:
-                    row = self.get(workflow_id) or row
-                    row["status"] = "failed"
-                    row["blockedReason"] = blocked
-                    row["resumeIndex"] = None
-                    row["runs"] = list(row.get("runs") or [])[-19:] + [
-                        {"runId": new_id("wfr"), "status": "failed", "outputs": outputs, "finishedAt": _now()}
-                    ]
-                    self._write(row)
-                    return row
-            row = self.get(workflow_id) or row
-            row["status"] = "done"
-            row["resumeIndex"] = None
-            row["runs"] = list(row.get("runs") or [])[-19:] + [
-                {"runId": new_id("wfr"), "status": "done", "outputs": outputs, "finishedAt": _now()}
-            ]
-            self._write(row)
-            return row
-        except Exception as exc:
-            row = self.get(workflow_id) or row
-            row["status"] = "error"
-            row["error"] = str(exc)[:500]
-            self._write(row)
-            raise
+        return self._advance(
+            row,
+            ask_fn=ask_fn,
+            current_id=current_id,
+            outputs=outputs,
+            previous=previous,
+        )
 
 
 def draft_workflow(description: str) -> dict[str, Any]:
