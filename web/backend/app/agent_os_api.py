@@ -1470,7 +1470,7 @@ def memory_list(
     from uap.scoped_memory import ScopedMemoryStore
 
     _, ws, principal = _require(request, org, db, "workspace.read")
-    rows = ScopedMemoryStore(ws).visible(principal=principal, category=category, query=q)
+    rows = [_public_memory(row) for row in ScopedMemoryStore(ws).visible(principal=principal, category=category, query=q)]
     return {"ok": True, "memories": rows, "count": len(rows)}
 
 
@@ -1496,7 +1496,50 @@ def memory_write(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "memory.saved", {"memoryId": row["memoryId"], "principal": principal, "category": row["category"]})
-    return {"ok": True, "memory": row}
+    return {"ok": True, "memory": _public_memory(row)}
+
+
+def _public_memory(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key != "ciphertext"}
+
+
+@router.patch("/v1/agent/memory/{memory_id}")
+def memory_update(
+    memory_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.scoped_memory import ScopedMemoryStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = ScopedMemoryStore(ws).update(memory_id, principal=principal, text=str(body.get("text") or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="memory not found") from e
+    _audit(ws, "memory.updated", {"memoryId": memory_id, "principal": principal})
+    return {"ok": True, "memory": _public_memory(row)}
+
+
+@router.delete("/v1/agent/memory/{memory_id}")
+def memory_forget(
+    memory_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.scoped_memory import ScopedMemoryStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        ScopedMemoryStore(ws).forget(memory_id, principal=principal)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="memory not found") from e
+    _audit(ws, "memory.forgotten", {"memoryId": memory_id, "principal": principal})
+    return {"ok": True, "memoryId": memory_id}
 
 
 @router.post("/v1/agent/ask/turns/{turn_id}/cancel")
@@ -1585,6 +1628,101 @@ def goals_create(
         raise HTTPException(status_code=400, detail=str(e)) from e
     _audit(ws, "goal.created", {"goalId": row["goalId"], "principal": principal})
     return {"ok": True, "goal": row}
+
+
+@router.patch("/v1/agent/goals/{goal_id}")
+def goals_update(
+    goal_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.workspace_ops import GoalStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        row = GoalStore(ws).update(
+            goal_id,
+            status=None if body.get("status") is None else str(body.get("status")),
+            progress=None if body.get("progress") is None else str(body.get("progress")),
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="goal not found") from e
+    _audit(ws, "goal.updated", {"goalId": goal_id, "principal": principal})
+    return {"ok": True, "goal": row}
+
+
+@router.get("/v1/agent/browser")
+def browser_watch(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.browser_session import watch_browser
+
+    _, ws, _principal = _require(request, org, db, "workspace.read")
+    return watch_browser(ws)
+
+
+@router.get("/v1/agent/machine")
+def machine_status(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.browser_session import browser_ready
+    from uap.tenant_sandbox import sandbox_status
+
+    resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    sandbox = sandbox_status()
+    return {
+        "ok": True,
+        "workspaceId": f"org_{resolved.id}",
+        "filesPersist": True,
+        "note": "Workspace files stay on this server after a job ends. Company runs use a short-lived container on the shared host.",
+        "sandbox": sandbox,
+        "browser": browser_ready(),
+        "workspacePathReady": ws.is_dir(),
+    }
+
+
+@router.get("/v1/agent/owner-channels")
+def owner_channels(
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from .owner_notify import channel_status
+
+    resolved, _ws, _principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, **channel_status(db, resolved.id)}
+
+
+@router.post("/v1/agent/image")
+def image_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_tools import AgentToolbelt
+
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    cfg = _org_llm(resolved)
+    belt = AgentToolbelt(
+        workspace=ws,
+        llm_api_key=str(cfg.get("apiKey") or "") or None,
+        llm_provider=str(cfg.get("provider") or "") or None,
+        llm_base_url=str(cfg.get("baseUrl") or cfg.get("base_url") or "") or None,
+    )
+    result = belt.call("image_gen", {"prompt": str(body.get("prompt") or "")})
+    _audit(ws, "image.requested", {"principal": principal, "ok": bool(result.get("ok"))})
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=str(result.get("error") or "image generation failed"))
+    return {"ok": True, "text": result.get("text") or "", "images": result.get("images") or [], "provider": result.get("provider") or ""}
 
 
 @router.get("/v1/agent/notifications")

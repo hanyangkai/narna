@@ -141,6 +141,39 @@ class BrowserSession:
         }
 
 
+def peek_browser_session(workspace: Path | str) -> BrowserSession | None:
+    """Return the open session for this workspace. Do not launch a browser."""
+    key = str(Path(workspace).resolve())
+    with _lock:
+        sess = _sessions.get(key)
+        if sess is None or sess._page is None:
+            return None
+        return sess
+
+
+def watch_browser(workspace: Path | str) -> dict[str, Any]:
+    """Snapshot the open browser so the owner can see what the agent is doing."""
+    import base64
+
+    sess = peek_browser_session(workspace)
+    if sess is None:
+        return {"ok": True, "open": False, "url": "", "title": "", "image": ""}
+    snap = sess.snapshot()
+    shot = sess.screenshot(name="watch.png")
+    image = ""
+    path = Path(str(shot.get("path") or ""))
+    if path.is_file():
+        image = base64.b64encode(path.read_bytes()).decode("ascii")
+    return {
+        "ok": True,
+        "open": True,
+        "url": snap.get("url") or "",
+        "title": snap.get("title") or "",
+        "text": str(snap.get("text") or "")[:1200],
+        "image": image,
+    }
+
+
 def get_browser_session(workspace: Path | str) -> BrowserSession:
     key = str(Path(workspace).resolve())
     with _lock:

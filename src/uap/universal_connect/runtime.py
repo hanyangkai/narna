@@ -64,6 +64,14 @@ _TOOL_PARAMS = {
     "shopify_products": {"limit": "number"},
     "shopify_orders": {"limit": "number"},
     "woocommerce_orders": {"limit": "number"},
+    "telegram_me": {},
+    "telegram_updates": {"limit": "number"},
+    "telegram_send": {"chat_id": "string", "text": "string"},
+    "stripe_balance": {},
+    "stripe_charges": {"limit": "number"},
+    "discord_me": {},
+    "discord_guilds": {},
+    "discord_send": {"channel_id": "string", "text": "string"},
 }
 
 TOOL_SPECS = []
@@ -208,7 +216,10 @@ def execute_action(
     )
     result["connectorId"] = connector_id
     result["accountLabel"] = account.get("accountLabel") or ""
-    return result
+    from uap.secret_scrub import scrub
+
+    cleaned = scrub(result)
+    return cleaned if isinstance(cleaned, dict) else result
 
 
 def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any], secrets: dict[str, str]) -> dict[str, Any]:
@@ -273,6 +284,22 @@ def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any
         return provider_api.shopify_orders(str(meta.get("shop") or ""), token, int(limit))
     if action == "woocommerce.orders":
         return provider_api.woocommerce_orders(str(meta.get("storeUrl") or ""), token, str(secrets.get("refreshToken") or ""), int(limit))
+    if action == "telegram.me":
+        return provider_api.telegram_identity(token)
+    if action == "telegram.updates":
+        return provider_api.telegram_updates(token, int(limit))
+    if action == "telegram.send":
+        return provider_api.telegram_send(token, str(args.get("chat_id") or ""), str(args.get("text") or ""))
+    if action == "stripe.balance":
+        return provider_api.stripe_balance(token)
+    if action == "stripe.charges":
+        return provider_api.stripe_charges(token, int(limit))
+    if action == "discord.me":
+        return provider_api.discord_identity(token)
+    if action == "discord.guilds":
+        return provider_api.discord_guilds(token)
+    if action == "discord.send":
+        return provider_api.discord_send(token, str(args.get("channel_id") or ""), str(args.get("text") or ""))
     # Google actions that existed before the multi-provider dispatch.
     if action == "gmail.search":
         return google_api.gmail_search(token, str(args.get("query") or ""), int(args.get("limit") or 10))
@@ -325,6 +352,12 @@ def test_connection(workspace: str | Path, connector_id: str) -> dict[str, Any]:
                 identity = provider_api.shopify_identity(str(meta.get("shop") or ""), token)
             elif connector_id == "woocommerce":
                 identity = provider_api.woocommerce_identity(str(meta.get("storeUrl") or ""), token, str(secrets_row.get("refreshToken") or ""))
+            elif connector_id == "telegram":
+                identity = provider_api.telegram_identity(token)
+            elif connector_id == "stripe":
+                identity = provider_api.stripe_identity(token)
+            elif connector_id == "discord":
+                identity = provider_api.discord_identity(token)
         else:
             identity = provider_api.identity_for(provider, token, account.get("meta") or {})
     except Exception as exc:
