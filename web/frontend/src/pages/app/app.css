@@ -1317,7 +1317,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-workflow-saved-steps strong, .app-workflow-result strong { display: block; }
 .app-workflow-saved-steps p, .app-workflow-result span { margin: 2px 0 0; white-space: pre-wrap; }
 .app-workflow-result { border-top: 1px solid var(--app-line); padding-top: 10px; display: grid; gap: 8px; }
-.app-workflow-wait { margin: 0; }
+.app-workflow-wait { margin: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.app-workflow-upcoming { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.app-workflow-upcoming li { display: flex; justify-content: space-between; gap: 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); padding: 8px 10px; }
 @media (max-width: 800px) {
   .app-workflow-guide { grid-template-columns: 1fr 1fr; }
 }

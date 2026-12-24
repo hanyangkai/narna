@@ -560,12 +560,15 @@ def workflows_list(
     request: Request,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
+    companyId: str | None = None,
 ) -> dict[str, Any]:
     from uap.agent_workflows import WorkflowStore
 
     _, ws, _principal_id = _require(request, org, db, "workspace.read")
-    rows = WorkflowStore(ws).list_workflows()
-    return {"ok": True, "workflows": rows, "count": len(rows)}
+    store = WorkflowStore(ws)
+    rows = store.list_workflows(companyId)
+    upcoming = store.upcoming(companyId)
+    return {"ok": True, "workflows": rows, "upcoming": upcoming, "count": len(rows)}
 
 
 @router.post("/v1/agent/workflows")
@@ -586,6 +589,10 @@ def workflow_create(
             steps=steps,
             nodes=nodes,
             edges=body.get("edges") if isinstance(body.get("edges"), list) else None,
+            company_id=str(body.get("companyId") or "") or None,
+            session_id=str(body.get("sessionId") or "") or None,
+            sources=str(body.get("sources") or ""),
+            boundaries=str(body.get("boundaries") or ""),
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -631,6 +638,8 @@ def workflow_run(
         row = WorkflowStore(ws).run(workflow_id, ask_fn=_ask)
     except KeyError as e:
         raise HTTPException(status_code=404, detail="workflow not found") from e
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
     return {"ok": True, "workflow": row}
@@ -1031,17 +1040,82 @@ def workflow_update(
 
     _, ws, principal = _require(request, org, db, "workspace.write")
     try:
-        row = WorkflowStore(ws).update_graph(
-            workflow_id,
-            name=str(body["name"]) if "name" in body else None,
+        store = WorkflowStore(ws)
+        if "paused" in body and "nodes" not in body and "name" not in body:
+            row = store.set_paused(workflow_id, bool(body.get("paused")))
+        else:
+            row = store.update_graph(
+                workflow_id,
+                name=str(body["name"]) if "name" in body else None,
                 nodes=body.get("nodes") if isinstance(body.get("nodes"), list) else None,
                 edges=body.get("edges") if isinstance(body.get("edges"), list) else None,
-        )
+                sources=str(body["sources"]) if "sources" in body else None,
+                boundaries=str(body["boundaries"]) if "boundaries" in body else None,
+                company_id=str(body["companyId"]) if "companyId" in body else None,
+                session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            )
+            if row and "paused" in body:
+                row = store.set_paused(workflow_id, bool(body.get("paused")))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     if not row:
         raise HTTPException(status_code=404, detail="workflow not found")
     _audit(ws, "workflow.updated", {"workflowId": workflow_id, "principal": principal})
+    return {"ok": True, "workflow": row}
+
+
+@router.delete("/v1/agent/workflows/{workflow_id}")
+def workflow_delete(
+    workflow_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_workflows import WorkflowStore
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    try:
+        deleted = WorkflowStore(ws).delete(workflow_id)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    if not deleted:
+        raise HTTPException(status_code=404, detail="workflow not found")
+    _audit(ws, "workflow.deleted", {"workflowId": workflow_id, "principal": principal})
+    return {"ok": True, "deleted": True}
+
+
+@router.post("/v1/agent/workflows/{workflow_id}/arrive")
+def workflow_arrive(
+    workflow_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_workflows import WorkflowStore
+    from uap.narna_agent import NarnaAgent
+
+    from .main import _router_for_org
+
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    resolved = _resolved(request, org, db)
+    agent = NarnaAgent(
+        workspace=ws,
+        tenant_id=tenant_id_for_org(resolved.id),
+        router=_router_for_org(resolved),
+    )
+
+    def _ask(prompt: str) -> dict[str, Any]:
+        return agent.ask(prompt, channel="workflow", capture_skill=False, principal=principal)
+
+    try:
+        row = WorkflowStore(ws).arrive(workflow_id, ask_fn=_ask)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="workflow not found") from e
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    _audit(ws, "workflow.arrived", {"workflowId": workflow_id, "principal": principal})
     return {"ok": True, "workflow": row}
 
 

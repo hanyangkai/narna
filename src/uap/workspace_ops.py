@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -189,6 +190,78 @@ def apply_retention(workspace: str | Path, *, days: int) -> dict[str, Any]:
     return policy
 
 
+_WEEKDAY_INDEX = {
+    "monday": 0,
+    "thứ hai": 0,
+    "thu hai": 0,
+    "tuesday": 1,
+    "thứ ba": 1,
+    "thu ba": 1,
+    "wednesday": 2,
+    "thứ tư": 2,
+    "thu tu": 2,
+    "thursday": 3,
+    "thứ năm": 3,
+    "thu nam": 3,
+    "friday": 4,
+    "thứ sáu": 4,
+    "thu sau": 4,
+    "saturday": 5,
+    "thứ bảy": 5,
+    "thu bay": 5,
+    "sunday": 6,
+    "chủ nhật": 6,
+    "chu nhat": 6,
+}
+
+
+def parse_clock(text: str | None) -> tuple[int, int] | None:
+    raw = str(text or "").strip().lower()
+    if not raw:
+        return None
+    match = re.search(r"\b([01]?\d|2[0-3])[:h]([0-5]\d)\b", raw)
+    if match:
+        return int(match.group(1)), int(match.group(2))
+    match = re.search(r"\b([1-9]|1[0-2])\s*(am|pm)\b", raw)
+    if match:
+        hour = int(match.group(1)) % 12
+        if match.group(2) == "pm":
+            hour += 12
+        return hour, 0
+    match = re.search(r"\b([01]?\d|2[0-3])\s*giờ(?:\s*([0-5]?\d))?", raw)
+    if match:
+        return int(match.group(1)), int(match.group(2) or 0)
+    return None
+
+
+def parse_schedule(schedule: str | None) -> dict[str, Any]:
+    text = " ".join(str(schedule or "").strip().lower().split())
+    clock = parse_clock(text) or (9, 0)
+    if not text or text in {"manual", "khi chạy"}:
+        return {"kind": "manual"}
+    if text.startswith("location:") or text.startswith("địa điểm:"):
+        place = str(schedule or "").split(":", 1)[-1].strip()
+        return {"kind": "location", "place": place}
+    if text.startswith("once "):
+        return {"kind": "once", "at": text[5:].strip(), "hour": clock[0], "minute": clock[1]}
+    if text.startswith("một lần "):
+        return {"kind": "once", "at": text[len("một lần "):].strip(), "hour": clock[0], "minute": clock[1]}
+    if re.search(r"\b(hourly|hour)\b", text) or "mỗi giờ" in text or "moi gio" in text:
+        return {"kind": "hourly"}
+    weekday = next((index for name, index in _WEEKDAY_INDEX.items() if name in text), None)
+    if "weekday" in text or "ngày trong tuần" in text or "ngay trong tuan" in text:
+        return {"kind": "weekdays", "hour": clock[0], "minute": clock[1]}
+    if weekday is not None or "weekly" in text:
+        return {"kind": "weekly", "weekday": 0 if weekday is None else weekday, "hour": clock[0], "minute": clock[1]}
+    if "daily" in text or "mỗi ngày" in text or "every day" in text or "hàng ngày" in text:
+        return {"kind": "daily", "hour": clock[0], "minute": clock[1]}
+    return {"kind": "manual"}
+
+
+def _at_clock(current: datetime, hour: int, minute: int) -> datetime:
+    return current.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
 def next_schedule_run(
     schedule: str | None,
     timezone_name: str | None = "UTC",
@@ -197,43 +270,59 @@ def next_schedule_run(
 ) -> str | None:
     from .org_profile import zone_info
 
-    minutes = schedule_minutes(schedule)
-    if not minutes and not str(schedule or "").strip():
+    parsed = parse_schedule(schedule)
+    kind = parsed.get("kind")
+    if kind in {"manual", "location"}:
         return None
-    text = str(schedule or "").strip().lower()
-    if not minutes and text not in {"every monday", "daily", "mỗi ngày", "every day", "weekly"}:
-        if "monday" not in text and "thứ hai" not in text and "daily" not in text and "mỗi ngày" not in text:
-            return None
     zone = zone_info(timezone_name or "UTC")
     current = (now or _now()).astimezone(zone)
-    if "hour" in text:
+    if kind == "hourly":
         nxt = current + timedelta(hours=1)
-    elif "monday" in text or "thứ hai" in text or "weekly" in text:
-        days = (0 - current.weekday()) % 7
-        candidate = current.replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=days)
+    elif kind == "once":
+        stamp = str(parsed.get("at") or "")
+        try:
+            if "t" in stamp:
+                local = datetime.fromisoformat(stamp.replace("z", "+00:00"))
+                if local.tzinfo is None:
+                    local = local.replace(tzinfo=zone)
+            else:
+                local = datetime.strptime(stamp[:16], "%Y-%m-%d %H:%M").replace(tzinfo=zone)
+        except ValueError:
+            return None
+        if local <= current:
+            return None
+        nxt = local
+    elif kind == "weekly":
+        days = (int(parsed["weekday"]) - current.weekday()) % 7
+        candidate = _at_clock(current, int(parsed["hour"]), int(parsed["minute"])) + timedelta(days=days)
         if candidate <= current:
             candidate = candidate + timedelta(days=7)
         nxt = candidate
-    elif "daily" in text or "mỗi ngày" in text or "every day" in text:
-        candidate = current.replace(hour=9, minute=0, second=0, microsecond=0)
+    elif kind == "weekdays":
+        candidate = _at_clock(current, int(parsed["hour"]), int(parsed["minute"]))
+        if candidate <= current:
+            candidate = candidate + timedelta(days=1)
+        while candidate.weekday() >= 5:
+            candidate = candidate + timedelta(days=1)
+        nxt = candidate
+    elif kind == "daily":
+        candidate = _at_clock(current, int(parsed["hour"]), int(parsed["minute"]))
         if candidate <= current:
             candidate = candidate + timedelta(days=1)
         nxt = candidate
-    elif minutes:
-        nxt = current + timedelta(minutes=minutes)
     else:
         return None
     return nxt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def schedule_minutes(schedule: str | None) -> int | None:
-    text = str(schedule or "").strip().lower()
-    if not text or text in {"manual", "khi chạy"}:
-        return None
-    if "monday" in text or "thứ hai" in text or "weekly" in text:
-        return 7 * 24 * 60
-    if "daily" in text or "mỗi ngày" in text or "every day" in text:
-        return 24 * 60
-    if "hour" in text:
+    kind = parse_schedule(schedule).get("kind")
+    if kind == "hourly":
         return 60
+    if kind in {"daily", "weekdays"}:
+        return 24 * 60
+    if kind == "weekly":
+        return 7 * 24 * 60
+    if kind == "once":
+        return 1
     return None

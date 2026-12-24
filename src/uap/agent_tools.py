@@ -1113,6 +1113,11 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {},
     },
     {
+        "name": "workflow_manage",
+        "description": "Create, edit, pause, delete, or list workspace routines from a sentence. Include the clock time and timezone when the user names them.",
+        "parameters": {"message": "string"},
+    },
+    {
         "name": "profile_get",
         "description": "Read user profile notes learned from conversation.",
         "parameters": {},
@@ -1301,6 +1306,7 @@ class AgentToolbelt:
             "vision_describe": self._vision_describe,
             "schedule_job": self._schedule_job,
             "jobs_list": self._jobs_list,
+            "workflow_manage": self._workflow_manage,
             "profile_get": self._profile_get,
             "profile_set": self._profile_set,
             "grep_workspace": self._grep_workspace,
@@ -1688,6 +1694,17 @@ class AgentToolbelt:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "job": row, "parsed": parsed}
+
+    def _workflow_manage(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .workflow_chat import handle_workflow_chat
+
+        message = str(args.get("message") or args.get("query") or "").strip()
+        if not message:
+            return {"ok": False, "error": "message required"}
+        handled = handle_workflow_chat(self.workspace, message, session_id=getattr(self, "session_id", None))
+        if not handled:
+            return {"ok": False, "error": "not a routine command"}
+        return {"ok": True, **handled}
 
     def _jobs_list(self, _args: dict[str, Any]) -> dict[str, Any]:
         if self.jobs is None:

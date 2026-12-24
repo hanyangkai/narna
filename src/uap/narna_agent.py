@@ -303,6 +303,25 @@ class NarnaAgent:
             skill_lines.extend(learned)
         if project_id:
             skill_lines.extend(self._project_lines(project_id, include_brief=not bool(skill_id)))
+        if channel != "workflow" and not resume_run_id:
+            from .workflow_chat import handle_workflow_chat
+
+            handled = handle_workflow_chat(self.workspace, msg, session_id=sid)
+            if handled:
+                answer = str(handled.get("answer") or "")
+                self.sessions.append(sid, role="assistant", content=answer, meta={"workflowId": handled.get("workflowId")})
+                run["status"] = "done"
+                run["answer"] = answer
+                runs.save(run)
+                return {
+                    "answer": answer,
+                    "sessionId": sid,
+                    "runId": run.get("runId"),
+                    "runStatus": "done",
+                    "channel": channel,
+                    "toolsUsed": [],
+                    "workflowId": handled.get("workflowId"),
+                }
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()
@@ -1071,14 +1090,23 @@ class NarnaAgent:
                 from .agent_workflows import WorkflowStore
 
                 workflow_id = prompt.split(":", 1)[1].strip()
-                ran = WorkflowStore(self.workspace).run(
-                    workflow_id,
-                    ask_fn=lambda text: self.ask(text, channel="workflow", capture_skill=False),
-                )
+                store = WorkflowStore(self.workspace)
+                try:
+                    ran = store.run(
+                        workflow_id,
+                        ask_fn=lambda text: self.ask(text, channel="workflow", capture_skill=False),
+                        deliver=True,
+                    )
+                    answer = f"Workflow {workflow_id} {ran.get('status')}"
+                    session_id = ran.get("sessionId")
+                except Exception as exc:
+                    ran = store.get(workflow_id) or {}
+                    answer = str(exc)
+                    session_id = ran.get("sessionId")
                 out = {
-                    "answer": f"Workflow {workflow_id} {ran.get('status')}",
+                    "answer": answer,
                     "decisionId": None,
-                    "sessionId": None,
+                    "sessionId": session_id,
                     "dqs": None,
                 }
             else:
@@ -1100,6 +1128,10 @@ class NarnaAgent:
                 decision_id=out.get("decisionId"),
                 delivery=delivery,
             )
+            if prompt.startswith("workflow:"):
+                from .agent_workflows import WorkflowStore
+
+                WorkflowStore(self.workspace).refresh_schedule(prompt.split(":", 1)[1].strip())
             results.append({"jobId": job["jobId"], "ask": out, "delivery": delivery})
         return results
 

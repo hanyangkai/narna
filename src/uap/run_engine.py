@@ -50,6 +50,12 @@ def resume_approval(
     runtime = _agent_for(root, agent)
     run = _run_for_approval(runs, approval_id)
     if deny:
+        if str((decided or {}).get("tool") or "") == "workflow_approval":
+            from .agent_workflows import WorkflowStore
+
+            workflow_id = str(((decided or {}).get("args") or {}).get("workflowId") or "")
+            if workflow_id:
+                WorkflowStore(root).deny_approval(workflow_id)
         continued = None
         if run:
             continued = runtime.ask(
