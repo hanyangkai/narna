@@ -27,15 +27,25 @@ def _zalo_account(db: Session, org_id: int) -> ShopChannelAccount | None:
 
 
 def channel_status(db: Session, org_id: int) -> dict[str, Any]:
-    from uap.telegram_gateway import telegram_enabled
-    from uap.whatsapp_gateway import whatsapp_enabled
+    import os
+
+    from uap.telegram_gateway import telegram_enabled, telegram_missing
+    from uap.whatsapp_gateway import whatsapp_enabled, whatsapp_missing
 
     zalo = _zalo_account(db, org_id)
+    zalo_missing = [
+        name
+        for name in ("NANA_ZALO_APP_ID", "NANA_ZALO_OA_SECRET_KEY")
+        if not os.environ.get(name, "").strip()
+    ]
     return {
         "telegramConfigured": telegram_enabled(),
+        "telegramMissing": telegram_missing(),
         "whatsappConfigured": whatsapp_enabled(),
+        "whatsappMissing": whatsapp_missing(),
         "zaloConnected": zalo is not None,
         "zaloName": zalo.name if zalo is not None else "",
+        "zaloMissing": zalo_missing,
         "channels": ["email", "telegram", "whatsapp", "zalo"],
     }
 

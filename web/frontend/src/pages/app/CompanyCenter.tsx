@@ -749,36 +749,52 @@ function CompanyKnowledge({ apiKey, company, onError }: { apiKey: string; compan
   );
 }
 
+function kpiMeasure(kpi: NonNullable<CompanySnapshot["kpis"]>[number], t: (key: "company.kpiDone" | "company.kpiCited" | "company.kpiTasks" | "company.kpiObjectives" | "company.kpiOpen") => string): string {
+  if (kpi.measuredValue == null && kpi.measuredDone == null) return t("company.kpiOpen");
+  const done = kpi.measuredDone ?? 0;
+  const total = kpi.measuredTotal ?? 0;
+  const parts = [`${done} ${t("company.kpiDone")}`, `${total} ${t("company.kpiTasks")}`];
+  if (kpi.measuredCited != null) parts.unshift(`${kpi.measuredCited} ${t("company.kpiCited")}`);
+  if (kpi.kpiId === "research-briefs" && kpi.measuredObjectives != null) parts.push(`${kpi.measuredObjectives} ${t("company.kpiObjectives")}`);
+  if (kpi.kpiId === "open-work") return `${kpi.measuredValue ?? 0} ${t("company.kpiOpen")}`;
+  return parts.join(" · ");
+}
+
 function Performance({ company }: { company: CompanySnapshot }) {
   const t = useT();
   const tasks = company.tasks || [];
   const done = tasks.filter((task) => task.status === "done").length;
   const blocked = tasks.filter((task) => task.status === "blocked").length;
-  const rate = tasks.length ? `${Math.round((done / tasks.length) * 100)}%` : "Not available";
+  const rate = tasks.length ? `${Math.round((done / tasks.length) * 100)}%` : "0%";
+  const sales = company.sales;
+  const revenue = sales?.available
+    ? `${sales.revenue ?? 0}${sales.currency ? ` ${sales.currency}` : ""}`
+    : t("company.noShopSales");
   return (
     <div className="app-company-body">
       <h3>{t("company.performance")}</h3>
-      <p className="app-muted">These figures are counted from this company&apos;s stored tasks and delegations. Revenue, orders, leads, and response time are not available because this company has no measured sales source attached.</p>
+      <p className="app-muted">{t("company.performanceLead")}</p>
       <div className="app-dash-kpis">
-        <div className="app-dash-kpi"><span>Company tasks</span><strong>{tasks.length}</strong></div>
-        <div className="app-dash-kpi"><span>Done</span><strong>{done}</strong></div>
-        <div className="app-dash-kpi"><span>Blocked</span><strong>{blocked}</strong></div>
-        <div className="app-dash-kpi"><span>Task completion</span><strong>{rate}</strong></div>
-        <div className="app-dash-kpi"><span>Delegations</span><strong>{(company.delegations || []).length}</strong></div>
-        <div className="app-dash-kpi"><span>Revenue</span><strong>Not available</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiCompanyTasks")}</span><strong>{tasks.length}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiDone")}</span><strong>{done}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiBlocked")}</span><strong>{blocked}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiCompletion")}</span><strong>{rate}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiDelegations")}</span><strong>{(company.delegations || []).length}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiOrders")}</span><strong>{sales?.available ? sales.orders : t("company.noShopSales")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiRevenue")}</span><strong>{revenue}</strong></div>
       </div>
-      <h4>Department load</h4>
+      <h4>{t("company.departmentLoad")}</h4>
       <ul className="app-plain-list">
         {(company.departments || []).map((department) => {
           const rows = tasks.filter((task) => task.title.startsWith(`${department.name}:`));
-          return <li key={department.departmentId}><strong>{department.name}</strong><span>{rows.length} tasks · {rows.filter((task) => task.status === "done").length} done · {rows.filter((task) => task.status === "blocked").length} blocked</span></li>;
+          return <li key={department.departmentId}><strong>{department.name}</strong><span>{rows.length} {t("company.kpiTasks")} · {rows.filter((task) => task.status === "done").length} {t("company.kpiDone")} · {rows.filter((task) => task.status === "blocked").length} {t("company.kpiBlocked")}</span></li>;
         })}
       </ul>
       {(company.kpis || []).length > 0 && (
         <>
-          <h4>Company KPI targets</h4>
+          <h4>{t("company.kpiTargets")}</h4>
           <ul className="app-plain-list">
-            {(company.kpis || []).map((kpi) => <li key={kpi.kpiId || kpi.name}><strong>{kpi.name}</strong><span>{kpi.target || "No target stored"} · Measured value not available</span></li>)}
+            {(company.kpis || []).map((kpi) => <li key={kpi.kpiId || kpi.name}><strong>{kpi.name}</strong><span>{kpi.target || t("company.kpiNoTarget")} · {kpiMeasure(kpi, t)}</span></li>)}
           </ul>
         </>
       )}

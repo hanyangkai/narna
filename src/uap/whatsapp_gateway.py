@@ -29,6 +29,18 @@ def whatsapp_enabled() -> bool:
     return whatsapp_cloud_enabled() or whatsapp_twilio_enabled()
 
 
+def whatsapp_missing() -> list[str]:
+    """Server variables still required before WhatsApp can send. Empty when either backend is ready."""
+    if whatsapp_enabled():
+        return []
+    cloud = ("UAP_WHATSAPP_TOKEN", "UAP_WHATSAPP_PHONE_NUMBER_ID")
+    twilio = ("UAP_TWILIO_ACCOUNT_SID", "UAP_TWILIO_AUTH_TOKEN", "UAP_TWILIO_WHATSAPP_FROM")
+    missing = [name for name in cloud if not os.environ.get(name, "").strip()]
+    if any(os.environ.get(name, "").strip() for name in twilio):
+        missing.extend(name for name in twilio if not os.environ.get(name, "").strip())
+    return missing
+
+
 def whatsapp_backend() -> str:
     if whatsapp_cloud_enabled():
         return "cloud"

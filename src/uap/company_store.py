@@ -18,6 +18,13 @@ from .org_profile import OrgProfileStore
 from .workspace_ops import GoalStore
 
 _CO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_SOURCE_RE = re.compile(r"https?://|source:|nguồn", re.I)
+_KPI_DEPARTMENT = {
+    "research-briefs": "research",
+    "approved-drafts": "content",
+    "qualified-leads": "sales",
+    "weekly-report": "analytics",
+}
 
 
 def _now() -> str:
@@ -564,7 +571,7 @@ class CompanyStore:
             )
         approvals = ApprovalStore(self.workspace).list_approvals(status="pending")
         costs = CostLedger(self.workspace).summary()
-        return {
+        snapshot = {
             **row,
             "departments": live_departments,
             "tasks": company_tasks,
@@ -574,3 +581,65 @@ class CompanyStore:
             "openTaskCount": len([task for task in company_tasks if task.get("status") != "done"]),
             "pendingApprovalCount": len(approvals),
         }
+        snapshot["kpis"] = measure_company_kpis(snapshot)
+        return snapshot
+
+
+def _department_tasks(company: dict[str, Any], tasks: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    department = next((item for item in company.get("departments") or [] if item.get("key") == key), None)
+    if department is None:
+        return []
+    prefix = f"{department.get('name')}:"
+    return [task for task in tasks if str(task.get("title") or "").startswith(prefix)]
+
+
+def _task_evidence(company: dict[str, Any], task: dict[str, Any], department_name: str) -> str:
+    chunks = [str(task.get("detail") or "")]
+    task_id = task.get("taskId")
+    for delegation in company.get("delegations") or []:
+        if task_id not in (delegation.get("taskIds") or []):
+            continue
+        for output in delegation.get("outputs") or []:
+            title = str(output.get("title") or output.get("role") or "")
+            if department_name and title and department_name.lower() not in title.lower():
+                continue
+            chunks.append(str(output.get("answer") or ""))
+    return "\n".join(chunks)
+
+
+def measure_company_kpis(company: dict[str, Any]) -> list[dict[str, Any]]:
+    """Count KPI results from stored company tasks and delegation outputs. Do not invent sales figures."""
+    tasks = list(company.get("tasks") or [])
+    objectives = list(company.get("objectives") or [])
+    measured: list[dict[str, Any]] = []
+    for kpi in company.get("kpis") or []:
+        row = dict(kpi)
+        kpi_id = str(row.get("kpiId") or "")
+        department_key = _KPI_DEPARTMENT.get(kpi_id)
+        if kpi_id == "open-work" or not department_key:
+            open_count = len([task for task in tasks if task.get("status") != "done"])
+            done = len([task for task in tasks if task.get("status") == "done"])
+            row["measuredValue"] = open_count if kpi_id == "open-work" else done
+            row["measuredDone"] = done
+            row["measuredTotal"] = len(tasks)
+            row["measuredCited"] = None
+            row["measuredObjectives"] = len(objectives)
+            measured.append(row)
+            continue
+        department = next((item for item in company.get("departments") or [] if item.get("key") == department_key), None)
+        dept_tasks = _department_tasks(company, tasks, department_key)
+        done_tasks = [task for task in dept_tasks if task.get("status") == "done"]
+        cited = None
+        if kpi_id == "research-briefs":
+            department_name = str((department or {}).get("name") or "")
+            cited = len([
+                task for task in done_tasks
+                if _SOURCE_RE.search(_task_evidence(company, task, department_name))
+            ])
+        row["measuredValue"] = cited if cited is not None else len(done_tasks)
+        row["measuredDone"] = len(done_tasks)
+        row["measuredTotal"] = len(dept_tasks)
+        row["measuredCited"] = cited
+        row["measuredObjectives"] = len(objectives)
+        measured.append(row)
+    return measured

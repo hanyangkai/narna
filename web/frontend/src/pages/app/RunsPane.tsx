@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, loadRunNotifyPrefs, saveRunNotifyPrefs, type RunsBoard } from "../../api";
+import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, loadOwnerChannels, loadRunNotifyPrefs, saveRunNotifyPrefs, type OwnerChannels, type RunsBoard } from "../../api";
 import { useT } from "../../i18n";
 
 function when(value?: string | null): string {
@@ -15,6 +15,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
   const [error, setError] = useState<string | null>(null);
   const [channel, setChannel] = useState("");
   const [deliverTo, setDeliverTo] = useState("");
+  const [channels, setChannels] = useState<OwnerChannels | null>(null);
 
   const load = () => {
     listRuns(apiKey).then(setBoard).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
@@ -27,6 +28,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
       setChannel(prefs.channel || "");
       setDeliverTo(prefs.deliverTo || "");
     }).catch(() => undefined);
+    loadOwnerChannels(apiKey).then(setChannels).catch(() => undefined);
     return () => window.clearInterval(timer);
   }, [apiKey]);
 
@@ -53,9 +55,9 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
             <select value={channel} onChange={(event) => setChannel(event.target.value)} aria-label={t("runs.notifyChannel")}>
               <option value="">{t("runs.none")}</option>
               <option value="email">{t("runs.email")}</option>
-              <option value="telegram">{t("runs.telegram")}</option>
-              <option value="whatsapp">{t("desk.whatsapp")}</option>
-              <option value="zalo">{t("desk.zalo")}</option>
+              <option value="telegram" disabled={channels != null && !channels.telegramConfigured}>{t("runs.telegram")}</option>
+              <option value="whatsapp" disabled={channels != null && !channels.whatsappConfigured}>{t("desk.whatsapp")}</option>
+              <option value="zalo" disabled={channels != null && !channels.zaloConnected}>{t("desk.zalo")}</option>
             </select>
           </label>
           <label>{t("runs.notifyTo")}<input value={deliverTo} onChange={(event) => setDeliverTo(event.target.value)} /></label>

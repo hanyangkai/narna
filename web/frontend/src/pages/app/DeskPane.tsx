@@ -247,11 +247,13 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("desk.notify")}</h3>
           <p className="app-muted">
-            {channels?.telegramConfigured ? t("desk.telegramReady") : t("desk.telegramOff")}
+            {channels?.telegramConfigured ? t("desk.telegramReady") : `${t("desk.telegramOff")}${channels?.telegramMissing?.length ? ` (${channels.telegramMissing.join(", ")})` : ""}`}
             {" · "}
-            {channels?.whatsappConfigured ? t("desk.whatsappReady") : t("desk.whatsappOff")}
+            {channels?.whatsappConfigured ? t("desk.whatsappReady") : `${t("desk.whatsappOff")}${channels?.whatsappMissing?.length ? ` (${channels.whatsappMissing.join(", ")})` : ""}`}
             {" · "}
-            {channels?.zaloConnected ? `${t("desk.zaloReady")} ${channels.zaloName}` : t("desk.zaloOff")}
+            {channels?.zaloConnected
+              ? `${t("desk.zaloReady")} ${channels.zaloName}`
+              : `${t("desk.zaloOff")}${channels?.zaloMissing?.length ? ` (${channels.zaloMissing.join(", ")})` : ""}`}
           </p>
           <form className="app-form" onSubmit={(event) => {
             event.preventDefault();
@@ -264,9 +266,9 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
               <select value={channel} onChange={(event) => setChannel(event.target.value)}>
                 <option value="">{t("runs.none")}</option>
                 <option value="email">{t("runs.email")}</option>
-                <option value="telegram">{t("runs.telegram")}</option>
-                <option value="whatsapp">{t("desk.whatsapp")}</option>
-                <option value="zalo">{t("desk.zalo")}</option>
+                <option value="telegram" disabled={channels != null && !channels.telegramConfigured}>{t("runs.telegram")}</option>
+                <option value="whatsapp" disabled={channels != null && !channels.whatsappConfigured}>{t("desk.whatsapp")}</option>
+                <option value="zalo" disabled={channels != null && !channels.zaloConnected}>{t("desk.zalo")}</option>
               </select>
             </label>
             <label>{t("runs.notifyTo")}<input value={deliverTo} onChange={(event) => setDeliverTo(event.target.value)} /></label>

@@ -1714,9 +1714,12 @@ export async function loadMachine(apiKey?: string): Promise<MachineStatus> {
 
 export type OwnerChannels = {
   telegramConfigured: boolean;
+  telegramMissing?: string[];
   whatsappConfigured: boolean;
+  whatsappMissing?: string[];
   zaloConnected: boolean;
   zaloName: string;
+  zaloMissing?: string[];
 };
 
 export async function loadOwnerChannels(apiKey?: string): Promise<OwnerChannels> {
@@ -2012,7 +2015,24 @@ export type CompanySnapshot = {
     agents?: Array<{ skillId: string; name: string }>;
     responsibilities?: string[];
   }>;
-  kpis?: Array<{ kpiId?: string; name: string; target?: string }>;
+  kpis?: Array<{
+    kpiId?: string;
+    name: string;
+    target?: string;
+    measuredValue?: number | null;
+    measuredDone?: number;
+    measuredTotal?: number;
+    measuredCited?: number | null;
+    measuredObjectives?: number;
+  }>;
+  sales?: {
+    available: boolean;
+    shopCount: number;
+    orders: number;
+    revenue: number | null;
+    currency?: string;
+    days?: number;
+  };
   objectives?: Array<{ objectiveId: string; title: string; detail?: string; status?: string }>;
   delegations?: Array<{
     delegationId: string;

@@ -50,10 +50,14 @@ def companies_list(
     from .business_context import business_status
 
     business = business_status(db, resolved.id)
+    from .business_context import company_sales
+
+    sales = company_sales(db, resolved.id)
     rows = []
     for row in store.list_companies():
         snapshot = store.snapshot(str(row["companyId"])) or row
         snapshot["business"] = business
+        snapshot["sales"] = sales
         from uap.company_documents import company_documents
 
         snapshot["documents"] = company_documents(ws, str(snapshot.get("name") or ""))
@@ -79,6 +83,9 @@ def company_ensure(
     from .business_context import business_status
 
     snapshot["business"] = business_status(db, resolved.id)
+    from .business_context import company_sales
+
+    snapshot["sales"] = company_sales(db, resolved.id)
     return {"ok": True, "company": snapshot, "created": str(company["companyId"]) not in before}
 
 
@@ -142,6 +149,9 @@ def company_get(
     from .business_context import business_status
 
     snapshot["business"] = business_status(db, resolved.id)
+    from .business_context import company_sales
+
+    snapshot["sales"] = company_sales(db, resolved.id)
     from uap.company_documents import company_documents
 
     snapshot["documents"] = company_documents(ws, str(snapshot.get("name") or ""))
