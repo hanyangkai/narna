@@ -62,6 +62,7 @@ export function blockedWords(t: (key: TranslationKey) => string, value?: string 
     const checks = reason.slice("Missing or unproven:".length).trim();
     return checks.startsWith("The result answers the request") ? t("company.reasonUngraded") : `${t("company.reasonUnproven")}: ${checks}`;
   }
+  if (reason.startsWith("The result says research was done")) return t("company.reasonUnsourced");
   if (reason.startsWith("The result says there is no information")) return t("company.reasonNoInfo");
   if (reason.startsWith("The result could not be checked")) return t("company.reasonUngraded");
   if (reason.startsWith("No live model")) return t("company.reasonNoModel");

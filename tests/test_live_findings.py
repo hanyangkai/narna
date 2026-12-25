@@ -88,6 +88,14 @@ class LiveFindingsTest(unittest.TestCase):
             self.assertFalse(out.get("pendingApprovals"))
             self.assertEqual(ApprovalStore(td).list_approvals(status="pending"), [])
 
+    def test_company_instructions_are_not_recalled_in_chat(self):
+        with tempfile.TemporaryDirectory() as td:
+            agent = NarnaAgent(workspace=Path(td))
+            agent.ask('Plan for tshirt launch. End with {"criteria":{"Sales":["check"]}}', channel="company-ceo", use_tools=False)
+            self.assertEqual(agent.fts.search("tshirt launch criteria", limit=8), [])
+            agent.ask("Tính lãi bán áo thun", channel="web", use_tools=False)
+            self.assertTrue(agent.fts.search("Tính lãi bán áo thun", limit=8))
+
 
 if __name__ == "__main__":
     unittest.main()

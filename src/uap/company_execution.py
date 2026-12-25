@@ -40,6 +40,12 @@ def _ask_patiently(ask_fn: AskFn, prompt: str, *, skill_id: str | None = None) -
     raise AssertionError("unreachable")
 
 
+_HONEST_RULE = (
+    "Do not name made-up competitors, sources, customers, or survey results. A figure that the objective or a source you "
+    "read does not give is an estimate: call it an estimate and say how the owner can check it. "
+)
+
+
 def _router_from(ask_fn: AskFn) -> Any | None:
     owner = getattr(ask_fn, "__self__", None)
     return getattr(owner, "router", None)
@@ -155,6 +161,8 @@ def execute_company_objective(
             "Write in the language of the objective. End with one JSON code block that gives each department "
             "1 to 3 checks a reader can confirm from its written result alone: "
             '{"criteria":{"Department name":["check"]}}. '
+            "Departments may not find live market data, so no check may require competitor prices, surveys, or "
+            "statistics. Ask for estimates marked as estimates and a way for the owner to check them. "
             f"Departments: {', '.join(str(item.get('name') or '') for item in departments)}"
         ),
         skill_id=ceo_skill,
@@ -198,7 +206,8 @@ def execute_company_objective(
             f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
             "Return a concrete work product. Do not publish, message customers, or spend money. "
             "Those actions stay blocked until a human approves them and a connected channel accepts them. "
-            "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
+            + _HONEST_RULE
+            + "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
             + ("\nThe result is done when:\n" + "\n".join(f"- {item}" for item in criteria) if criteria else "")
         )
         result = _ask_patiently(ask_fn, prompt, skill_id=skill_id)
@@ -272,7 +281,9 @@ def execute_company_objective(
         (
             f"You are the AI CEO of {company.get('name')}. Review the department results. "
             "Say what is done, what is blocked, and what still needs a human approval. "
-            "Do not claim a public post or customer message was sent.\n"
+            "Do not claim a public post or customer message was sent. "
+            + _HONEST_RULE
+            + "Do not say a survey or research was done when the results only give estimates.\n"
             + "\n\n".join(f"## {item['title']}\n{item.get('answer') or ''}" for item in outputs)
         ),
         skill_id=ceo_skill,
