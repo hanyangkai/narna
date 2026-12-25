@@ -1,6 +1,6 @@
 import type { TranslationKey } from "../../i18n";
 
-export type SocialGroupId = "overview" | "inbox" | "content" | "affiliate" | "commerce" | "channels";
+export type SocialGroupId = "start" | "overview" | "teach" | "inbox" | "content" | "affiliate" | "commerce" | "channels";
 
 export type SocialView = {
   tab: string;
@@ -16,10 +16,25 @@ export type SocialGroup = {
 
 export const SOCIAL_GROUPS: SocialGroup[] = [
   {
+    id: "start",
+    label: "social.start",
+    home: "start",
+    views: [{ tab: "start", label: "social.start" }],
+  },
+  {
     id: "overview",
     label: "social.overview",
     home: "overview",
     views: [{ tab: "overview", label: "social.overview" }],
+  },
+  {
+    id: "teach",
+    label: "social.teach",
+    home: "knowledge",
+    views: [
+      { tab: "knowledge", label: "social.knowledge" },
+      { tab: "playground", label: "social.tryBot" },
+    ],
   },
   {
     id: "inbox",
@@ -114,7 +129,7 @@ for (const [from, to] of Object.entries(CANONICAL)) {
 const REMOVED = new Set([
   "company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo",
   "helpers", "agents", "templates", "skills", "tasks", "command", "automations", "runs", "agent",
-  "sc-agents", "sc-command", "knowledge", "faq", "policies", "billing", "workspace", "members",
+  "sc-agents", "sc-command", "faq", "policies", "billing", "workspace", "members",
   "audit", "jobs", "data", "security", "addons", "assistant",
 ]);
 

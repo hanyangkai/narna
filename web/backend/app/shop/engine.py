@@ -298,6 +298,7 @@ def handle_customer_message(
 
     said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
     bad = reply_check.reply_problem(k, result.reply_text, customer_facts=said, extra_allowed=extra_allowed)
+
     if bad:
         logger.warning("reply check blocked a reply (%s)", bad)
         res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted, meta={**trace, "blocked_reply": result.reply_text[:1000]})

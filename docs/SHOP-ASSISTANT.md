@@ -168,6 +168,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 |---|---|---|
 | `NANA_SHOP_MODE` | – | `mock` (default) or `live` |
 | `NANA_SHOP_SECRET_KEY` | live | Encrypts stored tokens (`openssl rand -base64 32`) |
+| `NANA_FB_APP_ID` | live | Meta app id for Facebook Login (`/dialog/oauth`) |
 | `NANA_FB_APP_SECRET` | live | Meta app secret — webhook signatures + data-deletion callback |
 | `NANA_FB_VERIFY_TOKEN` | live | Webhook verification token (any random string) |
 | `NANA_FB_GRAPH_VERSION` | – | default `v21.0` |

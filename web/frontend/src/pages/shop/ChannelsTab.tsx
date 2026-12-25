@@ -228,9 +228,10 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
 
       <div className="shop-post-actions">
         {ch.key === "facebook" && (
-          <button type="button" className="btn btn-primary" disabled={serverBlocked && !connected} onClick={() => goto("content")}>
-            {connected ? (en ? "Manage Page" : "Quản lý Page") : en ? "Connect Page" : "Kết nối Page"}
-          </button>
+          <>
+            <FacebookLoginButton shop={shop} connected={connected} disabled={serverBlocked && !connected} lang={lang} />
+            <FacebookDeveloperConnect shop={shop} lang={lang} onDone={reload} />
+          </>
         )}
         {ch.key === "instagram" && (
           <>
@@ -307,9 +308,9 @@ const CHANNEL_EN: Record<string, { description: string; steps: string[]; limits:
   facebook: {
     description: "Reply on Messenger, turn a comment into a private message, publish or schedule posts, and draft Page ads.",
     steps: [
-      "Create a Business Meta app and add the Messenger and Webhooks products.",
-      "Messenger → Settings → Add or remove Pages → create a Page access token.",
-      "Open Content, paste the Page ID and token, then connect the Page.",
+      "Click Connect with Facebook and sign in with the account that manages the Page.",
+      "Choose the shop Page. Nana saves the connection and starts receiving messages.",
+      "Pasting a Page ID and token is only for developers.",
     ],
     limits: [
       "Messenger allows free replies for 24 hours after the customer’s last message. Older message tags (CONFIRMED_EVENT_UPDATE, ACCOUNT_UPDATE, POST_PURCHASE_UPDATE) have been blocked by Meta since 27/04/2026.",
@@ -658,6 +659,103 @@ function MarketCard({ shop, m, reload, lang }: { shop: ShopSummary; m: Marketpla
   );
 }
 
+function FacebookLoginButton({ shop, connected, disabled, lang }: { shop: ShopSummary; connected: boolean; disabled: boolean; lang: Lang }) {
+  const en = lang === "en";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await api<{ authorize_url: string }>(`/shops/${shop.id}/facebook/oauth/login`, { method: "POST", json: {} });
+      window.location.assign(out.authorize_url);
+    } catch (e) {
+      setError(errMsg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-primary" disabled={busy || disabled} onClick={() => void start()}>
+        {connected ? (en ? "Reconnect with Facebook" : "Kết nối lại bằng Facebook") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
+      </button>
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+    </>
+  );
+}
+
+function FacebookDeveloperConnect({ shop, lang, onDone }: { shop: ShopSummary; lang: Lang; onDone: () => void }) {
+  const en = lang === "en";
+  const [pageId, setPageId] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/shops/${shop.id}/pages`, { method: "POST", json: { page_id: pageId.trim(), access_token: token.trim() } });
+      setToken("");
+      notifySocialChannels();
+      onDone();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="shop-details">
+      <summary>{en ? "For developers" : "Cho nhà phát triển"}</summary>
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      <Field label="Page ID">
+        <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" />
+      </Field>
+      <Field label="Page access token" hint={en ? "Stored encrypted and never shown again." : "Token được mã hóa khi lưu và không hiện lại."}>
+        <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+      </Field>
+      <button type="button" className="btn btn-secondary" disabled={busy || !pageId.trim() || !token.trim()} onClick={() => void submit()}>
+        {en ? "Connect with token" : "Kết nối bằng token"}
+      </button>
+    </details>
+  );
+}
+
+function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; pick: string; lang: Lang; onDone: () => void }) {
+  const en = lang === "en";
+  const pages = useAsync(() => api<{ pages: { page_id: string; name: string }[] }>(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`), [shop.id, pick]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const choose = async (pageId: string) => {
+    setBusy(pageId);
+    setError(null);
+    try {
+      await api(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`, { method: "POST", json: { page_id: pageId } });
+      notifySocialChannels();
+      onDone();
+    } catch (e) {
+      setError(errMsg(e));
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <Card title={en ? "Choose a Facebook Page" : "Chọn Page Facebook"}>
+      {pages.error && <Notice kind="error">{pages.error}</Notice>}
+      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
+      {pages.data?.pages.map((page) => (
+        <div key={page.page_id} className="shop-post-actions">
+          <span><strong>{page.name}</strong> <span className="shop-muted">{page.page_id}</span></span>
+          <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void choose(page.page_id)}>
+            {busy === page.page_id ? (en ? "Connecting…" : "Đang kết nối…") : en ? "Connect this Page" : "Kết nối Page này"}
+          </button>
+        </div>
+      ))}
+      {pages.data && pages.data.pages.length === 0 && <p className="shop-muted">{en ? "No Page was returned." : "Facebook không trả Page nào."}</p>}
+    </Card>
+  );
+}
+
 function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: string) => void; lang: Lang }) {
   const en = lang === "en";
   const [params] = useSearchParams();
@@ -684,6 +782,8 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
           : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
       </Notice>
       {flash && <Notice kind={flash.kind} onClose={() => setFlash(null)}>{flash.text}</Notice>}
+      {params.get("fb_oauth") === "error" && <Notice kind="error">{en ? "Facebook login did not finish. Try Connect with Facebook again." : "Đăng nhập Facebook chưa xong. Bấm Kết nối bằng Facebook để thử lại."}</Notice>}
+      {params.get("fb_pick") && <FacebookPagePicker shop={shop} pick={params.get("fb_pick") || ""} lang={lang} onDone={() => window.location.assign("/social-business?tab=channels")} />}
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <div className="shop-grid shop-grid-2">
         {data.data?.channels.map((c) => (

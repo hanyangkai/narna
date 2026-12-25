@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
+import { markShopEntry } from "./shopAccount";
 const Account = lazy(() => import("./pages/Account"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
@@ -48,6 +49,7 @@ function CompanyInspectRedirect() {
 
 function SocialBusinessRedirect() {
   const { search } = useLocation();
+  markShopEntry();
   return <Navigate to={`/social-business${search}`} replace />;
 }
 

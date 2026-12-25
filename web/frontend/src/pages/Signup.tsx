@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { rememberShopAccount, shopHomePath } from "../shopAccount";
 import PaymentQr from "../components/PaymentQr";
 import SocialLoginButtons from "../components/SocialLoginButtons";
 import {
@@ -17,6 +18,9 @@ import {
 type Step = "signup" | "pay" | "done";
 
 export default function Signup() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const shopSignup = params.get("product") === "shop";
   const [step, setStep] = useState<Step>("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,9 +56,14 @@ export default function Signup() {
     }
     setLoading(true);
     try {
-      const out = await signupAccount(email.trim(), name.trim() || undefined, undefined, password);
+      const out = await signupAccount(email.trim(), name.trim() || undefined, shopSignup ? "shop" : undefined, password);
       setSignup(out);
       localStorage.setItem("uap_api_key", out.apiKey);
+      if (shopSignup) {
+        rememberShopAccount();
+        navigate(shopHomePath());
+        return;
+      }
       setStep("pay");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

@@ -18,8 +18,16 @@ def is_live() -> bool:
     return shop_mode() == "live"
 
 
+def fb_app_id() -> str:
+    return env("NANA_FB_APP_ID")
+
+
 def fb_app_secret() -> str:
     return env("NANA_FB_APP_SECRET")
+
+
+def fb_oauth_redirect_uri() -> str:
+    return env("NANA_FB_REDIRECT_URI") or f"{api_base_url()}/v1/shop/facebook/oauth/callback"
 
 
 def fb_verify_token() -> str:
