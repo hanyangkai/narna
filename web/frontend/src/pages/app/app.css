@@ -42,7 +42,7 @@
   background: var(--app-bg);
   color: var(--app-text);
   color-scheme: light;
-  font-family: "Sora Variable", "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -356,6 +356,16 @@
   color: var(--app-sidebar-text);
   font-weight: 600;
 }
+.app-nav-count { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--app-text); color: var(--app-bg); font-size: 12px; font-weight: 600; text-align: center; }
+.is-collapsed .app-nav-count { position: absolute; margin: -18px 0 0 18px; }
+.app-tabs { display: flex; gap: 4px; padding: 0 24px; overflow-x: auto; border-bottom: 1px solid var(--app-line); flex: 0 0 auto; scrollbar-width: none; }
+.app-tabs a { flex: 0 0 auto; padding: 10px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--app-muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.app-tabs a:hover { color: var(--app-text); }
+.app-tabs a.active { color: var(--app-text); border-bottom-color: var(--app-text); font-weight: 600; }
+@media (max-width: 720px) { .app-tabs { padding: 0 12px; } }
+.app-card-action + .app-card-action { margin-left: 8px; }
+.app-form select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; }
+.app-panel .app-muted a { color: var(--app-text); text-decoration: underline; }
 .app-account {
   flex: 0 0 auto;
   justify-content: space-between;
@@ -364,7 +374,7 @@
   padding-top: 4px;
   border-top: 1px solid var(--app-line);
 }
-.app-account button, .app-ghost, .app-attach, .app-msg-actions button, .app-starters button, .app-dialog button {
+.app-account button, .app-ghost, .app-attach, .app-msg-actions button, .app-starters button, .app-starters a, .app-dialog button {
   background: var(--app-surface);
   color: var(--app-text);
   border: 1px solid var(--app-line);
@@ -448,8 +458,6 @@
 }
 .app-trial { display: grid; gap: 6px; }
 .app-trial-note { margin: 0; color: var(--app-muted); font-size: 13px; }
-.app-tools-toggle { display: none; }
-.app-tools-action { color: var(--app-muted); font-size: 13px; flex: 0 0 auto; }
 .app-settings-card {
   max-width: 520px;
   background: var(--app-surface);
@@ -537,6 +545,7 @@
   padding: 10px;
   box-shadow: var(--app-shadow);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .app-composer textarea {
@@ -549,8 +558,10 @@
   overflow: auto;
 }
 .app-composer-tools { flex-wrap: wrap; }
+.app-composer-box:not(.tools-open) .app-composer-tools { display: none; }
 .app-composer-tools select { width: auto; min-width: 148px; max-width: 100%; background: var(--app-bg); }
-.app-composer-actions { justify-content: space-between; }
+.app-composer-actions { justify-content: flex-start; }
+.app-composer-actions .app-send { margin-left: auto; }
 .app-files { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 8px; margin: 0; list-style: none; }
 .app-files li { display: flex; gap: 8px; align-items: center; background: var(--app-bg); border-radius: 999px; padding: 4px 8px 4px 10px; font-size: 13px; }
 .app-error {
@@ -567,6 +578,43 @@
 .app-panel { padding: 12px 28px 32px; overflow: auto; }
 .app-panel-inner { max-width: 760px; }
 .app-panel-inner.app-panel-wide { max-width: 1080px; }
+.app-browser-shot { display: block; max-width: 100%; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); margin: 8px 0 16px; }
+.app-browser-shot.is-live { cursor: crosshair; }
+.app-approval { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.app-approval > span { flex: 1 1 240px; min-width: 0; }
+.app-approval button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; cursor: pointer; }
+.app-approval button:first-of-type { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
+.app-work-card { width: 100%; max-width: var(--app-content); margin: 0 auto 12px; padding: 12px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); }
+.app-work-card p { margin: 4px 0 0; }
+.app-work-card ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.app-work-card > ul > li { display: flex; gap: 8px; align-items: baseline; }
+.app-work-card > ul > li > span { width: 14px; text-align: center; color: var(--app-muted); }
+.app-work-card > ul > li > em { margin-left: auto; font-style: normal; color: var(--app-muted); }
+.app-work-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; margin: 0; }
+.app-work-head strong { min-width: 0; overflow-wrap: anywhere; }
+.app-work-status { flex: 0 0 auto; padding: 2px 9px; border: 1px solid var(--app-line); border-radius: 999px; color: var(--app-muted); font-size: 13px; }
+.app-work-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.app-work-actions button, .app-work-actions a { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; text-decoration: none; cursor: pointer; }
+.app-work-actions button.is-main { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
+.app-work-more { max-width: var(--app-content); margin: 0 auto 12px; }
+.app-routine-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.app-routine-preview { overflow-wrap: anywhere; }
+.app-work-card .app-routine-preview { margin-top: 10px; padding: 10px 12px; border-radius: var(--app-radius-sm); background: var(--app-bg); }
+.app-work-card .app-routine-preview ul { list-style: disc; padding-left: 18px; }
+.app-loans { margin: 0 0 24px; }
+.app-loans .app-work-card { margin: 0 0 12px; }
+.app-loan-task { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--app-line); }
+.app-loan-kinds { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.app-loan-kinds legend { padding: 0; font-size: 13px; color: var(--app-muted); }
+.app-form .app-loan-kinds label { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--app-text); font-size: 14px; }
+.app-form .app-loan-kinds input { width: auto; min-height: 0; margin: 0; }
+.app-mentions { list-style: none; margin: 0; padding: 4px; display: grid; gap: 2px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); max-height: 240px; overflow: auto; }
+.app-mentions button { width: 100%; min-height: 40px; display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
+.app-mentions button:hover { background: var(--app-hover); }
+.app-mentions span { color: var(--app-muted); font-size: 13px; flex: 0 0 auto; }
+.app-handed { margin: 0; padding: 0 8px; font-size: 14px; }
+.app-handed button { margin-left: 8px; border: 0; background: transparent; color: var(--app-muted); font: inherit; text-decoration: underline; cursor: pointer; }
+.app-panel section { margin: 0 0 22px; }
 .app-dash-head {
   display: flex;
   justify-content: space-between;
@@ -870,29 +918,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-sidebar { width: min(72vw, 280px); }
 }
 @media (max-width: 520px) {
-  .app-tools-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    border: 1px solid var(--app-line);
-    border-radius: 12px;
-    background: var(--app-bg);
-    color: var(--app-text);
-    padding: 8px 10px;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .app-tools-toggle span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .app-composer-tools { display: none; }
-  .app-composer-box.tools-open .app-composer-tools { display: grid; grid-template-columns: 1fr; }
   .app-composer-box:not(.tools-open) > .app-muted,
   .app-composer-box:not(.tools-open) > .app-agent-card { display: none; }
   .app-composer-box { padding: 8px; gap: 6px; }
   .app-composer select, .app-composer textarea { padding-top: 8px; padding-bottom: 8px; }
   .app-composer { padding-bottom: 8px; }
+}
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
 }
 .app-connect-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .app-connect-head h2 { margin: 0 0 6px; }
@@ -1013,6 +1048,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font: inherit;
 }
 .app-tool-results { margin-top: 8px; }
+.app-tool-results p { margin: 0 0 2px; font-size: 13px; }
+.app-approval-detail { display: block; margin: 4px 0 0; color: var(--app-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   .app-connect-head, .app-connect-facts div { grid-template-columns: 1fr; display: grid; }
   .app-connect-filters { flex-direction: column; }
@@ -1082,6 +1119,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border-top: 1px solid var(--app-line);
 }
 .app-company-shell { padding: 8px 24px 12px; flex: 1 1 auto; min-height: 0; overflow: auto; }
+.app-company-social { margin-bottom: 20px; }
+.app-company-social-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.app-company-social-card {
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.app-company-social-card > div:first-child { display: grid; gap: 2px; }
+.app-company-social-actions { display: grid; gap: 8px; justify-items: start; }
+.app-company-social-actions label, .app-company-social-card .app-form label { display: grid; gap: 4px; font-size: 0.92rem; }
+.app-main:has(.app-company-shell) .app-company-shell { padding-bottom: 24px; }
 .app-main:has(.app-company-shell) .app-chat {
   flex: 0 0 auto;
   min-height: 0;
@@ -1173,6 +1223,209 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 520px) {
   .app-kanban { grid-template-columns: 1fr; }
 }
+.app-customize { max-width: 720px; flex: 1; min-height: 0; }
+.app-customize-actions, .app-customize-preview { display: grid; gap: 8px; margin: 0 0 16px; }
+.app-customize fieldset { border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); padding: 8px; }
+.app-customize label { display: grid; gap: 6px; }
+@media (max-width: 375px) {
+  .app-customize { max-width: 100%; }
+  .app-customize-preview { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar { transition: none; }
+}
+.app-workflow { display: grid; gap: 16px; }
+.app-workflow-guide {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.app-workflow-guide li, .app-workflow-stage h3 {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.app-workflow-guide li {
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  border-radius: var(--app-radius-sm);
+  padding: 10px;
+  font-size: 13px;
+  color: var(--app-text);
+}
+.app-workflow-guide span, .app-workflow-stage h3 span, .app-workflow-saved-steps span {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--app-primary);
+  color: var(--app-on-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+.app-workflow-form, .app-workflow-stage { display: grid; gap: 12px; }
+.app-workflow-stage {
+  border: 1px solid var(--app-line);
+  background: var(--app-surface);
+  border-radius: var(--app-radius);
+  padding: 14px;
+}
+.app-workflow-stage h3, .app-workflow-stage h4 { margin: 0; font-size: 1rem; }
+.app-workflow-stage label, .app-workflow-when label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-muted);
+}
+.app-workflow-stage input, .app-workflow-stage textarea, .app-workflow-stage select {
+  width: 100%;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-elevated);
+  color: var(--app-text);
+  padding: 9px 11px;
+  font: inherit;
+}
+.app-workflow-when {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.app-workflow-when legend { font-size: 13px; color: var(--app-muted); padding: 0; }
+.app-workflow-when label {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  padding: 8px 10px;
+  color: var(--app-text);
+}
+.app-workflow-when label.is-on { border-color: var(--app-line-strong); background: var(--app-hover); }
+.app-workflow-when input { width: auto; }
+.app-workflow-steps, .app-workflow-list, .app-workflow-saved-steps, .app-workflow-result ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.app-workflow-steps > li, .app-workflow-card {
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-sm);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  background: var(--app-bg);
+}
+.app-workflow-step-head, .app-workflow-card-head, .app-workflow-actions, .app-workflow-step-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.app-workflow-card-head p, .app-workflow-saved-steps em, .app-workflow-meta dt {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-style: normal;
+}
+.app-workflow-meta { display: grid; gap: 6px; margin: 0; }
+.app-workflow-meta div { display: flex; gap: 8px; flex-wrap: wrap; }
+.app-workflow-meta dd { margin: 0; }
+.app-workflow-saved-steps li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+.app-workflow-result li {
+  display: grid;
+  gap: 2px;
+}
+.app-workflow-saved-steps strong, .app-workflow-result strong { display: block; }
+.app-workflow-saved-steps p, .app-workflow-result span { margin: 2px 0 0; white-space: pre-wrap; }
+.app-workflow-result { border-top: 1px solid var(--app-line); padding-top: 10px; display: grid; gap: 8px; }
+.app-workflow-wait { margin: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.app-workflow-upcoming { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.app-workflow-upcoming li { display: flex; justify-content: space-between; gap: 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); padding: 8px 10px; }
+@media (max-width: 800px) {
+  .app-workflow-guide { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 520px) {
+  .app-workflow-guide { grid-template-columns: 1fr; }
+}
+
+/* Phone bottom menu: the same five items as the sidebar. Desktop keeps the sidebar only. */
+.app-mobile-nav { display: none; }
+@media (max-width: 900px) {
+  .app-mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    flex-shrink: 0;
+    margin-top: auto;
+    border-top: 1px solid var(--app-line);
+    background: var(--app-bg);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  .app-mobile-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 52px;
+    padding: 4px 2px;
+    border-radius: 12px;
+    color: var(--app-muted);
+    text-decoration: none;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .app-mobile-nav a.active { color: var(--app-text); font-weight: 600; }
+  .app-mobile-nav a.active .app-mobile-nav-icon { background: var(--app-accent-soft); }
+  .app-mobile-nav-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+  }
+  .app-mobile-nav-icon .app-nav-icon { width: 22px; height: 22px; }
+  .app-mobile-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-mobile-nav-count {
+    position: absolute;
+    top: -3px;
+    right: 4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: #d94a38;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+  }
+  /* Typing: give the keyboard the room. */
+  .narna-app:has(.app-composer textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel input:focus) .app-mobile-nav { display: none; }
+  /* The menu lives at the bottom now, so the drawer only holds chat history. */
+  .app-sidebar .app-links { display: none; }
+  .app-composer { padding-bottom: 8px; }
+}
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
 }

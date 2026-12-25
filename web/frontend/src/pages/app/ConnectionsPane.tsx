@@ -11,40 +11,35 @@ import {
   fetchConnectGrants,
   rotateConnectWebhook,
   saveConnectGrants,
+  saveConnectOauthApp,
   testConnector,
   testMcpServer,
   type ConnectCatalog,
   type ConnectConnector,
 } from "../../api";
 import { ProviderLogo } from "./ProviderLogo";
+import { useLang, type TranslationKey } from "../../i18n";
+import { agentName } from "../../lib/agentText";
+import { actionSummary, connectorDescription } from "../../lib/connectorText";
 
-const STATUS_LABEL: Record<string, string> = {
-  connected: "Connected",
-  disconnected: "Not connected",
-  needs_operator_credentials: "Requires setup",
-  not_available: "Not available yet",
-  managed_in_shop: "Managed in Social business",
-  error: "Reauthorization required",
-};
-
-const CATEGORY_LABEL: Record<string, string> = {
-  google: "Google",
-  microsoft: "Microsoft",
-  social: "Social",
-  commerce: "Commerce",
-  business: "CRM and sales",
-  productivity: "Work apps",
-  analytics: "Analytics and payments",
-  shipping: "Shipping",
+const CATEGORY_LABEL: Record<string, TranslationKey> = {
+  google: "conn.cat.google",
+  microsoft: "conn.cat.microsoft",
+  social: "conn.cat.social",
+  commerce: "conn.cat.commerce",
+  business: "conn.cat.business",
+  productivity: "conn.cat.productivity",
+  analytics: "conn.cat.analytics",
+  shipping: "conn.cat.shipping",
 };
 
 const TABS = [
-  ["discover", "Discover"],
-  ["mine", "My Connections"],
-  ["categories", "Categories"],
-  ["activity", "Activity"],
-  ["permissions", "Permissions"],
-  ["setup", "Setup"],
+  ["discover", "conn.tab.discover"],
+  ["mine", "conn.tab.mine"],
+  ["categories", "conn.tab.categories"],
+  ["activity", "conn.tab.activity"],
+  ["permissions", "conn.tab.permissions"],
+  ["setup", "conn.tab.setup"],
 ] as const;
 
 type Tab = (typeof TABS)[number][0];
@@ -56,7 +51,7 @@ function connectError(err: unknown): string {
     const detail = parsed.detail;
     if (detail && typeof detail === "object") {
       const missing = detail.missing?.length ? ` Missing: ${detail.missing.join(", ")}.` : "";
-      const redirect = detail.redirectUri ? ` Register redirect URI ${detail.redirectUri}.` : "";
+      const redirect = detail.redirectUri ? ` Callback URI: ${detail.redirectUri}.` : "";
       return `${detail.detail || "Connection was not started."}${missing}${redirect}`;
     }
     if (typeof detail === "string") return detail;
@@ -70,16 +65,18 @@ function shopHref(row: ConnectConnector): string {
   return row.managedIn === "shipping" ? "/social-business?tab=shipping" : "/social-business?tab=channels";
 }
 
-function availability(row: ConnectConnector): string {
-  if (row.status === "connected") return "Connected";
-  if (!row.implemented) return "Not available";
-  if (row.authType === "shop") return row.status === "error" ? "Needs attention" : "Managed in Social business";
-  if (row.status === "needs_operator_credentials") return "Requires setup";
-  if (row.status === "error") return "Needs attention";
-  return "Available";
+function availability(row: ConnectConnector): TranslationKey {
+  if (row.status === "connected") return "conn.connected";
+  if (!row.implemented) return "conn.notAvailable";
+  if (row.authType === "shop") return row.status === "error" ? "conn.attention" : "conn.inSales";
+  if (row.status === "needs_operator_credentials") return "conn.notOpen";
+  if (row.status === "error") return "conn.attention";
+  return "conn.available";
 }
 
 export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skills?: Array<{ skillId: string; name: string }> }) {
+  const { lang, t } = useLang();
+  const categoryName = (id: string) => (CATEGORY_LABEL[id] ? t(CATEGORY_LABEL[id]) : id);
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -104,6 +101,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
   const [grantPicks, setGrantPicks] = useState<string[]>([]);
   const [wizard, setWizard] = useState<{ id: string; step: number; access: "read" | "read_write" } | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState("");
+  const [oauthProvider, setOauthProvider] = useState("google");
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
 
   const parts = location.pathname.replace(/^\/app/, "").split("/").filter(Boolean);
   const setupRoute = parts[0] === "admin" || parts[1] === "setup";
@@ -128,8 +128,8 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
 
   useEffect(() => {
     const oauth = params.get("oauth");
-    if (oauth === "ok") setNote(`Connected ${params.get("connector") || "account"}.`);
-    if (oauth === "error") setError("The provider did not finish the connection. The account is still disconnected.");
+    if (oauth === "ok") setNote(t("conn.connectedNote").replace("{name}", params.get("connector") || t("conn.account")));
+    if (oauth === "error") setError(t("conn.oauthFailed"));
   }, [params]);
 
   const categories = useMemo(() => {
@@ -138,7 +138,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
   }, [catalog]);
 
   const rows = (catalog?.connectors || []).filter((row) => {
-    const hay = `${row.name} ${row.description} ${row.id} ${row.category}`.toLowerCase();
+    const hay = `${row.name} ${row.description} ${connectorDescription(row, lang)} ${row.id} ${row.category}`.toLowerCase();
     const statusOk =
       statusFilter === "all" ||
       row.status === statusFilter ||
@@ -173,8 +173,8 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
       const body: Record<string, string> = {};
       for (const field of row.credentialFields || []) body[field.id] = fields[`${row.id}.${field.id}`] || "";
       const result = await connectWithCredentials(apiKey, row.id, body);
-      if (!result.ok) throw new Error("The provider did not verify this credential.");
-      setNote(`${row.name} connected as ${result.account?.accountLabel || "the verified account"}.`);
+      if (!result.ok) throw new Error(t("conn.badCredential"));
+      setNote(t("conn.connectedAs").replace("{name}", row.name).replace("{account}", result.account?.accountLabel || t("conn.account")));
       setWizard(null);
       await reload();
     } catch (err) {
@@ -191,7 +191,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
     setNote("");
     try {
       const started = await authorizeConnector(apiKey, row.id, access);
-      if (!started.authorizeUrl) throw new Error("The provider did not return an authorization URL.");
+      if (!started.authorizeUrl) throw new Error(t("conn.noUrl"));
       window.location.assign(started.authorizeUrl);
     } catch (err) {
       setError(connectError(err));
@@ -207,14 +207,14 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
     try {
       if (kind === "test") {
         const result = await testConnector(apiKey, row.id);
-        if (!result.ok) throw new Error(result.error || "Connection test failed.");
-        setNote(`${row.name} responded for ${result.account?.accountLabel || "the connected account"}.`);
+        if (!result.ok) throw new Error(result.error || t("conn.testFailed"));
+        setNote(t("conn.testOk").replace("{name}", row.name).replace("{account}", result.account?.accountLabel || t("conn.account")));
       } else {
         const result = await disconnectConnector(apiKey, row.id);
         setNote(
           result.providerRevoked
-            ? `${row.name} was disconnected and provider access was revoked.`
-            : `${row.name} was removed from this workspace.${result.revokeError ? ` ${result.revokeError}` : ""}`
+            ? t("conn.revoked").replace("{name}", row.name)
+            : `${t("conn.removed").replace("{name}", row.name)}${result.revokeError ? ` ${result.revokeError}` : ""}`
         );
         setConfirmDisconnect("");
       }
@@ -230,29 +230,29 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
   function cardActions(row: ConnectConnector, compact: boolean) {
     return (
       <div className="app-card-actions app-connect-actions">
-        {detailId !== row.id ? <Link className="app-card-action" to={`/connections/${row.id}`}>View details</Link> : null}
-        {row.authType === "shop" ? <Link className="app-card-action" to={shopHref(row)}>Open in Social business</Link> : null}
+        {detailId !== row.id ? <Link className="app-card-action" to={`/connections/${row.id}`}>{t("conn.details")}</Link> : null}
+        {row.authType === "shop" ? <Link className="app-card-action" to={shopHref(row)}>{t("conn.openSales")}</Link> : null}
         {row.implemented && row.authType === "oauth2" && row.status !== "connected" ? (
-          <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
-            Connect
+          <button type="button" className="app-card-action" disabled={Boolean(busy) || row.status === "needs_operator_credentials"} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
+            {t("connections.connect")}
           </button>
         ) : null}
         {row.implemented && row.authType === "api_key" && compact ? (
           <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
-            {row.status === "connected" ? "Replace credential" : "Connect"}
+            {row.status === "connected" ? t("conn.replace") : t("connections.connect")}
           </button>
         ) : null}
         {row.account && row.authType !== "shop" && row.implemented ? (
           <>
-            <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "test")}>Test connection</button>
+            <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "test")}>{t("connections.test")}</button>
             {confirmDisconnect === row.id ? (
-              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "disconnect")}>Confirm disconnect</button>
+              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void run(row, "disconnect")}>{t("conn.confirmDisconnect")}</button>
             ) : (
-              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setConfirmDisconnect(row.id)}>Disconnect</button>
+              <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setConfirmDisconnect(row.id)}>{t("connections.disconnect")}</button>
             )}
             {row.authType === "oauth2" ? (
               <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connect(row, row.account?.access === "read_write" ? "read_write" : "read")}>
-                Reauthorize
+                {t("conn.reauthorize")}
               </button>
             ) : null}
           </>
@@ -268,16 +268,15 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
           <ProviderLogo id={row.id} name={row.name} />
           <div>
             <strong>{row.name}</strong>
-            <p className="app-muted">{CATEGORY_LABEL[row.category] || row.category}</p>
+            <p className="app-muted">{categoryName(row.category)}</p>
           </div>
-          <span className={`app-connect-pill app-connect-pill-${row.status}`}>{availability(row)}</span>
+          <span className={`app-connect-pill app-connect-pill-${row.status}`}>{t(availability(row))}</span>
         </div>
-        <p className="app-muted">{row.description}</p>
-        <p className="app-connect-status">{STATUS_LABEL[row.status] || row.status}</p>
-        {row.account ? <p>{row.account.accountLabels?.join(", ") || row.account.accountLabel || "Connected account"}</p> : null}
-        {row.actions.length ? <p className="app-connect-caps">{row.actions.map((action) => action.summary).join(" · ")}</p> : <p className="app-connect-caps">No executable actions are registered.</p>}
-        {row.missing?.length ? <p className="app-muted">Operator credentials are missing. Open details for the variable names.</p> : null}
-        {row.setupNote && !row.implemented ? <p className="app-muted">{row.setupNote}</p> : null}
+        <p className="app-muted">{connectorDescription(row, lang)}</p>
+        {row.account ? <p>{row.account.accountLabels?.join(", ") || row.account.accountLabel || t("conn.connectedAccount")}</p> : null}
+        {row.actions.length ? <p className="app-connect-caps">{row.actions.map((action) => actionSummary(action.summary, lang)).join(" · ")}</p> : <p className="app-connect-caps">{t("conn.noActions")}</p>}
+        {row.missing?.length ? <p className="app-muted">{t("conn.notOpenLead")}</p> : null}
+        {row.setupNote && !row.implemented && lang !== "vi" ? <p className="app-muted">{row.setupNote}</p> : null}
         {!compact && row.authType === "api_key" && row.implemented ? (
           <div className="app-connect-fields">
             {(row.credentialFields || []).map((field) => (
@@ -291,7 +290,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
               />
             ))}
             <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connectCredentials(row)}>
-              Verify and connect
+              {t("conn.verify")}
             </button>
           </div>
         ) : null}
@@ -306,68 +305,64 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         <div className="app-connect-head">
           <div>
             <p className="app-muted">
-              Connect an external account once. Chat, agents, and AI Companies can use only what that account granted.
-              A row is marked connected only after the provider or Social business has verified it.
+              {t("conn.lead")}
             </p>
           </div>
-          <p className="app-connect-count">{catalog ? `${catalog.connectors.length} applications` : "Loading"}</p>
+          <p className="app-connect-count">{catalog ? t("conn.count").replace("{n}", String(catalog.connectors.length)) : t("company.loadingShort")}</p>
         </div>
-        <nav className="app-connect-tabs" aria-label="Connection sections">
+        <nav className="app-connect-tabs" aria-label={t("conn.sections")}>
           {TABS.map(([id, label]) => (
             <button key={id} type="button" className={tab === id && !detailId ? "is-active" : ""} onClick={() => openTab(id)}>
-              {label}
+              {t(label)}
             </button>
           ))}
         </nav>
         {params.get("oauth") || note ? <p className="app-connect-note">{note}</p> : null}
         {error ? <p className="app-connect-error" role="alert">{error}</p> : null}
-        {!catalog ? <p className="app-muted">Loading connections…</p> : null}
+        {!catalog ? <p className="app-muted">{t("connections.loading")}</p> : null}
 
-        {detailId && catalog && !detail ? <p className="app-connect-error">That application is not in the catalog.</p> : null}
+        {detailId && catalog && !detail ? <p className="app-connect-error">{t("conn.notInCatalog")}</p> : null}
         {detail ? (
           <section className="app-connect-detail">
-            <Link to="/connections">Back to Discover</Link>
+            <Link to="/connections">{t("conn.back")}</Link>
             <div className="app-connect-card-head">
               <ProviderLogo id={detail.id} name={detail.name} />
               <div>
                 <h2>{detail.name}</h2>
-                <p className="app-muted">{CATEGORY_LABEL[detail.category] || detail.category}</p>
+                <p className="app-muted">{categoryName(detail.category)}</p>
               </div>
-              <span className={`app-connect-pill app-connect-pill-${detail.status}`}>{availability(detail)}</span>
+              <span className={`app-connect-pill app-connect-pill-${detail.status}`}>{t(availability(detail))}</span>
             </div>
-            <p>{detail.description}</p>
-            <p className="app-connect-status">{STATUS_LABEL[detail.status] || detail.status}</p>
+            <p>{connectorDescription(detail, lang)}</p>
             {detail.account ? (
               <dl className="app-connect-facts">
-                <div><dt>Account</dt><dd>{detail.account.accountLabels?.join(", ") || detail.account.accountLabel}</dd></div>
-                <div><dt>Access</dt><dd>{detail.account.access || "Not recorded"}</dd></div>
-                <div><dt>Granted scopes</dt><dd>{detail.account.scopes?.length ? detail.account.scopes.join(", ") : "No scopes recorded"}</dd></div>
-                <div><dt>Last test</dt><dd>{detail.account.lastTestAt || "Not tested yet"}</dd></div>
-                <div><dt>Last activity</dt><dd>{detail.account.lastUsedAt || "No activity yet"}</dd></div>
-                <div><dt>Token expiry</dt><dd>{detail.account.expiresAt || "Not reported"}</dd></div>
-                {detail.account.lastError ? <div><dt>Last error</dt><dd>{detail.account.lastError}</dd></div> : null}
+                <div><dt>{t("conn.factAccount")}</dt><dd>{detail.account.accountLabels?.join(", ") || detail.account.accountLabel}</dd></div>
+                <div><dt>{t("conn.access")}</dt><dd>{detail.account.access || t("conn.notRecorded")}</dd></div>
+                <div><dt>{t("conn.scopes")}</dt><dd>{detail.account.scopes?.length ? detail.account.scopes.join(", ") : t("conn.noScopes")}</dd></div>
+                <div><dt>{t("conn.lastTest")}</dt><dd>{detail.account.lastTestAt || t("conn.notTested")}</dd></div>
+                <div><dt>{t("conn.lastActivity")}</dt><dd>{detail.account.lastUsedAt || t("conn.noActivityYet")}</dd></div>
+                <div><dt>{t("conn.expiry")}</dt><dd>{detail.account.expiresAt || t("conn.notReported")}</dd></div>
+                {detail.account.lastError ? <div><dt>{t("conn.lastError")}</dt><dd>{detail.account.lastError}</dd></div> : null}
               </dl>
             ) : (
-              <p className="app-muted">No connected account is stored for this application.</p>
+              <p className="app-muted">{t("conn.noAccount")}</p>
             )}
-            <h3>Available actions</h3>
+            <h3>{t("conn.actions")}</h3>
             {detail.actions.length ? (
               <ul className="app-connect-activity">
                 {detail.actions.map((action) => (
-                  <li key={action.id}><span>{action.summary}</span><span className="app-muted">{action.tool} · {action.access}</span></li>
+                  <li key={action.id}><span>{actionSummary(action.summary, lang)}</span><span className="app-muted">{action.tool} · {action.access}</span></li>
                 ))}
               </ul>
-            ) : <p className="app-muted">This application has no executable tool.</p>}
-            <h3>MCP tools</h3>
+            ) : <p className="app-muted">{t("conn.noExec")}</p>}
+            <h3>{t("conn.usage")}</h3>
             <p className="app-muted">
-              {detail.actions.length
-                ? "These tools are registered only because an execution handler exists. An agent still needs the account connected, and write actions still need approval."
-                : "No MCP tool is registered for this application."}
+              {t(detail.actions.length ? "conn.toolsLead" : "conn.noTool")}
             </p>
-            {detail.missing?.length ? <p className="app-muted">Missing operator setup: {detail.missing.join(", ")}. Callback URL: {catalog?.callbackUrl || "shown after setup"}.</p> : null}
-            {detail.setupNote ? <p className="app-muted">{detail.setupNote}</p> : null}
-            <h3>Recent activity</h3>
-            {activity.filter((event) => event.connectorId === detail.id).length === 0 ? <p className="app-muted">No activity for this application yet.</p> : (
+            {detail.missing?.length ? <p className="app-muted">{t("conn.notOpenLead")}</p> : null}
+            {detail.setupNote && lang !== "vi" ? <p className="app-muted">{detail.setupNote}</p> : null}
+            <h3>{t("conn.recent")}</h3>
+            {activity.filter((event) => event.connectorId === detail.id).length === 0 ? <p className="app-muted">{t("conn.noAppActivity")}</p> : (
               <ul className="app-connect-activity">
                 {activity.filter((event) => event.connectorId === detail.id).slice(0, 12).map((event, index) => (
                   <li key={`${event.at}-${index}`}><span>{event.at}</span><span>{event.event}{event.action ? ` · ${event.action}` : ""}</span></li>
@@ -386,7 +381,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                     onChange={(event) => setFields((prev) => ({ ...prev, [`${detail.id}.${field.id}`]: event.target.value }))}
                   />
                 ))}
-                <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connectCredentials(detail)}>Verify and connect</button>
+                <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connectCredentials(detail)}>{t("conn.verify")}</button>
               </div>
             ) : null}
             {cardActions(detail, false)}
@@ -396,38 +391,38 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         {!detailId && tab === "discover" ? (
           <>
             <div className="app-connect-filters">
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search applications" aria-label="Search applications" />
-              <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label="Application category">
-                {categories.map((item) => <option key={item} value={item}>{item === "all" ? "All categories" : CATEGORY_LABEL[item] || item}</option>)}
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("conn.search")} aria-label={t("conn.search")} />
+              <select value={category} onChange={(event) => setCategory(event.target.value)} aria-label={t("conn.catFilter")}>
+                {categories.map((item) => <option key={item} value={item}>{item === "all" ? t("conn.allCats") : categoryName(item)}</option>)}
               </select>
-              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Connection status">
-                <option value="all">All statuses</option>
-                <option value="connected">Connected</option>
-                <option value="disconnected">Not connected</option>
-                <option value="available">Available to connect</option>
-                <option value="needs_operator_credentials">Requires setup</option>
-                <option value="managed_in_shop">Managed in Social business</option>
-                <option value="not_available">Not available yet</option>
-                <option value="error">Needs attention</option>
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label={t("conn.statusFilter")}>
+                <option value="all">{t("conn.allStatuses")}</option>
+                <option value="connected">{t("conn.connected")}</option>
+                <option value="disconnected">{t("conn.notConnected")}</option>
+                <option value="available">{t("conn.canConnect")}</option>
+                <option value="needs_operator_credentials">{t("conn.notOpen")}</option>
+                <option value="managed_in_shop">{t("conn.inSales")}</option>
+                <option value="not_available">{t("conn.notAvailable")}</option>
+                <option value="error">{t("conn.attention")}</option>
               </select>
-              <select value={capability} onChange={(event) => setCapability(event.target.value)} aria-label="Capability">
-                <option value="all">All capabilities</option>
-                <option value="read">Can read</option>
-                <option value="write">Has an approved write action</option>
-                <option value="shop">Managed in Social business</option>
+              <select value={capability} onChange={(event) => setCapability(event.target.value)} aria-label={t("conn.capability")}>
+                <option value="all">{t("conn.allCaps")}</option>
+                <option value="read">{t("conn.canRead")}</option>
+                <option value="write">{t("conn.canWrite")}</option>
+                <option value="shop">{t("conn.inSales")}</option>
               </select>
               <label className="app-connect-check">
                 <input type="checkbox" checked={popularOnly} onChange={(event) => setPopularOnly(event.target.checked)} />
-                Popular
+                {t("conn.popular")}
               </label>
             </div>
-            <p className="app-muted">{rows.length} shown. Unavailable applications stay listed so the catalog is complete, and they cannot be connected.</p>
+            <p className="app-muted">{t("conn.shown").replace("{n}", String(rows.length))}</p>
             <ul className="app-connect-grid">{rows.map((row) => renderCard(row))}</ul>
           </>
         ) : null}
 
         {!detailId && tab === "mine" ? (
-          connected.length === 0 ? <p className="app-muted">No external account is connected in this workspace.</p> : (
+          connected.length === 0 ? <p className="app-muted">{t("conn.noneMine")}</p> : (
             <ul className="app-connect-grid">{connected.map((row) => renderCard(row, false))}</ul>
           )
         ) : null}
@@ -436,7 +431,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
           <div className="app-connect-categories">
             {categories.filter((item) => item !== "all").map((item) => (
               <section key={item}>
-                <h3>{CATEGORY_LABEL[item] || item}</h3>
+                <h3>{categoryName(item)}</h3>
                 <ul className="app-connect-grid">
                   {(catalog?.connectors || []).filter((row) => row.category === item).map((row) => renderCard(row))}
                 </ul>
@@ -446,7 +441,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         ) : null}
 
         {!detailId && tab === "activity" ? (
-          activity.length === 0 ? <p className="app-muted">No connection activity yet.</p> : (
+          activity.length === 0 ? <p className="app-muted">{t("conn.noActivity")}</p> : (
             <ul className="app-connect-activity">
               {activity.slice(0, 40).map((event, index) => (
                 <li key={`${event.at}-${index}`}>
@@ -460,20 +455,20 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
 
         {!detailId && tab === "permissions" ? (
           <>
-            <h3>Granted scopes</h3>
-            {connected.length === 0 ? <p className="app-muted">No connected account has granted scopes yet.</p> : (
+            <h3>{t("conn.scopes")}</h3>
+            {connected.length === 0 ? <p className="app-muted">{t("conn.noGranted")}</p> : (
               <ul className="app-connect-activity">
                 {connected.map((row) => (
                   <li key={row.id}>
                     <span>{row.name}</span>
-                    <span>{row.account?.scopes?.length ? row.account.scopes.join(", ") : row.authType === "shop" ? "Managed in Social business" : "No scopes recorded"}</span>
+                    <span>{row.account?.scopes?.length ? row.account.scopes.join(", ") : row.authType === "shop" ? t("conn.inSales") : t("conn.noScopes")}</span>
                   </li>
                 ))}
               </ul>
             )}
-            <h3>Agent grants</h3>
-            <p className="app-muted">An agent with no saved grant can use every connected app. Saving a grant limits that agent to the selected apps. Write actions still need approval.</p>
-            {skills.length === 0 ? <p className="app-muted">No agents are installed in this workspace.</p> : (
+            <h3>{t("conn.grants")}</h3>
+            <p className="app-muted">{t("conn.grantsLead")}</p>
+            {skills.length === 0 ? <p className="app-muted">{t("conn.noAgents")}</p> : (
               <div className="app-connect-fields">
                 <select value={grantAgent} onChange={(event) => {
                   const next = event.target.value;
@@ -481,17 +476,17 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                   const saved = grants[next];
                   setGrantLimit(Array.isArray(saved));
                   setGrantPicks(saved || []);
-                }} aria-label="Agent grant">
-                  <option value="">Choose an agent</option>
-                  {skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
+                }} aria-label={t("conn.grantAgent")}>
+                  <option value="">{t("conn.chooseAgent")}</option>
+                  {skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{agentName(skill.name, lang)}</option>)}
                 </select>
                 {grantAgent ? (
                   <>
                     <label>
                       <input type="checkbox" checked={grantLimit} onChange={(event) => setGrantLimit(event.target.checked)} />
-                      Limit this agent to selected apps
+                      {t("conn.limitAgent")}
                     </label>
-                    {grantLimit ? [...(catalog?.connectors || []).filter((row) => row.implemented).map((row) => ({ id: row.id, name: row.name })), { id: "mcp", name: "MCP servers" }].map((row) => (
+                    {grantLimit ? [...(catalog?.connectors || []).filter((row) => row.implemented).map((row) => ({ id: row.id, name: row.name })), { id: "mcp", name: t("conn.mcp") }].map((row) => (
                       <label key={row.id}>
                         <input
                           type="checkbox"
@@ -512,11 +507,11 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                         setBusy("grant");
                         void saveConnectGrants(apiKey, next).then((saved) => {
                           setGrants(saved.agents || {});
-                          setNote("Agent grant saved.");
+                          setNote(t("conn.grantSaved"));
                         }).catch((err: unknown) => setError(connectError(err))).finally(() => setBusy(""));
                       }}
                     >
-                      Save agent grant
+                      {t("conn.saveGrant")}
                     </button>
                   </>
                 ) : null}
@@ -527,25 +522,41 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
 
         {!detailId && tab === "setup" ? (
           <section>
-            <h3>Operator setup</h3>
-            <p className="app-muted">
-              OAuth client secrets stay on the server. This page shows variable names and the callback URL only. It never asks for a client secret.
-            </p>
-            <p>Callback URL: {catalog?.callbackUrl || "Sign in to load the callback URL."}</p>
+            <h3>{t("conn.opSetup")}</h3>
+            <p className="app-muted">{t("connections.oauthLead")}</p>
+            <p>Callback URL: {catalog?.callbackUrl || "–"}</p>
+            <p>Google callback URL: {catalog?.googleCallbackUrl || catalog?.callbackUrl || "–"}</p>
+            <form className="app-connect-fields" onSubmit={(event) => {
+              event.preventDefault();
+              setBusy("oauth-app");
+              setError("");
+              saveConnectOauthApp(apiKey, { provider: oauthProvider, clientId: oauthClientId, clientSecret: oauthClientSecret })
+                .then(() => { setOauthClientSecret(""); setNote(t("connections.oauthApp")); return reload(); })
+                .catch((err: unknown) => setError(connectError(err)))
+                .finally(() => setBusy(""));
+            }}>
+              <select value={oauthProvider} onChange={(event) => setOauthProvider(event.target.value)} aria-label={t("conn.oauthProvider")}>
+                {["google", "microsoft", "slack", "notion"].map((provider) => <option key={provider} value={provider}>{provider}</option>)}
+              </select>
+              <input value={oauthClientId} onChange={(event) => setOauthClientId(event.target.value)} placeholder={t("connections.clientId")} aria-label={t("connections.clientId")} />
+              <input type="password" value={oauthClientSecret} onChange={(event) => setOauthClientSecret(event.target.value)} placeholder={t("connections.clientSecret")} aria-label={t("connections.clientSecret")} />
+              <button type="submit" className="app-card-action" disabled={Boolean(busy)}>{t("connections.oauthApp")}</button>
+            </form>
+            {catalog?.oauthApps?.length ? <p className="app-muted">{catalog.oauthApps.join(", ")}</p> : null}
             <ul className="app-connect-activity">
               {(catalog?.connectors || []).filter((row) => row.implemented && row.authType === "oauth2").map((row) => (
                 <li key={row.id}>
                   <span>{row.name}</span>
-                  <span>{row.missing?.length ? `Missing ${row.missing.join(", ")}` : row.status === "needs_operator_credentials" ? "Requires setup" : "Operator credentials are present or not required"}</span>
+                  <span>{row.missing?.length ? `${t("conn.missing")} ${row.missing.join(", ")}` : row.status === "needs_operator_credentials" ? t("conn.notOpen") : t("conn.opOk")}</span>
                 </li>
               ))}
             </ul>
-            <h3>MCP servers</h3>
-            <p className="app-muted">A server is stored only after it answers initialize and tools/list. Tools that are not marked read-only need approval.</p>
+            <h3>{t("conn.mcp")}</h3>
+            <p className="app-muted">{t("conn.mcpLead")}</p>
             <div className="app-connect-fields">
-              <input value={mcpName} onChange={(event) => setMcpName(event.target.value)} placeholder="Server name" aria-label="MCP server name" />
-              <input value={mcpUrl} onChange={(event) => setMcpUrl(event.target.value)} placeholder="https://mcp.example.com" aria-label="MCP server URL" />
-              <input value={mcpToken} onChange={(event) => setMcpToken(event.target.value)} placeholder="Optional bearer token" aria-label="MCP bearer token" type="password" />
+              <input value={mcpName} onChange={(event) => setMcpName(event.target.value)} placeholder={t("conn.mcpName")} aria-label={t("conn.mcpNameLabel")} />
+              <input value={mcpUrl} onChange={(event) => setMcpUrl(event.target.value)} placeholder="https://mcp.example.com" aria-label={t("conn.mcpUrl")} />
+              <input value={mcpToken} onChange={(event) => setMcpToken(event.target.value)} placeholder={t("conn.mcpToken")} aria-label={t("conn.mcpTokenLabel")} type="password" />
               <button
                 type="button"
                 className="app-card-action"
@@ -555,7 +566,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                   setError("");
                   void connectMcpServer(apiKey, { name: mcpName, url: mcpUrl, token: mcpToken })
                     .then(async (result) => {
-                      setNote(`${result.server.name} connected with ${result.server.tools.length} tools.`);
+                      setNote(t("conn.mcpAdded").replace("{name}", result.server.name).replace("{n}", String(result.server.tools.length)));
                       setMcpToken("");
                       await reload();
                     })
@@ -563,7 +574,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                     .finally(() => setBusy(""));
                 }}
               >
-                Verify and add MCP server
+                {t("conn.mcpAdd")}
               </button>
             </div>
             <ul className="app-connect-grid">
@@ -571,32 +582,32 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                 <li key={server.id} className="app-connect-card">
                   <strong>{server.name}</strong>
                   <p className="app-muted">{server.url}</p>
-                  <p className="app-connect-status">{server.status === "connected" ? "Connected" : server.status}</p>
-                  <p className="app-muted">{server.tools.map((tool) => tool.name).join(" · ") || "No tools returned"}</p>
+                  <p className="app-connect-status">{server.status === "connected" ? t("conn.connected") : server.status}</p>
+                  <p className="app-muted">{server.tools.map((tool) => tool.name).join(" · ") || t("conn.mcpNoTools")}</p>
                   <div className="app-card-actions">
                     <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => {
                       setBusy(server.id);
                       void testMcpServer(apiKey, server.id).then(async (result) => {
-                        if (!result.ok) throw new Error(result.error || "MCP test failed");
-                        setNote(`${server.name} answered tools/list.`);
+                        if (!result.ok) throw new Error(result.error || t("conn.mcpFail"));
+                        setNote(t("conn.mcpOk").replace("{name}", server.name));
                         await reload();
                       }).catch((err: unknown) => setError(connectError(err))).finally(() => setBusy(""));
-                    }}>Test connection</button>
+                    }}>{t("connections.test")}</button>
                     <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => {
                       setBusy(server.id);
                       void disconnectMcpServer(apiKey, server.id).then(async () => {
-                        setNote(`${server.name} was removed.`);
+                        setNote(t("conn.removed").replace("{name}", server.name));
                         await reload();
                       }).catch((err: unknown) => setError(connectError(err))).finally(() => setBusy(""));
-                    }}>Disconnect</button>
+                    }}>{t("connections.disconnect")}</button>
                   </div>
                 </li>
               ))}
             </ul>
-            <h3>Webhook inbox</h3>
-            <p className="app-muted">Providers can post to this workspace only with the hook secret. Creating a secret does not subscribe a provider by itself.</p>
-            {catalog?.webhook?.path ? <p>Hook path: {catalog.webhook.path}</p> : <p className="app-muted">No hook secret yet.</p>}
-            {hookSecret ? <p className="app-connect-note">Copy this secret now. It is not shown again. {hookSecret}</p> : null}
+            <h3>{t("conn.hook")}</h3>
+            <p className="app-muted">{t("conn.hookLead")}</p>
+            {catalog?.webhook?.path ? <p>{t("conn.hookPath")} {catalog.webhook.path}</p> : <p className="app-muted">{t("conn.hookNone")}</p>}
+            {hookSecret ? <p className="app-connect-note">{t("conn.hookCopy")} {hookSecret}</p> : null}
             <button
               type="button"
               className="app-card-action"
@@ -605,12 +616,12 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                 setBusy("hook");
                 void rotateConnectWebhook(apiKey).then(async (result) => {
                   setHookSecret(result.secret || "");
-                  setNote("Webhook secret created. Register the hook path and secret with the provider.");
+                  setNote(t("conn.hookMade"));
                   await reload();
                 }).catch((err: unknown) => setError(connectError(err))).finally(() => setBusy(""));
               }}
             >
-              {catalog?.webhook?.secretSet ? "Rotate webhook secret" : "Create webhook secret"}
+              {catalog?.webhook?.secretSet ? t("conn.hookRotate") : t("conn.hookCreate")}
             </button>
           </section>
         ) : null}
@@ -618,19 +629,19 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         {wizard && wizardRow ? (
           <div className="app-connect-wizard" role="dialog" aria-modal="true" aria-labelledby="connect-wizard-title">
             <div className="app-connect-wizard-card">
-              <p className="app-muted">Step {wizard.step} of 4</p>
-              <h3 id="connect-wizard-title">Connect {wizardRow.name}</h3>
-              {wizard.step === 1 ? <p>{wizardRow.description}</p> : null}
+              <p className="app-muted">{t("conn.step").replace("{n}", String(wizard.step))}</p>
+              <h3 id="connect-wizard-title">{t("connections.connect")} {wizardRow.name}</h3>
+              {wizard.step === 1 ? <p>{connectorDescription(wizardRow, lang)}</p> : null}
               {wizard.step === 2 ? (
                 <p>
-                  NARNA can use the actions listed for this application after the provider verifies the account.
-                  {wizardRow.actions.length ? ` ${wizardRow.actions.map((action) => action.summary).join(" · ")}.` : " No actions are registered."}
-                  {" "}Sending, posting, or changing an external record still needs approval.
+                  {t("conn.wizardUse")}
+                  {wizardRow.actions.length ? ` ${wizardRow.actions.map((action) => actionSummary(action.summary, lang)).join(" · ")}. ` : " "}
+                  {t("conn.wizardApproval")}
                 </p>
               ) : null}
               {wizard.step === 3 ? (
                 wizardRow.status === "needs_operator_credentials" ? (
-                  <p>This application requires operator setup before authorization can start. Missing: {(wizardRow.missing || []).join(", ") || "provider credentials"}. The account will stay disconnected.</p>
+                  <p>{t("conn.notOpenLead")}</p>
                 ) : wizardRow.authType === "api_key" ? (
                   <div className="app-connect-fields">
                     {(wizardRow.credentialFields || []).map((field) => (
@@ -646,10 +657,10 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                   </div>
                 ) : (
                   <label>
-                    Access
+                    {t("conn.access")}
                     <select value={wizard.access} onChange={(event) => setWizard({ ...wizard, access: event.target.value === "read_write" ? "read_write" : "read" })}>
-                      <option value="read">Read</option>
-                      {wizardRow.permissions.includes("write") ? <option value="read_write">Read and write</option> : null}
+                      <option value="read">{t("conn.read")}</option>
+                      {wizardRow.permissions.includes("write") ? <option value="read_write">{t("conn.readWrite")}</option> : null}
                     </select>
                   </label>
                 )
@@ -657,16 +668,16 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
               {wizard.step === 4 ? (
                 <p>
                   {wizardRow.status === "needs_operator_credentials"
-                    ? `Authorization cannot start until operator setup is complete. Missing: ${(wizardRow.missing || []).join(", ") || "provider credentials"}. The account stays disconnected.`
+                    ? t("conn.notOpenLead")
                     : wizardRow.authType === "oauth2"
-                    ? "NARNA will open the provider authorization page. The account is stored only after the provider returns and the connection is validated."
-                    : "NARNA will call the provider with the credential you entered. A failed check stores nothing."}
+                    ? t("conn.goOauth")
+                    : t("conn.goKey")}
                 </p>
               ) : null}
               <div className="app-card-actions">
-                <button type="button" className="app-card-action" onClick={() => setWizard(null)}>Cancel</button>
-                {wizard.step > 1 ? <button type="button" className="app-card-action" onClick={() => setWizard({ ...wizard, step: wizard.step - 1 })}>Back</button> : null}
-                {wizard.step < 4 ? <button type="button" className="app-card-action" onClick={() => setWizard({ ...wizard, step: wizard.step + 1 })}>Continue</button> : null}
+                <button type="button" className="app-card-action" onClick={() => setWizard(null)}>{t("company.cancel")}</button>
+                {wizard.step > 1 ? <button type="button" className="app-card-action" onClick={() => setWizard({ ...wizard, step: wizard.step - 1 })}>{t("conn.back2")}</button> : null}
+                {wizard.step < 4 ? <button type="button" className="app-card-action" onClick={() => setWizard({ ...wizard, step: wizard.step + 1 })}>{t("conn.continue")}</button> : null}
                 {wizard.step === 4 && wizardRow.status !== "needs_operator_credentials" ? (
                   <button
                     type="button"
@@ -677,7 +688,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                       else void connect(wizardRow, wizard.access);
                     }}
                   >
-                    {wizardRow.authType === "oauth2" ? "Open provider authorization" : "Verify and connect"}
+                    {wizardRow.authType === "oauth2" ? t("conn.openAuth") : t("conn.verify")}
                   </button>
                 ) : null}
               </div>

@@ -11,7 +11,7 @@ const SEG_TONE: Record<string, "ok" | "warn" | "bad" | "info" | "muted"> = { new
 const SEGMENTS = ["new", "returning", "vip", "unpaid", "inactive", "lead"] as const;
 const EV_ICON: Record<string, string> = { message: "💬", order: "🧾", payment: "💰", shipment: "🚚", note: "📝", reminder: "⏰" };
 
-function Segments({ seg, lang = "vi" }: { seg: string[]; lang?: Lang }) {
+function Segments({ seg, lang = "en" }: { seg: string[]; lang?: Lang }) {
   return (
     <span className="crm-tags">
       {seg.map((s) => (
@@ -231,7 +231,7 @@ function Detail({ shop, cid, back, onChanged, onGone, others, lang }: { shop: Sh
   );
 }
 
-export default function CustomersTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: Lang }) {
+export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const money = (n: number | null | undefined) => formatMoney(n, shop.currency || "VND", lang);
   const [segment, setSegment] = useState("");

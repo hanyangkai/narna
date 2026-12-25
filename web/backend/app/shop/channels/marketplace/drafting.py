@@ -9,6 +9,7 @@ from typing import Any
 from ...guardrails import detect_handoff, detect_redirect, invalid_amounts
 from ...knowledge import build_system_prompt
 from ...llm import ReplyRequest, get_provider
+from ...reply_check import INJECTION_REPLY, looks_like_injection, reply_problem
 from ...textutil import normalize
 
 logger = logging.getLogger("nana-shop")
@@ -88,6 +89,8 @@ def draft_chat_reply(k: dict[str, Any], history: list[dict[str, str]], user_text
     redirect = detect_redirect(k, user_text)
     if redirect:
         return {"text": redirect, "needs_human": False, "reason": "redirect"}
+    if looks_like_injection(user_text):
+        return {"text": INJECTION_REPLY, "needs_human": False, "reason": "injection"}
     system = build_system_prompt(k) + f"\nKênh hiện tại: chat {channel_label}. Chủ shop sẽ duyệt trước khi gửi."
     req = ReplyRequest(system_prompt=system, history=history[-10:], user_text=user_text, knowledge=k)
     try:
@@ -98,8 +101,9 @@ def draft_chat_reply(k: dict[str, Any], history: list[dict[str, str]], user_text
     text = (res.reply_text or "").strip()
     if res.handoff or not text:
         return {"text": "", "needs_human": True, "reason": res.handoff_reason or "handoff"}
-    if invalid_amounts(k, text):
-        return {"text": "", "needs_human": True, "reason": "price_guard"}
+    bad = reply_problem(k, text, customer_facts=user_text)
+    if bad:
+        return {"text": "", "needs_human": True, "reason": "price_guard" if bad == "unverified_price" else bad}
     return {"text": text[:MAX_CHAT_REPLY], "needs_human": False, "reason": ""}
 
 

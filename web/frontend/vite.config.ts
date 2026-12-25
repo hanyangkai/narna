@@ -97,7 +97,7 @@ function facebookShopPrerender(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), facebookShopPrerender()],
   build: {
     rollupOptions: {
       output: {

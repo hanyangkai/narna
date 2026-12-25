@@ -12,7 +12,7 @@ const SUGGESTIONS = [
   "Còn bao nhiêu tin nhắn AI tháng này?",
 ];
 
-export default function AssistantTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
+export default function AssistantTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
   const en = lang === "en";
   const suggestions = en
     ? ["Summarize today's orders", "Which conversations need a person?", "Draft a post introducing the shop", "Ad results for the last 7 days", "How many AI messages are left this month?"]

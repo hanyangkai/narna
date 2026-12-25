@@ -963,6 +963,38 @@
       color: var(--text-secondary);
     }
 
+    /* —— Computer permissions and approvals —— */
+    .perm-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .perm-row:last-child { border-bottom: 0; }
+    .perm-row > div { min-width: 0; flex: 1; }
+    .perm-row strong { display: block; font-size: 13px; font-weight: 600; }
+    .perm-row span { display: block; font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
+    .perm-row .select-compact, .perm-row .btn { flex-shrink: 0; }
+    .approval-card {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin-top: 8px;
+      max-width: 100%;
+    }
+    .approval-card pre {
+      margin: 0 0 10px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font-family: var(--font);
+      font-size: 13px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+
     /* —— Wizard —— */
     .overlay {
       position: fixed;
@@ -1074,6 +1106,10 @@
         <button type="button" data-tab="tools">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 6.5 17.5 9.5M4 20l6.2-1.4a2 2 0 0 0 1-.5l7.3-7.3a2.1 2.1 0 0 0 0-3L16.2 5.5a2.1 2.1 0 0 0-3 0L5.9 14.8a2 2 0 0 0-.5 1L4 20z"/></svg>
           Tools &amp; Skills
+        </button>
+        <button type="button" data-tab="computer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3l7-2.8z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg>
+          Quyền trên máy
         </button>
         <div class="nav-group">Account</div>
         <button type="button" data-tab="cloud">
@@ -1460,6 +1496,42 @@ Sales</textarea></div>
           </div>
         </section>
 
+        <!-- COMPUTER -->
+        <section class="tab" id="tab-computer">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Thư mục NARNA được dùng</h3>
+                <p class="card-desc">NARNA chỉ thấy các thư mục trong danh sách này. File ẩn và file khóa luôn bị chặn, và NARNA không xóa file. Nội dung file mà agent đọc được gửi tới mô hình AI đã chọn trong Settings.</p>
+                <ul class="list" id="computerFolders"><li class="empty-list">Đang tải…</li></ul>
+                <div class="row" style="margin-top:12px">
+                  <button type="button" class="btn btn-primary" id="computerAdd">Chọn thư mục</button>
+                </div>
+                <p class="status-text" id="computerStatus" role="status" style="margin:10px 0 0"></p>
+              </div>
+              <div class="card">
+                <h3>Quyền khác</h3>
+                <div class="perm-row">
+                  <div><strong>Hỏi trước khi sửa file</strong><span>Tạo, sửa, đổi tên và chuyển file đều chờ anh/chị bấm Duyệt.</span></div>
+                  <select class="select-compact" id="computerAsk" aria-label="Hỏi trước khi sửa file"><option value="yes">Luôn hỏi</option><option value="no">Không hỏi</option></select>
+                </div>
+                <div class="perm-row">
+                  <div><strong>Chạy lệnh trên máy</strong><span>Lệnh đã duyệt có thể dùng cả file ngoài danh sách thư mục.</span></div>
+                  <select class="select-compact" id="computerCommands" aria-label="Chạy lệnh trên máy"><option value="ask">Hỏi từng lần</option><option value="off">Tắt</option></select>
+                </div>
+                <div class="perm-row">
+                  <div><strong>Trình duyệt riêng của NARNA</strong><span>Mở và đọc trang web. Trình duyệt anh/chị dùng hằng ngày không bị ảnh hưởng.</span></div>
+                  <select class="select-compact" id="computerBrowser" aria-label="Trình duyệt riêng của NARNA"><option value="on">Bật</option><option value="off">Tắt</option></select>
+                </div>
+              </div>
+              <div class="card">
+                <h3>Thay đổi gần đây</h3>
+                <ul class="list" id="computerChanges"><li class="empty-list">Chưa có thay đổi.</li></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- CLOUD -->
         <section class="tab" id="tab-cloud">
           <div class="panel-scroll">
@@ -1551,18 +1623,19 @@ Sales</textarea></div>
                     <select id="provider">
                       <option value="openrouter">OpenRouter</option>
                       <option value="openai">OpenAI</option>
+                      <option value="gemini">Gemini</option>
                       <option value="ollama">Ollama (local)</option>
                       <option value="mock">Mock (offline demo)</option>
                     </select>
                   </div>
                   <div class="field">
                     <label for="model">Model (optional)</label>
-                    <input id="model" placeholder="e.g. openai/gpt-4o-mini" />
+                    <input id="model" placeholder="e.g. openai/gpt-4o-mini or gemini-3.5-flash-lite" />
                   </div>
                 </div>
                 <div class="field">
                   <label for="apiKey">API key</label>
-                  <input id="apiKey" type="password" placeholder="sk-… or OpenRouter key" autocomplete="off" />
+                  <input id="apiKey" type="password" placeholder="sk-or-… / sk-… / AIza…" autocomplete="off" />
                 </div>
                 <div class="row">
                   <button type="button" class="btn btn-primary" id="saveCfg">Save</button>
@@ -1608,12 +1681,13 @@ Sales</textarea></div>
         <select id="wizProvider">
           <option value="openrouter">OpenRouter</option>
           <option value="openai">OpenAI</option>
+          <option value="gemini">Gemini</option>
           <option value="ollama">Ollama (local)</option>
         </select>
       </div>
       <div class="field">
         <label for="wizKey">Khóa API</label>
-        <input id="wizKey" type="password" placeholder="sk-…" autocomplete="off" />
+        <input id="wizKey" type="password" placeholder="sk-or-… / sk-… / AIza…" autocomplete="off" />
       </div>
       <div class="row" style="margin-top:8px">
         <button type="button" class="btn btn-primary" id="wizSave" style="flex:1">Lưu khóa</button>
@@ -1647,6 +1721,7 @@ Sales</textarea></div>
       jobs: "Jobs",
       memory: "Memory",
       tools: "Tools & Skills",
+      computer: "Quyền trên máy",
       cloud: "Cloud",
       settings: "Settings",
     };
@@ -1940,7 +2015,114 @@ Sales</textarea></div>
       }
       logEl.appendChild(wrap);
       wrap.scrollIntoView({ behavior: "smooth", block: "end" });
+      return wrap;
     }
+
+    /* —— Approve a held step right under the answer —— */
+    function addApprovals(wrap, items) {
+      (items || []).forEach((item) => {
+        const card = document.createElement("div");
+        card.className = "approval-card";
+        const what = document.createElement("pre");
+        what.textContent = item.detail || "Bước này cần anh/chị duyệt.";
+        const row = document.createElement("div");
+        row.className = "row";
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.className = "btn btn-primary btn-sm";
+        yes.textContent = "Duyệt";
+        const no = document.createElement("button");
+        no.type = "button";
+        no.className = "btn btn-ghost btn-sm";
+        no.textContent = "Từ chối";
+        const decide = async (verb) => {
+          yes.disabled = no.disabled = true;
+          typingEl.classList.add("visible");
+          try {
+            const r = await fetch("/v1/agent/approvals/" + encodeURIComponent(item.approvalId) + "/" + verb, { method: "POST" });
+            const j = await r.json();
+            if (!r.ok) throw new Error(j.detail || r.statusText);
+            row.textContent = verb === "deny" ? "Đã từ chối." : (j.result && j.result.ok === false ? "Đã duyệt nhưng chưa chạy được." : "Đã duyệt.");
+            if (j.ask && j.ask.answer) addApprovals(addMsg("bot", j.ask.answer), j.ask.pendingApprovals);
+          } catch (e) {
+            yes.disabled = no.disabled = false;
+            addMsg("bot", "Chưa làm được bước này: " + e.message);
+          } finally {
+            typingEl.classList.remove("visible");
+          }
+        };
+        yes.onclick = () => decide("approve");
+        no.onclick = () => decide("deny");
+        row.append(yes, no);
+        card.append(what, row);
+        wrap.appendChild(card);
+        card.scrollIntoView({ behavior: "smooth", block: "end" });
+      });
+    }
+
+    /* —— Permissions on this computer —— */
+    function computerBridge() {
+      const api = window.pywebview && window.pywebview.api;
+      return api && api.computer_add_folder ? api : null;
+    }
+
+    function showComputer(j) {
+      const ready = !!computerBridge();
+      const status = document.getElementById("computerStatus");
+      status.className = "status-text" + (j.ok ? "" : " err");
+      status.textContent = j.ok ? (j.note || (ready ? "" : "Mở bằng app NARNA để đổi quyền. Trang trong trình duyệt chỉ xem được.")) : (j.error || "Chưa đổi được quyền.");
+      if (!j.ok) return;
+      const off = ready ? "" : " disabled";
+      document.getElementById("computerAdd").disabled = !ready;
+      renderList("computerFolders", (j.folders || []).map((f) =>
+        '<li class="perm-row"><div><strong>' + escapeHtml(f.name) + "</strong><span>" + escapeHtml(f.path) +
+        (f.found ? "" : " · không tìm thấy") + "</span></div>" +
+        '<select class="select-compact" data-folder-mode="' + escapeHtml(f.id) + '" aria-label="Quyền với ' + escapeHtml(f.name) + '"' + off + ">" +
+        '<option value="read"' + (f.mode === "read" ? " selected" : "") + ">Chỉ xem</option>" +
+        '<option value="edit"' + (f.mode === "edit" ? " selected" : "") + ">Xem và sửa</option></select>" +
+        '<button type="button" class="btn btn-danger-ghost btn-sm" data-folder-remove="' + escapeHtml(f.id) + '"' + off + ">Thu hồi</button></li>"
+      ), "Chưa cấp thư mục nào.");
+      renderList("computerChanges", (j.changes || []).map((c) =>
+        '<li class="perm-row"><div><strong>' + escapeHtml(c.text) + "</strong><span>" + escapeHtml(new Date(c.at).toLocaleString("vi-VN")) + "</span></div>" +
+        (c.undone ? '<span class="tag">Đã hoàn tác</span>' :
+          '<button type="button" class="btn btn-ghost btn-sm" data-undo="' + escapeHtml(c.id) + '"' + off + ">Hoàn tác</button>") + "</li>"
+      ), "Chưa có thay đổi.");
+      const set = (id, value) => { const el = document.getElementById(id); el.value = value; el.disabled = !ready; };
+      set("computerAsk", j.askBeforeChange ? "yes" : "no");
+      set("computerCommands", j.commands);
+      set("computerBrowser", j.browser);
+      document.querySelectorAll("[data-folder-mode]").forEach((el) => {
+        el.onchange = () => changeComputer((api) => api.computer_set_mode(el.dataset.folderMode, el.value));
+      });
+      document.querySelectorAll("[data-folder-remove]").forEach((el) => {
+        el.onclick = () => changeComputer((api) => api.computer_remove_folder(el.dataset.folderRemove));
+      });
+      document.querySelectorAll("[data-undo]").forEach((el) => {
+        el.onclick = () => changeComputer((api) => api.computer_undo(el.dataset.undo));
+      });
+    }
+
+    async function loadComputer() {
+      try {
+        showComputer(await (await fetch("/v1/desktop/computer")).json());
+      } catch {
+        showComputer({ ok: false, error: "Không đọc được quyền trên máy." });
+      }
+    }
+
+    async function changeComputer(run) {
+      const api = computerBridge();
+      if (!api) return;
+      const j = await run(api);
+      if (!j.ok) await loadComputer();
+      showComputer(j);
+    }
+
+    document.getElementById("computerAdd").onclick = () => changeComputer((api) => api.computer_add_folder());
+    document.getElementById("computerAsk").onchange = (e) => changeComputer((api) => api.computer_set_option("askBeforeChange", e.target.value === "yes"));
+    document.getElementById("computerCommands").onchange = (e) => changeComputer((api) => api.computer_set_option("commands", e.target.value));
+    document.getElementById("computerBrowser").onchange = (e) => changeComputer((api) => api.computer_set_option("browser", e.target.value));
+    window.addEventListener("pywebviewready", () => { if (state.tab === "computer") loadComputer(); });
 
     function showTab(name) {
       state.tab = name;
@@ -1958,6 +2140,7 @@ Sales</textarea></div>
       if (name === "govern") loadGovern();
       if (name === "jobs") loadJobs();
       if (name === "channels") loadChannels();
+      if (name === "computer") loadComputer();
       if (name === "cloud") loadCloud();
       if (name === "memory") loadMemory();
       if (name === "settings") checkUpdate(false);
@@ -2037,10 +2220,32 @@ Sales</textarea></div>
       return r.json();
     }
 
+    function providerForKey(key, current) {
+      const trimmed = (key || "").trim();
+      if (current === "ollama" || current === "mock") return current;
+      if (trimmed.startsWith("sk-or-")) return "openrouter";
+      if (trimmed.startsWith("AIza")) return "gemini";
+      if (trimmed.startsWith("sk-ant-")) return current;
+      if (trimmed.startsWith("sk-") && !trimmed.startsWith("sk-or-")) return "openai";
+      return current;
+    }
+
+    document.getElementById("apiKey").oninput = () => {
+      const el = document.getElementById("provider");
+      el.value = providerForKey(document.getElementById("apiKey").value, el.value);
+    };
+    document.getElementById("wizKey").oninput = () => {
+      const el = document.getElementById("wizProvider");
+      el.value = providerForKey(document.getElementById("wizKey").value, el.value);
+    };
+
     document.getElementById("saveCfg").onclick = async () => {
+      const key = document.getElementById("apiKey").value;
+      const providerEl = document.getElementById("provider");
+      providerEl.value = providerForKey(key, providerEl.value);
       const j = await saveConfig({
-        provider: document.getElementById("provider").value,
-        apiKey: document.getElementById("apiKey").value || undefined,
+        provider: providerEl.value,
+        apiKey: key || undefined,
         model: document.getElementById("model").value || null,
       });
       document.getElementById("apiKey").value = "";
@@ -2051,9 +2256,12 @@ Sales</textarea></div>
     };
 
     document.getElementById("wizSave").onclick = async () => {
+      const key = document.getElementById("wizKey").value;
+      const providerEl = document.getElementById("wizProvider");
+      providerEl.value = providerForKey(key, providerEl.value);
       await saveConfig({
-        provider: document.getElementById("wizProvider").value,
-        apiKey: document.getElementById("wizKey").value || undefined,
+        provider: providerEl.value,
+        apiKey: key || undefined,
       });
       localStorage.setItem("narna_wizard_done", "1");
       wizard.classList.add("hidden");
@@ -2221,7 +2429,7 @@ Sales</textarea></div>
       renderList(
         "approvalList",
         (approvals.approvals || []).map((a) =>
-          "<li>" + escapeHtml(a.tool) +
+          "<li>" + escapeHtml(a.detail || a.tool) +
           ' <button type="button" class="btn btn-ghost btn-sm" data-approve="' + escapeHtml(a.approvalId) + '">Duyệt</button>' +
           ' <button type="button" class="btn btn-ghost btn-sm" data-deny="' + escapeHtml(a.approvalId) + '">Từ chối</button></li>'
         ),
@@ -2698,7 +2906,7 @@ Sales</textarea></div>
           "<span>" + escapeHtml(String(j.guardian || j.verdict || "—")) + "</span>" +
           (j.traceId ? "<span>trace " + escapeHtml(String(j.traceId).slice(0, 8)) + "</span>" : "") +
           (tools.length ? "<span>" + escapeHtml(tools.join(", ")) + "</span>" : "");
-        addMsg("bot", j.answer || "(empty)", meta);
+        addApprovals(addMsg("bot", j.answer || "(empty)", meta), j.pendingApprovals);
       } catch (e) {
         addMsg("bot", "Error: " + e.message);
       } finally {

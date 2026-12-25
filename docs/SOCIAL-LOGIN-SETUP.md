@@ -7,7 +7,7 @@ Redirect URI bắt buộc (copy đúng, không thêm dấu `/` cuối):
 
 | Provider | Authorized redirect URI |
 |----------|-------------------------|
-| Google | `https://api.narna.org/v1/auth/oauth/google/callback` |
+| Google | `https://api.narna.org/v1/auth/oauth/google/callback` (sign-in and Gmail, Drive, Calendar, Docs, Sheets) |
 | GitHub | `https://api.narna.org/v1/auth/oauth/github/callback` |
 
 ---

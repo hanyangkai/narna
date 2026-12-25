@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import logging
 import threading
 
 from sqlalchemy.orm import Session
@@ -25,7 +26,7 @@ from .shop.models import Shop
 from .shop.skills.catalog import SKILL_EN, SKILLS
 from .shop.skills.runner import _enabled
 from .tenants import tenant_workspace
-from .workspace_records import restore_workspace, sync_workspace
+from .workspace_records import restore_workspace, sync_objects, sync_workspace
 
 
 def _shop_flags(db: Session, org_id: int) -> dict[str, bool]:
@@ -98,7 +99,13 @@ def prepare_workspace(
     with _prepare_lock(org_id):
         workspace = tenant_workspace(org_id)
         restore_workspace(db, org_id, workspace)
+        from uap.employees import migrate_employees
+
+        # Existing companies keep the employees they already staffed.
+        if CompanyStore(workspace).list_companies():
+            migrate_employees(workspace)
         company = CompanyStore(workspace).ensure_default(name=account_name, principal=principal)
+        migrate_employees(workspace)
         ensure_base_skills(workspace)
         from uap.agent_templates import ensure_all_templates
         from uap.practice_skills import ensure_practice_skills
@@ -108,23 +115,25 @@ def prepare_workspace(
         install_shop_skills(workspace, _shop_flags(db, org_id))
         ensure_connector_skills(workspace, _connector_statuses(workspace))
         sync_workspace(db, org_id, workspace)
+        sync_objects(db, org_id, workspace)
         return company
 
 
 def remember_ask_result(db: Session, org_id: int, workspace: Path, message: str, result: dict[str, Any]) -> None:
-    from uap.company_documents import save_company_result
-    from uap.company_store import CompanyStore
+    """Keep the lesson of a chat turn. The answer is already with the person, so a failure here is only logged.
 
-    company = CompanyStore(workspace).ensure_default()
-    saved = save_company_result(
-        workspace,
-        title=f"{company.get('name')}: {message}"[:160],
-        text=str(result.get("answer") or ""),
-        company_name=str(company.get("name") or "company"),
-        result=result,
-    )
+    The answer itself stays in the conversation. Saving it as company knowledge made later jobs quote
+    earlier drafts, with their examples, as facts about the shop.
+    """
+    from uap.company_store import CompanyStore
     from uap.harness_lessons import record_lesson
 
-    recorded = record_lesson(workspace, message, result)
-    if saved or recorded:
-        sync_workspace(db, org_id, workspace)
+    try:
+        # Two answers of one account can finish together and would both insert the same rows.
+        with _prepare_lock(org_id):
+            CompanyStore(workspace).ensure_default()
+            if record_lesson(workspace, message, result, employee_id=str(result.get("employeeId") or "") or None):
+                sync_workspace(db, org_id, workspace)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logging.getLogger(__name__).exception("could not keep the lesson of a chat turn for org %s", org_id)

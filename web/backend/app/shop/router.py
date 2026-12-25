@@ -69,6 +69,12 @@ def install_shop(app: FastAPI) -> None:
     async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
+    from .security import ShopSecretMissing
+
+    @app.exception_handler(ShopSecretMissing)
+    async def _shop_secret(_: Request, exc: ShopSecretMissing) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc), "code": exc.code})
+
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router
     from .commerce.router import install_commerce
@@ -93,7 +99,13 @@ def install_shop(app: FastAPI) -> None:
     from .workspace.spec_router import router as spec_router
 
     app.include_router(spec_router)
+    from .video.router import install_video
+
+    install_video(app)
     install_commerce(app)
+    from .affiliate.router import install_affiliate
+
+    install_affiliate(app)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -460,6 +472,18 @@ def list_conversations(shop_id: int, status: str | None = None, channel: str | N
     return {"conversations": [conv_dict(db, c) for c in rows]}
 
 
+def _reply_log(m: ShopMessage) -> dict[str, Any]:
+    """How a bot reply was made, so the owner can trace a wrong answer."""
+    if m.role != "bot":
+        return {}
+    try:
+        meta = json.loads(m.meta_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+    keys = {"trace": "trace", "handoff": "handoff", "blocked_reply": "blockedReply", "send_error": "sendError"}
+    return {name: meta[key] for key, name in keys.items() if meta.get(key)}
+
+
 def _conv(db: Session, shop: Shop, cid: int) -> ShopConversation:
     conv = db.get(ShopConversation, cid)
     if conv is None or conv.shop_id != shop.id:
@@ -474,7 +498,8 @@ def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_sho
     conv = _conv(db, shop, cid)
     msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
     return {"conversation": conv_dict(db, conv, with_last=False),
-            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at)} for m in msgs]}
+            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at), **_reply_log(m)}
+                         for m in msgs]}
 
 
 class TakeoverBody(BaseModel):

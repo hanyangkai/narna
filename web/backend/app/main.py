@@ -72,11 +72,12 @@ from .invoice_utils import (
     expire_pending_invoices,
     invoice_expires_at,
 )
-from .database import get_db, init_db
+from .database import SessionLocal, get_db, init_db
 from .metrics import METRICS
 from .mcp_http import router as mcp_router
 from .shop.channels.tiktok_shop import install_tiktok_shop
 from .shop.router import install_shop
+from .patient_reply import patient_reply
 from .plan_features import feature_enabled, plan_features_payload, require_feature
 from .quota import bump_adqa_usage, bump_agent_turns, enforce_plan_limit
 from .tenants import tenant_id_for_org, tenant_workspace
@@ -94,6 +95,8 @@ from .models import (
     TelemetryContribution,
     generate_api_key,
 )
+from uap.model_router import model_error_text
+
 from .observability import configure_logging, init_sentry_if_configured
 from .rate_limit import build_rate_limiter
 from .schemas import (
@@ -171,6 +174,27 @@ from .connect_api import router as connect_router
 app.include_router(agent_os_router)
 app.include_router(company_router)
 app.include_router(connect_router)
+from .employee_api import router as employee_router
+
+app.include_router(employee_router)
+from .runs_api import router as runs_router
+
+app.include_router(runs_router)
+from .learn_api import router as learn_router
+
+app.include_router(learn_router)
+from .loan_api import router as loan_router
+
+app.include_router(loan_router)
+from .network_api import router as network_router
+
+app.include_router(network_router)
+from .shop_routines import router as shop_routines_router
+
+app.include_router(shop_routines_router)
+from .social_outbox import install_social_processor
+
+install_social_processor()
 install_shop(app)
 from .shop.commerce.access import install_shop_access
 install_shop_access(app)
@@ -183,6 +207,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After", "Content-Disposition"],
 )
 
 RATE_LIMIT_PER_MIN = int(os.environ.get("UAP_RATE_LIMIT_PER_MIN", "120"))
@@ -243,6 +268,17 @@ def on_startup() -> None:
     start_jobs_ticker()
     from .shop.commerce.jobs import start_worker
     start_worker()
+    from .shop.video.worker import start_worker as start_video_worker
+    start_video_worker()
+    from uap.run_engine import resume_open_runs
+    from .tenants import cloud_data_root
+
+    for tenant_dir in cloud_data_root().glob("*"):
+        if tenant_dir.is_dir():
+            try:
+                resume_open_runs(tenant_dir)
+            except Exception:
+                logger.exception("run resume failed")
 
 
 @app.post("/v1/agent/jobs/tick-all")
@@ -688,6 +724,12 @@ def auth_oauth_callback(
     from .social_login import finish_social_login
 
     site = os.environ.get("UAP_SITE_URL", "https://narna.org").rstrip("/")
+    if provider == "google":
+        from .connect_api import finish_google_connect_callback
+
+        connected = finish_google_connect_callback(code=code, state=state, error=error, site=site)
+        if connected is not None:
+            return connected
     if error:
         return RedirectResponse(url=f"{site}/account?oauth=error", status_code=302)
     try:
@@ -2286,6 +2328,13 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
         return ModelRouter(provider="mock")
     if not provider:
         provider = "openrouter"
+    base_url = str(cfg.get("baseUrl") or "") or None
+    from uap.model_router import infer_provider
+
+    inferred = infer_provider(api_key, provider)
+    if inferred != provider:
+        provider = inferred
+        base_url = None
     models = {}
     if cfg.get("modelCheap"):
         models["cheap"] = str(cfg["modelCheap"])
@@ -2296,7 +2345,7 @@ def _router_for_org(org: Organization, *, override: dict[str, Any] | None = None
     return ModelRouter(
         provider=provider,
         api_key=api_key or None,
-        base_url=str(cfg.get("baseUrl") or "") or None,
+        base_url=base_url,
         models=models or None,
     )
 
@@ -2340,11 +2389,16 @@ def agent_ask(
     request: Request,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+) -> Any:
     """NGS-0029 — Ask NARNA (Memory → Reason → ADQA → Answer)."""
     from uap.narna_agent import NarnaAgent
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if body.projectId:
+        from uap.agent_projects import ProjectStore
+
+        if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
+            raise HTTPException(status_code=404, detail="project not found")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -2375,49 +2429,67 @@ def agent_ask(
     )
     from .business_context import ask_files_for_org
 
-    try:
+    files = ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal)
+    org_id = resolved.id
+    show_models = request.headers.get("x-narna-show-models", "").lower() in {"1", "true", "yes"}
+
+    def _work() -> dict[str, Any]:
         out = agent.ask(
             body.message,
             session_id=body.sessionId,
-            files=ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal),
+            files=files,
             challenge=challenge,
             channel="web",
             use_tools=True,
             mode=str(body.mode or "cheap"),
             principal=principal,
             skill_id=body.skillId,
+            project_id=body.projectId,
             response_format=body.responseFormat,
             thinking=bool(body.thinking),
+            user_zone=body.timezone,
         )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        # The request's own session may be closed by the time a slow answer is ready.
+        own_db = SessionLocal()
+        try:
+            current = own_db.get(Organization, org_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="organization not found")
+            return _finish(out, current, own_db)
+        finally:
+            own_db.close()
 
-    bump_agent_turns(org=resolved, db=db)
-    from uap.ask_audit import ask_completed_payload
-    from uap.audit_chain import AuditChain
-    from uap.cost_ledger import record_ask_cost
+    def _finish(out: dict[str, Any], resolved: Organization, db: Session) -> dict[str, Any]:
+        bump_agent_turns(org=resolved, db=db)
+        from uap.ask_audit import ask_completed_payload
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
 
-    record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
-    AuditChain(ws).append(
-        kind="ask.completed",
-        payload=ask_completed_payload(out, principal=principal),
-    )
-    out["plan"] = normalize_plan(resolved.plan)
-    out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
-    out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
-    if warn:
-        out["quota"] = warn
-    _annotate_router_mode(out, router)
-    from .company_ready import remember_ask_result
+        record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload=ask_completed_payload(out, principal=principal),
+        )
+        out["plan"] = normalize_plan(resolved.plan)
+        out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
+        out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
+        if warn:
+            out["quota"] = warn
+        _annotate_router_mode(out, router)
+        from .company_ready import remember_ask_result
 
-    remember_ask_result(db, resolved.id, ws, body.message, out)
-    # Hide model ids for free UX unless power header set
-    if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
-        if normalize_plan(resolved.plan) == "free":
+        remember_ask_result(db, resolved.id, ws, body.message, out)
+        # Hide model ids for free UX unless power header set
+        if not show_models and normalize_plan(resolved.plan) == "free":
             out["modelsUsed"] = []
-    return out
+        return out
+
+    def _explain(exc: Exception) -> HTTPException:
+        if isinstance(exc, ValueError):
+            return HTTPException(status_code=400, detail=str(exc))
+        return HTTPException(status_code=502, detail=model_error_text(exc, body.message))
+
+    return patient_reply(_work, _explain)
 
 
 @app.get("/v1/agent/skills")
@@ -2536,15 +2608,19 @@ def agent_skill_hub_export_zip(
 def agent_skill_export_markdown(
     skill_id: str,
     request: Request,
+    companyId: str | None = None,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Export skill as agentskills.io SKILL.md (Hermes interop)."""
     from uap.agent_skills import SkillStore
+    from uap.employees import resolve_skill_id
     from uap.skill_md import skill_to_markdown
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
-    skill = SkillStore(tenant_workspace(resolved.id)).get(skill_id)
+    workspace = tenant_workspace(resolved.id)
+    resolved_id = resolve_skill_id(workspace, skill_id, company_id=companyId)
+    skill = SkillStore(workspace).get(resolved_id)
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
     return {"ok": True, "skillId": skill_id, "markdown": skill_to_markdown(skill)}
@@ -2775,10 +2851,18 @@ def agent_skill_create(
         description=str(body.get("description") or body.get("whenToUse") or "")[:240],
         when_to_use=str(body.get("whenToUse") or body.get("description") or "")[:240],
     )
-    from .workspace_records import sync_workspace
+    from uap.employees import ensure_employee_for_skill, is_user_agent
+    from .workspace_records import sync_objects, sync_workspace
 
+    employee = None
+    if is_user_agent(skill):
+        employee = ensure_employee_for_skill(tenant_workspace(resolved.id), skill, migrated=False)
     sync_workspace(db, resolved.id, tenant_workspace(resolved.id))
-    return {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+    sync_objects(db, resolved.id, tenant_workspace(resolved.id))
+    payload = {"ok": True, "skill": skill, "standard": "NGS-0029-skills"}
+    if employee:
+        payload["employee"] = employee
+    return payload
 
 
 @app.delete("/v1/agent/skills/{skill_id}")
@@ -2826,6 +2910,8 @@ def agent_project_create(
         project = ProjectStore(tenant_workspace(resolved.id)).create(
             name=str(body.get("name") or ""),
             goal=str(body.get("goal") or ""),
+            instructions=str(body.get("instructions") or ""),
+            company_id=str(body.get("companyId") or "") or None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -2850,12 +2936,36 @@ def agent_project_update(
             goal=str(body["goal"]) if "goal" in body else None,
             status=str(body["status"]) if "status" in body else None,
             session_id=str(body["sessionId"]) if "sessionId" in body else None,
+            instructions=str(body["instructions"]) if "instructions" in body else None,
+            memory=body["memory"] if isinstance(body.get("memory"), list) else None,
+            knowledge_doc_ids=body["knowledgeDocIds"] if isinstance(body.get("knowledgeDocIds"), list) else None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
     return {"ok": True, "project": project}
+
+
+def _channel_approval_command(org: Organization, text: str) -> str | None:
+    parts = " ".join(str(text or "").split()).split()
+    if len(parts) != 2 or parts[0].lower() not in {"approve", "deny"}:
+        return None
+    from uap.narna_agent import NarnaAgent
+    from uap.run_engine import resume_approval
+
+    ws = tenant_workspace(org.id)
+    agent = NarnaAgent(workspace=ws, tenant_id=tenant_id_for_org(org.id), router=_router_for_org(org))
+    try:
+        resumed = resume_approval(ws, parts[1], agent=agent, deny=parts[0].lower() == "deny")
+    except KeyError:
+        return "That approval was not found in this workspace."
+    except ValueError as exc:
+        return str(exc)
+    ask = resumed.get("ask") if isinstance(resumed.get("ask"), dict) else {}
+    answer = str((ask or {}).get("answer") or "").strip()
+    verb = "Denied" if parts[0].lower() == "deny" else "Approved"
+    return f"{verb} {parts[1]}." + (f"\n{answer}" if answer else "")
 
 
 def _org_for_device_key(db: Session, device_key: str) -> Organization:
@@ -2933,6 +3043,18 @@ async def agent_telegram_webhook(
     if not chat_id or not text:
         return {"ok": True, "ignored": True}
 
+    from uap.owner_bind import OwnerBindStore
+    from .tenants import cloud_data_root
+
+    binds = OwnerBindStore(cloud_data_root())
+    confirmed = binds.confirm(channel="telegram", external_id=str(chat_id), text=text)
+    if confirmed:
+        try:
+            send_telegram_message(chat_id, "This Telegram chat is now linked to your NARNA workspace.")
+        except Exception:
+            pass
+        return {"ok": True, "bound": True}
+
     from uap.gateway_pairing import gate_inbound
     from pathlib import Path
 
@@ -2951,7 +3073,17 @@ async def agent_telegram_webhook(
             pass
         return {"ok": True, "pairing": True, "paired": blocked.get("paired")}
 
-    resolved = _org_for_device_key(db, f"telegram:{chat_id}")
+    bound_org = binds.org_for("telegram", str(chat_id))
+    resolved = db.get(Organization, bound_org) if bound_org else None
+    if resolved is None:
+        resolved = _org_for_device_key(db, f"telegram:{chat_id}")
+    decision = _channel_approval_command(resolved, text)
+    if decision is not None:
+        try:
+            send_telegram_message(chat_id, decision)
+        except Exception:
+            pass
+        return {"ok": True, "approval": True}
     try:
         enforce_plan_limit(org=resolved, projected_agent_turns=1)
     except HTTPException as e:
@@ -2973,18 +3105,21 @@ async def agent_telegram_webhook(
         router=_router_for_org(resolved),
     )
     try:
+        from .business_context import ask_files_for_org
+
         out = agent.ask(
             text,
             channel="telegram",
             external_id=str(chat_id),
             use_tools=True,
+            files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
         )
     except Exception as e:
         try:
-            send_telegram_message(chat_id, f"NARNA error: {e}")
+            send_telegram_message(chat_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3062,10 +3197,10 @@ async def agent_discord_webhook(
         )
     except Exception as e:
         try:
-            send_discord_message(channel_id, f"NARNA error: {e}")
+            send_discord_message(channel_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3123,7 +3258,7 @@ async def agent_slack_events(
     try:
         out = agent.ask(text, channel="slack", external_id=str(channel), use_tools=True)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_slack_message(channel, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3163,7 +3298,28 @@ async def agent_whatsapp_webhook(
     if not frm or not text:
         return {"ok": True, "ignored": True}
 
-    resolved = _org_for_device_key(db, f"whatsapp:{frm}")
+    from uap.owner_bind import OwnerBindStore
+    from .tenants import cloud_data_root
+
+    binds = OwnerBindStore(cloud_data_root())
+    confirmed = binds.confirm(channel="whatsapp", external_id=str(frm), text=text)
+    if confirmed:
+        try:
+            send_whatsapp_message(frm, "This WhatsApp chat is now linked to your NARNA workspace.")
+        except Exception:
+            pass
+        return {"ok": True, "bound": True}
+    bound_org = binds.org_for("whatsapp", str(frm))
+    resolved = db.get(Organization, bound_org) if bound_org else None
+    if resolved is None:
+        resolved = _org_for_device_key(db, f"whatsapp:{frm}")
+    decision = _channel_approval_command(resolved, text)
+    if decision is not None:
+        try:
+            send_whatsapp_message(frm, decision)
+        except Exception:
+            pass
+        return {"ok": True, "approval": True}
     try:
         enforce_plan_limit(org=resolved, projected_agent_turns=1)
     except HTTPException as e:
@@ -3181,9 +3337,17 @@ async def agent_whatsapp_webhook(
         router=_router_for_org(resolved),
     )
     try:
-        out = agent.ask(text, channel="whatsapp", external_id=frm, use_tools=True)
+        from .business_context import ask_files_for_org
+
+        out = agent.ask(
+            text,
+            channel="whatsapp",
+            external_id=frm,
+            use_tools=True,
+            files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
+        )
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_whatsapp_message(frm, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3666,6 +3830,11 @@ def agent_ask_stream(
     import json as _json
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if body.projectId:
+        from uap.agent_projects import ProjectStore
+
+        if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
+            raise HTTPException(status_code=404, detail="project not found")
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -3727,19 +3896,30 @@ def agent_ask_stream(
                     on_token=_on_token,
                     turn_id=turn_id,
                     skill_id=body.skillId,
+                    project_id=body.projectId,
                     response_format=body.responseFormat,
                     thinking=bool(body.thinking),
+                    on_event=lambda kind, data: events.put((kind, data)),
+                    user_zone=body.timezone,
                 )
                 events.put(("result", out))
             except Exception as e:
-                events.put(("error", str(e)))
+                events.put(("error", model_error_text(e, body.message)))
 
         threading.Thread(target=_run, name="ask-stream", daemon=True).start()
         out = None
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
@@ -3793,6 +3973,21 @@ def agent_jobs_list(
     return {"ok": True, "jobs": jobs, "count": len(jobs)}
 
 
+@app.delete("/v1/agent/jobs/{job_id}")
+def agent_jobs_delete(
+    job_id: str,
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.agent_jobs import AgentJobStore
+
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
+    if not AgentJobStore(tenant_workspace(resolved.id)).delete(job_id):
+        raise HTTPException(status_code=404, detail="job not found")
+    return {"ok": True, "jobId": job_id, "deleted": True}
+
+
 @app.post("/v1/agent/jobs")
 def agent_jobs_create(
     body: AgentJobCreateRequest,
@@ -3835,6 +4030,7 @@ def agent_jobs_create(
             channel=channel,
             deliver_to=deliver_to,
             enabled=body.enabled,
+            skill_id=body.skillId,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -3913,7 +4109,9 @@ def _guest_message(body: AgentAskRequest) -> str:
     return message
 
 
-def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None) -> dict[str, Any]:
+def _run_guest_ask(
+    body: AgentAskRequest, request: Request, on_token: Any = None, on_event: Any = None
+) -> dict[str, Any]:
     from uap.narna_agent import NarnaAgent
 
     from .guest_chat import client_ip, consume_guest_turn, guest_id_from, guest_router, guest_workspace
@@ -3933,6 +4131,8 @@ def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None
         mode="cheap",
         principal=f"guest:{workspace.name}",
         on_token=on_token,
+        on_event=on_event,
+        user_zone=body.timezone,
         skill_id=None,
     )
     out["plan"] = "guest"
@@ -3957,15 +4157,11 @@ def guest_quota_status(request: Request) -> dict[str, Any]:
 
 
 @app.post("/v1/guest/ask")
-def guest_ask(body: AgentAskRequest, request: Request) -> dict[str, Any]:
-    try:
-        return _run_guest_ask(body, request)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+def guest_ask(body: AgentAskRequest, request: Request) -> Any:
+    def _explain(exc: Exception) -> HTTPException:
+        return HTTPException(status_code=400 if isinstance(exc, ValueError) else 502, detail=str(exc))
+
+    return patient_reply(lambda: _run_guest_ask(body, request), _explain)
 
 
 @app.post("/v1/guest/ask/stream")
@@ -3984,20 +4180,30 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
 
         def _run() -> None:
             try:
-                events.put(("result", _run_guest_ask(body, request, on_token=_on_token)))
+                events.put(("result", _run_guest_ask(
+                    body, request, on_token=_on_token, on_event=lambda kind, data: events.put((kind, data))
+                )))
             except HTTPException as exc:
                 detail = exc.detail
                 if isinstance(detail, dict):
                     detail = str(detail.get("message") or detail.get("error") or "guest request failed")
                 events.put(("error", str(detail)))
             except Exception as exc:
-                events.put(("error", str(exc)))
+                events.put(("error", model_error_text(exc, body.message)))
 
         threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
@@ -4114,10 +4320,19 @@ def agent_models_put(
             existing = _json.loads(org.llm_config_json)
         except Exception:
             existing = {}
+    api_key = body.apiKey if body.apiKey is not None else existing.get("apiKey")
+    base_url = body.baseUrl if body.baseUrl is not None else existing.get("baseUrl")
+    if api_key:
+        from uap.model_router import infer_provider
+
+        inferred = infer_provider(str(api_key), provider)
+        if inferred != provider:
+            provider = inferred
+            base_url = None
     cfg = {
         "provider": provider,
-        "apiKey": body.apiKey if body.apiKey is not None else existing.get("apiKey"),
-        "baseUrl": body.baseUrl if body.baseUrl is not None else existing.get("baseUrl"),
+        "apiKey": api_key,
+        "baseUrl": base_url,
         "modelCheap": body.modelCheap or existing.get("modelCheap"),
         "modelReason": body.modelReason or existing.get("modelReason"),
         "modelChallenge": body.modelChallenge or existing.get("modelChallenge"),

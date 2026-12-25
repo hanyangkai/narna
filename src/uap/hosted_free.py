@@ -77,6 +77,11 @@ def hosted_router_for(provider: str | None, model: str | None) -> Any | None:
         matches.append(row)
     if len(matches) != 1:
         return None
+    # The chosen model goes first. The other hosted one still answers when it is busy.
+    everything = hosted_free_router()
+    if isinstance(everything, FallbackRouter):
+        first = [row for row in everything.routers if row.provider == matches[0]["provider"]]
+        return FallbackRouter(first + [row for row in everything.routers if row not in first])
     chosen = matches[0]
     if chosen["provider"] == "gemini":
         router = ModelRouter(

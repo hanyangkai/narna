@@ -48,13 +48,13 @@ function Capabilities({ caps, lang }: { caps: ChannelCapabilities; lang: Lang })
         {caps.human_agent_window_hours && caps.message_window_hours && caps.human_agent_window_hours > caps.message_window_hours
           ? (en ? `The owner can reply for up to ${Math.round(caps.human_agent_window_hours / 24)} days if Human Agent is approved. ` : `Chủ shop có thể trả lời đến ${Math.round(caps.human_agent_window_hours / 24)} ngày nếu được duyệt tính năng Human Agent. `)
           : ""}
-        {caps.publish_kinds.length ? (en ? `Post types: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : "posts")).join(", ")}.` : `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : "bài viết")).join(", ")}.`) : ""}
+        {caps.publish_kinds.length ? (en ? `Post types: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "videos" : "posts")).join(", ")}.` : `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "video" : "bài viết")).join(", ")}.`) : ""}
       </p>
     </>
   );
 }
 
-function CopyField({ label, value, lang = "vi" }: { label: string; value: string; lang?: Lang }) {
+function CopyField({ label, value, lang = "en" }: { label: string; value: string; lang?: Lang }) {
   const en = lang === "en";
   const [done, setDone] = useState(false);
   return (
@@ -122,6 +122,7 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
   const [insights, setInsights] = useState<Record<string, number> | null>(null);
   const st = STATUS[ch.status];
   const connected = ch.status !== "not_connected";
+  const serverBlocked = ch.mode === "live" && !ch.live_ready;
   const base = `/shops/${shop.id}/channels`;
 
   const run = async (fn: () => Promise<string | void>) => {
@@ -227,20 +228,20 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
 
       <div className="shop-post-actions">
         {ch.key === "facebook" && (
-          <button type="button" className="btn btn-primary" onClick={() => goto("content")}>
+          <button type="button" className="btn btn-primary" disabled={serverBlocked && !connected} onClick={() => goto("content")}>
             {connected ? (en ? "Manage Page" : "Quản lý Page") : en ? "Connect Page" : "Kết nối Page"}
           </button>
         )}
         {ch.key === "instagram" && (
           <>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={connectInstagram}>
+            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectInstagram}>
               {connected ? (en ? "Reconnect" : "Kết nối lại") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
             <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={connectOAuth}>
+          <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectOAuth}>
             {connected ? (en ? "Reconnect" : "Kết nối lại") : ch.key === "zalo" ? (en ? "Connect Zalo OA" : "Kết nối Zalo OA") : en ? "Connect Threads" : "Kết nối Threads"}
           </button>
         )}
@@ -915,7 +916,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
   );
 }
 
-export default function ChannelsTab({ shop, goto, lang = "vi" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
+export default function ChannelsTab({ shop, goto, lang = "en" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
   return (
     <>
       <SocialChannels shop={shop} goto={goto} lang={lang} />

@@ -1,6 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url><loc>https://narna.org/</loc></url>
+  <url>
+    <loc>https://narna.org/business</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://narna.org/business"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://narna.org/en/business"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://narna.org/business"/>
+  </url>
+  <url>
+    <loc>https://narna.org/en/business</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://narna.org/business"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://narna.org/en/business"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://narna.org/business"/>
+  </url>
+  <url>
+    <loc>https://narna.org/facebook-shop</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://narna.org/facebook-shop"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://narna.org/en/facebook-shop"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://narna.org/facebook-shop"/>
+  </url>
+  <url>
+    <loc>https://narna.org/en/facebook-shop</loc>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://narna.org/facebook-shop"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://narna.org/en/facebook-shop"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://narna.org/facebook-shop"/>
+  </url>
   <url><loc>https://narna.org/upgrade</loc></url>
   <url><loc>https://narna.org/terms</loc></url>
   <url><loc>https://narna.org/privacy</loc></url>

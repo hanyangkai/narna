@@ -9,6 +9,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
+from ..atomic_file import write_text_atomic
 from .audit import record
 from .vault import tenant_root
 
@@ -30,7 +31,7 @@ def _load_index() -> dict[str, str]:
 
 def _save_index(data: dict[str, str]) -> None:
     path = _index_path()
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
 
 
@@ -68,7 +69,7 @@ def rotate_hook(workspace: str | Path, *, reveal: bool = True) -> dict[str, Any]
             previous = {}
     hook_id = str(previous.get("hookId") or secrets.token_urlsafe(12))
     secret = secrets.token_urlsafe(24)
-    path.write_text(json.dumps({"hookId": hook_id, "secretHash": _hash(secret)}, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps({"hookId": hook_id, "secretHash": _hash(secret)}, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
     index = _load_index()
     index[hook_id] = str(workspace)

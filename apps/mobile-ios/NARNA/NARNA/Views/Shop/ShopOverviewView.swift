@@ -16,7 +16,7 @@ struct ShopOverviewView: View {
     }
 
     var body: some View {
-        NavigationView {
+        ShopNavContainer {
             ScrollView {
                 VStack(spacing: 14) {
                     if let ov = session.overview {
