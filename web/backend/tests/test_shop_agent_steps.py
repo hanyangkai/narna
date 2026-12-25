@@ -9,7 +9,7 @@ from conftest import fb_post, msg_event
 from app.shop import config, order_lookup, reply_check
 from app.shop.knowledge import load_knowledge
 from app.shop.llm import LLMProvider, ReplyRequest, ReplyResult, set_provider
-from app.shop.llm.http_providers import GeminiProvider, RoutedProvider, build_provider
+from app.shop.llm.http_providers import ClaudeProvider, GeminiProvider, RoutedProvider, build_provider
 from app.shop.llm.routing import is_hard
 from app.shop.models import ShopConversation, ShopMessage, ShopOrder
 from app.shop.shipping.models import ShopShipment
@@ -275,3 +275,51 @@ def test_handoff_without_an_order_keeps_the_usual_message(client, bebe, db):
     set_provider(OrderThenHandoff(None))
     say(client, "shop tư vấn giúp")
     assert "ghi nhận đơn" not in last_reply(db).text
+
+
+# ---------------------------------------------------------------- Claude for hard questions
+def claude_reply(text, stop="end_turn"):
+    return {"stop_reason": stop, "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
+            "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 0,
+                      "output_tokens": 50}}
+
+
+def test_claude_request_and_reply():
+    sent = []
+
+    def transport(method, url, payload, headers):
+        sent.append((url, payload, headers))
+        return claude_reply('{"reply_text": "Dạ có ạ", "intent": "faq"}')
+
+    req = ReplyRequest(system_prompt="SYS", user_text="so sánh", knowledge={}, hard=True, history=[
+        {"role": "bot", "text": "chào"}, {"role": "customer", "text": "hi"}, {"role": "bot", "text": ""}])
+    res = ClaudeProvider("K", "claude-haiku-5-5", transport).generate_reply(req)
+    url, payload, headers = sent[0]
+    assert res.reply_text == "Dạ có ạ" and not res.handoff
+    assert (res.trace["tokensIn"], res.trace["cachedTokens"], res.trace["tokensOut"]) == (1000, 900, 50)
+    assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "K"
+    assert payload["system"][0]["text"] == "SYS" and "temperature" not in payload
+    assert [m["role"] for m in payload["messages"]] == ["user", "user"]  # no leading or empty bot turn
+
+
+@pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
+def test_claude_refusal_or_cut_reply_goes_to_the_backup(stop):
+    claude = ClaudeProvider("K", "claude-haiku-5-5", lambda *a: claude_reply('{"reply_text": "Dạ"}', stop))
+    req = ReplyRequest(system_prompt="", history=[], user_text="x", knowledge={}, hard=True)
+    assert RoutedProvider(Spy("small"), claude).generate_reply(req).reply_text == "small"
+
+
+@pytest.mark.parametrize("router", ["mock", "openrouter"])
+def test_claude_needs_both_key_and_model_name(monkeypatch, router):
+    monkeypatch.setattr(config, "is_live", lambda: True)
+    monkeypatch.setenv("UAP_ROUTER_PROVIDER", router)
+    monkeypatch.setenv("NANA_SHOP_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("NANA_GEMINI_API_KEY", "K")
+    monkeypatch.delenv("NANA_OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("NANA_ANTHROPIC_API_KEY", "C")
+    assert not isinstance(build_provider(), RoutedProvider)
+    monkeypatch.setenv("NANA_SHOP_LLM_MODEL_HARD", "claude-haiku-5-5")
+    routed = build_provider()
+    assert isinstance(routed, RoutedProvider) and isinstance(routed.large.providers[0], ClaudeProvider)
+    monkeypatch.delenv("NANA_ANTHROPIC_API_KEY")
+    assert not isinstance(build_provider(), RoutedProvider)  # never sends a Claude name to another provider

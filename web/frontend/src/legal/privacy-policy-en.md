@@ -4,7 +4,7 @@
 
 **Contact for privacy requests:** ed@narna.org
 
-**Effective date:** 15 December 2026
+**Effective date:** 25 December 2026
 
 ## 1. What this covers
 
@@ -70,7 +70,7 @@ Nana Shop is an assistant that shop owners connect to the channels where they se
 
 - **The platform you used.** Our replies go back through that platform (Meta, Zalo, TikTok, Shopee, Lazada) under its own privacy policy.
 - **The carrier the shop chooses (GHN or GHTK).** When the owner creates a waybill, we send the recipient name, phone number, address, COD amount and parcel details to that carrier.
-- **AI model providers.** To draft a reply, the customer's message, recent conversation turns (up to 10) and the shop's product information are sent to the AI model provider configured for Nana Shop (currently Google Gemini, with OpenRouter as a fallback). We send only what is needed to answer the message.
+- **AI model providers.** To draft a reply, the customer's message, recent conversation turns (up to 10) and the shop's product information are sent to the AI model provider configured for Nana Shop (currently Google Gemini, with OpenRouter as a fallback, and Anthropic Claude for harder questions such as orders and comparisons). We send only what is needed to answer the message.
 
 **Retention.** Conversations, orders and customer profiles are kept while the shop owner keeps their Nana Shop workspace. When an owner disconnects a channel, we stop receiving data from it and delete the stored access tokens; when an owner deletes their workspace, its customer data is deleted within 30 days. Access tokens are encrypted at rest and never shown back in the browser.
 

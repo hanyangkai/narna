@@ -69,6 +69,7 @@ def _usage(tokens_in: Any, tokens_out: Any, cached: Any) -> dict[str, int]:
 # gemini-2.5-* is closed to API keys created in late 2026; 3.5-flash-lite works on the free tier.
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
+CLAUDE_MAX_TOKENS = 2000  # thinking counts toward this cap
 
 
 class GeminiProvider(LLMProvider):
@@ -128,6 +129,40 @@ class OpenAICompatProvider(LLMProvider):
             return out["choices"][0]["message"]["content"], usage
         except (KeyError, IndexError, TypeError):
             return "", usage
+
+    def generate_reply(self, req: ReplyRequest) -> ReplyResult:
+        started = time.monotonic()
+        return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
+
+    def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
+        return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
+
+
+class ClaudeProvider(LLMProvider):
+    """Claude Messages API. The system prompt is marked for caching; sampling settings are not accepted."""
+
+    name = "claude"
+
+    def __init__(self, api_key: str, model: str, transport: Transport | None = None):
+        self.api_key, self.model = api_key, model
+        self._t = transport or urllib_transport
+
+    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
+        turns = [m for m in messages[1:] if m["content"].strip()]
+        while turns and turns[0]["role"] != "user":  # the conversation has to open with the customer
+            turns.pop(0)
+        out = self._t("POST", "https://api.anthropic.com/v1/messages", {
+            "model": self.model, "max_tokens": CLAUDE_MAX_TOKENS, "output_config": {"effort": "low"},
+            "system": [{"type": "text", "text": messages[0]["content"], "cache_control": {"type": "ephemeral"}}],
+            "messages": turns,
+        }, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        raw = out.get("usage") or {}
+        cached = int(raw.get("cache_read_input_tokens") or 0)
+        tokens_in = int(raw.get("input_tokens") or 0) + int(raw.get("cache_creation_input_tokens") or 0) + cached
+        usage = _usage(tokens_in, raw.get("output_tokens"), cached)
+        if out.get("stop_reason") != "end_turn":  # refused or cut off: let the backup model answer
+            return "", usage
+        return "".join(b.get("text") or "" for b in out.get("content") or [] if b.get("type") == "text"), usage
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
         started = time.monotonic()
@@ -211,10 +246,20 @@ def gemini_api_key() -> str:
     )
 
 
+def _is_claude(model: str) -> bool:
+    return model.startswith("claude-")
+
+
+def claude_for_hard_questions() -> ClaudeProvider | None:
+    """Claude next to any everyday provider. Needs both its key and its model name, so a key alone turns nothing on."""
+    key, model = config.env("NANA_ANTHROPIC_API_KEY"), config.env("NANA_SHOP_LLM_MODEL_HARD")
+    return ClaudeProvider(key, model) if key and _is_claude(model) else None
+
+
 def _primary() -> LLMProvider | None:
     small = _single()
     large_model = config.env("NANA_SHOP_LLM_MODEL_HARD")
-    if small is None or not large_model or large_model == getattr(small, "model", ""):
+    if small is None or not large_model or _is_claude(large_model) or large_model == getattr(small, "model", ""):
         return small
     return RoutedProvider(small, _single(large_model))  # type: ignore[arg-type]
 
@@ -245,12 +290,19 @@ def build_provider() -> LLMProvider:
     router. Mock mode keeps the shop mock, because shop replies need structured JSON.
     In live mode, a Gemini free key is used when no other shop provider is configured.
     """
-    import os
-
     from .mock import MockProvider
 
     if not config.is_live():
         return MockProvider()
+    everyday, large = _everyday(), claude_for_hard_questions()
+    return RoutedProvider(everyday, large) if large else everyday
+
+
+def _everyday() -> LLMProvider:
+    import os
+
+    from .mock import MockProvider
+
     router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
     if router not in ("", "mock"):
         from .router_provider import RouterProvider
