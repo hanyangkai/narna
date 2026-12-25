@@ -17,6 +17,7 @@ from .agent_memory_md import AgentMemoryMd
 from .agent_session import AgentSessionStore
 from .agent_skills import SkillStore
 from .agent_tools import AgentToolbelt, openai_tools_schema
+from .answer_check import math_errors
 from .decision_memory import DecisionMemory
 from .decision_trace import DecisionTraceStore
 from .file_maker import claims_file, has_table, wanted_format
@@ -232,6 +233,37 @@ class NarnaAgent:
             if doc:
                 lines.append(f"Project document {doc.get('title') or doc_id}: {str(doc.get('text') or doc.get('body') or '')[:400]}")
         return lines
+
+    def _fix_math(self, draft: str, *, messages: list[dict[str, Any]], models_used: list[str], usage: dict[str, int]) -> str:
+        """Have a wrong calculation corrected once. If that fails, the right numbers are added under the answer."""
+        errors = math_errors(draft)
+        if not errors:
+            return draft
+        try:
+            result = self.router.complete(
+                messages=[
+                    *messages,
+                    {"role": "assistant", "content": draft},
+                    {
+                        "role": "user",
+                        "content": (
+                            "These calculations in your answer are wrong:\n- " + "\n- ".join(errors)
+                            + "\nWrite the complete answer again with these numbers corrected everywhere, also where later numbers depend on them. "
+                            "Do not mention the correction."
+                        ),
+                    },
+                ],
+                task="reason",
+            )
+            models_used.append(result.model)
+            for key in usage:
+                usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+            fixed = _without_tool_calls(result.content)
+            if len(fixed) > len(draft) * 0.5 and not math_errors(fixed):
+                return fixed
+        except Exception:  # noqa: BLE001 - the note below still gives the right numbers
+            pass
+        return f"{draft.rstrip()}\n\n**Tính lại cho đúng:**\n" + "\n".join(f"- {item.replace(', not ', ', không phải ')}" for item in errors)
 
     def _finish_file(
         self,
@@ -530,7 +562,7 @@ class NarnaAgent:
             live_hits = [hit for hit in (found.get("hits") or [])[:5] if hit.get("url")] if found.get("ok") else []
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
             live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits) or (
-                "No live source was found. Say that the figures are not verified today and name the official place to check."
+                "No live source was found. Say in the person's language that the figures are not verified today and name the official place to check."
             )
         else:
             live_note = ""
@@ -547,6 +579,8 @@ class NarnaAgent:
         profile = self.fts.get_profile()
         profile_lines = [f"- {k}: {v}" for k, v in list(profile.items())[:8]]
         fts_hits = self.fts.search(msg, limit=8)
+        # What NARNA itself wrote elsewhere is a draft, often about another product. Only the person's own words carry over.
+        fts_hits = [hit for hit in fts_hits if hit.get("role") != "assistant" or hit.get("sessionId") == sid]
         fts_lines = [
             f"- [{h.get('role')}] {h.get('snippet')}" for h in fts_hits
         ]
@@ -692,7 +726,7 @@ class NarnaAgent:
             f"Knowledge documents:\n{chr(10).join(doc_lines) if doc_lines else '(none)'}\n\n"
             f"Scoped memory:\n{chr(10).join(memory_lines) if memory_lines else '(none)'}\n\n"
             f"User profile:\n{chr(10).join(profile_lines) if profile_lines else '(none)'}\n\n"
-            f"FTS recall:\n{chr(10).join(fts_lines) if fts_lines else '(none)'}\n\n"
+            f"What the person said in earlier conversations (it may be about another product or business; use it only when it clearly belongs to this request, and never mix its numbers in):\n{chr(10).join(fts_lines) if fts_lines else '(none)'}\n\n"
             f"Skills:\n{chr(10).join(skill_lines) if skill_lines else '(none)'}\n\n"
             + (f"How to do this kind of work well:\n{chr(10).join(guides)}\n\n" if guides else "")
             + (f"Computed facts (exact, use these numbers as they are and do not add them up again):\n{facts}\n\n" if facts else "")
@@ -1020,6 +1054,7 @@ class NarnaAgent:
 
         draft = _without_tool_calls(draft)
         if not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
+            draft = self._fix_math(draft, messages=messages, models_used=models_used, usage=usage)
             draft = self._finish_file(
                 draft,
                 wanted=wanted_file,

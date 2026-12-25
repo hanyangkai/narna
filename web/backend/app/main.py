@@ -3888,7 +3888,12 @@ def agent_ask_stream(
         threading.Thread(target=_run, name="ask-stream", daemon=True).start()
         out = None
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
                 continue
@@ -4171,7 +4176,12 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
 
         threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
                 continue

@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from uap.answer_check import math_errors
 from uap.artifact_export import export_artifact
 from uap.atomic_file import write_text_atomic
 from uap.file_maker import claims_file, slides, wanted_format
@@ -137,6 +138,44 @@ class FileTest(unittest.TestCase):
         self.assertFalse(claims_file("Anh tạo file mới rồi gửi em nhé"))
         out, _router = ask("Viết kế hoạch tuần", ("Em đã lưu kế hoạch vào file ke_hoach.md trong workspace.", None))
         self.assertIn("chưa lưu file nào", out["answer"])
+
+
+    def test_a_total_named_in_another_cell_never_adds_itself(self):
+        openpyxl = __import__("openpyxl")
+        text = "| Ngày | Tiền | Ghi chú |\n|---|---|---|\n| 1/12 | 5 | a |\n| 2/12 | 7 | b |\n| | =SUM(B2:B4) | Tổng cộng |"
+        payload, _media, _name = export_artifact({"title": "x", "text": text, "extraRows": 3}, "xlsx")
+        rows = [list(row) for row in openpyxl.load_workbook(io.BytesIO(payload)).worksheets[0].iter_rows(values_only=True)]
+        self.assertEqual(rows[-1], ["Tổng", "=SUM(B2:B6)", "Tổng cộng"])
+        self.assertEqual(rows[4], [None, None, None])
+
+    def test_bold_words_keep_their_spaces_on_slides(self):
+        pptx = __import__("pptx")
+        payload, _media, _name = export_artifact({"title": "D", "text": "# A\n## 2. Vốn\n- Cần **200 triệu** để mở rộng"}, "pptx")
+        slide = pptx.Presentation(io.BytesIO(payload)).slides[1]
+        texts = [shape.text_frame.text for shape in slide.shapes if shape.has_text_frame]
+        self.assertIn("Cần 200 triệu để mở rộng", texts)
+        self.assertIn("Vốn", texts)
+
+
+class MathTest(unittest.TestCase):
+    def test_wrong_results_are_found_and_right_ones_left_alone(self):
+        for good in (
+            "8.000.000 (thuê) + 10.000.000 (nhân viên) + 2.000.000 (điện nước) = 20.000.000 đ",
+            "1.250 / 30 = 41,67 ly, làm tròn lên thành 42 ly", "300.000.000 \\times 1\\% = 3.000.000",
+            "120.000 - 45.000 = 75.000đ/áo", "Giá sỉ 80.000 - 90.000 đ, lãi = 10", "Ngày 12/12/2026", "5 triệu / 3 ≈ 1,67 triệu",
+        ):
+            self.assertEqual(math_errors(good), [], good)
+        self.assertEqual(math_errors("8 x 75.000 = 60.000"), ["8 x 75.000 = 600.000, not 60.000"])
+        self.assertEqual(math_errors("41,67 (làm tròn lên thành **43 ly**)"), ["41,67 rounded up is 42, not 43"])
+
+    def test_the_answer_is_corrected_once(self):
+        out, router = ask("Tính giúp anh", ("8 x 75.000 = 60.000", None), ("8 x 75.000 = 600.000", None))
+        self.assertEqual(out["answer"], "8 x 75.000 = 600.000")
+        self.assertEqual(len(router.sent), 2)
+
+    def test_the_right_number_is_added_when_the_model_repeats_itself(self):
+        out, _router = ask("Tính giúp anh", ("8 x 75.000 = 60.000", None), ("8 x 75.000 = 60.000", None))
+        self.assertIn("600.000, không phải 60.000", out["answer"])
 
 
 class LiveFactsTest(unittest.TestCase):
