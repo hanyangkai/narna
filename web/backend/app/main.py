@@ -72,11 +72,12 @@ from .invoice_utils import (
     expire_pending_invoices,
     invoice_expires_at,
 )
-from .database import get_db, init_db
+from .database import SessionLocal, get_db, init_db
 from .metrics import METRICS
 from .mcp_http import router as mcp_router
 from .shop.channels.tiktok_shop import install_tiktok_shop
 from .shop.router import install_shop
+from .patient_reply import patient_reply
 from .plan_features import feature_enabled, plan_features_payload, require_feature
 from .quota import bump_adqa_usage, bump_agent_turns, enforce_plan_limit
 from .tenants import tenant_id_for_org, tenant_workspace
@@ -188,6 +189,9 @@ app.include_router(loan_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)
+from .shop_routines import router as shop_routines_router
+
+app.include_router(shop_routines_router)
 from .social_outbox import install_social_processor
 
 install_social_processor()
@@ -2385,7 +2389,7 @@ def agent_ask(
     request: Request,
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+) -> Any:
     """NGS-0029 — Ask NARNA (Memory → Reason → ADQA → Answer)."""
     from uap.narna_agent import NarnaAgent
 
@@ -2425,11 +2429,15 @@ def agent_ask(
     )
     from .business_context import ask_files_for_org
 
-    try:
+    files = ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal)
+    org_id = resolved.id
+    show_models = request.headers.get("x-narna-show-models", "").lower() in {"1", "true", "yes"}
+
+    def _work() -> dict[str, Any]:
         out = agent.ask(
             body.message,
             session_id=body.sessionId,
-            files=ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal),
+            files=files,
             challenge=challenge,
             channel="web",
             use_tools=True,
@@ -2439,36 +2447,49 @@ def agent_ask(
             project_id=body.projectId,
             response_format=body.responseFormat,
             thinking=bool(body.thinking),
+            user_zone=body.timezone,
         )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=model_error_text(e, body.message)) from e
+        # The request's own session may be closed by the time a slow answer is ready.
+        own_db = SessionLocal()
+        try:
+            current = own_db.get(Organization, org_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="organization not found")
+            return _finish(out, current, own_db)
+        finally:
+            own_db.close()
 
-    bump_agent_turns(org=resolved, db=db)
-    from uap.ask_audit import ask_completed_payload
-    from uap.audit_chain import AuditChain
-    from uap.cost_ledger import record_ask_cost
+    def _finish(out: dict[str, Any], resolved: Organization, db: Session) -> dict[str, Any]:
+        bump_agent_turns(org=resolved, db=db)
+        from uap.ask_audit import ask_completed_payload
+        from uap.audit_chain import AuditChain
+        from uap.cost_ledger import record_ask_cost
 
-    record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
-    AuditChain(ws).append(
-        kind="ask.completed",
-        payload=ask_completed_payload(out, principal=principal),
-    )
-    out["plan"] = normalize_plan(resolved.plan)
-    out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
-    out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
-    if warn:
-        out["quota"] = warn
-    _annotate_router_mode(out, router)
-    from .company_ready import remember_ask_result
+        record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
+        AuditChain(ws).append(
+            kind="ask.completed",
+            payload=ask_completed_payload(out, principal=principal),
+        )
+        out["plan"] = normalize_plan(resolved.plan)
+        out["agentTurnsInPeriod"] = int(getattr(resolved, "agent_turns_in_period", 0) or 0)
+        out["agentTurnsHardCap"] = plan_agent_turns_hard_cap(resolved.plan)
+        if warn:
+            out["quota"] = warn
+        _annotate_router_mode(out, router)
+        from .company_ready import remember_ask_result
 
-    remember_ask_result(db, resolved.id, ws, body.message, out)
-    # Hide model ids for free UX unless power header set
-    if request.headers.get("x-narna-show-models", "").lower() not in {"1", "true", "yes"}:
-        if normalize_plan(resolved.plan) == "free":
+        remember_ask_result(db, resolved.id, ws, body.message, out)
+        # Hide model ids for free UX unless power header set
+        if not show_models and normalize_plan(resolved.plan) == "free":
             out["modelsUsed"] = []
-    return out
+        return out
+
+    def _explain(exc: Exception) -> HTTPException:
+        if isinstance(exc, ValueError):
+            return HTTPException(status_code=400, detail=str(exc))
+        return HTTPException(status_code=502, detail=model_error_text(exc, body.message))
+
+    return patient_reply(_work, _explain)
 
 
 @app.get("/v1/agent/skills")
@@ -3888,7 +3909,12 @@ def agent_ask_stream(
         threading.Thread(target=_run, name="ask-stream", daemon=True).start()
         out = None
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
                 continue
@@ -4131,15 +4157,11 @@ def guest_quota_status(request: Request) -> dict[str, Any]:
 
 
 @app.post("/v1/guest/ask")
-def guest_ask(body: AgentAskRequest, request: Request) -> dict[str, Any]:
-    try:
-        return _run_guest_ask(body, request)
-    except HTTPException:
-        raise
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+def guest_ask(body: AgentAskRequest, request: Request) -> Any:
+    def _explain(exc: Exception) -> HTTPException:
+        return HTTPException(status_code=400 if isinstance(exc, ValueError) else 502, detail=str(exc))
+
+    return patient_reply(lambda: _run_guest_ask(body, request), _explain)
 
 
 @app.post("/v1/guest/ask/stream")
@@ -4171,7 +4193,12 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
 
         threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
         while True:
-            kind, payload = events.get()
+            try:
+                kind, payload = events.get(timeout=15)
+            except queue.Empty:
+                # The proxy cuts a silent connection after a minute, while a slow model may still be writing.
+                yield ": waiting\n\n"
+                continue
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
                 continue

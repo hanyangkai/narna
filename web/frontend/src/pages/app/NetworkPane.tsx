@@ -20,6 +20,7 @@ import {
 } from "../../api";
 import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
+import { LoanPanel } from "./LoanPanel";
 
 function fail(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err || "");
@@ -132,6 +133,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
         </ul>
         {openId && (
           <section>
+            <LoanPanel key={openId} apiKey={apiKey} connectionId={openId} />
             <h3>{t("network.rule")}</h3>
             <p className="app-muted">{t("network.ruleHint")}</p>
             <form className="app-form" onSubmit={(event) => {

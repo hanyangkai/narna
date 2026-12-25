@@ -22,8 +22,8 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     ),
     (
         r"hoa von|loi nhuan|gia ban|dinh gia|gia von|lai bao nhieu|break.?even|pricing",
-        "Pricing and profit: list the numbers given, show the formula once, compute, then give the answer in the first line. "
-        "Round up when counting units to sell. Add one line on what happens if sales are 20 percent lower. "
+        "Pricing and profit: list the numbers given, then compute one step per line, each step using the result before it. Give the answer in bold after the last step, never before it. "
+        "Round up when counting units to sell, to the next whole number only (41.2 becomes 42). Add one line with the monthly profit or loss at 20 percent fewer units, and show it: units x profit per unit - fixed costs. "
         "Name any cost the person did not mention (platform fee, shipping, returns, spoilage) without making up its size.",
     ),
     (
@@ -37,7 +37,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         r"slides?|powerpoint|thuyet trinh|pitch|goi von",
         "Slides: one idea per slide, a title that states the point, three to five short lines, a number where one exists. "
         "For raising money cover: the problem, the product, proof of sales, the market, how the money is spent, the ask and what the investor gets. "
-        "Leave [số liệu của shop] where the person must add a real number. Never make up sales or market figures.",
+        "Leave [số liệu của shop] where the person must add a real number. Never make up sales or market figures, customer quotes, or reviews.",
     ),
     (
         r"nghien cuu|(?<!theo )doi thu|so sanh|thi truong|research|competitor|compare",
@@ -81,7 +81,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     (
         r"dich|translate|tieng anh|english version",
         "Translation: give only the finished text, natural for the place it will be used, keeping every fact, number, and promise. "
-        "For a shop listing add a title and tags on request. Point out a phrase that could mislead a foreign buyer.",
+        "Do not add tags, titles, or notes that were not asked for. Point out a phrase that could mislead a foreign buyer.",
     ),
     (
         r"trang web|website|landing|trang ban hang",
@@ -133,3 +133,16 @@ def needs_live_facts(message: str) -> bool:
         return False
     # "thuê" (rent) and "thuế" (tax) are the same word without tone marks.
     return "thuế" in raw or re.search(rf"\b(?:{_CHANGING})\b", text) is not None
+
+
+def rule_query(message: str) -> str | None:
+    """A second search for the rule itself. Asking with the person's own numbers finds pages on last year's limit."""
+    raw = str(message or "").lower()
+    text = fold(raw)
+    if "thuế" not in raw and not re.search(r"\b(?:dong|nop) thue\b", text):
+        return None
+    if re.search(r"\b(?:cong ty|doanh nghiep|tndn|tien luong|luong|nhap khau|xuat khau|nha dat|chung khoan)\b", text):
+        return None
+    if not re.search(r"\b(?:ban|shop|cua hang|quan|kinh doanh|doanh thu|online)\b", text):
+        return None
+    return "ngưỡng doanh thu không phải nộp thuế hộ kinh doanh nghị định sửa đổi mới nhất"

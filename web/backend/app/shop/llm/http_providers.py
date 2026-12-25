@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from .. import config
 from ..http import Transport, urllib_transport
-from .base import LLMProvider, ReplyRequest, ReplyResult
+from .base import LLMProvider, ReplyRequest, ReplyResult, chat_messages, customer_block
+from .routing import reply_cache
 
 
 def _parse_json(text: str) -> dict[str, Any] | None:
@@ -54,6 +56,16 @@ def result_from_json(data: dict[str, Any] | None) -> ReplyResult:
     )
 
 
+def _traced(provider: str, model: str, started: float, text: str, usage: dict[str, int]) -> ReplyResult:
+    result = result_from_json(_parse_json(text))
+    result.trace = {"provider": provider, "model": model, **usage, "ms": int((time.monotonic() - started) * 1000)}
+    return result
+
+
+def _usage(tokens_in: Any, tokens_out: Any, cached: Any) -> dict[str, int]:
+    return {"tokensIn": int(tokens_in or 0), "tokensOut": int(tokens_out or 0), "cachedTokens": int(cached or 0)}
+
+
 # gemini-2.5-* is closed to API keys created in late 2026; 3.5-flash-lite works on the free tier.
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_OPENROUTER_MODEL = "openrouter/free"
@@ -66,28 +78,32 @@ class GeminiProvider(LLMProvider):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
-    def _generate(self, system: str, contents: list[dict[str, Any]]) -> str:
+    def _generate(self, system: str, contents: list[dict[str, Any]]) -> tuple[str, dict[str, int]]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         out = self._t("POST", url, {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": contents,
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3, "maxOutputTokens": 600},
         }, {"x-goog-api-key": self.api_key})
+        meta = out.get("usageMetadata") or {}
+        usage = _usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount"))
         try:
-            return out["candidates"][0]["content"]["parts"][0]["text"]
+            return out["candidates"][0]["content"]["parts"][0]["text"], usage
         except (KeyError, IndexError, TypeError):
-            return ""
+            return "", usage
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
         contents = [
-            {"role": "user" if m["role"] == "customer" else "model", "parts": [{"text": m["text"]}]}
+            {"role": "user", "parts": [{"text": customer_block(m["text"])}]} if m["role"] == "customer"
+            else {"role": "model", "parts": [{"text": m["text"]}]}
             for m in req.history
         ]
-        contents.append({"role": "user", "parts": [{"text": req.user_text}]})
-        return result_from_json(_parse_json(self._generate(req.system_prompt, contents)))
+        contents.append({"role": "user", "parts": [{"text": customer_block(req.user_text)}]})
+        started = time.monotonic()
+        return _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents))
 
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
-        return _parse_json(self._generate(system, [{"role": "user", "parts": [{"text": prompt}]}]))
+        return _parse_json(self._generate(system, [{"role": "user", "parts": [{"text": prompt}]}])[0])
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -100,24 +116,25 @@ class OpenAICompatProvider(LLMProvider):
         self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
         self._t = transport or urllib_transport
 
-    def _chat(self, messages: list[dict[str, str]]) -> str:
+    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
         out = self._t("POST", f"{self.base_url}/chat/completions", {
             "model": self.model, "messages": messages, "temperature": 0.3,
             "response_format": {"type": "json_object"}, "max_tokens": 600,
         }, {"Authorization": f"Bearer {self.api_key}"})
+        raw = out.get("usage") or {}
+        cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
+        usage = _usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached)
         try:
-            return out["choices"][0]["message"]["content"]
+            return out["choices"][0]["message"]["content"], usage
         except (KeyError, IndexError, TypeError):
-            return ""
+            return "", usage
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
-        msgs = [{"role": "system", "content": req.system_prompt}]
-        msgs += [{"role": "user" if m["role"] == "customer" else "assistant", "content": m["text"]} for m in req.history]
-        msgs.append({"role": "user", "content": req.user_text})
-        return result_from_json(_parse_json(self._chat(msgs)))
+        started = time.monotonic()
+        return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
-        return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}]))
+        return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
 
 
 class FallbackProvider(LLMProvider):
@@ -157,6 +174,20 @@ class FallbackProvider(LLMProvider):
         return None
 
 
+class RoutedProvider(LLMProvider):
+    """Everyday questions on the small model; hard ones on the larger, with the small one as its backup."""
+
+    def __init__(self, small: LLMProvider, large: LLMProvider):
+        self.small, self.large = small, FallbackProvider([large, small])
+        self.name = small.name
+
+    def generate_reply(self, req: ReplyRequest) -> ReplyResult:
+        return (self.large if req.hard else self.small).generate_reply(req)
+
+    def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
+        return self.small.complete_json(system, prompt)
+
+
 _provider: LLMProvider | None = None
 
 
@@ -181,21 +212,29 @@ def gemini_api_key() -> str:
 
 
 def _primary() -> LLMProvider | None:
+    small = _single()
+    large_model = config.env("NANA_SHOP_LLM_MODEL_HARD")
+    if small is None or not large_model or large_model == getattr(small, "model", ""):
+        return small
+    return RoutedProvider(small, _single(large_model))  # type: ignore[arg-type]
+
+
+def _single(model: str = "") -> LLMProvider | None:
     kind = config.env("NANA_SHOP_LLM_PROVIDER", "gemini").lower()
     gemini_key = gemini_api_key()
     if kind == "gemini" and gemini_key:
-        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+        return GeminiProvider(gemini_key, model or config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
     if kind in ("openai", "deepseek") and config.env("NANA_OPENAI_API_KEY"):
         return OpenAICompatProvider(
             config.env("NANA_OPENAI_API_KEY"),
-            config.env("NANA_SHOP_LLM_MODEL", "gpt-4o-mini"),
+            model or config.env("NANA_SHOP_LLM_MODEL", "gpt-4o-mini"),
             config.env("NANA_OPENAI_BASE_URL", "https://api.openai.com/v1"),
         )
     if kind == "openrouter" and config.env("NANA_OPENROUTER_API_KEY"):
-        return _openrouter(config.env("NANA_SHOP_LLM_MODEL"))
+        return _openrouter(model or config.env("NANA_SHOP_LLM_MODEL"))
     # Auto-detect Gemini even when NANA_SHOP_LLM_PROVIDER is unset/mis-set but a key exists.
     if gemini_key and kind in {"", "gemini", "auto"}:
-        return GeminiProvider(gemini_key, config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
+        return GeminiProvider(gemini_key, model or config.env("NANA_SHOP_LLM_MODEL", DEFAULT_GEMINI_MODEL))
     return None
 
 
@@ -239,3 +278,4 @@ def get_provider() -> LLMProvider:
 def set_provider(p: LLMProvider | None) -> None:
     global _provider
     _provider = p
+    reply_cache.clear()

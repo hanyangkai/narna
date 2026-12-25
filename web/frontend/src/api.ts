@@ -1418,7 +1418,27 @@ export type WorkflowNode = {
   radiusMeters?: number | null;
   next?: string;
   otherwise?: string;
+  /** A step that reads the shop's own records. The server fills it in. */
+  shopData?: string | null;
 };
+
+export type ShopRoutine = {
+  id: string;
+  schedule: string;
+  timezone: string;
+  nodes: WorkflowNode[];
+  workflowId?: string | null;
+};
+
+export async function listShopRoutines(apiKey: string): Promise<ShopRoutine[]> {
+  const data = await osJson<{ routines?: ShopRoutine[] }>("/v1/shop-routines", apiKey);
+  return data.routines || [];
+}
+
+export async function tryShopRoutine(routineId: string, apiKey: string): Promise<string> {
+  const data = await osJson<{ text: string }>(`/v1/shop-routines/${encodeURIComponent(routineId)}/try`, apiKey, { method: "POST" });
+  return data.text;
+}
 
 export type WorkflowRecord = {
   workflowId: string;
@@ -2583,7 +2603,8 @@ export type WorkRun = {
   status?: string;
   goal?: string;
   answer?: string;
-  sessionId?: string;
+  sessionId?: string | null;
+  toolTrace?: Array<{ tool?: string }>;
 };
 
 export type RunsBoard = {
@@ -2665,4 +2686,54 @@ export async function checkLearnLesson(apiKey: string, lessonId: string): Promis
 
 export async function completeLearnLesson(apiKey: string, lessonId: string): Promise<void> {
   await osJson(`/v1/learn/lessons/${encodeURIComponent(lessonId)}/complete`, apiKey, { method: "POST", body: "{}" });
+}
+
+export type LoanJobKind = "write" | "research" | "plan" | "support" | "numbers";
+
+export type LoanTask = {
+  id: string; kind: LoanJobKind; brief: string; result: string; createdAt: string;
+  status: "running" | "review" | "done" | "dropped" | "failed" | "cancelled";
+  grade: "" | "passed" | "failed"; gradeNote: string;
+};
+
+export type Loan = {
+  id: string; connectionId: string; mine: boolean; status: "offered" | "active" | "revoked" | "expired";
+  employeeName: string; employeeRole: string; jobKinds: LoanJobKind[]; reviewResults: boolean;
+  dailyTasks: number; usedToday: number; expiresAt: string; tasks: LoanTask[];
+};
+
+export async function loadLoanStatus(apiKey?: string): Promise<{ enabled: boolean; jobKinds: LoanJobKind[] }> {
+  return osJson("/v1/loans/status", apiKey);
+}
+
+export async function listLoans(connectionId: string, apiKey?: string): Promise<Loan[]> {
+  const data = await osJson<{ loans?: Loan[] }>(`/v1/loans?connectionId=${encodeURIComponent(connectionId)}`, apiKey);
+  return data.loans || [];
+}
+
+export async function offerLoan(
+  body: { connectionId: string; employeeId: string; jobKinds: LoanJobKind[]; dailyTasks: number; days: number; reviewResults: boolean },
+  apiKey?: string,
+): Promise<void> {
+  await osJson("/v1/loans", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function acceptLoan(loanId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/loans/${encodeURIComponent(loanId)}/accept`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function endLoan(loanId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/loans/${encodeURIComponent(loanId)}/revoke`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function sendLoanTask(loanId: string, kind: LoanJobKind, brief: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/loans/${encodeURIComponent(loanId)}/tasks`, apiKey, { method: "POST", body: JSON.stringify({ kind, brief }) });
+}
+
+export async function releaseLoanTask(loanId: string, taskId: string, approve: boolean, apiKey?: string): Promise<void> {
+  await osJson(`/v1/loans/${encodeURIComponent(loanId)}/tasks/${encodeURIComponent(taskId)}/release`, apiKey, { method: "POST", body: JSON.stringify({ approve }) });
+}
+
+export async function gradeLoanTask(loanId: string, taskId: string, passed: boolean, note: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/loans/${encodeURIComponent(loanId)}/tasks/${encodeURIComponent(taskId)}/grade`, apiKey, { method: "POST", body: JSON.stringify({ passed, note }) });
 }
