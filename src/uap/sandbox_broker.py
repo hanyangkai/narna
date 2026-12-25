@@ -175,7 +175,11 @@ def _host_workspace(workspace: Path) -> str:
 def _wait_container(container_id: str, timeout: float) -> int:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        status, raw = _docker("POST", f"/containers/{container_id}/wait", timeout=min(30, max(1, deadline - time.time())))
+        try:
+            status, raw = _docker("POST", f"/containers/{container_id}/wait", timeout=min(30, max(1, deadline - time.time())))
+        except TimeoutError:
+            # The container is still working. Docker answers this call only when it stops.
+            continue
         if status == 200:
             try:
                 return int(json.loads(raw.decode("utf-8")).get("StatusCode") or 0)

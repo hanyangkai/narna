@@ -94,6 +94,8 @@ from .models import (
     TelemetryContribution,
     generate_api_key,
 )
+from uap.model_router import model_error_text
+
 from .observability import configure_logging, init_sentry_if_configured
 from .rate_limit import build_rate_limiter
 from .schemas import (
@@ -2441,7 +2443,7 @@ def agent_ask(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, body.message)) from e
 
     bump_agent_turns(org=resolved, db=db)
     from uap.ask_audit import ask_completed_payload
@@ -3093,10 +3095,10 @@ async def agent_telegram_webhook(
         )
     except Exception as e:
         try:
-            send_telegram_message(chat_id, f"NARNA error: {e}")
+            send_telegram_message(chat_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3174,10 +3176,10 @@ async def agent_discord_webhook(
         )
     except Exception as e:
         try:
-            send_discord_message(channel_id, f"NARNA error: {e}")
+            send_discord_message(channel_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3235,7 +3237,7 @@ async def agent_slack_events(
     try:
         out = agent.ask(text, channel="slack", external_id=str(channel), use_tools=True)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_slack_message(channel, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3324,7 +3326,7 @@ async def agent_whatsapp_webhook(
             files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
         )
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_whatsapp_message(frm, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3881,7 +3883,7 @@ def agent_ask_stream(
                 )
                 events.put(("result", out))
             except Exception as e:
-                events.put(("error", str(e)))
+                events.put(("error", model_error_text(e, body.message)))
 
         threading.Thread(target=_run, name="ask-stream", daemon=True).start()
         out = None
@@ -4165,7 +4167,7 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
                     detail = str(detail.get("message") or detail.get("error") or "guest request failed")
                 events.put(("error", str(detail)))
             except Exception as exc:
-                events.put(("error", str(exc)))
+                events.put(("error", model_error_text(exc, body.message)))
 
         threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
         while True:

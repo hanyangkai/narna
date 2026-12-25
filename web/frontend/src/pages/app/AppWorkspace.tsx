@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { handVideosToEditor, isVideoFile } from "../shop/videoApi";
 import {
   appendAgentSessionMessage,
@@ -41,6 +41,7 @@ import {
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { usePolling } from "../../hooks/usePolling";
+import { NAV, navItemFor, navTabFor } from "../../lib/nav";
 import { approvalText, blockedWords, statusWord, stepKey, summarizeSteps } from "../../lib/steps";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
@@ -57,6 +58,8 @@ import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
+import { en } from "../../i18n/en";
+import { vi } from "../../i18n/vi";
 import { useLang } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
@@ -121,14 +124,16 @@ function saveGuestThread(id: string, title: string, items: ChatItem[]) {
   ]);
 }
 
+const BUSY_TEXT = { en: en["app.tooMany"], vi: vi["app.tooMany"] };
+
 function errorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes("rate_limited") || raw.includes("Quá nhiều yêu cầu")) {
-    return "Too many requests. Wait a moment and try again.";
+    return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
   }
   try {
     const parsed = JSON.parse(raw) as { detail?: unknown; error?: unknown };
-    if (parsed.error === "rate_limited") return "Too many requests. Wait a moment and try again.";
+    if (parsed.error === "rate_limited") return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
     if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
     if (parsed.detail && typeof parsed.detail === "object" && "message" in parsed.detail && typeof (parsed.detail as { message?: unknown }).message === "string") {
       return (parsed.detail as { message: string }).message;
@@ -178,6 +183,12 @@ function presentReply(text: string): string {
 }
 
 const TRIAL_NOTE = "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử.";
+
+/** On a phone the tab row scrolls. Keep the open tab in view. */
+function showTab(node: HTMLAnchorElement | null) {
+  const row = node?.parentElement;
+  if (node && row) row.scrollLeft = node.offsetLeft - (row.clientWidth - node.offsetWidth) / 2;
+}
 
 function historyPreview(preview?: string): string {
   const text = (preview || "").trim();
@@ -259,11 +270,13 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
   if (pathname.startsWith("/desk")) return "desk";
+  if (pathname.startsWith("/memory")) return "memory";
+  if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/runs")) return "runs";
   if (pathname.startsWith("/learn")) return "learn";
@@ -803,7 +816,7 @@ export default function AppWorkspace() {
       return;
     }
     loadBoard().catch(() => undefined);
-  }, [apiKey, loadBoard]);
+  }, [apiKey, loadBoard, page]);
 
   usePolling(loadBoard, 12000, Boolean(apiKey) && page === "chat");
 
@@ -848,6 +861,9 @@ export default function AppWorkspace() {
     }
   };
 
+  const navItem = navItemFor(location.pathname);
+  const navTab = navTabFor(location.pathname);
+  const waitingCount = (runBoard?.groups.decide || []).length;
   const needsAccount = !apiKey && page !== "chat" && page !== "settings";
   const openAccount = () => setLoginOpen(true);
   const refreshCompanies = useCallback(() => {
@@ -864,21 +880,26 @@ export default function AppWorkspace() {
         </div>
         <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
         <nav className="app-links" aria-label={t("nav.workspace")}>
-          <p className="app-nav-group app-nav-label">{t("nav.doWork")}</p>
-          <NavLink to="/" end onClick={() => setDrawer(false)} aria-label={t("nav.chat")}><NavGlyph name="chat" /><span className="app-nav-label">{t("nav.chat")}</span></NavLink>
-          <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workflows")}><NavGlyph name="workflows" /><span className="app-nav-label">{t("nav.workflows")}</span></NavLink>
-          <NavLink to="/runs" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.runs")}><NavGlyph name="runs" /><span className="app-nav-label">{t("nav.runs")}</span></NavLink>
-          <NavLink to="/desk" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.desk")}><NavGlyph name="desk" /><span className="app-nav-label">{t("nav.desk")}</span></NavLink>
-          <p className="app-nav-group app-nav-label">{t("nav.companyGroup")}</p>
-          <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.companies")}><NavGlyph name="companies" /><span className="app-nav-label">{t("nav.companies")}</span></NavLink>
-          <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
-          <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
-          <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
-          <p className="app-nav-group app-nav-label">{t("nav.adminGroup")}</p>
-          <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
-          <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
-          <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
-          <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
+          {NAV.map((item) => (
+            <Link
+              key={item.id}
+              to={item.path}
+              className={navItem.id === item.id ? "active" : undefined}
+              aria-current={navItem.id === item.id ? "page" : undefined}
+              aria-label={item.id === "work" && waitingCount > 0 ? `${t(item.label)}, ${waitingCount} ${t("nav.waiting")}` : t(item.label)}
+              onClick={(event) => {
+                if (!apiKey && !item.guest) {
+                  event.preventDefault();
+                  openAccount();
+                }
+                setDrawer(false);
+              }}
+            >
+              <NavGlyph name={item.icon} />
+              <span className="app-nav-label">{t(item.label)}</span>
+              {item.id === "work" && waitingCount > 0 ? <span className="app-nav-count">{waitingCount}</span> : null}
+            </Link>
+          ))}
         </nav>
         <label className="app-search">
           <span className="sr-only">{t("nav.searchConversations")}</span>
@@ -943,7 +964,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "agents" ? t("page.agents") : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "companies" ? t("page.companies") : page === "workflows" ? t("page.routines") : page === "knowledge" ? t("page.knowledge") : page === "connections" || page === "integrations" ? t("page.connections") : page === "social" ? t("page.social") : page === "settings" ? t("page.settings") : page === "projects" || page === "project" ? t("page.projects") : page === "runs" ? t("page.runs") : page === "desk" ? t("page.desk") : page === "network" ? t("page.network") : page === "learn" ? t("page.learn") : page}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "project" ? t("page.projects") : t(navItem.label)}</h1>
           </div>
           <div className="app-top-actions">
             <button type="button" className="app-theme-btn" onClick={() => setLang(lang === "en" ? "vi" : "en")} aria-label={lang === "en" ? t("header.toVi") : t("header.toEn")}>
@@ -962,6 +983,14 @@ export default function AppWorkspace() {
             <p>{guestRemaining === 0 ? t("auth.guestLimit") : guestRemaining == null ? t("auth.guestChat") : `${guestRemaining} ${t("auth.guestWindow")}`}</p>
             <button type="button" onClick={openAccount}>{t("nav.signIn")}</button>
           </div>
+        )}
+
+        {apiKey && navTab && (
+          <nav className="app-tabs" aria-label={t(navItem.label)}>
+            {navItem.tabs.map((tab) => (
+              <Link key={tab.path} to={tab.path} ref={navTab === tab.path ? showTab : undefined} className={navTab === tab.path ? "active" : undefined} aria-current={navTab === tab.path ? "page" : undefined}>{t(tab.label)}</Link>
+            ))}
+          </nav>
         )}
 
         {needsAccount ? (
@@ -1063,7 +1092,7 @@ export default function AppWorkspace() {
 
         {apiKey && page === "projects" && <ProjectsPane apiKey={apiKey} />}
         {apiKey && page === "runs" && <RunsPane apiKey={apiKey} />}
-        {apiKey && page === "desk" && <DeskPane apiKey={apiKey} />}
+        {apiKey && (page === "desk" || page === "memory" || page === "notifications") && <DeskPane key={page} apiKey={apiKey} part={page === "desk" ? "goals" : page} />}
         {apiKey && page === "network" && <NetworkPane apiKey={apiKey} />}
         {apiKey && page === "learn" && <LearnPane apiKey={apiKey} />}
         {apiKey && page === "companies" && (
@@ -1109,7 +1138,6 @@ export default function AppWorkspace() {
                 </select>
               </label>
               {apiKey && <p><Link to="/settings/models">{t("settings.models")}</Link></p>}
-              {apiKey && <p><Link to="/connections">{t("settings.connections")}</Link> · <Link to="/knowledge">{t("settings.knowledge")}</Link></p>}
               {apiKey && <SettingsExtras apiKey={apiKey} />}
               {apiKey && <p className="app-muted">{t("settings.modelsNote")}</p>}
               <p><Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
