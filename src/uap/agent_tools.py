@@ -2042,6 +2042,8 @@ class AgentToolbelt:
 
         fmt = str(args.get("format") or "").lower().strip(" .")
         fmt = {"excel": "xlsx", "xls": "xlsx", "word": "docx", "doc": "docx", "powerpoint": "pptx", "ppt": "pptx", "slides": "pptx"}.get(fmt, fmt)
+        if fmt not in FORMATS and "<html" in str(args.get("text") or "").lower():
+            fmt = "html"
         if fmt not in FORMATS:
             return {"ok": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}
         title = re.sub(r"\.(xlsx|docx|pptx|html|csv|md)$", "", str(args.get("title") or "").strip())

@@ -22,7 +22,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     ),
     (
         r"hoa von|loi nhuan|gia ban|dinh gia|gia von|lai bao nhieu|break.?even|pricing",
-        "Pricing and profit: list the numbers given, show the formula once, compute, then give the answer in the first line. "
+        "Pricing and profit: list the numbers given, then compute one step per line, each step using the result before it. Give the answer in bold after the last step, never before it. "
         "Round up when counting units to sell, to the next whole number only (41.2 becomes 42). Add one line on what happens if sales are 20 percent lower. "
         "Name any cost the person did not mention (platform fee, shipping, returns, spoilage) without making up its size.",
     ),
@@ -37,7 +37,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         r"slides?|powerpoint|thuyet trinh|pitch|goi von",
         "Slides: one idea per slide, a title that states the point, three to five short lines, a number where one exists. "
         "For raising money cover: the problem, the product, proof of sales, the market, how the money is spent, the ask and what the investor gets. "
-        "Leave [số liệu của shop] where the person must add a real number. Never make up sales or market figures.",
+        "Leave [số liệu của shop] where the person must add a real number. Never make up sales or market figures, customer quotes, or reviews.",
     ),
     (
         r"nghien cuu|(?<!theo )doi thu|so sanh|thi truong|research|competitor|compare",
@@ -81,7 +81,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     (
         r"dich|translate|tieng anh|english version",
         "Translation: give only the finished text, natural for the place it will be used, keeping every fact, number, and promise. "
-        "For a shop listing add a title and tags on request. Point out a phrase that could mislead a foreign buyer.",
+        "Do not add tags, titles, or notes that were not asked for. Point out a phrase that could mislead a foreign buyer.",
     ),
     (
         r"trang web|website|landing|trang ban hang",

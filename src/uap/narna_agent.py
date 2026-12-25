@@ -103,6 +103,12 @@ def _file_title(text: str) -> str:
     return first[:80] or "Tài liệu"
 
 
+_NEWEST_RULE = (
+    "Reading these results: rules and fees change. Where two results disagree, the newest rule wins, and an older one may be repealed. "
+    "Name the rule and its year. Leave out a fee or limit that only an old rule supports, or say that it has to be checked.\n\n"
+)
+
+
 def _with_year(query: str) -> str:
     return query if re.search(r"\b20\d\d\b", query) else f"{query} {datetime.now(timezone.utc).year}"
 
@@ -327,6 +333,13 @@ class NarnaAgent:
                 return f"{out.get('summary') or 'Em làm xong file rồi ạ.'}\n\nBấm nút bên dưới để tải **{name}**."
             return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại."
         saved = any((t.get("result") or {}).get("ok") and t.get("tool") in _SAVING_TOOLS for t in tool_trace)
+        page = re.search(r"```html\s*(<!doctype html.*?</html>)\s*```", draft, re.S | re.I) if usable and not machine else None
+        if page:
+            title = re.search(r"<title>([^<]{1,80})</title>", page[1], re.I)
+            out = self.tools.call("file_create", {"title": title[1].strip() if title else "Trang web", "format": "html", "text": page[1]})
+            if out.get("ok"):
+                tool_trace.append({"tool": "file_create", "args": {"format": "html"}, "result": out})
+                return f"{draft.rstrip()}\n\nBấm nút bên dưới để tải trang này về, rồi mở bằng trình duyệt để xem."
         if not machine and not saved and claims_file(draft):
             return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa lưu file nào. Nội dung nằm ngay trong tin nhắn trên."
         return draft
@@ -561,11 +574,13 @@ class NarnaAgent:
             found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
             live_hits = [hit for hit in (found.get("hits") or [])[:5] if hit.get("url")] if found.get("ok") else []
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
-            live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits) or (
+            live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits)
+            live_rule = _NEWEST_RULE if live_hits else ""
+            live_note = live_note or (
                 "No live source was found. Say in the person's language that the figures are not verified today and name the official place to check."
             )
         else:
-            live_note = ""
+            live_note = live_rule = ""
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()
@@ -731,6 +746,7 @@ class NarnaAgent:
             + (f"How to do this kind of work well:\n{chr(10).join(guides)}\n\n" if guides else "")
             + (f"Computed facts (exact, use these numbers as they are and do not add them up again):\n{facts}\n\n" if facts else "")
             + (f"{fence_untrusted('web results', live_note)}\n\n" if live_note else "")
+            + live_rule
             + f"{tool_note}"
             f"Attachments:\n{context_block or '(none)'}\n\n"
             f"User question:\n{msg}"

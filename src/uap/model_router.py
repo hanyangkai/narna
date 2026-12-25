@@ -1066,7 +1066,8 @@ class FallbackRouter:
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None
         last_result: RouterResult | None = None
-        for router in self._rounds(lambda: None if last_result is not None else last_error):
+        # An empty answer with a busy router before it is worth another round. On its own it is not.
+        for router in self._rounds(lambda: last_error):
             try:
                 result = getattr(router, method)(**kwargs)
             except Exception as exc:  # noqa: BLE001 — free tiers fail over on quota/outage

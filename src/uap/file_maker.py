@@ -19,6 +19,11 @@ _RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _UNSAFE_FORMULA = re.compile(r"(?i)\b(webservice|hyperlink|importxml|importdata|importhtml|importrange|dde|call|register)\b|\|")
 
 
+def _one_blank(text: str) -> str:
+    """A blank inside a blank, such as [giá: [số liệu của shop]], becomes one blank."""
+    return re.sub(r"\[([^\[\]]*?)[\s:]*\[[^\[\]]*\]\]", lambda m: f"[{m[1]}]" if m[1].strip() else m[0], text)
+
+
 def _plain(text: str) -> str:
     return re.sub(r"(\*\*|__|`)", "", str(text or "")).strip()
 
@@ -32,6 +37,7 @@ def _cells(line: str) -> list[str]:
 
 def blocks(text: str) -> list[dict[str, Any]]:
     """Split Markdown into headings, tables, list items, paragraphs, and page breaks."""
+    text = _one_blank(str(text or ""))
     out: list[dict[str, Any]] = []
     lines = str(text or "").replace("\r\n", "\n").split("\n")
     index = 0
