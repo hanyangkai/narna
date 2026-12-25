@@ -10,10 +10,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic_file import write_text_atomic
 from .agent_artifacts import ArtifactStore
 from .agent_skills import SkillStore
 from .agent_tasks import TaskStore
 from .audit_chain import AuditChain
+from .company_execution import call_ask
 from .ids import new_id
 
 _RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -47,7 +49,7 @@ class WorkforceStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["runId"])).write_text(
+        write_text_atomic(self._path(str(row["runId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         self._save_checkpoint(row)
@@ -64,7 +66,7 @@ class WorkforceStore:
         }
         if outputs:
             checkpoint["stage"] = "specialists" if row.get("status") != "done" else "done"
-        self._checkpoint_path(str(row["runId"])).write_text(
+        write_text_atomic(self._checkpoint_path(str(row["runId"])),
             json.dumps(checkpoint, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         row["checkpoint"] = checkpoint
@@ -166,10 +168,19 @@ class WorkforceStore:
             f"Plan this objective and list assumptions. Do not claim the work is finished.\n{row['objective']}"
         )
         row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
+        from .execution_integrity import execution_block_reason
+
+        planner_block = execution_block_reason(planner)
         row["planner"] = {
             "sessionId": planner.get("sessionId"),
             "answer": str(planner.get("answer") or "")[:2000],
+            "blockedReason": planner_block,
         }
+        if planner_block:
+            row["status"] = "failed"
+            row["blockedReason"] = planner_block
+            self._write(row)
+            return row
         plan = []
         for key, title, instruction in SPECIALISTS:
             matched = next((skill for skill in skills if key in str(skill.get("name") or "").lower() or key in str(skill.get("skillId") or "")), None)
@@ -250,14 +261,25 @@ class WorkforceStore:
                     "answer": str(report_turn.get("answer") or "")[:4000],
                 }
             )
+            from .execution_integrity import execution_block_reason
+
+            review_block = execution_block_reason(review)
+            report_block = execution_block_reason(report_turn)
+            if review_block:
+                outputs[-2]["blockedReason"] = review_block
+            if report_block:
+                outputs[-1]["blockedReason"] = report_block
             row["outputs"] = outputs
             row["reportArtifactId"] = artifact["artifactId"]
-            row["status"] = "done"
-            self._progress(row, "Đã xong")
+            blocked = next((item.get("blockedReason") for item in outputs if item.get("blockedReason")), None) or review_block or report_block
+            row["status"] = "failed" if blocked else "done"
+            if blocked:
+                row["blockedReason"] = blocked
+            self._progress(row, "Bị chặn" if blocked else "Đã xong")
             self._write(row)
             AuditChain(self.workspace).append(
-                kind="workforce.completed",
-                payload={"runId": run_id, "artifactId": artifact["artifactId"]},
+                kind="workforce.completed" if row.get("status") == "done" else "workforce.blocked",
+                payload={"runId": run_id, "artifactId": artifact["artifactId"], "status": row.get("status")},
             )
             return row
         except Exception as exc:
@@ -309,14 +331,18 @@ class WorkforceStore:
             f"Shared context:\n{prior or 'No specialist output yet.'}\n"
             "Return a concrete work product, not a plan to start later."
         )
+        skill_id = str(step.get("skillId") or "") or None
         try:
-            result = ask_fn(prompt)
+            result = call_ask(ask_fn, prompt, skill_id=skill_id)
         except Exception:
-            result = ask_fn(prompt)
+            result = call_ask(ask_fn, prompt, skill_id=skill_id)
+        from .execution_integrity import execution_block_reason
+
+        blocked = execution_block_reason(result)
         with self._lock:
             row["turnsUsed"] = int(row.get("turnsUsed") or 0) + 1
             if step.get("taskId"):
-                TaskStore(self.workspace).update(str(step["taskId"]), status="done")
+                TaskStore(self.workspace).update(str(step["taskId"]), status="blocked" if blocked else "done")
         return {
             "role": step["role"],
             "title": step["title"],
@@ -324,6 +350,7 @@ class WorkforceStore:
             "sessionId": result.get("sessionId"),
             "dqs": result.get("dqs"),
             "answer": str(result.get("answer") or "")[:4000],
+            "blockedReason": blocked,
         }
 
     def resume(self, run_id: str, *, ask_fn: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
@@ -349,10 +376,17 @@ class WorkforceStore:
                 if current.get("status") == "cancelled":
                     return current
                 prior = "\n\n".join(f"{item['title']}: {item['answer']}" for item in outputs)
-                result = ask_fn(
-                    f"You are the {step['title']}. Objective: {row['objective']}\n"
-                    f"{step['instruction']}\nShared context:\n{prior}"
+                result = call_ask(
+                    ask_fn,
+                    (
+                        f"You are the {step['title']}. Objective: {row['objective']}\n"
+                        f"{step['instruction']}\nShared context:\n{prior}"
+                    ),
+                    skill_id=str(step.get("skillId") or "") or None,
                 )
+                from .execution_integrity import execution_block_reason
+
+                blocked = execution_block_reason(result)
                 outputs.append(
                     {
                         "role": step["role"],
@@ -361,10 +395,11 @@ class WorkforceStore:
                         "sessionId": result.get("sessionId"),
                         "dqs": result.get("dqs"),
                         "answer": str(result.get("answer") or "")[:4000],
+                        "blockedReason": blocked,
                     }
                 )
                 if step.get("taskId"):
-                    TaskStore(self.workspace).update(str(step["taskId"]), status="done")
+                    TaskStore(self.workspace).update(str(step["taskId"]), status="blocked" if blocked else "done")
                 row["outputs"] = outputs
                 self._write(row)
             review = ask_fn(
@@ -402,9 +437,20 @@ class WorkforceStore:
                     "answer": str(report_turn.get("answer") or "")[:4000],
                 }
             )
+            from .execution_integrity import execution_block_reason
+
+            review_block = execution_block_reason(review)
+            report_block = execution_block_reason(report_turn)
+            if review_block:
+                outputs[-2]["blockedReason"] = review_block
+            if report_block:
+                outputs[-1]["blockedReason"] = report_block
             row["outputs"] = outputs
             row["reportArtifactId"] = artifact["artifactId"]
-            row["status"] = "done"
+            blocked = next((item.get("blockedReason") for item in outputs if item.get("blockedReason")), None)
+            row["status"] = "failed" if blocked else "done"
+            if blocked:
+                row["blockedReason"] = blocked
             self._write(row)
             return row
         except Exception as exc:

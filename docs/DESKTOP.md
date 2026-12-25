@@ -6,12 +6,18 @@ Run the **local AI agent** on your PC — Hermes-like chat + tools + ADQA, no cl
 
 | Platform | Download | Run |
 |----------|----------|-----|
-| **Windows** | [NARNA-Desktop-windows.zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Unzip → double-click `NARNA.exe` |
+| **Windows** | [NARNA-Desktop-Setup.exe](https://github.com/hanyangkai/narna/releases/latest) (recommended) or [portable zip](https://narna.org/dl/NARNA-Desktop-windows.zip) | Installer → Start menu, or unzip → `NARNA.exe` |
 | **macOS** | [NARNA-Desktop-macos.zip](https://narna.org/dl/NARNA-Desktop-macos.zip) | Unzip → drag `NARNA.app` to Applications → open |
 | **Any OS** | `pip install "narna[desktop]"` | `narna desktop` (opens in browser) |
 
 The packaged app opens NARNA in **its own window** (no terminal, no browser tab).
-Closing the window quits the app. Logs go to `~/.narna/desktop.log`.
+Closing the window hides to the **system tray** (Open / Quit from the tray icon);
+Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
+`app` extra and PyInstaller builds). Logs go to `~/.narna/desktop.log`.
+
+`narna desktop --business --window` opens the saved business workspace. If no URL is saved yet, the launcher asks for it, for example `https://narna.org/shop`. The desktop window then uses the same login, shops, and server jobs as the browser. The local agent remains at `/` for offline Ask. Closing the desktop window does not cancel a job already queued on the server. An available update can be downloaded to `~/.narna/updates`. The running app is not replaced by that download.
+
+Windows signing runs only when `NARNA_WINDOWS_CERT` is set. macOS signing and notarization run only when `NARNA_MACOS_SIGN_IDENTITY` and `NARNA_MACOS_NOTARY_PROFILE` are set. Without those credentials the build stays unsigned or ad-hoc signed.
 
 ### macOS — first launch
 
@@ -24,7 +30,9 @@ click **Open Anyway**, then open NARNA again. (On older macOS: right-click
 
 The exe is not code-signed yet. If you see *“Windows protected your PC”*,
 click **More info → Run anyway**. The window uses Microsoft Edge WebView2,
-which ships with Windows 10/11.
+which ships with Windows 10/11. Prefer the Setup installer when available;
+the portable zip also auto-clears Mark of the Web so pythonnet can load after
+a browser download.
 
 ## How it works (Hermes-style)
 
@@ -59,7 +67,7 @@ narna gateway run        # poll Telegram etc. (needs bot tokens)
 
 | Path | Needs Python? | Command |
 |------|---------------|---------|
-| **Portable Windows zip** | No | Unzip → `NARNA.exe` |
+| **Windows Setup / portable zip** | No | Setup.exe, or unzip → `NARNA.exe` |
 | **Portable macOS zip** | No | Unzip → `NARNA.app` |
 | **pip** | Yes 3.11+ | `pip install "narna[desktop]" && narna desktop` |
 | **install.ps1 / install.sh** | Yes | See [`desktop/README.md`](../desktop/README.md) |

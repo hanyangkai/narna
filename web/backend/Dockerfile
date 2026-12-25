@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /app
 ARG INSTALL_BROWSER=0
+# Shop video editing (app/shop/video)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY web/backend/requirements.txt /app/web/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/web/backend/requirements.txt \
     && pip install --no-cache-dir PyYAML jsonschema cryptography \

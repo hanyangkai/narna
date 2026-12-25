@@ -20,7 +20,7 @@ fi
 echo "==> using $PY ($($PY -V))"
 
 echo "==> install build deps"
-"$PY" -m pip install -q -e ".[desktop,app]" pyinstaller pillow
+"$PY" -m pip install -q -e ".[desktop,app]" pyinstaller
 
 echo "==> pyinstaller"
 cd desktop
@@ -33,8 +33,21 @@ if [[ ! -x "$APP/Contents/MacOS/NARNA" ]]; then
   exit 1
 fi
 
-echo "==> ad-hoc sign (needed to launch on Apple Silicon)"
-codesign --force --deep --sign - "$APP"
+if [[ -n "${NARNA_MACOS_SIGN_IDENTITY:-}" ]]; then
+  echo "==> sign with NARNA_MACOS_SIGN_IDENTITY"
+  codesign --force --deep --options runtime --sign "$NARNA_MACOS_SIGN_IDENTITY" "$APP"
+  if [[ -n "${NARNA_MACOS_NOTARY_PROFILE:-}" ]]; then
+    echo "==> notarize"
+    ditto -c -k --keepParent "$APP" "$ROOT/desktop/dist/NARNA-notarize.zip"
+    xcrun notarytool submit "$ROOT/desktop/dist/NARNA-notarize.zip" --keychain-profile "$NARNA_MACOS_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$APP"
+  else
+    echo "Signed, but notarization skipped because NARNA_MACOS_NOTARY_PROFILE is unset."
+  fi
+else
+  echo "==> ad-hoc sign (needed to launch on Apple Silicon; not notarized)"
+  codesign --force --deep --sign - "$APP"
+fi
 
 STAGE="$ROOT/desktop/dist/zip-stage"
 rm -rf "$STAGE" && mkdir -p "$STAGE"

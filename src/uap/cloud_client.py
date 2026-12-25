@@ -50,6 +50,14 @@ def _request(
         return {"ok": False, "status": e.code, "error": msg}
 
 
+def cloud_get(*, path: str, api_key: str, base_url: str | None = None) -> dict[str, Any]:
+    return _request(method="GET", path=path, api_key=api_key, base_url=base_url)
+
+
+def cloud_post(*, path: str, api_key: str, body: dict[str, Any], base_url: str | None = None) -> dict[str, Any]:
+    return _request(method="POST", path=path, api_key=api_key, base_url=base_url, body=body)
+
+
 def cloud_sync_status(*, api_key: str, base_url: str | None = None) -> dict[str, Any]:
     return _request(method="GET", path="/v1/sync/status", api_key=api_key, base_url=base_url)
 

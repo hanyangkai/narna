@@ -29,6 +29,7 @@ def test_router_stays_mock_without_any_key(monkeypatch):
     for name in (
         "NANA_GEMINI_API_KEY",
         "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
         "UAP_GEMINI_API_KEY",
         "NANA_OPENROUTER_API_KEY",
     ):
@@ -36,3 +37,19 @@ def test_router_stays_mock_without_any_key(monkeypatch):
     org = Organization(name="anon_test", plan="free")
     router = _router_for_org(org)
     assert router.provider == "mock"
+
+
+def test_router_accepts_google_api_key_alias(monkeypatch):
+    for name in (
+        "NANA_GEMINI_API_KEY",
+        "GEMINI_API_KEY",
+        "UAP_GEMINI_API_KEY",
+        "NANA_OPENROUTER_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GOOGLE_API_KEY", "google-gemini")
+    org = Organization(name="anon_test", plan="free")
+    router = _router_for_org(org)
+    assert router.provider == "gemini"
+    assert getattr(router, "hosted_free", False) is True
+    assert router.api_key == "google-gemini"

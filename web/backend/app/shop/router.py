@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..auth import get_org_from_api_key
+from .access import get_shop_org
 from ..database import get_db
 from ..models import Organization
 from . import addons as addon_registry
@@ -69,8 +69,15 @@ def install_shop(app: FastAPI) -> None:
     async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
+    from .security import ShopSecretMissing
+
+    @app.exception_handler(ShopSecretMissing)
+    async def _shop_secret(_: Request, exc: ShopSecretMissing) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc), "code": exc.code})
+
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router
+    from .commerce.router import install_commerce
 
     install_marketplaces(app)
     install_channel_errors(app)
@@ -82,7 +89,23 @@ def install_shop(app: FastAPI) -> None:
     app.include_router(channels_router)
     app.include_router(shipping_router)
     app.include_router(crm_router)
+    from .workspace import dispatch_automation, router as workspace_router
+    from .addons.registry import EXTRA_DISPATCHERS
+
+    if dispatch_automation not in EXTRA_DISPATCHERS:
+        EXTRA_DISPATCHERS.append(dispatch_automation)
     app.include_router(skills_router)
+    app.include_router(workspace_router)
+    from .workspace.spec_router import router as spec_router
+
+    app.include_router(spec_router)
+    from .video.router import install_video
+
+    install_video(app)
+    install_commerce(app)
+    from .affiliate.router import install_affiliate
+
+    install_affiliate(app)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -100,7 +123,10 @@ def _iso(dt: datetime | None) -> str | None:
 def shop_dict(shop: Shop) -> dict[str, Any]:
     eff = effective_plan(shop)
     return {"id": shop.id, "name": shop.name, "preset": shop.preset, "plan": shop.plan, "effective_plan": eff,
-            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"]}
+            "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"],
+            "language": getattr(shop, "language", None) or "vi",
+            "currency": getattr(shop, "currency", None) or "VND",
+            "timezone": getattr(shop, "timezone", None) or "Asia/Ho_Chi_Minh"}
 
 
 def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[str, Any]:
@@ -234,34 +260,43 @@ def data_deletion_status(code: str, db: Session = Depends(get_db)) -> dict[str, 
 class ShopCreate(BaseModel):
     name: str = Field("", max_length=255)
     preset: str | None = None
+    reuse_if_any: bool = False
 
 
 @router.get("/shops")
-def list_shops(org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+def list_shops(request: Request, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .access import member_from_request
+
     shops = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).all()
+    member = member_from_request(request, db)
+    if member is not None:
+        shops = [shop for shop in shops if shop.id == member.shop_id]
     return {"shops": [shop_dict(s) for s in shops]}
 
 
 @router.post("/shops")
-def create_shop(body: ShopCreate, org: Organization = Depends(get_org_from_api_key),
+def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     from .presets import PRESETS
 
+    if body.reuse_if_any:
+        existing = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).first()
+        if existing is not None:
+            return {"shop": shop_dict(existing), "created": False}
     if body.preset:
         if body.preset not in PRESETS:
             raise HTTPException(status_code=404, detail="unknown preset")
         shop, created = seed_preset(db, org.id, body.preset)
         return {"shop": shop_dict(shop), "created": created}
-    if not body.name.strip():
-        raise HTTPException(status_code=422, detail="name required")
-    shop = Shop(org_id=org.id, name=body.name.strip(), preset="custom", plan="free")
+    name = body.name.strip() or (org.name or "").strip() or "Social business"
+    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free")
     db.add(shop)
     db.commit()
     return {"shop": shop_dict(shop), "created": True}
 
 
 @router.get("/shops/{shop_id}")
-def shop_overview(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def shop_overview(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -284,7 +319,7 @@ def shop_overview(shop_id: int, org: Organization = Depends(get_org_from_api_key
 
 
 @router.get("/shops/{shop_id}/facebook/capabilities")
-def capabilities(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def capabilities(shop_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"mode": config.shop_mode(), "subscribed_fields": registry.subscribed_fields(),
@@ -293,14 +328,14 @@ def capabilities(shop_id: int, org: Organization = Depends(get_org_from_api_key)
 
 # --------------------------------------------------------------------------- knowledge
 @router.get("/shops/{shop_id}/knowledge")
-def get_knowledge(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_knowledge(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"knowledge": load_knowledge(db, shop.id)}
 
 
 @router.put("/shops/{shop_id}/knowledge")
-def put_knowledge(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_org_from_api_key),
+def put_knowledge(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"knowledge": save_knowledge(db, shop.id, body.get("knowledge", body))}
@@ -313,14 +348,14 @@ class PageConnect(BaseModel):
 
 
 @router.get("/shops/{shop_id}/pages")
-def get_pages(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_pages(shop_id: int, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"pages": [pages_service.page_dict(p) for p in db.query(ShopPage).filter(ShopPage.shop_id == shop.id)]}
 
 
 @router.post("/shops/{shop_id}/pages")
-def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_org_from_api_key),
+def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     page = pages_service.connect_page(db, shop, get_graph(), body.page_id, body.access_token)
@@ -328,7 +363,7 @@ def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_o
 
 
 @router.delete("/shops/{shop_id}/pages/{page_pk}")
-def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_org_from_api_key),
+def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     page = db.get(ShopPage, page_pk)
@@ -356,7 +391,7 @@ def _post(db: Session, shop: Shop, post_id: int) -> ShopPost:
 
 
 @router.get("/shops/{shop_id}/posts")
-def list_posts(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_posts(shop_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     pages_service.sync_scheduled(db, shop, get_graph())
@@ -365,29 +400,37 @@ def list_posts(shop_id: int, org: Organization = Depends(get_org_from_api_key),
 
 
 @router.post("/shops/{shop_id}/posts")
-def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_org_from_api_key),
+def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"post": pages_service.post_dict(pages_service.create_draft(db, shop, body.message, body.page_pk))}
 
 
 @router.post("/shops/{shop_id}/posts/{post_id}/publish")
-def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_org_from_api_key),
+def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    from .workspace.spec_ops import post_needs_approval
+
+    if post_needs_approval(db, shop, post_id):
+        raise HTTPException(status_code=409, detail="post needs approval")
     return {"post": pages_service.post_dict(pages_service.publish_now(db, shop, get_graph(), _post(db, shop, post_id)))}
 
 
 @router.post("/shops/{shop_id}/posts/{post_id}/schedule")
-def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organization = Depends(get_org_from_api_key),
+def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    from .workspace.spec_ops import post_needs_approval
+
+    if post_needs_approval(db, shop, post_id):
+        raise HTTPException(status_code=409, detail="post needs approval")
     post = pages_service.schedule(db, shop, get_graph(), _post(db, shop, post_id), body.scheduled_at)
     return {"post": pages_service.post_dict(post)}
 
 
 @router.get("/shops/{shop_id}/comments")
-def list_comments(shop_id: int, channel: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def list_comments(shop_id: int, channel: str | None = None, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopComment).filter(ShopComment.shop_id == shop.id)
@@ -413,9 +456,12 @@ def _comment_platform(stored_id: str) -> str:
 # --------------------------------------------------------------------------- inbox
 @router.get("/shops/{shop_id}/conversations")
 def list_conversations(shop_id: int, status: str | None = None, channel: str | None = None,
-                       org: Organization = Depends(get_org_from_api_key),
+                       org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Unified inbox: every channel except the owner's playground. `channel` = facebook|instagram|zalo|threads."""
+    """Unified inbox: every channel except the owner's playground.
+
+    `channel` filter: facebook|instagram|zalo|threads|tiktok_shop (and marketplace sources when present).
+    """
     shop = _shop(db, org, shop_id)
     q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground")
     if channel:
@@ -434,7 +480,7 @@ def _conv(db: Session, shop: Shop, cid: int) -> ShopConversation:
 
 
 @router.get("/shops/{shop_id}/conversations/{cid}")
-def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_org_from_api_key),
+def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conv(db, shop, cid)
@@ -448,7 +494,7 @@ class TakeoverBody(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/conversations/{cid}")
-def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_org_from_api_key),
+def patch_conversation(shop_id: int, cid: int, body: TakeoverBody, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conv(db, shop, cid)
@@ -460,14 +506,71 @@ class ReplyBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
 
+def _is_demo_conversation(conv: ShopConversation) -> bool:
+    return (conv.psid or "").startswith("demo-")
+
+
+@router.post("/shops/{shop_id}/conversations/{cid}/draft")
+def draft_conversation_reply(shop_id: int, cid: int, org: Organization = Depends(get_shop_org),
+                             db: Session = Depends(get_db)) -> dict[str, Any]:
+    """AI-assisted owner reply draft (never sent). Same policy engine as marketplace chat drafts."""
+    from .channels.marketplace import drafting
+
+    shop = _shop(db, org, shop_id)
+    conv = _conv(db, shop, cid)
+    msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
+    history = [{"role": m.role, "text": m.text} for m in msgs[-12:]]
+    user_text = next((m.text for m in reversed(msgs) if m.role == "customer"), "")
+    if not user_text:
+        raise HTTPException(status_code=409, detail="Chưa có tin nhắn khách để soạn nháp")
+    platform = channel_registry.platform_of(conv.channel) or conv.channel
+    prior = history[:-1] if history and history[-1]["role"] == "customer" else history
+    out = drafting.draft_chat_reply(load_knowledge(db, shop.id), prior, user_text, platform)
+    return {"draft": out["text"], "needs_human": out["needs_human"], "reason": out["reason"]}
+
+
 @router.post("/shops/{shop_id}/conversations/{cid}/reply")
-def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_org_from_api_key),
+def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conv(db, shop, cid)
+
+    # TikTok Shop has a parallel send path (CUSTOMER_SERVICE sender role).
+    if conv.channel == "tiktok_shop":
+        from .channels.tiktok_shop.client import get_client as tt_client
+        from .channels.tiktok_shop.connection import active_connection
+        from .channels.tiktok_shop.errors import TikTokApiError
+        from .channels.tiktok_shop.messaging import owner_send
+        from .channels.tiktok_shop.router import CONVERSATION_CLOSED_API_CODE
+
+        conn = active_connection(db, shop)
+        if conn is None and not (not config.is_live() and _is_demo_conversation(conv)):
+            raise HTTPException(status_code=409, detail="Chưa kết nối TikTok Shop")
+        try:
+            if conn is None:
+                owner_reply(db, shop, conv, body.text, lambda _t: None)
+            else:
+                owner_send(db, shop, conn, tt_client(), conv, body.text)
+        except PermissionError as e:
+            raise HTTPException(status_code=409, detail=getattr(e, "detail", None) or "Đã quá thời hạn trả lời") from None
+        except TikTokApiError as e:
+            if str(e.api_code) == CONVERSATION_CLOSED_API_CODE:
+                raise HTTPException(status_code=409, detail="TikTok không cho phép gửi tin trong hội thoại này nữa "
+                                                            "(đã hết thời gian nhắn tin)") from e
+            raise HTTPException(status_code=502, detail=str(e)) from e
+        return {"conversation": conv_dict(db, conv)}
+
     adapter = channel_registry.adapter_for_conversation_channel(conv.channel)
     ref = channel_service.ref_for_conversation(db, shop, conv)
     if adapter is None or ref is None:
+        # Mock/demo inbox: persist the owner reply so reviewers can exercise view + reply without
+        # connecting a live channel (TikTok CS permission not required).
+        if not config.is_live() and _is_demo_conversation(conv):
+            try:
+                owner_reply(db, shop, conv, body.text, lambda _t: None)
+            except PermissionError as e:
+                raise HTTPException(status_code=409, detail=getattr(e, "detail", None) or "Đã quá thời hạn trả lời") from None
+            return {"conversation": conv_dict(db, conv)}
         raise HTTPException(status_code=409, detail="Kênh của hội thoại này chưa được kết nối")
     restriction = adapter.can_free_text(db, conv)
     if restriction:
@@ -487,7 +590,7 @@ class PlaygroundBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/playground")
-def playground(shop_id: int, body: PlaygroundBody, org: Organization = Depends(get_org_from_api_key),
+def playground(shop_id: int, body: PlaygroundBody, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     """Try the bot as a customer. Replies are returned, never sent to Facebook."""
     shop = _shop(db, org, shop_id)
@@ -498,14 +601,14 @@ def playground(shop_id: int, body: PlaygroundBody, org: Organization = Depends(g
 
 
 @router.delete("/shops/{shop_id}/playground")
-def reset_playground(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def reset_playground(shop_id: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"deleted": deletion.erase_customer(db, f"playground-{shop.id}", shop.id)}
 
 
 @router.delete("/shops/{shop_id}/customers/{psid}")
-def erase_customer(shop_id: int, psid: str, org: Organization = Depends(get_org_from_api_key),
+def erase_customer(shop_id: int, psid: str, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"deleted_conversations": deletion.erase_customer(db, psid, shop.id)}
@@ -514,7 +617,7 @@ def erase_customer(shop_id: int, psid: str, org: Organization = Depends(get_org_
 # --------------------------------------------------------------------------- orders
 @router.get("/shops/{shop_id}/orders")
 def list_orders(shop_id: int, status: str | None = None, channel: str | None = None,
-                org: Organization = Depends(get_org_from_api_key),
+                org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopOrder).filter(ShopOrder.shop_id == shop.id)
@@ -530,7 +633,7 @@ class OrderPatch(BaseModel):
 
 
 @router.patch("/shops/{shop_id}/orders/{order_id}")
-def patch_order(shop_id: int, order_id: int, body: OrderPatch, org: Organization = Depends(get_org_from_api_key),
+def patch_order(shop_id: int, order_id: int, body: OrderPatch, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     order = db.get(ShopOrder, order_id)
@@ -544,7 +647,7 @@ def patch_order(shop_id: int, order_id: int, body: OrderPatch, org: Organization
 
 
 @router.get("/shops/{shop_id}/orders.csv")
-def export_orders(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def export_orders(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> Response:
     shop = _shop(db, org, shop_id)
     buf = io.StringIO()
@@ -564,7 +667,7 @@ class AdAccountBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/ads/account")
-def connect_ad_account(shop_id: int, body: AdAccountBody, org: Organization = Depends(get_org_from_api_key),
+def connect_ad_account(shop_id: int, body: AdAccountBody, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     acct = ads_service.connect_account(db, shop, get_graph(), body.ad_account_id, body.access_token)
@@ -573,7 +676,7 @@ def connect_ad_account(shop_id: int, body: AdAccountBody, org: Organization = De
 
 @router.get("/shops/{shop_id}/ads/summary")
 def ads_summary(shop_id: int, level: str = "campaign", date_preset: str = "last_7d",
-                org: Organization = Depends(get_org_from_api_key), db: Session = Depends(get_db)) -> dict[str, Any]:
+                org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return ads_service.summarize(db, shop, get_graph(), level, date_preset)
 
@@ -583,14 +686,14 @@ class ProposalBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/ads/proposals")
-def ads_proposals(shop_id: int, body: ProposalBody, org: Organization = Depends(get_org_from_api_key),
+def ads_proposals(shop_id: int, body: ProposalBody, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"proposals": ads_service.propose(db, shop, get_provider(), body.goal)}
 
 
 @router.post("/shops/{shop_id}/ads/drafts")
-def ads_create_draft(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_org_from_api_key),
+def ads_create_draft(shop_id: int, body: dict[str, Any], org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     """Creates PAUSED campaign + ad set + ad. There is intentionally no activate endpoint."""
     shop = _shop(db, org, shop_id)
@@ -598,7 +701,7 @@ def ads_create_draft(shop_id: int, body: dict[str, Any], org: Organization = Dep
 
 
 @router.get("/shops/{shop_id}/ads/drafts")
-def ads_list_drafts(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def ads_list_drafts(shop_id: int, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     rows = db.query(ShopAdDraft).filter(ShopAdDraft.shop_id == shop.id).order_by(ShopAdDraft.id.desc()).all()
@@ -612,14 +715,14 @@ class AddonBody(BaseModel):
 
 
 @router.get("/shops/{shop_id}/addons")
-def get_addons(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def get_addons(shop_id: int, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"addons": addon_registry.list_for_shop(db, shop)}
 
 
 @router.put("/shops/{shop_id}/addons/{key}")
-def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depends(get_org_from_api_key),
+def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     try:
@@ -638,7 +741,7 @@ def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depen
 
 
 @router.post("/shops/{shop_id}/addons/{key}/test")
-def test_addon(shop_id: int, key: str, org: Organization = Depends(get_org_from_api_key),
+def test_addon(shop_id: int, key: str, org: Organization = Depends(get_shop_org),
                db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     row = db.query(ShopAddon).filter(ShopAddon.shop_id == shop.id, ShopAddon.addon_key == key).first()
@@ -660,14 +763,14 @@ class ChatBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/assistant/chat")
-def assistant_chat(shop_id: int, body: ChatBody, org: Organization = Depends(get_org_from_api_key),
+def assistant_chat(shop_id: int, body: ChatBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return owner_assistant.handle(db, shop, body.message, get_graph(), get_provider())
 
 
 @router.get("/shops/{shop_id}/assistant/history")
-def assistant_history(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def assistant_history(shop_id: int, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     rows = db.query(ShopOwnerChat).filter(ShopOwnerChat.shop_id == shop.id).order_by(ShopOwnerChat.id.desc()).limit(50).all()
@@ -680,14 +783,14 @@ class InvoiceBody(BaseModel):
 
 
 @router.post("/shops/{shop_id}/billing/invoices")
-def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(get_org_from_api_key),
+def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"invoice": billing.invoice_dict(billing.create_invoice(db, shop, body.plan))}
 
 
 @router.get("/shops/{shop_id}/billing/invoices")
-def list_invoices(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def list_invoices(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     rows = db.query(ShopInvoice).filter(ShopInvoice.shop_id == shop.id).order_by(ShopInvoice.id.desc()).limit(20).all()
@@ -695,7 +798,7 @@ def list_invoices(shop_id: int, org: Organization = Depends(get_org_from_api_key
 
 
 @router.get("/shops/{shop_id}/billing/invoices/{ref_code}")
-def get_invoice(shop_id: int, ref_code: str, org: Organization = Depends(get_org_from_api_key),
+def get_invoice(shop_id: int, ref_code: str, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     inv = db.query(ShopInvoice).filter(ShopInvoice.shop_id == shop.id, ShopInvoice.ref_code == ref_code.upper()).first()

@@ -67,6 +67,7 @@ struct ShopSignInView: View {
     @State private var mode = 0
     @State private var email = ""
     @State private var name = ""
+    @State private var password = ""
     @State private var apiKey = ""
 
     var body: some View {
@@ -75,7 +76,7 @@ struct ShopSignInView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Nana Shop").font(.title2.weight(.bold))
-                        Text("Trợ lý AI chạy shop Facebook của bạn: trả lời Messenger, chốt đơn, đăng bài, đọc quảng cáo. Không cần Desktop.")
+                        Text("Không gian agent của shop. Gặp agent, giao việc, rồi mở hộp thư, đơn hàng và vận hành khi cần.")
                             .font(.subheadline).foregroundColor(.secondary)
                     }
                     .padding(.vertical, 4)
@@ -84,9 +85,10 @@ struct ShopSignInView: View {
                 Section {
                     Picker("Cách đăng nhập", selection: $mode) {
                         Text("Tạo tài khoản").tag(0)
-                        Text("Đã có API key").tag(1)
+                        Text("Mật khẩu").tag(1)
+                        Text("Thành viên").tag(2)
+                        Text("API key").tag(3)
                     }
-                    .pickerStyle(.segmented)
                 }
 
                 if mode == 0 {
@@ -104,9 +106,31 @@ struct ShopSignInView: View {
                         }
                         .disabled(!email.contains("@") || session.isBusy)
                     }
+                } else if mode == 1 || mode == 2 {
+                    Section(footer: Text(mode == 2
+                        ? "Thành viên đăng nhập bằng email và mật khẩu do chủ shop cấp."
+                        : "Chủ shop đăng nhập bằng email và mật khẩu tài khoản Nana.")) {
+                        TextField("Email", text: $email)
+                            .keyboardType(.emailAddress)
+                            .textContentType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Mật khẩu", text: $password)
+                            .textContentType(.password)
+                        Button("Đăng nhập") {
+                            Task {
+                                if mode == 2 {
+                                    await session.signInMember(email: email, password: password)
+                                } else {
+                                    await session.signInWithPassword(email: email, password: password)
+                                }
+                            }
+                        }
+                        .disabled(!email.contains("@") || password.isEmpty || session.isBusy)
+                    }
                 } else {
-                    Section(footer: Text("Dán API key (uap_live_…) từ narna.org/account hoặc email chào mừng.")) {
-                        SecureField("uap_live_…", text: $apiKey)
+                    Section(footer: Text("Dán API key chủ shop (uap_live_…) hoặc mã thành viên (nana_m_…).")) {
+                        SecureField("uap_live_… hoặc nana_m_…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                         Button("Đăng nhập") {

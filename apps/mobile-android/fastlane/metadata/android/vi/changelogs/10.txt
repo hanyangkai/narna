@@ -1,0 +1,1 @@
+Bản đầu tiên: 5 mục Chat, Việc, Đội AI, Bán hàng, Cài đặt; duyệt việc AI; hộp thư và đơn hàng; xóa tài khoản trong ứng dụng.

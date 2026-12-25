@@ -107,7 +107,7 @@ export default function ModelsSettings() {
           {!cfg.byoLlmAllowed && (
             <p>
               Prefer free Desktop (Mac/Windows) with local keys — no Pro.{" "}
-              <Link to="/download">Download →</Link>
+              <Link to="/">Back to NARNA →</Link>
             </p>
           )}
         </div>
@@ -132,8 +132,23 @@ export default function ModelsSettings() {
           <input
             type="password"
             value={llmKey}
-            onChange={(e) => setLlmKey(e.target.value)}
-            placeholder="Leave blank to keep existing"
+            onChange={(e) => {
+              const next = e.target.value;
+              setLlmKey(next);
+              const trimmed = next.trim();
+              if (provider === "ollama" || provider === "mock") return;
+              if (trimmed.startsWith("sk-or-")) setProvider("openrouter");
+              else if (trimmed.startsWith("AIza")) setProvider("gemini");
+              else if (trimmed.startsWith("sk-ant-")) setProvider("anthropic");
+              else if (
+                trimmed.startsWith("sk-") &&
+                !trimmed.startsWith("sk-or-") &&
+                (provider === "openrouter" || provider === "openai")
+              ) {
+                setProvider("openai");
+              }
+            }}
+            placeholder="sk-or-… / sk-… / AIza… — blank keeps existing"
             className="mono"
             style={{ width: "100%" }}
           />
@@ -168,7 +183,7 @@ export default function ModelsSettings() {
           Save
         </button>
         <p style={{ marginTop: "1rem" }}>
-          <Link to="/ask">← Back to Ask NARNA</Link>
+          <Link to="/settings">← Back to NARNA</Link>
         </p>
       </div>
     </div>

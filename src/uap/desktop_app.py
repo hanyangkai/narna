@@ -66,6 +66,9 @@ def run_desktop(
 
     ws = Path(workspace) if workspace else default_workspace()
     ws.mkdir(parents=True, exist_ok=True)
+    from .desktop_update import apply_pending_on_start
+
+    apply_pending_on_start(ws)
     if window and not daemon and getattr(sys, "frozen", False):
         _stop_legacy_builds()
         time.sleep(0.5)
@@ -73,6 +76,19 @@ def run_desktop(
     runtime = DesktopRuntime(ws, gateway=gateway)
     app = create_app(workspace=ws, runtime=runtime)
     url = f"http://{host}:{listen_port}/"
+    from .narna_config import load_narna_config
+    cfg = load_narna_config(ws)
+    mode = (os.environ.get("NARNA_DESKTOP_MODE") or str(cfg.get("desktopMode") or "agent")).strip()
+    if mode == "workspace":
+        saved = str(cfg.get("workspaceUrl") or os.environ.get("NARNA_WORKSPACE_URL") or "").strip()
+        if saved.startswith("https://") or saved.startswith("http://127.0.0.1") or saved.startswith("http://localhost"):
+            url = saved
+        else:
+            url = f"http://{host}:{listen_port}/business"
+        if os.environ.get("NARNA_DESKTOP_MODE") == "workspace":
+            cfg["desktopMode"] = "workspace"
+            from .narna_config import save_narna_config
+            save_narna_config(cfg, ws)
 
     runtime.start()
     if daemon:
@@ -90,7 +106,7 @@ def run_desktop(
 
     if window and not daemon:
         try:
-            return _run_in_window(uvicorn, app, host, listen_port, url)
+            return _run_in_window(uvicorn, app, host, listen_port, url, ws)
         finally:
             runtime.stop()
 
@@ -124,6 +140,39 @@ def _wait_for_port(host: str, port: int, timeout: float = 20.0) -> bool:
 
 LEGACY_PROCESS_NAMES = ("NARNA-Desktop.exe", "NARNA-Desktop")
 WEBVIEW2_DOWNLOAD = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+
+
+def _window_error_dialog(exc: BaseException) -> None:
+    """Show a native error dialog that matches the real failure (not always WebView2)."""
+    from .windows_motw import looks_like_motw_or_dotnet_block, looks_like_webview2_missing
+
+    log_hint = Path.home() / ".narna" / "desktop.log"
+    detail = f"Details: {log_hint}\n{exc}"
+
+    if looks_like_motw_or_dotnet_block(exc):
+        _show_error(
+            "NARNA",
+            "NARNA could not load its Windows UI runtime (.NET / pythonnet).\n\n"
+            "This usually happens when Windows marks a downloaded zip as unsafe "
+            "(Mark of the Web). Try one of:\n"
+            "• Install with NARNA-Desktop-Setup.exe instead of the zip\n"
+            "• Move the NARNA-Desktop folder out of Downloads, then open NARNA.exe again\n"
+            "• Or right-click the zip → Properties → Unblock, then extract again\n\n"
+            f"{detail}",
+        )
+        return
+
+    if sys.platform.startswith("win") and looks_like_webview2_missing(exc):
+        _show_error(
+            "NARNA",
+            "NARNA could not open its window. It needs Microsoft Edge WebView2 Runtime.\n\n"
+            "Install WebView2 now (free, from Microsoft)? Then open NARNA again.\n\n"
+            f"{detail}",
+            offer_url=WEBVIEW2_DOWNLOAD,
+        )
+        return
+
+    _show_error("NARNA", f"NARNA could not open its window.\n\n{detail}")
 
 
 def _stop_legacy_builds() -> None:
@@ -170,12 +219,15 @@ def _show_error(title: str, message: str, *, offer_url: str | None = None) -> No
         pass
 
 
-def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
+def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path | None = None) -> int:
     """Serve the UI in a background thread and show it in a native app window.
 
-    Closing the window stops the server and quits the app. The packaged app
-    never falls back to the browser: if the native window cannot open, it shows
-    a native error dialog (with the WebView2 installer on Windows) and exits.
+    Closing the window hides it when the tray is running, so the local server
+    keeps working. Quit from the tray stops the server. If the tray backend is
+    missing, closing the window still quits. The packaged app never falls back
+    to the browser: if the native window cannot open, it shows a native error
+    dialog that matches the failure (WebView2 install prompt only when WebView2
+    is actually missing; MotW / pythonnet errors get MotW guidance) and exits.
     Only a source checkout run with --window falls back to the browser.
     """
     config = uvicorn.Config(app, host=host, port=port, log_level="warning", log_config=None)
@@ -186,19 +238,78 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
 
     smoke = os.environ.get("NARNA_WINDOW_SMOKE") == "1"
     frozen = bool(getattr(sys, "frozen", False))
+    tray = None
+    quitting = {"value": False}
     try:
-        import webview  # pywebview
+        # Belt-and-suspenders: MotW clear also runs from the PyInstaller
+        # runtime hook and run_desktop.py, but keep it here so a source
+        # checkout of a copied _internal tree still works.
+        if frozen and sys.platform.startswith("win"):
+            from .windows_motw import unblock_frozen_bundle
 
+            unblock_frozen_bundle()
+
+        import webview  # pywebview
+        from .desktop_bridge import DesktopBridge
+
+        bridge = DesktopBridge(workspace or (Path.home() / ".narna"))
         window = webview.create_window(
             "NARNA",
             url,
             width=1280,
             height=840,
             min_size=(900, 600),
+            js_api=bridge,
         )
+        bridge._window = window
+        quitting = {"value": False}
+        tray = None
+
+        def _show() -> None:
+            try:
+                window.show()
+            except Exception:
+                pass
+
+        def _quit_app() -> None:
+            quitting["value"] = True
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+        def _on_closing() -> bool:
+            # Return False to cancel the close (hide to tray instead).
+            if smoke or quitting["value"] or tray is None or not tray.active:
+                return True
+            try:
+                window.hide()
+                notify = getattr(tray, "notify", None)
+                if callable(notify):
+                    notify("NARNA", "Still running in the system tray. Open or Quit from the tray icon.")
+            except Exception:
+                return True
+            return False
+
+        try:
+            window.events.closing += _on_closing
+        except Exception:
+            pass
+
+        if not smoke and os.environ.get("NARNA_NO_TRAY") != "1":
+            try:
+                from .desktop_tray import DesktopTray, tray_status
+
+                tray = DesktopTray(on_open=_show, on_quit=_quit_app)
+                if not tray.start():
+                    print(f"NARNA tray unavailable: {tray_status().get('reason')}", file=sys.stderr)
+                    tray = None
+            except Exception as e:  # pragma: no cover - optional dep / platform
+                print(f"System tray unavailable: {e}", file=sys.stderr)
+                tray = None
 
         def _on_start() -> None:
-            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url}", file=sys.stderr)
+            print(f"NARNA window: gui={getattr(webview, 'guilib', None)!r} url={url} tray={bool(tray)}", file=sys.stderr)
             if smoke:
                 # CI check: the native window really opened and loaded the UI.
                 window.events.loaded.wait(30)
@@ -208,10 +319,14 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
 
         gui = "edgechromium" if sys.platform.startswith("win") else None
         webview.start(_on_start, gui=gui, private_mode=False)
+        if tray is not None:
+            tray.stop()
     except Exception as exc:  # pragma: no cover - depends on the OS webview
         import traceback
 
         print("Native window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        if tray is not None:
+            tray.stop()
         if not frozen and not smoke:
             # Source checkout with --window: keep serving in the browser.
             webbrowser.open(url)
@@ -227,18 +342,10 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str) -> int:
         if smoke:
             return 3
         if frozen:
-            log_hint = Path.home() / ".narna" / "desktop.log"
-            if sys.platform.startswith("win"):
-                _show_error(
-                    "NARNA",
-                    "NARNA could not open its window. It needs Microsoft Edge WebView2 Runtime.\n\n"
-                    "Install WebView2 now (free, from Microsoft)? Then open NARNA again.\n\n"
-                    f"Details: {log_hint}\n{exc}",
-                    offer_url=WEBVIEW2_DOWNLOAD,
-                )
-            else:
-                _show_error("NARNA", f"NARNA could not open its window.\n\nDetails: {log_hint}\n{exc}")
+            _window_error_dialog(exc)
         return 1
+    if tray is not None:
+        tray.stop()
     server.should_exit = True
     thread.join(5)
     return 0
@@ -255,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--gateway", action="store_true", help="Start social gateway thread (needs tokens in ~/.narna/gateway.json)")
     p.add_argument("--daemon", action="store_true", help="Run in background (no browser open, writes ~/.narna/desktop.pid)")
     p.add_argument("--setup-browser", action="store_true", help="Install Playwright + Chromium then exit")
+    p.add_argument("--business", action="store_true", help="Open the shared business workspace launcher")
     p.add_argument(
         "--window",
         action=argparse.BooleanOptionalAction,
@@ -262,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Show the UI in its own app window (default for the packaged app; needs pywebview)",
     )
     args = p.parse_args(argv)
+    if args.business:
+        os.environ["NARNA_DESKTOP_MODE"] = "workspace"
     return run_desktop(
         host=args.host,
         port=args.port,

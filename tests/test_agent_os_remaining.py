@@ -26,8 +26,19 @@ class RemainingOsTests(unittest.TestCase):
             owner = store.ensure_actor("owner-device")
             self.assertEqual(owner["role"], "owner")
             invite = store.create_invite(role="viewer", created_by="owner-device")
+            self.assertTrue(invite.get("expiresAt"))
             viewer = store.accept_invite(invite["token"], principal="viewer-device")
             self.assertEqual(viewer["role"], "viewer")
+            with self.assertRaises(ValueError):
+                store.accept_invite(invite["token"], principal="second-device")
+            expired = store.create_invite(role="member", created_by="owner-device")
+            data = store._read()
+            for row in data.get("invites") or []:
+                if row.get("token") == expired["token"]:
+                    row["expiresAt"] = "2000-01-01T00:00:00Z"
+            store._write(data)
+            with self.assertRaises(ValueError):
+                store.accept_invite(expired["token"], principal="late-device")
             self.assertTrue(store.can("viewer-device", "workspace.read"))
             self.assertFalse(store.can("viewer-device", "workspace.write"))
             self.assertFalse(store.can("stranger", "workspace.read"))
@@ -57,7 +68,8 @@ class RemainingOsTests(unittest.TestCase):
                     prompt, capture_skill=False
                 ),
             )
-            self.assertEqual(ran["status"], "done")
+            self.assertEqual(ran["status"], "failed")
+            self.assertTrue(ran.get("blockedReason"))
             self.assertTrue(any(item.get("taskId") for item in ran["runs"][-1]["outputs"]))
 
             waiting = WorkflowStore(td).create(
@@ -102,10 +114,8 @@ class RemainingOsTests(unittest.TestCase):
                     prompt, capture_skill=False
                 ),
             )
-            self.assertEqual(done["status"], "done")
-            self.assertEqual(len(done["outputs"]), 6)
-            self.assertTrue(done["reportArtifactId"])
-            self.assertTrue(Path(td, ".uap", "tasks").exists())
+            self.assertEqual(done["status"], "failed")
+            self.assertTrue(done.get("blockedReason"))
             self.assertTrue(done.get("planner"))
 
     def test_knowledge_memory_export_and_workflow_resume(self):
@@ -164,6 +174,53 @@ class RemainingOsTests(unittest.TestCase):
             )
             self.assertEqual(resumed["status"], "done")
             self.assertTrue(any(item.get("answer") == "xong" for item in resumed["runs"][-1]["outputs"]))
+
+            scheduled = WorkflowStore(td).create(
+                name="Lich",
+                nodes=[
+                    {"type": "trigger", "title": "Moi ngay", "prompt": "daily", "schedule": "daily", "timezone": "UTC"},
+                    {"type": "task", "title": "Viec", "prompt": "Bao cao"},
+                ],
+            )
+            self.assertTrue(scheduled.get("scheduleJobId"))
+            updated = WorkflowStore(td).update_graph(
+                scheduled["workflowId"],
+                nodes=[
+                    {"type": "trigger", "title": "Khi chay", "prompt": "manual"},
+                    {"type": "task", "title": "Viec", "prompt": "Bao cao"},
+                ],
+            )
+            self.assertIsNotNone(updated)
+            self.assertFalse((updated or {}).get("scheduleJobId"))
+            self.assertFalse((updated or {}).get("nextRunAt"))
+
+            twice = WorkflowStore(td).create(
+                name="Hai lan duyet",
+                nodes=[
+                    {"type": "action", "title": "Nhap", "prompt": "Viet nhap"},
+                    {"type": "approval", "title": "Duyet 1", "prompt": "Lan 1"},
+                    {"type": "action", "title": "Sua", "prompt": "Sua nhap"},
+                    {"type": "approval", "title": "Duyet 2", "prompt": "Lan 2"},
+                    {"type": "action", "title": "Gui", "prompt": "Hoan tat"},
+                ],
+            )
+            first = WorkflowStore(td).run(
+                twice["workflowId"],
+                ask_fn=lambda prompt: {"answer": prompt, "sessionId": "s", "dqs": 70},
+            )
+            self.assertEqual(first["status"], "waiting_approval")
+            second = WorkflowStore(td).resume(
+                twice["workflowId"],
+                ask_fn=lambda prompt: {"answer": prompt, "sessionId": "s2", "dqs": 71},
+            )
+            self.assertEqual(second["status"], "waiting_approval")
+            self.assertTrue(any(item.get("title") == "Sua" for item in second["runs"][-1]["outputs"]))
+            finished = WorkflowStore(td).resume(
+                twice["workflowId"],
+                ask_fn=lambda prompt: {"answer": "xong", "sessionId": "s3", "dqs": 72},
+            )
+            self.assertEqual(finished["status"], "done")
+            self.assertEqual(sum(1 for item in finished["runs"][-1]["outputs"] if item.get("title") == "Nhap"), 1)
 
 
 if __name__ == "__main__":

@@ -1,119 +1,122 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
-import Landing from "./pages/Landing";
-
-const Ask = lazy(() => import("./pages/Ask"));
-const Work = lazy(() => import("./pages/Work"));
-const Studio = lazy(() => import("./pages/Studio"));
-const Govern = lazy(() => import("./pages/Govern"));
-const Benchmark = lazy(() => import("./pages/Benchmark"));
-const Billing = lazy(() => import("./pages/Billing"));
-const Compatibility = lazy(() => import("./pages/Compatibility"));
-const Console = lazy(() => import("./pages/Console"));
-const DecisionConsole = lazy(() => import("./pages/DecisionConsole"));
-const Docs = lazy(() => import("./pages/Docs"));
-const Download = lazy(() => import("./pages/Download"));
-const Enterprise = lazy(() => import("./pages/Enterprise"));
-const GuardianConsole = lazy(() => import("./pages/GuardianConsole"));
 const Account = lazy(() => import("./pages/Account"));
-const Checkout = lazy(() => import("./pages/Checkout"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
-const HowItWorks = lazy(() => import("./pages/HowItWorks"));
 const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
-const PackageDetail = lazy(() => import("./pages/PackageDetail"));
-const Packages = lazy(() => import("./pages/Packages"));
-const PassportPage = lazy(() => import("./pages/PassportPage"));
-const Playground = lazy(() => import("./pages/Playground"));
-const Plugins = lazy(() => import("./pages/Plugins"));
-const Pricing = lazy(() => import("./pages/Pricing"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
-const ShopApp = lazy(() => import("./pages/shop/ShopApp"));
-const FacebookShopVi = lazy(() =>
-  import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi }))
-);
-const BusinessVi = lazy(() =>
-  import("./pages/business/Business").then((m) => ({ default: m.BusinessVi }))
-);
-const BusinessEn = lazy(() =>
-  import("./pages/business/Business").then((m) => ({ default: m.BusinessEn }))
-);
-const FacebookShopEn = lazy(() =>
-  import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopEn }))
-);
-const Registry = lazy(() => import("./pages/Registry"));
-const Rfcs = lazy(() => import("./pages/Rfcs"));
-const RunDetail = lazy(() => import("./pages/RunDetail"));
-const Sdk = lazy(() => import("./pages/Sdk"));
-const SessionDetail = lazy(() => import("./pages/SessionDetail"));
-const Specification = lazy(() => import("./pages/Specification"));
-const Support = lazy(() => import("./pages/Support"));
+const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
+const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
+const BusinessEn = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessEn })));
+const FacebookShopVi = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi })));
+const FacebookShopEn = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopEn })));
 
 function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
+}
+
+function NotFound() {
+  return <Navigate to="/" replace />;
+}
+
+function LegacyAppRedirect() {
+  const location = useLocation();
+  const next = location.pathname.replace(/^\/app/, "") || "/";
+  return <Navigate to={`${next}${location.search}`} replace />;
+}
+
+function ShopTabRedirect({ tab }: { tab: string }) {
+  const [params] = useSearchParams();
+  const next = new URLSearchParams();
+  next.set("tab", tab);
+  const id = params.get("id");
+  if (id) next.set("id", id);
+  return <Navigate to={`/social-business?${next.toString()}`} replace />;
+}
+
+function CompanyInspectRedirect() {
+  const { templateId } = useParams();
+  const next = new URLSearchParams();
+  next.set("tab", "company_inspect");
+  if (templateId) next.set("template", templateId);
+  return <Navigate to={`/social-business?${next.toString()}`} replace />;
+}
+
+function SocialBusinessRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/social-business${search}`} replace />;
 }
 
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
   const { pathname } = useLocation();
-  const shopShell = IS_SHOP_HOST ? pathname === "/" : pathname === "/shop" || pathname.startsWith("/shop/");
+  const accountChrome = ["/signup", "/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
-      {!shopShell && <Nav />}
+      {accountChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
           <Routes>
-            <Route path="/" element={IS_SHOP_HOST ? <ShopApp /> : <Landing />} />
-            <Route path="/shop" element={<ShopApp />} />
-            <Route path="/facebook-shop" element={<FacebookShopVi />} />
-            <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
+            <Route path="/" element={IS_SHOP_HOST ? <SocialBusinessRedirect /> : <AppWorkspace />} />
+            <Route path="/shop" element={<SocialBusinessRedirect />} />
+            <Route path="/shop/*" element={<SocialBusinessRedirect />} />
+            <Route path="/social-business" element={<AppWorkspace />} />
+            <Route path="/chat/:conversationId" element={<AppWorkspace />} />
+            <Route path="/agents" element={<AppWorkspace />} />
+            <Route path="/agents/:agentId" element={<AppWorkspace />} />
+            <Route path="/agents/:agentId/customize" element={<AppWorkspace />} />
+            <Route path="/companies" element={<AppWorkspace />} />
+            <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
+            <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
+            <Route path="/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/companies/:companyId/customize" element={<AppWorkspace />} />
+            <Route path="/companies/:companyId/:section" element={<AppWorkspace />} />
+            <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
+            <Route path="/workflows" element={<AppWorkspace />} />
+            <Route path="/knowledge" element={<AppWorkspace />} />
+            <Route path="/integrations" element={<AppWorkspace />} />
+            <Route path="/connections" element={<AppWorkspace />} />
+            <Route path="/connections/setup" element={<AppWorkspace />} />
+            <Route path="/connections/:providerId" element={<AppWorkspace />} />
+            <Route path="/connections/:providerId/:connectionId" element={<AppWorkspace />} />
+            <Route path="/admin/integrations" element={<AppWorkspace />} />
+            <Route path="/settings" element={<AppWorkspace />} />
+            <Route path="/runs" element={<AppWorkspace />} />
+            <Route path="/desk" element={<AppWorkspace />} />
+            <Route path="/memory" element={<AppWorkspace />} />
+            <Route path="/notifications" element={<AppWorkspace />} />
+            <Route path="/network" element={<AppWorkspace />} />
+            <Route path="/learn" element={<AppWorkspace />} />
+            <Route path="/projects" element={<AppWorkspace />} />
+            <Route path="/projects/:projectId" element={<AppWorkspace />} />
             <Route path="/business" element={<BusinessVi />} />
             <Route path="/en/business" element={<BusinessEn />} />
+            <Route path="/facebook-shop" element={<FacebookShopVi />} />
+            <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
+            <Route path="/app" element={<LegacyAppRedirect />} />
+            <Route path="/app/*" element={<LegacyAppRedirect />} />
             <Route path="/signup" element={<Signup />} />
-            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/checkout" element={<Navigate to="/settings" replace />} />
+            <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
             <Route path="/account" element={<Account />} />
             <Route path="/account/recover" element={<Recover />} />
-            <Route path="/how-it-works" element={<HowItWorks />} />
-            <Route path="/ask" element={<Ask />} />
-            <Route path="/work" element={<Work />} />
-            <Route path="/studio" element={<Studio />} />
-            <Route path="/govern" element={<Govern />} />
+            <Route path="/recover" element={<Recover />} />
             <Route path="/settings/models" element={<ModelsSettings />} />
-            <Route path="/docs" element={<Docs />} />
-            <Route path="/docs/:slug" element={<Docs />} />
-            <Route path="/download" element={<Download />} />
-            <Route path="/specification" element={<Specification />} />
-            <Route path="/sdk" element={<Sdk />} />
-            <Route path="/compatibility" element={<Compatibility />} />
-            <Route path="/benchmark" element={<Benchmark />} />
-            <Route path="/playground" element={<Playground />} />
-            <Route path="/rfcs" element={<Rfcs />} />
-            <Route path="/registry" element={<Registry />} />
-            <Route path="/plugins" element={<Plugins />} />
-            <Route path="/packages" element={<Packages />} />
-            <Route path="/packages/:packageId" element={<PackageDetail />} />
-            <Route path="/passport/:agentId" element={<PassportPage />} />
-            <Route path="/enterprise" element={<Enterprise />} />
-            <Route path="/pricing" element={<Pricing />} />
+            <Route path="/pricing" element={<Navigate to="/settings" replace />} />
+            <Route path="/billing" element={<Navigate to="/settings" replace />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/data-deletion" element={<DataDeletion />} />
-            <Route path="/support" element={<Support />} />
-            <Route path="/billing" element={<Billing />} />
-            <Route path="/console" element={<Console />} />
-            <Route path="/console/decision" element={<DecisionConsole />} />
-            <Route path="/console/guardian" element={<GuardianConsole />} />
-            <Route path="/console/runs/:runId" element={<RunDetail />} />
-            <Route path="/console/sessions/:sessionId" element={<SessionDetail />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
-      {!shopShell && <Footer />}
+      {accountChrome && <Footer />}
     </>
   );
 }

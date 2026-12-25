@@ -12,6 +12,7 @@ Incremental map — **no big-bang rename**. Prefer docs + thin SDK aliases over 
 | `benchmark/` | `benchmark/` + `src/uap/decision_benchmark.py` | keep public `benchmark/` |
 | `sdk/` | `src/narna/` | keep |
 | `cloud/` | `web/backend/` | keep |
+| Shop workspace UI | `web/frontend/src/pages/shop/` | application shell; see [`APPLICATION-ARCHITECTURE.md`](./APPLICATION-ARCHITECTURE.md) |
 | `skills/hub/` | `src/uap/skill_hub.py` | keep |
 
 Physical moves only after B1–B5 stay green for a release cycle.

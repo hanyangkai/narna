@@ -239,6 +239,24 @@ def _order_notes(channel: str, no: NormalizedOrder) -> str:
     return " · ".join(parts)
 
 
+def _canonical_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> None:
+    from ...commerce.canonical import safe_order
+    safe_order(
+        db, acc.shop_id, platform=acc.channel, external_id=no.external_id, channel_id=str(acc.id),
+        fields={
+            "status": no.status, "raw_status": no.raw_status, "total_amount": int(no.total_amount),
+            "currency": no.currency, "customer_name": no.customer_name, "items": no.items,
+        },
+        raw={
+            "external_id": no.external_id, "status": no.status, "raw_status": no.raw_status,
+            "items": no.items, "total_amount": no.total_amount, "currency": no.currency,
+            "customer_name": no.customer_name, "notes": no.notes,
+        },
+        payload_kind="normalized",
+        source_timestamp=no.updated_at or no.created_at,
+    )
+
+
 def upsert_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> str:
     """Insert or update the Nana order for a marketplace order. Returns created|updated|unchanged|skipped."""
     if no.skip:
@@ -258,6 +276,7 @@ def upsert_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> str:
         for k, v in fields.items():
             setattr(order, k, v)
         link.raw_status, link.fingerprint = no.raw_status, fp
+        _canonical_order(db, acc, no)
         _notify(db, acc, order, "updated")
         return "updated"
     order = ShopOrder(shop_id=acc.shop_id, conversation_id=None, source=acc.channel, **fields)
@@ -271,6 +290,7 @@ def upsert_order(db: Session, acc: ShopMpAccount, no: NormalizedOrder) -> str:
             raw_status=no.raw_status, fingerprint=fp))
     else:
         link.order_id, link.raw_status, link.fingerprint = order.id, no.raw_status, fp
+    _canonical_order(db, acc, no)
     _notify(db, acc, order, "created")
     return "created"
 
@@ -350,6 +370,17 @@ def sync_products(db: Session, acc: ShopMpAccount, adapter: MarketplaceAdapter,
     k = load_knowledge(db, acc.shop_id)
     k, counts = merge_products_into_knowledge(k, products, adapter.display_name, overwrite_prices)
     save_knowledge(db, acc.shop_id, k)
+    from ...commerce.canonical import safe_product
+    for mp in products:
+        if not mp.external_id:
+            continue
+        safe_product(
+            db, acc.shop_id, platform=acc.channel, external_id=mp.external_id, channel_id=str(acc.id),
+            fields={"name": mp.name, "sku": mp.sku, "price": mp.price, "stock": mp.stock, "currency": mp.currency},
+            raw={"external_id": mp.external_id, "name": mp.name, "sku": mp.sku, "price": mp.price,
+                 "stock": mp.stock, "currency": mp.currency, "variants": mp.variants},
+            payload_kind="normalized",
+        )
     acc.last_product_sync_at = now or utcnow()
     db.commit()
     counts["fetched"] = len(products)

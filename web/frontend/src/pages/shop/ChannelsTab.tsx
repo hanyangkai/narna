@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, API_BASE, CHANNELS, fmtTime, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
-import { Badge, Card, errMsg, Field, Notice, useAsync } from "./ui";
+import { api, API_BASE, CHANNELS, fmtTime, notifySocialChannels, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
+import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
-const STATUS: Record<ChannelInfo["status"], { label: string; tone: "ok" | "warn" | "muted" }> = {
-  connected: { label: "Đã kết nối", tone: "ok" },
-  needs_reauth: { label: "Cần kết nối lại", tone: "warn" },
-  not_connected: { label: "Chưa kết nối", tone: "muted" },
+const STATUS: Record<ChannelInfo["status"], { label: string; en: string; tone: "ok" | "warn" | "muted" }> = {
+  connected: { label: "Đã kết nối", en: "Connected", tone: "ok" },
+  needs_reauth: { label: "Cần kết nối lại", en: "Reconnect", tone: "warn" },
+  not_connected: { label: "Chưa kết nối", en: "Not connected", tone: "muted" },
 };
 
 const CAPS: [keyof ChannelCapabilities, string][] = [
@@ -20,29 +20,42 @@ const CAPS: [keyof ChannelCapabilities, string][] = [
   ["insights", "Thống kê"],
 ];
 
-function Capabilities({ caps }: { caps: ChannelCapabilities }) {
+const CAPS_EN: Record<string, string> = {
+  inbound_messages: "Receive messages",
+  reply_messages: "Reply to messages",
+  inbound_comments: "Read comments",
+  reply_comments: "Reply to comments",
+  private_reply: "Private reply to a comment",
+  publish_post: "Publish posts",
+  schedule_post: "Schedule posts",
+  insights: "Insights",
+};
+
+function Capabilities({ caps, lang }: { caps: ChannelCapabilities; lang: Lang }) {
+  const en = lang === "en";
   return (
     <>
-      <ul className="shop-caps" aria-label="Tính năng">
+      <ul className="shop-caps" aria-label={en ? "Features" : "Tính năng"}>
         {CAPS.map(([k, label]) => (
           <li key={k} className={caps[k] ? "shop-cap-on" : "shop-cap-off"}>
-            <span aria-hidden>{caps[k] ? "✓" : "—"}</span> {label}
-            <span className="shop-sr"> {caps[k] ? "có" : "không hỗ trợ"}</span>
+            <span aria-hidden>{caps[k] ? "✓" : "—"}</span> {en ? CAPS_EN[k] ?? label : label}
+            <span className="shop-sr"> {caps[k] ? (en ? "yes" : "có") : en ? "not supported" : "không hỗ trợ"}</span>
           </li>
         ))}
       </ul>
       <p className="shop-muted">
-        {caps.message_window_hours ? `Trả lời tự do trong ${caps.message_window_hours} giờ sau tin nhắn cuối của khách. ` : ""}
+        {caps.message_window_hours ? (en ? `Free replies for ${caps.message_window_hours} hours after the customer’s last message. ` : `Trả lời tự do trong ${caps.message_window_hours} giờ sau tin nhắn cuối của khách. `) : ""}
         {caps.human_agent_window_hours && caps.message_window_hours && caps.human_agent_window_hours > caps.message_window_hours
-          ? `Chủ shop có thể trả lời đến ${Math.round(caps.human_agent_window_hours / 24)} ngày nếu được duyệt tính năng Human Agent. `
+          ? (en ? `The owner can reply for up to ${Math.round(caps.human_agent_window_hours / 24)} days if Human Agent is approved. ` : `Chủ shop có thể trả lời đến ${Math.round(caps.human_agent_window_hours / 24)} ngày nếu được duyệt tính năng Human Agent. `)
           : ""}
-        {caps.publish_kinds.length ? `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : "bài viết")).join(", ")}.` : ""}
+        {caps.publish_kinds.length ? (en ? `Post types: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "videos" : "posts")).join(", ")}.` : `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "video" : "bài viết")).join(", ")}.`) : ""}
       </p>
     </>
   );
 }
 
-function CopyField({ label, value }: { label: string; value: string }) {
+function CopyField({ label, value, lang = "en" }: { label: string; value: string; lang?: Lang }) {
+  const en = lang === "en";
   const [done, setDone] = useState(false);
   return (
     <Field label={label}>
@@ -53,14 +66,15 @@ function CopyField({ label, value }: { label: string; value: string }) {
           className="btn btn-secondary"
           onClick={() => navigator.clipboard?.writeText(value).then(() => setDone(true), () => undefined)}
         >
-          {done ? "Đã chép" : "Chép"}
+          {done ? (en ? "Copied" : "Đã chép") : en ? "Copy" : "Chép"}
         </button>
       </div>
     </Field>
   );
 }
 
-function ZnsPanel({ shop, account, reload }: { shop: ShopSummary; account: ChannelAccount; reload: () => void }) {
+function ZnsPanel({ shop, account, reload, lang }: { shop: ShopSummary; account: ChannelAccount; reload: () => void; lang: Lang }) {
+  const en = lang === "en";
   const [tpl, setTpl] = useState(account.zns?.template_id ?? "");
   const [on, setOn] = useState(account.zns?.enabled ?? false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -68,7 +82,7 @@ function ZnsPanel({ shop, account, reload }: { shop: ShopSummary; account: Chann
     setMsg(null);
     try {
       await api(`/shops/${shop.id}/channels/zalo/zns`, { method: "PUT", json: { enabled: on, template_id: tpl.trim() } });
-      setMsg({ kind: "ok", text: on ? "Đã bật thông báo đơn qua ZNS" : "Đã lưu (ZNS đang tắt)" });
+      setMsg({ kind: "ok", text: on ? (en ? "Order notices via ZNS are on" : "Đã bật thông báo đơn qua ZNS") : en ? "Saved (ZNS is off)" : "Đã lưu (ZNS đang tắt)" });
       reload();
     } catch (e) {
       setMsg({ kind: "error", text: errMsg(e) });
@@ -76,28 +90,30 @@ function ZnsPanel({ shop, account, reload }: { shop: ShopSummary; account: Chann
   };
   return (
     <details className="shop-details">
-      <summary>Thông báo đơn hàng qua ZNS <Badge tone="warn">Trả phí</Badge></summary>
+      <summary>{en ? "Order notices via ZNS" : "Thông báo đơn hàng qua ZNS"} <Badge tone="warn">{en ? "Paid" : "Trả phí"}</Badge></summary>
       <p className="shop-muted">
-        Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi
-        quản trị hệ thống chuyển sang production. Cần gói Pro trở lên.
+        {en
+          ? "Zalo Notification Service sends an order notice to the customer’s phone with a template Zalo has approved. Zalo bills each ZNS message. It stays in trial (admin only) until the system admin switches it to production. Requires Pro or higher."
+          : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Cần gói Pro trở lên."}
       </p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-      <Field label="Template ID (do Zalo cấp)">
+      <Field label={en ? "Template ID (issued by Zalo)" : "Template ID (do Zalo cấp)"}>
         <input value={tpl} onChange={(e) => setTpl(e.target.value)} placeholder="vd. 7895417a7d3f9461cd2e" />
       </Field>
       <label className="shop-check">
-        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> Gửi ZNS khi có đơn mới
+        <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> {en ? "Send ZNS when a new order arrives" : "Gửi ZNS khi có đơn mới"}
       </label>
       <div className="shop-post-actions">
         <button type="button" className="btn btn-primary" onClick={save}>
-          Lưu ZNS
+          {en ? "Save ZNS" : "Lưu ZNS"}
         </button>
       </div>
     </details>
   );
 }
 
-function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: ChannelInfo; goto: (t: string) => void; reload: () => void }) {
+function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: ChannelInfo; goto: (t: string) => void; reload: () => void; lang: Lang }) {
+  const en = lang === "en";
   const meta = CHANNELS[ch.key];
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
@@ -106,6 +122,7 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
   const [insights, setInsights] = useState<Record<string, number> | null>(null);
   const st = STATUS[ch.status];
   const connected = ch.status !== "not_connected";
+  const serverBlocked = ch.mode === "live" && !ch.live_ready;
   const base = `/shops/${shop.id}/channels`;
 
   const run = async (fn: () => Promise<string | void>) => {
@@ -129,7 +146,7 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
         // Mock mode has no real Zalo/Threads login: complete the handshake against our own callback.
         const q = new URLSearchParams({ code: `mock-${shop.id}`, state: out.state, ...(ch.key === "zalo" ? { oa_id: `mock-oa-${shop.id}` } : {}) });
         await fetch(`${API_BASE}/v1/shop/channels/${ch.key}/oauth/callback?${q}`, { redirect: "manual" });
-        return "Đã kết nối (chế độ thử nghiệm)";
+        return en ? "Connected (trial mode)" : "Đã kết nối (chế độ thử nghiệm)";
       }
       window.location.href = out.authorize_url;
     });
@@ -137,22 +154,22 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
   const connectInstagram = () =>
     run(async () => {
       await api(`${base}/instagram/connect`, { method: "POST", json: igId.trim() ? { ig_user_id: igId.trim() } : {} });
-      return "Đã kết nối Instagram";
+      return en ? "Instagram connected" : "Đã kết nối Instagram";
     });
 
   return (
     <Card
       title={
         <span>
-          <span aria-hidden>{meta.icon}</span> {ch.title} <Badge tone={st.tone}>{st.label}</Badge>
+          <span aria-hidden>{meta.icon}</span> {ch.title} <Badge tone={st.tone}>{en ? st.en : st.label}</Badge>
         </span>
       }
       className="shop-channel"
     >
-      <p>{ch.description}</p>
+      <p>{en ? CHANNEL_EN[ch.key]?.description ?? ch.description : ch.description}</p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       {ch.mode === "live" && !ch.live_ready && (
-        <Notice kind="error">Máy chủ còn thiếu cấu hình: {ch.missing_env.join(", ")}</Notice>
+        <Notice kind="error">{en ? "Server is missing configuration: " : "Máy chủ còn thiếu cấu hình: "}{ch.missing_env.join(", ")}</Notice>
       )}
 
       {connected && (
@@ -163,45 +180,45 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
                 <strong>{a.name || a.external_id}</strong>
                 <div className="shop-muted">
                   ID {a.external_id}
-                  {a.token_expires_at ? ` · token hết hạn ${fmtTime(a.token_expires_at)}` : ""}
+                  {a.token_expires_at ? ` · ${en ? "token expires" : "token hết hạn"} ${fmtTime(a.token_expires_at, lang)}` : ""}
                 </div>
                 {a.last_error && <div className="shop-err-text">{a.last_error}</div>}
               </span>
-              <Badge tone={a.status === "connected" ? "ok" : "warn"}>{a.status === "connected" ? "Hoạt động" : "Cần kết nối lại"}</Badge>
+              <Badge tone={a.status === "connected" ? "ok" : "warn"}>{a.status === "connected" ? (en ? "Active" : "Hoạt động") : en ? "Reconnect" : "Cần kết nối lại"}</Badge>
             </li>
           ))}
         </ul>
       )}
 
-      <Capabilities caps={ch.capabilities} />
+      <Capabilities caps={ch.capabilities} lang={lang} />
 
       {ch.unsupported.length > 0 && (
         <details className="shop-details">
-          <summary>Giới hạn của nền tảng ({ch.unsupported.length})</summary>
+          <summary>{en ? "Platform limits" : "Giới hạn của nền tảng"} ({ch.unsupported.length})</summary>
           <ul className="shop-ticks">
-            {ch.unsupported.map((u) => (
-              <li key={u.capability}>{u.reason}</li>
+            {ch.unsupported.map((u, i) => (
+              <li key={u.capability}>{en ? CHANNEL_EN[ch.key]?.limits[i] ?? u.reason : u.reason}</li>
             ))}
           </ul>
         </details>
       )}
 
       <details className="shop-details" open={!connected}>
-        <summary>Hướng dẫn kết nối</summary>
+        <summary>{en ? "How to connect" : "Hướng dẫn kết nối"}</summary>
         <ol className="shop-ticks">
-          {ch.connect_steps.map((s, i) => (
+          {(en ? CHANNEL_EN[ch.key]?.steps ?? ch.connect_steps : ch.connect_steps).map((s, i) => (
             <li key={i}>{s}</li>
           ))}
         </ol>
-        <CopyField label="Webhook URL" value={ch.webhook_url} />
-        <p className="shop-muted">Quyền cần có: {ch.permissions.join(", ")}</p>
+        <CopyField label="Webhook URL" value={ch.webhook_url} lang={lang} />
+        <p className="shop-muted">{en ? "Permissions needed: " : "Quyền cần có: "}{ch.permissions.join(", ")}</p>
         {ch.review_requirements.length > 0 && (
           <>
             <p className="shop-muted">
-              <strong>Duyệt ứng dụng:</strong>
+              <strong>{en ? "App review:" : "Duyệt ứng dụng:"}</strong>
             </p>
             <ul className="shop-ticks">
-              {ch.review_requirements.map((r, i) => (
+              {(en ? CHANNEL_EN[ch.key]?.review ?? ch.review_requirements : ch.review_requirements).map((r, i) => (
                 <li key={i}>{r}</li>
               ))}
             </ul>
@@ -211,73 +228,73 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
 
       <div className="shop-post-actions">
         {ch.key === "facebook" && (
-          <button type="button" className="btn btn-primary" onClick={() => goto("content")}>
-            {connected ? "Quản lý Page" : "Kết nối Page"}
+          <button type="button" className="btn btn-primary" disabled={serverBlocked && !connected} onClick={() => goto("content")}>
+            {connected ? (en ? "Manage Page" : "Quản lý Page") : en ? "Connect Page" : "Kết nối Page"}
           </button>
         )}
         {ch.key === "instagram" && (
           <>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={connectInstagram}>
-              {connected ? "Kết nối lại" : "Kết nối Instagram"}
+            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectInstagram}>
+              {connected ? (en ? "Reconnect" : "Kết nối lại") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
-            <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder="Instagram ID (nếu không tự tìm thấy)" aria-label="Instagram ID" />
+            <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={connectOAuth}>
-            {connected ? "Kết nối lại" : ch.key === "zalo" ? "Kết nối Zalo OA" : "Kết nối Threads"}
+          <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectOAuth}>
+            {connected ? (en ? "Reconnect" : "Kết nối lại") : ch.key === "zalo" ? (en ? "Connect Zalo OA" : "Kết nối Zalo OA") : en ? "Connect Threads" : "Kết nối Threads"}
           </button>
         )}
         {connected && ch.key !== "facebook" && (
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`${base}/${ch.key}`, { method: "DELETE" }); return "Đã ngắt kết nối"; })}>
-            Ngắt kết nối
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`${base}/${ch.key}`, { method: "DELETE" }); return en ? "Disconnected" : "Đã ngắt kết nối"; })}>
+            {en ? "Disconnect" : "Ngắt kết nối"}
           </button>
         )}
         {connected && ch.key === "threads" && (
           <>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
               const out = await api<{ results: { status: string }[] }>(`${base}/threads/sync`, { method: "POST" });
-              return `Đã đồng bộ ${out.results.length} bình luận`;
+              return en ? `Synced ${out.results.length} comments` : `Đã đồng bộ ${out.results.length} bình luận`;
             })}>
-              Đồng bộ bình luận
+              {en ? "Sync comments" : "Đồng bộ bình luận"}
             </button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
               setInsights((await api<{ insights: Record<string, number> }>(`${base}/threads/insights`)).insights);
             })}>
-              Xem thống kê
+              {en ? "View insights" : "Xem thống kê"}
             </button>
           </>
         )}
       </div>
 
       {insights && (
-        <div className="shop-kpis" aria-label="Thống kê Threads">
+        <div className="shop-kpis" aria-label={en ? "Threads insights" : "Thống kê Threads"}>
           {Object.entries(insights).map(([k, v]) => (
             <div key={k}>
-              <span>{INSIGHT_LABEL[k] ?? k}</span>
-              <strong>{v.toLocaleString("vi-VN")}</strong>
+              <span>{(en ? INSIGHT_EN : INSIGHT_LABEL)[k] ?? k}</span>
+              <strong>{v.toLocaleString(en ? "en-US" : "vi-VN")}</strong>
             </div>
           ))}
         </div>
       )}
 
-      {ch.key === "zalo" && connected && ch.accounts[0] && <ZnsPanel shop={shop} account={ch.accounts[0]} reload={reload} />}
+      {ch.key === "zalo" && connected && ch.accounts[0] && <ZnsPanel shop={shop} account={ch.accounts[0]} reload={reload} lang={lang} />}
 
       {ch.mode === "mock" && connected && (
         <details className="shop-details">
-          <summary>Mô phỏng khách nhắn tới (chế độ thử nghiệm)</summary>
+          <summary>{en ? "Simulate an incoming customer message (trial mode)" : "Mô phỏng khách nhắn tới (chế độ thử nghiệm)"}</summary>
           <div className="shop-chat-input">
-            <input value={sim} onChange={(e) => setSim(e.target.value)} aria-label={`Tin nhắn thử ${ch.title}`} />
+            <input value={sim} onChange={(e) => setSim(e.target.value)} aria-label={en ? `Test message ${ch.title}` : `Tin nhắn thử ${ch.title}`} />
             <button
               type="button"
               className="btn btn-secondary"
               disabled={busy || !sim.trim()}
               onClick={() => run(async () => {
                 const out = await api<{ results: { status: string }[] }>(`${base}/${ch.key}/simulate`, { method: "POST", json: { kind: ch.key === "threads" ? "comment" : "message", text: sim } });
-                return `Kết quả: ${out.results.map((r) => r.status).join(", ")} — xem ở Hộp thư / Bình luận`;
+                return en ? `Result: ${out.results.map((r) => r.status).join(", ")}. See Inbox or Comments.` : `Kết quả: ${out.results.map((r) => r.status).join(", ")} — xem ở Hộp thư / Bình luận`;
               })}
             >
-              Gửi thử
+              {en ? "Send test" : "Gửi thử"}
             </button>
           </div>
         </details>
@@ -286,6 +303,86 @@ function ChannelCard({ shop, ch, goto, reload }: { shop: ShopSummary; ch: Channe
   );
 }
 
+const CHANNEL_EN: Record<string, { description: string; steps: string[]; limits: string[]; review: string[] }> = {
+  facebook: {
+    description: "Reply on Messenger, turn a comment into a private message, publish or schedule posts, and draft Page ads.",
+    steps: [
+      "Create a Business Meta app and add the Messenger and Webhooks products.",
+      "Messenger → Settings → Add or remove Pages → create a Page access token.",
+      "Open Content, paste the Page ID and token, then connect the Page.",
+    ],
+    limits: [
+      "Messenger allows free replies for 24 hours after the customer’s last message. Older message tags (CONFIRMED_EVENT_UPDATE, ACCOUNT_UPDATE, POST_PURCHASE_UPDATE) have been blocked by Meta since 27/04/2026.",
+    ],
+    review: [
+      "App Review and Advanced Access for pages_messaging, pages_manage_engagement, pages_manage_posts, and pages_read_engagement.",
+      "Business Verification when serving another customer’s Page.",
+    ],
+  },
+  instagram: {
+    description: "Reply to Instagram Direct, turn a comment into a private message, and publish photos and Reels.",
+    steps: [
+      "Switch Instagram to a professional account (Business or Creator) and link it to the shop’s Facebook Page.",
+      "Connect the Page in Content first. The Page access token is shared with Instagram.",
+      "In the Meta app, add Instagram → API setup with Facebook login, and register Instagram webhooks (messages, messaging_postbacks, comments) with the callback URL below.",
+      "Turn on message access in Instagram → Settings → Messages and story replies → Connected tools.",
+      "Connect Instagram. Nana looks up the Instagram account linked to the Page.",
+    ],
+    limits: [
+      "Meta does not support One-Time Notification or Sponsored Messages for the Instagram Messaging API.",
+      "Instagram supports only 1:1 conversations with a customer.",
+      "The Instagram Content Publishing API has no scheduled publish. Nana publishes when you confirm.",
+      "A message can be sent only after the customer messages or comments first. A private reply is one message, within 7 days.",
+    ],
+    review: [
+      "App Review and Advanced Access: instagram_manage_messages, instagram_manage_comments, instagram_content_publish, instagram_basic.",
+      "Business Verification is required for Advanced Access when serving customer accounts.",
+      "Human Agent is optional, needs Business Verification, and lets a person reply within 7 days.",
+      "Comment webhooks need Advanced Access, and the Instagram account must be public.",
+    ],
+  },
+  zalo: {
+    description: "Reply to customers who message the shop’s Zalo Official Account. Order notices via ZNS are optional and billed.",
+    steps: [
+      "Create an app at developers.zalo.me, enable Official Account API, and set the OAuth callback URL below.",
+      "In Webhook, set the webhook URL below, select message and follow events, and copy the OA Secret Key onto the Nana server.",
+      "Connect Zalo OA. An OA admin signs in to Zalo and allows access (OAuth v4 + PKCE).",
+      "Nana renews the access token (25 hours) with the refresh token (3 months, single use).",
+    ],
+    limits: [
+      "Nana does not automate personal Zalo. Only a Zalo Official Account through the official API.",
+      "An OA can message only people who have interacted. Consultation messages need an interaction within 7 days.",
+      "Zalo OA has no post comments API for automated replies.",
+    ],
+    review: [
+      "Create the app on Zalo for Developers, activate it, and register Official Account API.",
+      "The OA needs verification (-221) and a matching service plan (-224) for some features.",
+      "Verify the webhook domain on Zalo for Developers.",
+      "ZNS needs an approved template. Try development mode first.",
+    ],
+  },
+  threads: {
+    description: "Publish Threads posts, read and reply to comments on the shop’s posts, and view basic insights.",
+    steps: [
+      "Create a Meta app, add the Access the Threads API use case, and set the OAuth redirect URI below.",
+      "Add the shop’s Threads account as a Threads tester while the app is not yet approved.",
+      "Connect Threads and allow publishing, reading and replying to comments, and insights.",
+      "Optional: enable replies webhooks with the callback URL below. Otherwise sync comments.",
+    ],
+    limits: [
+      "The Threads API has no direct messages, so Nana cannot receive or send an inbox.",
+      "There is no private reply. Every Threads reply is public.",
+      "The Threads API has no scheduled publish. Nana publishes when you confirm.",
+      "Nana can reply only to the shop’s own posts unless threads_keyword_search or threads_manage_mentions is granted.",
+    ],
+    review: [
+      "Use case Access the Threads API in the Meta app, and App Review for threads_content_publish, threads_read_replies, threads_manage_replies, and threads_manage_insights.",
+      "Until approval, only Threads testers can connect.",
+      "Reply webhooks need Advanced Access, Business Verification, and a public Threads account. Otherwise use Sync comments.",
+    ],
+  },
+};
+
 const INSIGHT_LABEL: Record<string, string> = {
   views: "Lượt xem",
   likes: "Lượt thích",
@@ -293,6 +390,14 @@ const INSIGHT_LABEL: Record<string, string> = {
   reposts: "Đăng lại",
   quotes: "Trích dẫn",
   followers_count: "Người theo dõi",
+};
+const INSIGHT_EN: Record<string, string> = {
+  views: "Views",
+  likes: "Likes",
+  replies: "Replies",
+  reposts: "Reposts",
+  quotes: "Quotes",
+  followers_count: "Followers",
 };
 
 type Capability = { status: string; enabled: boolean; reason: string; doc_url: string };
@@ -326,27 +431,42 @@ const CAP_LABEL: Record<string, string> = {
   video: "Video",
   webhooks: "Push realtime",
 };
+const CAP_LABEL_EN: Record<string, string> = {
+  orders: "Orders",
+  products: "Products",
+  reviews: "Review replies",
+  chat: "Buyer chat",
+  video: "Video",
+  webhooks: "Realtime push",
+};
 const CAP_TONE: Record<string, "ok" | "warn" | "bad" | "muted"> = { available: "ok", flagged: "warn", not_possible: "bad", deferred: "muted", unverified: "muted" };
 const CAP_TEXT: Record<string, string> = { available: "Có", flagged: "Tắt (cờ tính năng)", not_possible: "Không thể", deferred: "Chưa làm", unverified: "Chưa xác minh" };
+const CAP_TEXT_EN: Record<string, string> = { available: "Available", flagged: "Off (feature flag)", not_possible: "Not possible", deferred: "Not built", unverified: "Unverified" };
 const WARN_TEXT: Record<string, string> = {
   reauth_required: "Cần uỷ quyền lại",
   revoked: "Đã ngắt kết nối",
   authorization_expiring: "Uỷ quyền sắp hết hạn",
 };
+const WARN_EN: Record<string, string> = {
+  reauth_required: "Reauthorize",
+  revoked: "Disconnected",
+  authorization_expiring: "Authorization expiring",
+};
 
-function summarize(res: unknown): string {
-  if (!res || typeof res !== "object") return "xong";
+function summarize(res: unknown, lang: Lang = "vi"): string {
+  if (!res || typeof res !== "object") return lang === "en" ? "done" : "xong";
   const parts = Object.entries(res as Record<string, unknown>)
     .filter(([k, v]) => k !== "account" && v && typeof v === "object")
     .flatMap(([, v]) => Object.entries(v as Record<string, unknown>).map(([k, n]) => `${k}: ${String(n)}`));
-  return parts.length ? parts.join(" · ") : "xong";
+  return parts.length ? parts.join(" · ") : lang === "en" ? "done" : "xong";
 }
 
-function fmt(d: string | null): string {
-  return d ? new Date(d).toLocaleString("vi-VN") : "—";
+function fmt(d: string | null, lang: Lang = "vi"): string {
+  return d ? new Date(d).toLocaleString(lang === "en" ? "en-US" : "vi-VN") : "—";
 }
 
-function Reviews({ shop, channel, account }: { shop: ShopSummary; channel: string; account: Account }) {
+function Reviews({ shop, channel, account, lang }: { shop: ShopSummary; channel: string; account: Account; lang: Lang }) {
+  const en = lang === "en";
   const base = `/shops/${shop.id}/marketplaces/${channel}/accounts/${account.id}`;
   const list = useAsync(() => api<{ reviews: Review[] }>(`${base}/reviews`), [base]);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -363,10 +483,10 @@ function Reviews({ shop, channel, account }: { shop: ShopSummary; channel: strin
   };
   return (
     <div>
-      <h4>Đánh giá sản phẩm — AI soạn nháp, bạn duyệt mới gửi</h4>
+      <h4>{en ? "Product reviews — AI drafts, you approve before sending" : "Đánh giá sản phẩm — AI soạn nháp, bạn duyệt mới gửi"}</h4>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-      <button type="button" className="btn btn-secondary" onClick={() => run("Đã đồng bộ đánh giá", () => api(`${base}/sync/reviews`, { method: "POST" }))}>
-        Đồng bộ đánh giá
+      <button type="button" className="btn btn-secondary" onClick={() => run(en ? "Reviews synced" : "Đã đồng bộ đánh giá", () => api(`${base}/sync/reviews`, { method: "POST" }))}>
+        {en ? "Sync reviews" : "Đồng bộ đánh giá"}
       </button>
       <ul className="shop-list">
         {(list.data?.reviews ?? []).map((r) => {
@@ -377,19 +497,19 @@ function Reviews({ shop, channel, account }: { shop: ShopSummary; channel: strin
               <div>
                 {"★".repeat(r.rating)} <b>{r.buyer}</b> <Badge tone={done ? "ok" : "muted"}>{r.status}</Badge>
               </div>
-              <p>{r.text || <i>(chỉ chấm sao)</i>}</p>
+              <p>{r.text || <i>{en ? "(rating only)" : "(chỉ chấm sao)"}</i>}</p>
               {!done && (
                 <>
-                  <textarea rows={3} value={text} placeholder="Bấm «Soạn nháp» để AI gợi ý, hoặc tự viết" onChange={(e) => setEdits({ ...edits, [r.id]: e.target.value })} />
+                  <textarea rows={3} value={text} placeholder={en ? "Click Draft for an AI suggestion, or write your own" : "Bấm «Soạn nháp» để AI gợi ý, hoặc tự viết"} onChange={(e) => setEdits({ ...edits, [r.id]: e.target.value })} />
                   <div className="shop-post-actions">
-                    <button type="button" className="btn btn-secondary" onClick={() => run("Đã soạn nháp", () => api(`${base}/reviews/${r.id}/draft`, { method: "POST" }))}>
-                      Soạn nháp
+                    <button type="button" className="btn btn-secondary" onClick={() => run(en ? "Draft saved" : "Đã soạn nháp", () => api(`${base}/reviews/${r.id}/draft`, { method: "POST" }))}>
+                      {en ? "Draft" : "Soạn nháp"}
                     </button>
-                    <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => run("Đã gửi trả lời", () => api(`${base}/reviews/${r.id}/approve`, { method: "POST", json: { text } }))}>
-                      Duyệt &amp; gửi
+                    <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => run(en ? "Reply sent" : "Đã gửi trả lời", () => api(`${base}/reviews/${r.id}/approve`, { method: "POST", json: { text } }))}>
+                      {en ? "Approve and send" : "Duyệt & gửi"}
                     </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => run("Đã bỏ qua", () => api(`${base}/reviews/${r.id}/skip`, { method: "POST" }))}>
-                      Bỏ qua
+                    <button type="button" className="btn btn-secondary" onClick={() => run(en ? "Skipped" : "Đã bỏ qua", () => api(`${base}/reviews/${r.id}/skip`, { method: "POST" }))}>
+                      {en ? "Skip" : "Bỏ qua"}
                     </button>
                   </div>
                 </>
@@ -402,7 +522,8 @@ function Reviews({ shop, channel, account }: { shop: ShopSummary; channel: strin
   );
 }
 
-function Chat({ shop, channel, account }: { shop: ShopSummary; channel: string; account: Account }) {
+function Chat({ shop, channel, account, lang }: { shop: ShopSummary; channel: string; account: Account; lang: Lang }) {
+  const en = lang === "en";
   const base = `/shops/${shop.id}/marketplaces/${channel}/accounts/${account.id}`;
   const list = useAsync(() => api<{ sessions: ChatSession[] }>(`${base}/chat/sessions`), [base]);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -419,25 +540,25 @@ function Chat({ shop, channel, account }: { shop: ShopSummary; channel: string; 
   };
   return (
     <div>
-      <h4>Chat Lazada — NaNa chỉ soạn nháp, bạn bấm gửi</h4>
+      <h4>{en ? "Lazada chat — Nana drafts, you send" : "Chat Lazada — NaNa chỉ soạn nháp, bạn bấm gửi"}</h4>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       {list.error && <Notice kind="error">{list.error}</Notice>}
-      <button type="button" className="btn btn-secondary" onClick={() => run("Đã đồng bộ lịch sử chat", () => api(`${base}/chat/sync`, { method: "POST" }))}>
-        Đồng bộ lịch sử chat
+      <button type="button" className="btn btn-secondary" onClick={() => run(en ? "Chat history synced" : "Đã đồng bộ lịch sử chat", () => api(`${base}/chat/sync`, { method: "POST" }))}>
+        {en ? "Sync chat history" : "Đồng bộ lịch sử chat"}
       </button>
       <ul className="shop-list">
         {(list.data?.sessions ?? []).map((s) => {
           const text = edits[s.id] ?? s.draft_text;
           return (
             <li key={s.id} style={{ display: "block" }}>
-              <b>{s.title || `Khách #${s.id}`}</b> {s.unread > 0 && <Badge tone="warn">{s.unread} chưa đọc</Badge>} {s.needs_human && <Badge tone="bad">Cần người trả lời</Badge>}
-              <textarea rows={2} value={text} placeholder="Nháp trả lời" onChange={(e) => setEdits({ ...edits, [s.id]: e.target.value })} />
+              <b>{s.title || (en ? `Customer #${s.id}` : `Khách #${s.id}`)}</b> {s.unread > 0 && <Badge tone="warn">{s.unread} {en ? "unread" : "chưa đọc"}</Badge>} {s.needs_human && <Badge tone="bad">{en ? "Needs a person" : "Cần người trả lời"}</Badge>}
+              <textarea rows={2} value={text} placeholder={en ? "Reply draft" : "Nháp trả lời"} onChange={(e) => setEdits({ ...edits, [s.id]: e.target.value })} />
               <div className="shop-post-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => run("Đã soạn nháp", () => api(`${base}/chat/sessions/${s.id}/draft`, { method: "POST" }))}>
-                  Soạn nháp
+                <button type="button" className="btn btn-secondary" onClick={() => run(en ? "Draft saved" : "Đã soạn nháp", () => api(`${base}/chat/sessions/${s.id}/draft`, { method: "POST" }))}>
+                  {en ? "Draft" : "Soạn nháp"}
                 </button>
-                <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => run("Đã gửi", () => api(`${base}/chat/sessions/${s.id}/send`, { method: "POST", json: { text } }))}>
-                  Gửi
+                <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => run(en ? "Sent" : "Đã gửi", () => api(`${base}/chat/sessions/${s.id}/send`, { method: "POST", json: { text } }))}>
+                  {en ? "Send" : "Gửi"}
                 </button>
               </div>
             </li>
@@ -448,7 +569,8 @@ function Chat({ shop, channel, account }: { shop: ShopSummary; channel: string; 
   );
 }
 
-function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; reload: () => void }) {
+function MarketCard({ shop, m, reload, lang }: { shop: ShopSummary; m: Marketplace; reload: () => void; lang: Lang }) {
+  const en = lang === "en";
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const act = async (label: string, fn: () => Promise<unknown>) => {
@@ -456,7 +578,7 @@ function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; re
     setMsg(null);
     try {
       const res = await fn();
-      setMsg({ kind: "ok", text: `${label}: ${summarize(res)}` });
+      setMsg({ kind: "ok", text: `${label}: ${summarize(res, lang)}` });
       reload();
     } catch (e) {
       setMsg({ kind: "error", text: errMsg(e) });
@@ -477,18 +599,18 @@ function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; re
   };
   const chat = m.capabilities.chat;
   return (
-    <Card title={m.name} actions={m.configured ? <Badge tone="ok">Sẵn sàng</Badge> : <Badge tone="warn">Chưa cấu hình máy chủ</Badge>}>
-      {!m.configured && <Notice kind="info">Máy chủ thiếu cấu hình: {m.missing_config.join(", ")}</Notice>}
+    <Card title={m.name} actions={m.configured ? <Badge tone="ok">{en ? "Ready" : "Sẵn sàng"}</Badge> : <Badge tone="warn">{en ? "Server not configured" : "Chưa cấu hình máy chủ"}</Badge>}>
+      {!m.configured && <Notice kind="info">{en ? "Server is missing configuration: " : "Máy chủ thiếu cấu hình: "}{m.missing_config.join(", ")}</Notice>}
       {m.channel === "shopee" && chat && (
         <Notice kind="info">
-          Shopee không có chat người mua trong NaNa: {chat.reason}
+          {en ? "Shopee buyer chat is not available in Nana: " : "Shopee không có chat người mua trong NaNa: "}{chat.reason}
         </Notice>
       )}
       <p>
         {Object.entries(m.capabilities).map(([k, c]) => (
           <span key={k} title={c.reason} style={{ marginRight: 8 }}>
             <Badge tone={CAP_TONE[c.status] ?? "muted"}>
-              {CAP_LABEL[k] ?? k}: {CAP_TEXT[c.status] ?? c.status}
+              {(en ? CAP_LABEL_EN : CAP_LABEL)[k] ?? k}: {(en ? CAP_TEXT_EN : CAP_TEXT)[c.status] ?? c.status}
             </Badge>
           </span>
         ))}
@@ -496,7 +618,7 @@ function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; re
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       <div className="shop-post-actions">
         <button type="button" className="btn btn-primary" disabled={busy || !m.configured} onClick={connect}>
-          {m.accounts.length ? "Kết nối thêm / uỷ quyền lại" : `Kết nối ${m.name}`}
+          {m.accounts.length ? (en ? "Connect another or reauthorize" : "Kết nối thêm / uỷ quyền lại") : en ? `Connect ${m.name}` : `Kết nối ${m.name}`}
         </button>
       </div>
       {m.accounts.map((a) => {
@@ -505,30 +627,30 @@ function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; re
           <div key={a.id} className="shop-card" style={{ marginTop: 12 }}>
             <b>{a.name || a.external_shop_id}</b> <Badge tone={a.status === "connected" ? "ok" : "bad"}>{a.status}</Badge>{" "}
             {a.warnings.map((w) => (
-              <Badge key={w} tone="warn">{WARN_TEXT[w] ?? w}</Badge>
+              <Badge key={w} tone="warn">{(en ? WARN_EN : WARN_TEXT)[w] ?? w}</Badge>
             ))}
             <p>
-              Uỷ quyền đến: {fmt(a.authorized_until)} · Đồng bộ đơn: {fmt(a.last_order_sync_at)} · Đồng bộ sản phẩm: {fmt(a.last_product_sync_at)}
+              {en ? "Authorized until" : "Uỷ quyền đến"}: {fmt(a.authorized_until, lang)} · {en ? "Order sync" : "Đồng bộ đơn"}: {fmt(a.last_order_sync_at, lang)} · {en ? "Product sync" : "Đồng bộ sản phẩm"}: {fmt(a.last_product_sync_at, lang)}
             </p>
             {a.last_error && <Notice kind="error">{a.last_error}</Notice>}
             <div className="shop-post-actions">
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act("Đơn hàng", () => api(`${base}/sync/orders`, { method: "POST", json: { days: 15 } }))}>
-                Đồng bộ đơn hàng
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act(en ? "Orders" : "Đơn hàng", () => api(`${base}/sync/orders`, { method: "POST", json: { days: 15 } }))}>
+                {en ? "Sync orders" : "Đồng bộ đơn hàng"}
               </button>
-              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act("Sản phẩm", () => api(`${base}/sync/products`, { method: "POST", json: {} }))}>
-                Đồng bộ sản phẩm vào Kiến thức Shop
+              <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act(en ? "Products" : "Sản phẩm", () => api(`${base}/sync/products`, { method: "POST", json: {} }))}>
+                {en ? "Sync products into shop knowledge" : "Đồng bộ sản phẩm vào Kiến thức Shop"}
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
                 disabled={busy}
-                onClick={() => window.confirm("Ngắt kết nối sẽ xoá token đã lưu. Tiếp tục?") && act("Ngắt kết nối", () => api(base, { method: "DELETE" }))}
+                onClick={() => window.confirm(en ? "Disconnecting deletes the stored token. Continue?" : "Ngắt kết nối sẽ xoá token đã lưu. Tiếp tục?") && act(en ? "Disconnect" : "Ngắt kết nối", () => api(base, { method: "DELETE" }))}
               >
-                Ngắt kết nối
+                {en ? "Disconnect" : "Ngắt kết nối"}
               </button>
             </div>
-            {m.capabilities.reviews?.enabled && a.status === "connected" && <Reviews shop={shop} channel={m.channel} account={a} />}
-            {chat?.enabled && a.status === "connected" && <Chat shop={shop} channel={m.channel} account={a} />}
+            {m.capabilities.reviews?.enabled && a.status === "connected" && <Reviews shop={shop} channel={m.channel} account={a} lang={lang} />}
+            {chat?.enabled && a.status === "connected" && <Chat shop={shop} channel={m.channel} account={a} lang={lang} />}
           </div>
         );
       })}
@@ -536,7 +658,8 @@ function MarketCard({ shop, m, reload }: { shop: ShopSummary; m: Marketplace; re
   );
 }
 
-function SocialChannels({ shop, goto }: { shop: ShopSummary; goto: (t: string) => void }) {
+function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: string) => void; lang: Lang }) {
+  const en = lang === "en";
   const [params] = useSearchParams();
   const data = useAsync(() => api<{ mode: "mock" | "live"; channels: ChannelInfo[] }>(`/shops/${shop.id}/channels`), [shop.id]);
   const [flash, setFlash] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -545,54 +668,260 @@ function SocialChannels({ shop, goto }: { shop: ShopSummary; goto: (t: string) =
     const oauth = params.get("oauth");
     if (!oauth) return;
     const name = CHANNELS[params.get("channel") as keyof typeof CHANNELS]?.label ?? "Kênh";
-    setFlash(oauth === "ok" ? { kind: "ok", text: `Đã kết nối ${name}` } : { kind: "error", text: `Không kết nối được ${name}: ${params.get("message") ?? "lỗi không xác định"}` });
-  }, [params]);
+    setFlash(oauth === "ok" ? { kind: "ok", text: en ? `Connected ${name}` : `Đã kết nối ${name}` } : { kind: "error", text: en ? `Could not connect ${name}: ${params.get("message") ?? "unknown error"}` : `Không kết nối được ${name}: ${params.get("message") ?? "lỗi không xác định"}` });
+  }, [params, en]);
 
+  const reload = () => {
+    data.reload();
+    notifySocialChannels();
+  };
   const connected = data.data?.channels.filter((c) => c.status !== "not_connected").length ?? 0;
   return (
     <div className="shop-stack">
       <Notice kind="info">
-        Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI
-        {data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.
+        {en
+          ? `One inbox, one order list, and one knowledge base for every channel. Nana replies on Facebook, Instagram, Zalo OA, and Threads with the same shop information and the same AI message quota${data.data ? ` (${connected}/${data.data.channels.length} channels connected)` : ""}.`
+          : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
       </Notice>
       {flash && <Notice kind={flash.kind} onClose={() => setFlash(null)}>{flash.text}</Notice>}
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <div className="shop-grid shop-grid-2">
         {data.data?.channels.map((c) => (
-          <ChannelCard key={c.key} shop={shop} ch={c} goto={goto} reload={data.reload} />
+          <ChannelCard key={c.key} shop={shop} ch={c} goto={goto} reload={reload} lang={lang} />
         ))}
       </div>
-      {!data.data && !data.error && <p className="shop-muted">Đang tải…</p>}
+      {!data.data && !data.error && <p className="shop-muted">{en ? "Loading…" : "Đang tải…"}</p>}
     </div>
   );
 }
 
-function Marketplaces({ shop }: { shop: ShopSummary }) {
+function Marketplaces({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+  const en = lang === "en";
   const data = useAsync(() => api<{ mode: string; marketplaces: Marketplace[] }>(`/shops/${shop.id}/marketplaces`), [shop.id]);
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status");
   return (
     <div className="shop-stack">
-      <Card title="Kênh bán hàng: Shopee &amp; Lazada">
+      <Card title={en ? "Sales channels: Shopee and Lazada" : "Kênh bán hàng: Shopee & Lazada"}>
         <p>
-          Đồng bộ đơn hàng và sản phẩm từ sàn vào NaNa. Chế độ máy chủ: <Badge tone={data.data?.mode === "live" ? "warn" : "info"}>{data.data?.mode ?? "…"}</Badge>
+          {en ? "Sync orders and products from the marketplace into Nana. Server mode: " : "Đồng bộ đơn hàng và sản phẩm từ sàn vào NaNa. Chế độ máy chủ: "}<Badge tone={data.data?.mode === "live" ? "warn" : "info"}>{data.data?.mode ?? "…"}</Badge>
         </p>
-        {status === "connected" && <Notice kind="ok">Đã kết nối {params.get("marketplace")}.</Notice>}
-        {status === "error" && <Notice kind="error">Kết nối thất bại ({params.get("code")}). Thử lại từ nút «Kết nối».</Notice>}
+        {status === "connected" && <Notice kind="ok">{en ? `Connected ${params.get("marketplace")}.` : `Đã kết nối ${params.get("marketplace")}.`}</Notice>}
+        {status === "error" && <Notice kind="error">{en ? `Connection failed (${params.get("code")}). Try Connect again.` : `Kết nối thất bại (${params.get("code")}). Thử lại từ nút «Kết nối».`}</Notice>}
         {data.error && <Notice kind="error">{data.error}</Notice>}
       </Card>
       {(data.data?.marketplaces ?? []).map((m) => (
-        <MarketCard key={m.channel} shop={shop} m={m} reload={data.reload} />
+        <MarketCard key={m.channel} shop={shop} m={m} reload={() => { data.reload(); notifySocialChannels(); }} lang={lang} />
       ))}
     </div>
   );
 }
 
-export default function ChannelsTab({ shop, goto }: { shop: ShopSummary; goto: (t: string) => void }) {
+type TikTokConnection = {
+  id: number;
+  tiktok_shop_id: string;
+  shop_name: string;
+  region: string;
+  status: string;
+  customer_service_enabled: boolean;
+  last_order_sync_at_iso: string | null;
+  last_product_sync_at_iso: string | null;
+  authorization_expires_at_iso: string | null;
+  last_error: string;
+  webhook?: {
+    address: string;
+    recent_count: number;
+    last_event_type: string | null;
+    last_event_status: string | null;
+    last_event_at: string | null;
+    last_error: string | null;
+  };
+};
+
+type TikTokStatus = {
+  mode: string;
+  configured: boolean;
+  missing_config: string[];
+  connections: TikTokConnection[];
+};
+
+function TikTokShopCard({ shop }: { shop: ShopSummary }) {
+  const caps = useAsync(
+    () => api<{ configured: boolean; mode: string; missing_config?: string[] }>("/tiktok-shop/capabilities"),
+    [shop.id],
+  );
+  const status = useAsync(() => api<TikTokStatus>(`/tiktok-shop/shops/${shop.id}/status`), [shop.id]);
+  const [params] = useSearchParams();
+  const [flash, setFlash] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    const tiktok = params.get("tiktok");
+    if (!tiktok) return;
+    if (tiktok === "connected") {
+      setFlash({ kind: "ok", text: "Đã kết nối TikTok Shop. Đồng bộ đơn/sản phẩm hoặc mở Hộp thư để xem tin nhắn." });
+      status.reload();
+      notifySocialChannels();
+    } else {
+      setFlash({ kind: "error", text: `Kết nối TikTok Shop thất bại (${params.get("reason") || "lỗi"}). Thử lại từ nút «Kết nối».` });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  const configured = caps.data?.configured ?? status.data?.configured ?? false;
+  const missing = caps.data?.missing_config ?? status.data?.missing_config ?? [];
+  const connections = status.data?.connections ?? [];
+  const active = connections.find((c) => c.status === "connected") ?? connections[0];
+
+  const act = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fn();
+      setMsg({ kind: "ok", text: `${label}: ${summarize(res)}` });
+      status.reload();
+      notifySocialChannels();
+    } catch (e) {
+      setMsg({ kind: "error", text: errMsg(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connect = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api<{ authorize_url: string; mode: string }>(`/tiktok-shop/shops/${shop.id}/authorize`, { method: "POST" });
+      const url = r.authorize_url.startsWith("http") ? r.authorize_url : `${API_BASE}${r.authorize_url}`;
+      // One-click OAuth: browser follows TikTok (live) or our mock callback — no manual code copy.
+      window.location.href = url;
+    } catch (e) {
+      setMsg({ kind: "error", text: errMsg(e) });
+      setBusy(false);
+    }
+  };
+
+  const syncNow = () =>
+    act("Đồng bộ ngay", async () => {
+      const orders = await api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" });
+      const products = await api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" });
+      return { orders, products };
+    });
+
+  return (
+    <div className="shop-stack">
+      <Card
+        title={
+          <span>
+            <span aria-hidden>🎵</span> TikTok Shop{" "}
+            {active?.status === "connected" ? (
+              <Badge tone="ok">Đã kết nối</Badge>
+            ) : configured ? (
+              <Badge tone="muted">Chưa kết nối</Badge>
+            ) : (
+              <Badge tone="warn">Chưa cấu hình máy chủ</Badge>
+            )}
+          </span>
+        }
+      >
+        <p>
+          Kết nối gian hàng TikTok Shop (VN) bằng OAuth một lần bấm — không cần chép mã. Đồng bộ đơn hàng, sản phẩm và tin nhắn khách vào Nana.
+          Chế độ: <Badge tone={status.data?.mode === "live" ? "warn" : "info"}>{status.data?.mode ?? caps.data?.mode ?? "…"}</Badge>
+        </p>
+        {!configured && missing.length > 0 && (
+          <Notice kind="info">Máy chủ thiếu cấu hình: {missing.join(", ")}</Notice>
+        )}
+        {flash && (
+          <Notice kind={flash.kind} onClose={() => setFlash(null)}>
+            {flash.text}
+          </Notice>
+        )}
+        {msg && (
+          <Notice kind={msg.kind} onClose={() => setMsg(null)}>
+            {msg.text}
+          </Notice>
+        )}
+        {status.error && <Notice kind="error">{status.error}</Notice>}
+        <div className="shop-post-actions">
+          <button type="button" className="btn btn-primary" disabled={busy || !configured} onClick={connect}>
+            {active ? "Kết nối lại / uỷ quyền lại" : "Kết nối TikTok Shop"}
+          </button>
+        </div>
+        {active && (
+          <div className="shop-card" style={{ marginTop: 12 }}>
+            <b>{active.shop_name || active.tiktok_shop_id}</b>{" "}
+            <Badge tone={active.status === "connected" ? "ok" : "bad"}>{active.status}</Badge>{" "}
+            {active.customer_service_enabled ? <Badge tone="ok">CS chat</Badge> : <Badge tone="muted">CS chờ duyệt</Badge>}
+            <p>
+              Shop ID: {active.tiktok_shop_id}
+              {active.region ? ` · ${active.region}` : ""} · Đồng bộ đơn: {fmt(active.last_order_sync_at_iso)} · Đồng bộ sản phẩm:{" "}
+              {fmt(active.last_product_sync_at_iso)}
+              {active.authorization_expires_at_iso ? ` · Uỷ quyền đến: ${fmt(active.authorization_expires_at_iso)}` : ""}
+            </p>
+            {active.webhook && (
+              <p className="shop-muted">
+                Webhook: {active.webhook.address}
+                {active.webhook.last_event_at
+                  ? ` · Sự kiện gần nhất: ${active.webhook.last_event_type || "—"} (${active.webhook.last_event_status || "—"}) lúc ${fmt(active.webhook.last_event_at)}`
+                  : " · Chưa nhận sự kiện"}
+              </p>
+            )}
+            {active.last_error && <Notice kind="error">{active.last_error}</Notice>}
+            <div className="shop-post-actions">
+              <button type="button" className="btn btn-primary" disabled={busy || active.status !== "connected"} onClick={syncNow}>
+                Đồng bộ ngay
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Đơn hàng", () => api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" }))}
+              >
+                Đồng bộ đơn hàng
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Sản phẩm", () => api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" }))}
+              >
+                Đồng bộ sản phẩm
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy || active.status !== "connected"}
+                onClick={() => act("Webhook", () => api(`/tiktok-shop/shops/${shop.id}/webhooks/subscribe`, { method: "POST" }))}
+              >
+                Đăng ký webhook
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() =>
+                  window.confirm("Ngắt kết nối sẽ xoá token TikTok đã lưu. Tiếp tục?") &&
+                  act("Ngắt kết nối", () => api(`/tiktok-shop/shops/${shop.id}/connection`, { method: "DELETE" }))
+                }
+              >
+                Ngắt kết nối
+              </button>
+            </div>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export default function ChannelsTab({ shop, goto, lang = "en" }: { shop: ShopSummary; goto: (t: string) => void; lang?: Lang }) {
   return (
     <>
-      <SocialChannels shop={shop} goto={goto} />
-      <Marketplaces shop={shop} />
+      <SocialChannels shop={shop} goto={goto} lang={lang} />
+      <TikTokShopCard shop={shop} />
+      <Marketplaces shop={shop} lang={lang} />
     </>
   );
 }

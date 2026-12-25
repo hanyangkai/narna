@@ -10,17 +10,20 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ..models import ShopConversation, ShopMessage, ShopOrder
+from ..models import Shop, ShopConversation, ShopMessage, ShopOrder
 from ..plans import aware
 from .models import CrmOrderExt
 
 VN_TZ = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
 TZ_NAME = "Asia/Ho_Chi_Minh"
+_ACTIVE_TZ: ContextVar = ContextVar("crm_tz", default=VN_TZ)
+_ACTIVE_TZ_NAME: ContextVar[str] = ContextVar("crm_tz_name", default=TZ_NAME)
 
 PAYMENT_STATUSES = ("paid", "unpaid", "cod", "refunded", "partial")
 SHIPPING_STATUSES = ("pending", "packed", "in_transit", "delivered", "returned", "failed")
@@ -72,8 +75,23 @@ def norm_phone(raw: str | None) -> str:
     return digits if len(digits) in (10, 11) else ""
 
 
+def use_shop_timezone(shop: Shop) -> None:
+    from ..commerce.locale import shop_locale, zone_for
+
+    _ACTIVE_TZ.set(zone_for(shop))
+    _ACTIVE_TZ_NAME.set(shop_locale(shop)["timezone"])
+
+
+def active_tz():
+    return _ACTIVE_TZ.get()
+
+
+def active_tz_name() -> str:
+    return _ACTIVE_TZ_NAME.get()
+
+
 def to_local(dt: datetime) -> datetime:
-    return aware(dt).astimezone(VN_TZ)  # type: ignore[union-attr]
+    return aware(dt).astimezone(active_tz())  # type: ignore[union-attr]
 
 
 def native(obj: Any, name: str) -> Any:

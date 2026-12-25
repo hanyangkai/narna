@@ -12,7 +12,7 @@ SLASH_HELP = """NARNA slash commands (Hermes-style):
   /skills            List / open skills
   /tools             List agent tools
   /model [name]      Show or set model override
-  /provider [name]   openrouter|openai|ollama|mock
+  /provider [name]   openrouter|openai|gemini|ollama|mock
   /memory [query]    Search Decision Memory / FTS
   /jobs              List scheduled jobs
   /cron <nl>         Schedule: e.g. /cron every day remind me to review risk

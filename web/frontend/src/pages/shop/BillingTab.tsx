@@ -1,8 +1,21 @@
 import { useEffect, useState } from "react";
 import { api, fmtTime, vnd, type Overview, type ShopSummary } from "./shopApi";
-import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
+import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
 type Plan = { key: string; name: string; price_vnd: number; max_pages: number; monthly_replies: number; perks: string[] };
+
+const PERK_EN: Record<string, string> = {
+  "1 Page": "1 Page",
+  "300 tin nhắn AI/tháng": "300 AI messages / month",
+  "Chốt đơn & chuyển nhân viên": "Close orders and hand chats to staff",
+  "2 Page": "2 Pages",
+  "3.000 tin nhắn AI/tháng": "3,000 AI messages / month",
+  "Trợ lý Quảng cáo FB": "Facebook ads assistant",
+  "Tiện ích mở rộng (Telegram...)": "Add-ons (Telegram and others)",
+  "Nhiều Page (tối đa 5)": "Multiple Pages (up to 5)",
+  "8.000 tin nhắn AI/tháng": "8,000 AI messages / month",
+  "Tiện ích mở rộng": "Add-ons",
+};
 type Invoice = {
   ref_code: string;
   plan: string;
@@ -17,14 +30,14 @@ type Invoice = {
   paid_at: string | null;
 };
 
-export default function BillingTab({ shop, overview, reloadOverview }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void }) {
+export default function BillingTab({ shop, overview, reloadOverview, lang = "en" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang }) {
+  const en = lang === "en";
   const plans = useAsync(() => api<{ plans: Plan[] }>(`/plans`), []);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  // Poll the invoice until the SePay/Casso webhook marks it paid.
   useEffect(() => {
     if (!invoice || invoice.status !== "pending") return;
     const id = window.setInterval(async () => {
@@ -72,18 +85,18 @@ export default function BillingTab({ shop, overview, reloadOverview }: { shop: S
           <Card key={p.key} className={`shop-plan ${p.key === current ? "shop-plan-current" : ""}`} title={p.name}>
             <div className="shop-price">
               {p.price_vnd ? vnd(p.price_vnd) : "0đ"}
-              <small>/tháng</small>
+              <small>{en ? "/month" : "/tháng"}</small>
             </div>
             <ul className="shop-ticks">
               {p.perks.map((x) => (
-                <li key={x}>{x}</li>
+                <li key={x}>{en ? PERK_EN[x] ?? x : x}</li>
               ))}
             </ul>
             {p.key === current ? (
-              <Badge tone="ok">Gói hiện tại{overview.shop.plan_expires_at ? ` · hết hạn ${fmtTime(overview.shop.plan_expires_at)}` : ""}</Badge>
+              <Badge tone="ok">{en ? "Current plan" : "Gói hiện tại"}{overview.shop.plan_expires_at ? `${en ? " · expires " : " · hết hạn "}${fmtTime(overview.shop.plan_expires_at, lang)}` : ""}</Badge>
             ) : p.price_vnd > 0 ? (
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => upgrade(p.key)}>
-                Nâng cấp {p.name}
+                {en ? `Upgrade ${p.name}` : `Nâng cấp ${p.name}`}
               </button>
             ) : null}
           </Card>
@@ -91,31 +104,31 @@ export default function BillingTab({ shop, overview, reloadOverview }: { shop: S
       </div>
 
       {invoice && (
-        <Card title={`Thanh toán gói ${invoice.plan_name}`}>
+        <Card title={en ? `Pay for ${invoice.plan_name}` : `Thanh toán gói ${invoice.plan_name}`}>
           {invoice.status === "paid" ? (
-            <Notice kind="ok">✅ Đã nhận thanh toán {vnd(invoice.amount)} — gói {invoice.plan_name} đã được kích hoạt, hạn mức tin nhắn đã cập nhật.</Notice>
+            <Notice kind="ok">{en ? `Payment of ${vnd(invoice.amount)} received. ${invoice.plan_name} is active and the message quota is updated.` : `✅ Đã nhận thanh toán ${vnd(invoice.amount)} — gói ${invoice.plan_name} đã được kích hoạt, hạn mức tin nhắn đã cập nhật.`}</Notice>
           ) : (
             <div className="shop-pay">
-              {invoice.qr_url ? <img src={invoice.qr_url} alt={`Mã VietQR thanh toán ${vnd(invoice.amount)}`} width={260} height={260} /> : <p className="shop-muted">Chưa cấu hình tài khoản nhận tiền.</p>}
+              {invoice.qr_url ? <img src={invoice.qr_url} alt={en ? `VietQR code for ${vnd(invoice.amount)}` : `Mã VietQR thanh toán ${vnd(invoice.amount)}`} width={260} height={260} /> : <p className="shop-muted">{en ? "No receiving account is configured." : "Chưa cấu hình tài khoản nhận tiền."}</p>}
               <dl className="shop-pay-info">
-                <dt>Số tiền</dt>
+                <dt>{en ? "Amount" : "Số tiền"}</dt>
                 <dd>{vnd(invoice.amount)}</dd>
-                <dt>Nội dung chuyển khoản (bắt buộc)</dt>
+                <dt>{en ? "Transfer note (required)" : "Nội dung chuyển khoản (bắt buộc)"}</dt>
                 <dd>
                   <code>{invoice.ref_code}</code>{" "}
                   <button type="button" className="shop-link" onClick={() => copy(invoice.ref_code)}>
-                    {copied ? "Đã chép" : "Sao chép"}
+                    {copied ? (en ? "Copied" : "Đã chép") : en ? "Copy" : "Sao chép"}
                   </button>
                 </dd>
-                <dt>Ngân hàng / Số tài khoản</dt>
+                <dt>{en ? "Bank / account number" : "Ngân hàng / Số tài khoản"}</dt>
                 <dd>
                   {invoice.bank_id} · {invoice.account_no}
                 </dd>
-                <dt>Chủ tài khoản</dt>
+                <dt>{en ? "Account name" : "Chủ tài khoản"}</dt>
                 <dd>{invoice.account_name}</dd>
               </dl>
               <p className="shop-muted shop-polling" aria-live="polite">
-                ⏳ Đang chờ thanh toán — trang sẽ tự cập nhật khi nhận được tiền (thường dưới 1 phút).
+                {en ? "Waiting for payment. This page updates when the transfer arrives, usually within a minute." : "⏳ Đang chờ thanh toán — trang sẽ tự cập nhật khi nhận được tiền (thường dưới 1 phút)."}
               </p>
             </div>
           )}

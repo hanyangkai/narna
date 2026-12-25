@@ -25,7 +25,20 @@ def _redirect_missing_streams() -> None:
     sys.stderr = log
 
 
+def _clear_windows_motw() -> None:
+    """Strip Mark of the Web before pywebview/pythonnet load .NET DLLs."""
+    try:
+        from uap.windows_motw import unblock_frozen_bundle
+
+        n = unblock_frozen_bundle()
+        if n:
+            print(f"Cleared Mark of the Web from {n} file(s)", file=sys.stderr, flush=True)
+    except Exception as exc:
+        print(f"MotW unblock skipped: {exc}", file=sys.stderr, flush=True)
+
+
 _redirect_missing_streams()
+_clear_windows_motw()
 
 from uap.desktop_app import main  # noqa: E402
 

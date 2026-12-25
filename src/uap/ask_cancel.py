@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 _TURN_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
@@ -28,7 +30,7 @@ class TurnCancelStore:
 
     def request(self, turn_id: str) -> dict[str, Any]:
         row = {"turnId": turn_id, "cancelRequested": True, "updatedAt": _now()}
-        self._path(turn_id).write_text(json.dumps(row) + "\n", encoding="utf-8")
+        write_text_atomic(self._path(turn_id), json.dumps(row) + "\n", encoding="utf-8")
         return row
 
     def cancelled(self, turn_id: str | None) -> bool:

@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 _ALLOWED = {"spreadsheetId", "documentId", "instanceUrl"}
 
 
@@ -39,5 +41,5 @@ class ConnectorSettingsStore:
                 else:
                     row.pop(key, None)
         data[connector_id] = row
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row
