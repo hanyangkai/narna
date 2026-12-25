@@ -133,3 +133,16 @@ def needs_live_facts(message: str) -> bool:
         return False
     # "thuê" (rent) and "thuế" (tax) are the same word without tone marks.
     return "thuế" in raw or re.search(rf"\b(?:{_CHANGING})\b", text) is not None
+
+
+def rule_query(message: str) -> str | None:
+    """A second search for the rule itself. Asking with the person's own numbers finds pages on last year's limit."""
+    raw = str(message or "").lower()
+    text = fold(raw)
+    if "thuế" not in raw and not re.search(r"\b(?:dong|nop) thue\b", text):
+        return None
+    if re.search(r"\b(?:cong ty|doanh nghiep|tndn|tien luong|luong|nhap khau|xuat khau|nha dat|chung khoan)\b", text):
+        return None
+    if not re.search(r"\b(?:ban|shop|cua hang|quan|kinh doanh|doanh thu|online)\b", text):
+        return None
+    return "ngưỡng doanh thu không phải nộp thuế hộ kinh doanh nghị định sửa đổi mới nhất"
