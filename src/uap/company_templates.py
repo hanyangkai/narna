@@ -20,6 +20,162 @@ _DISCLAIMER = (
 
 TEMPLATES: list[dict[str, Any]] = [
     {
+        "templateId": "online-shop-sales",
+        "version": "1.0.0",
+        "name": "Công ty bán hàng online",
+        "industry": "Bán hàng online",
+        "purpose": "Tìm món đáng đẩy, viết bài, lên quảng cáo, chốt đơn và mời khách cũ quay lại.",
+        "summary": "Số liệu · Chiến dịch · Nội dung · Quảng cáo · Chốt đơn · Khách cũ",
+        "deployable": True,
+        "ceoRoleTemplateId": "online-sales-lead",
+        "departments": [
+            {
+                "key": "analytics",
+                "name": "Số liệu bán hàng",
+                "headRoleTemplateId": "shop-sales-analyst",
+                "roleTemplateIds": ["shop-sales-analyst"],
+                "responsibilities": [
+                    "Đọc số bán 30 ngày và chọn món nên đẩy",
+                    "Nêu số còn thiếu",
+                ],
+            },
+            {
+                "key": "marketing",
+                "name": "Chiến dịch",
+                "headRoleTemplateId": "shop-campaign-planner",
+                "roleTemplateIds": ["shop-campaign-planner"],
+                "responsibilities": [
+                    "Lên một chiến dịch với sản phẩm chính, ưu đãi và lịch",
+                    "Tính lãi sau ưu đãi",
+                ],
+            },
+            {
+                "key": "content",
+                "name": "Nội dung",
+                "headRoleTemplateId": "shop-content-writer",
+                "roleTemplateIds": ["shop-content-writer"],
+                "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
+                "drafts": "shop",
+                "responsibilities": [
+                    "Viết bài đăng và kịch bản video ngắn",
+                    "Chỉ là bản nháp cho đến khi chủ duyệt",
+                ],
+            },
+            {
+                "key": "ads",
+                "name": "Quảng cáo",
+                "headRoleTemplateId": "shop-ads-planner",
+                "roleTemplateIds": ["shop-ads-planner"],
+                "responsibilities": [
+                    "Tính mức chi tối đa cho một đơn và một thử nghiệm nhỏ",
+                    "Không tự chi tiền",
+                ],
+            },
+            {
+                "key": "sales",
+                "name": "Chốt đơn",
+                "headRoleTemplateId": "shop-closing",
+                "roleTemplateIds": ["shop-closing"],
+                "checks": ["Không nêu ưu điểm, ưu đãi hay chính sách nào ngoài dữ liệu chủ đưa"],
+                "responsibilities": [
+                    "Viết câu trả lời cho khách đang hỏi và khách im lặng",
+                    "Không tự gửi tin",
+                ],
+            },
+            {
+                "key": "retention",
+                "name": "Khách cũ",
+                "headRoleTemplateId": "shop-repeat-buyers",
+                "roleTemplateIds": ["shop-repeat-buyers"],
+                "checks": ["Không nêu ưu điểm, ưu đãi hay chính sách nào ngoài dữ liệu chủ đưa"],
+                "responsibilities": [
+                    "Viết tin mời khách đã mua quay lại",
+                    "Không tự gửi tin",
+                ],
+            },
+        ],
+        "kpis": [
+            {"kpiId": "weekly-report", "name": "Báo cáo số bán", "target": "Chỉ dùng số đã lưu"},
+            {"kpiId": "approved-drafts", "name": "Bài viết đã xong", "target": "Chủ duyệt trước khi đăng"},
+        ],
+        "requiredConnectors": [],
+        "optionalConnectors": ["shop", "social"],
+        "approvalPolicies": [
+            "Đăng bài phải được chủ duyệt",
+            "Nhắn tin cho khách phải được chủ duyệt",
+            "Mọi khoản chi phải được chủ duyệt",
+        ],
+        "workflows": ["Mục tiêu → kế hoạch → các phòng cần thiết → bản nháp chờ duyệt"],
+        "disclaimer": _DISCLAIMER,
+    },
+    {
+        "templateId": "affiliate-sales",
+        "version": "1.0.0",
+        "name": "Công ty tiếp thị liên kết",
+        "industry": "Tiếp thị liên kết",
+        "purpose": "Xem hoa hồng, chọn sản phẩm, viết nội dung và xếp lịch đăng.",
+        "summary": "Hoa hồng · Chọn sản phẩm · Nội dung · Lịch đăng",
+        "deployable": True,
+        "ceoRoleTemplateId": "affiliate-lead",
+        "departments": [
+            {
+                "key": "analytics",
+                "name": "Hoa hồng",
+                "headRoleTemplateId": "affiliate-analyst",
+                "roleTemplateIds": ["affiliate-analyst"],
+                "responsibilities": [
+                    "Đọc hoa hồng theo bài, kênh và sàn",
+                    "Tách tiền đã duyệt và đang chờ",
+                ],
+            },
+            {
+                "key": "research",
+                "name": "Chọn sản phẩm",
+                "headRoleTemplateId": "affiliate-product-picker",
+                "roleTemplateIds": ["affiliate-product-picker"],
+                "responsibilities": [
+                    "Xếp hạng sản phẩm đáng làm nội dung",
+                    "Ghi việc cần kiểm tra trên sàn",
+                ],
+            },
+            {
+                "key": "content",
+                "name": "Nội dung",
+                "headRoleTemplateId": "affiliate-content-writer",
+                "roleTemplateIds": ["affiliate-content-writer"],
+                "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
+                "drafts": "affiliate",
+                "responsibilities": [
+                    "Viết bài và kịch bản video có ghi rõ link tiếp thị",
+                    "Chỉ là bản nháp cho đến khi chủ duyệt",
+                ],
+            },
+            {
+                "key": "schedule",
+                "name": "Lịch đăng",
+                "headRoleTemplateId": "affiliate-scheduler",
+                "roleTemplateIds": ["affiliate-scheduler"],
+                "schedules": True,
+                "responsibilities": [
+                    "Xếp lịch đăng 7 ngày vừa sức một người",
+                ],
+            },
+        ],
+        "kpis": [
+            {"kpiId": "weekly-report", "name": "Báo cáo hoa hồng", "target": "Chỉ dùng số đã lưu"},
+            {"kpiId": "approved-drafts", "name": "Bài viết đã xong", "target": "Chủ duyệt trước khi đăng"},
+        ],
+        "requiredConnectors": [],
+        "optionalConnectors": ["shop", "social", "web"],
+        "approvalPolicies": [
+            "Đăng bài phải được chủ duyệt",
+            "Nhắn tin cho khách phải được chủ duyệt",
+            "Mọi khoản chi phải được chủ duyệt",
+        ],
+        "workflows": ["Mục tiêu → kế hoạch → các phòng cần thiết → bản nháp chờ duyệt"],
+        "disclaimer": _DISCLAIMER,
+    },
+    {
         "templateId": "ai-growth-company",
         "version": "1.0.0",
         "name": "AI Growth Company",

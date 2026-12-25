@@ -106,7 +106,16 @@ def resume_approval(
 
         result = {"resumed": WorkflowStore(root).resume(workflow_id, ask_fn=_ask)}
     else:
-        result = runtime.tools.call(tool, args)
+        from . import computer_access
+
+        if tool in computer_access.COMPUTER_TOOLS:
+            result = (
+                computer_access.run_tool(root, tool, args)
+                if computer_access.allowed_for(root, str((run or {}).get("channel") or ""))
+                else {"ok": False, "error": f"unknown tool: {tool}"}
+            )
+        else:
+            result = runtime.tools.call(tool, args)
     executed = store.mark_executed(approval_id, result)
     continued = None
     if run:

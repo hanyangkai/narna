@@ -2,7 +2,8 @@
 
 1. Tavily with TAVILY_API_KEY (1,000 free searches a month), or its keyless mode when no key is set.
 2. Exa with EXA_API_KEY (monthly free credit).
-3. DuckDuckGo instant answers, which only know well-known subjects.
+3. Firecrawl with FIRECRAWL_API_KEY (1,000 free credits a month).
+4. DuckDuckGo instant answers, which only know well-known subjects.
 
 A source that reports a limit rests for a while. Results are kept for a few hours, because every
 account shares the same free allowance.
@@ -86,6 +87,21 @@ def _exa(query: str) -> list[dict[str, str]]:
     ]
 
 
+def _firecrawl(query: str) -> list[dict[str, str]]:
+    key = (os.environ.get("FIRECRAWL_API_KEY") or "").strip()
+    if not key:
+        return []
+    data = _request(
+        "https://api.firecrawl.dev/v2/search",
+        body={"query": query, "limit": 5},
+        headers={"Authorization": f"Bearer {key}"},
+        timeout=25,
+    )
+    found = data.get("data")
+    rows = found.get("web") if isinstance(found, dict) else found
+    return [_hit(row.get("title"), row.get("url"), row.get("description")) for row in rows or [] if isinstance(row, dict)]
+
+
 def _duckduckgo(query: str) -> list[dict[str, str]]:
     data = _request(
         "https://api.duckduckgo.com/?"
@@ -101,7 +117,7 @@ def _duckduckgo(query: str) -> list[dict[str, str]]:
 
 
 def _sources() -> list[tuple[str, Callable[[str], list[dict[str, str]]]]]:
-    return [("tavily", _tavily), ("exa", _exa), ("duckduckgo", _duckduckgo)]
+    return [("tavily", _tavily), ("exa", _exa), ("firecrawl", _firecrawl), ("duckduckgo", _duckduckgo)]
 
 
 def search(query: str) -> dict[str, Any]:

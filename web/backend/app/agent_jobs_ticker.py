@@ -94,6 +94,10 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
                         llm=llm,
                     ),
                 )
+                if path.name.startswith("org_"):
+                    from .draft_queue import queue_run_drafts
+
+                    queue_run_drafts(path, int(path.name.split("_", 1)[1]), str(kwargs["company_id"]), str(kwargs["delegation_id"]))
 
             resumed = resume_company_jobs(path, lambda *_args, **_kwargs: {}, runner=_run_company)
             summary["ran"] += len(resumed)
@@ -112,6 +116,7 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
                         "kind": "ask-jobs",
                         "tenantId": path.name,
                         "limit": limit_per_tenant,
+                        "files": files,
                     },
                     router=router,
                     llm=llm,

@@ -103,12 +103,12 @@ def workspace_insights(workspace: str | Path) -> list[dict[str, str]]:
 
     budget = OrgProfileStore(root).get().get("budgetUsd")
     if budget is not None:
-        spent = float(CostLedger(root).summary().get("estimatedUsd") or 0)
+        spent = CostLedger(root).month_spent()
         if spent > float(budget):
             insights.append(
                 {
                     "kind": "budget",
-                    "text": f"Chi phí ước tính ${spent} đã vượt ngưỡng ${budget}",
+                    "text": f"Chi phí ước tính tháng này ${spent} đã vượt ngưỡng ${budget}",
                 }
             )
     return insights

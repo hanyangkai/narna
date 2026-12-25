@@ -10,7 +10,9 @@ from typing import Any, Callable
 
 from .atomic_file import write_text_atomic
 from .ids import new_id
+from .shop_work import KINDS, NO_DATA, READY_KINDS, read_shop_work
 
+_RESULT_WORDS = {"done": "xong", "failed": "chưa xong", "error": "bị lỗi", "waiting_approval": "chờ anh/chị duyệt"}
 _WF_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
 
@@ -117,6 +119,7 @@ class WorkflowStore:
                     "radiusMeters": _radius(item.get("radiusMeters")),
                     "next": str(item.get("next") or "")[:80] or None,
                     "otherwise": str(item.get("otherwise") or "")[:80] or None,
+                    "shopData": item.get("shopData") if kind == "action" and item.get("shopData") in KINDS else None,
                 }
             )
         if not any(node["type"] in {"action", "task"} for node in normalized):
@@ -440,6 +443,28 @@ class WorkflowStore:
                     current_id = self._follow(row, step, None) or ""
                     continue
                 prompt = str(step.get("prompt") or "")
+                shop_kind = step.get("shopData")
+                if shop_kind:
+                    figures = read_shop_work(self.workspace, str(shop_kind))
+                    if not figures or shop_kind in READY_KINDS:
+                        # The text is the result. No model call, so no invented figure and no cost.
+                        previous = figures or NO_DATA
+                        outputs.append(
+                            {
+                                "stepId": step.get("stepId"),
+                                "title": step.get("title"),
+                                "type": kind,
+                                "answer": previous[:4000],
+                                "blockedReason": None if figures else NO_DATA,
+                            }
+                        )
+                        if not figures:
+                            row["status"] = "failed"
+                            row["blockedReason"] = NO_DATA
+                            break
+                        current_id = self._follow(row, step, None) or ""
+                        continue
+                    prompt += "\n\n" + figures
                 if row.get("sources"):
                     prompt += "\n\nOnly use these sources: " + str(row.get("sources"))
                 if row.get("boundaries"):
@@ -644,18 +669,21 @@ class WorkflowStore:
             session_id = str(created["sessionId"])
             row["sessionId"] = session_id
         last = (row.get("runs") or [{}])[-1]
-        lines = [f"Kết quả quy trình {row.get('name')}: {row.get('status')}"]
+        status = _RESULT_WORDS.get(str(row.get("status")), str(row.get("status")))
+        lines = [f"**{row.get('name')}**: {status}"]
         for item in last.get("outputs") or []:
+            if item.get("type") == "trigger":
+                continue
             title = str(item.get("title") or item.get("type") or "bước")
             answer = str(item.get("blockedReason") or item.get("answer") or item.get("error") or "").strip()
             if answer.startswith("No live model answered"):
                 answer = "Chưa có mô hình trực tiếp. Câu trả lời thử không được tính là kết quả việc."
             if answer:
-                lines.append(f"- {title}: {answer}")
+                lines.append(f"**{title}**\n\n{answer}")
         sessions.append(
             session_id,
             role="assistant",
-            content="\n".join(lines)[:8000],
+            content="\n\n".join(lines)[:8000],
             meta={"workflowId": row.get("workflowId"), "status": row.get("status")},
         )
         row["deliverOnFinish"] = False

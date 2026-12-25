@@ -8,8 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
@@ -236,9 +235,20 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
 
         if body.get("runWorkforce", True):
             from uap.company_execution import execute_company_objective
+            from uap.metered_router import MeteredRouter
+
+            metered = MeteredRouter(
+                make_agent(ws).router,
+                ws,
+                kind="company",
+                company_id=company_id,
+                session_id=str(delegation["delegationId"]),
+            )
 
             def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
-                return make_agent(ws).ask(
+                agent = make_agent(ws)
+                agent.router = metered
+                return agent.ask(
                     prompt,
                     channel="company-ceo",
                     capture_skill=False,
@@ -255,7 +265,7 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
                         task_ids=task_ids,
                         delegation_id=str(delegation["delegationId"]),
                         ask_fn=_ask,
-                        router=make_agent(ws).router,
+                        router=metered,
                     )
                 except Exception:
                     return
@@ -274,18 +284,52 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
         }
 
 
-def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> FastAPI:
+_LOCAL_NAMES = {"127.0.0.1", "localhost", "::1"}
+
+
+def _host_name(value: str) -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        return (urlsplit(value if "//" in value else f"//{value}").hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def from_this_computer(request: Request) -> bool:
+    return bool(request.client) and request.client.host in _LOCAL_NAMES
+
+
+def _guard_local_api(app: FastAPI, bind_host: str) -> None:
+    """Keep web pages in the person's browser away from the agent, which can read shared folders.
+
+    The app's own page is the only one that may call it. A page elsewhere sends its own Origin, and
+    a page that points its name at 127.0.0.1 sends that name as Host.
+    """
+    local_only = bind_host in _LOCAL_NAMES
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Any) -> Any:
+        host = request.headers.get("host") or ""
+        origin = request.headers.get("origin")
+        # "testserver" is the name the test client sends. It is not a name a web page can have.
+        if local_only and _host_name(host) not in _LOCAL_NAMES | {"testserver"}:
+            return JSONResponse({"detail": "forbidden host"}, status_code=403)
+        if origin is not None and origin.partition("//")[2].lower() != host.lower():
+            return JSONResponse({"detail": "forbidden origin"}, status_code=403)
+        return await call_next(request)
+
+
+def create_app(*, workspace: Path | None = None, runtime: Any | None = None, host: str = "127.0.0.1") -> FastAPI:
     ws = Path(workspace) if workspace else default_workspace()
     ws.mkdir(parents=True, exist_ok=True)
     assets = static_dir()
 
     app = FastAPI(title="NARNA Desktop", version="0.2.0")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    _guard_local_api(app, host)
+    from uap import computer_access
+
+    computer_access.activate(ws)
     app.state.workspace = ws
     app.state.runtime = runtime
 
@@ -365,7 +409,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         return {"ok": True, **get_config()}
 
     @app.post("/v1/agent/ask")
-    def agent_ask(body: AskBody) -> dict[str, Any]:
+    def agent_ask(body: AskBody, request: Request) -> dict[str, Any]:
         from uap.narna_config import make_agent
 
         cfg = load_config(ws)
@@ -401,7 +445,8 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
                 use_tools=True,
                 challenge=bool(body.challenge),
                 mode=body.mode or "cheap",
-                channel="desktop",
+                # A phone or another machine on the network does not get the shared folders.
+                channel="desktop" if from_this_computer(request) else "desktop-remote",
                 principal="desktop",
                 skill_id=body.skillId,
                 response_format=body.responseFormat,
@@ -788,6 +833,13 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             save_config(ws, cfg)
             os.environ["UAP_BROWSER_ENABLED"] = "1"
         return out
+
+    @app.get("/v1/desktop/computer")
+    def computer_state(request: Request) -> dict[str, Any]:
+        """Shown on the permission page. Changes go through the app window only, see DesktopBridge."""
+        if not from_this_computer(request):
+            raise HTTPException(status_code=403, detail="only on this computer")
+        return {"ok": True, **computer_access.state(ws)}
 
     @app.get("/v1/desktop/workspace")
     def get_workspace_target() -> dict[str, Any]:

@@ -9,15 +9,17 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from uap.answer_check import math_errors
 from uap.artifact_export import export_artifact
 from uap.atomic_file import write_text_atomic
 from uap.file_maker import claims_file, slides, wanted_format
-from uap.model_router import ModelRouter, RouterResult
+from uap.model_router import FallbackRouter, ModelRouter, RouterResult
 from uap.narna_agent import NarnaAgent
+from uap.run_checker import evidence_exists
 from uap.table_facts import table_facts
 from uap.tool_select import select_tools
 from uap.agent_tools import TOOL_SPECS, openai_tools_schema
-from uap.work_guides import guide_lines, needs_live_facts, web_query
+from uap.work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
 SALES = """ngay,san_pham,so_luong,gia_ban,gia_von
 2026-12-01,Áo thun đen,12,120000,45000
@@ -139,6 +141,44 @@ class FileTest(unittest.TestCase):
         self.assertIn("chưa lưu file nào", out["answer"])
 
 
+    def test_a_total_named_in_another_cell_never_adds_itself(self):
+        openpyxl = __import__("openpyxl")
+        text = "| Ngày | Tiền | Ghi chú |\n|---|---|---|\n| 1/12 | 5 | a |\n| 2/12 | 7 | b |\n| | =SUM(B2:B4) | Tổng cộng |"
+        payload, _media, _name = export_artifact({"title": "x", "text": text, "extraRows": 3}, "xlsx")
+        rows = [list(row) for row in openpyxl.load_workbook(io.BytesIO(payload)).worksheets[0].iter_rows(values_only=True)]
+        self.assertEqual(rows[-1], ["Tổng", "=SUM(B2:B6)", "Tổng cộng"])
+        self.assertEqual(rows[4], [None, None, None])
+
+    def test_bold_words_keep_their_spaces_on_slides(self):
+        pptx = __import__("pptx")
+        payload, _media, _name = export_artifact({"title": "D", "text": "# A\n## 2. Vốn\n- Cần **200 triệu** để mở rộng"}, "pptx")
+        slide = pptx.Presentation(io.BytesIO(payload)).slides[1]
+        texts = [shape.text_frame.text for shape in slide.shapes if shape.has_text_frame]
+        self.assertIn("Cần 200 triệu để mở rộng", texts)
+        self.assertIn("Vốn", texts)
+
+
+class MathTest(unittest.TestCase):
+    def test_wrong_results_are_found_and_right_ones_left_alone(self):
+        for good in (
+            "8.000.000 (thuê) + 10.000.000 (nhân viên) + 2.000.000 (điện nước) = 20.000.000 đ",
+            "1.250 / 30 = 41,67 ly, làm tròn lên thành 42 ly", "300.000.000 \\times 1\\% = 3.000.000",
+            "120.000 - 45.000 = 75.000đ/áo", "Giá sỉ 80.000 - 90.000 đ, lãi = 10", "Ngày 12/12/2026", "5 triệu / 3 ≈ 1,67 triệu",
+        ):
+            self.assertEqual(math_errors(good), [], good)
+        self.assertEqual(math_errors("8 x 75.000 = 60.000"), ["8 x 75.000 = 600.000, not 60.000"])
+        self.assertEqual(math_errors("41,67 (làm tròn lên thành **43 ly**)"), ["41,67 rounded up is 42, not 43"])
+
+    def test_the_answer_is_corrected_once(self):
+        out, router = ask("Tính giúp anh", ("8 x 75.000 = 60.000", None), ("8 x 75.000 = 600.000", None))
+        self.assertEqual(out["answer"], "8 x 75.000 = 600.000")
+        self.assertEqual(len(router.sent), 2)
+
+    def test_the_right_number_is_added_when_the_model_repeats_itself(self):
+        out, _router = ask("Tính giúp anh", ("8 x 75.000 = 60.000", None), ("8 x 75.000 = 60.000", None))
+        self.assertIn("600.000, không phải 60.000", out["answer"])
+
+
 class LiveFactsTest(unittest.TestCase):
     def test_which_questions_need_the_web(self):
         self.assertTrue(needs_live_facts("Doanh thu 300 triệu có phải đóng thuế không?"))
@@ -163,6 +203,83 @@ class LiveFactsTest(unittest.TestCase):
         self.assertIn("Business document", guide_lines("Soạn hợp đồng cộng tác viên")[0])
         self.assertEqual(guide_lines("Xin chào"), [])
         self.assertLessEqual(len(guide_lines("phân tích doanh thu, viết bài facebook, kế hoạch, slide, dịch")), 2)
+
+
+class ThirdTrialTest(unittest.TestCase):
+    def test_a_quote_counts_without_its_markdown(self):
+        run = {"answer": "- **Khách hàng mục tiêu:** Nữ từ **18 đến 25 tuổi**\n- **Giá bán lẻ dự kiến:** Từ **120.000đ đến 150.000đ/áo**"}
+        for quote in ("Khách hàng mục tiêu: Nữ từ 18 đến 25 tuổi", "Nữ từ 18 đến 25 tuổi ... Giá bán lẻ dự kiến: Từ 120.000đ"):
+            self.assertTrue(evidence_exists(Path("."), run, f"answer:{quote}"), quote)
+        for quote in ("Nữ từ 18 đến 35 tuổi", "Nữ từ 18 đến 25 tuổi ... giá 90.000đ", "...", "Nữ"):
+            self.assertFalse(evidence_exists(Path("."), run, f"answer:{quote}"), quote)
+
+    def test_a_web_page_becomes_a_file(self):
+        page = "<!DOCTYPE html>\n<html><head><title>Shop Mây</title></head><body>Áo</body></html>"
+        out, _router = ask("Làm cho anh 1 trang web bán áo", (f"Đây ạ:\n```html\n{page}\n```\nThay số Zalo.", None))
+        self.assertEqual(out["files"][0]["filename"], "Shop Mây.html")
+        self.assertIn(page, out["answer"])
+
+    def test_a_blank_inside_a_blank_becomes_one(self):
+        pptx = __import__("pptx")
+        payload, _media, _name = export_artifact({"title": "D", "text": "## Bán hàng\n- Đã có [số khách: [số liệu của shop]] khách"}, "pptx")
+        slides_made = pptx.Presentation(io.BytesIO(payload)).slides
+        texts = [shape.text_frame.text for slide in slides_made for shape in slide.shapes if shape.has_text_frame]
+        self.assertIn("Đã có [số khách] khách", texts)
+
+    def test_an_empty_answer_never_shows_the_internal_marker(self):
+        for message in ("Soạn file Word hợp đồng cộng tác viên", "Kể anh nghe một mẹo bán hàng"):
+            out, _router = ask(message, *[("(empty model response)", None)] * 4)
+            self.assertNotIn("empty model", out["answer"])
+            self.assertTrue(out["answer"].startswith(("Em chưa tạo được file", "Mô hình chưa trả lời")), out["answer"])
+
+    def test_an_empty_answer_after_a_busy_one_is_asked_again(self):
+        class Router:
+            provider = "x"
+
+            def __init__(self, *replies):
+                self.replies = list(replies)
+
+            def complete(self, **_kwargs):
+                reply = self.replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return RouterResult(content=reply, model="m", provider="x", task="reason", usage={}, tool_calls=None)
+
+        busy = RuntimeError("router http 429: quota")
+        with patch("uap.model_router.time.sleep"):
+            self.assertEqual(FallbackRouter([Router(busy, "ok"), Router("")]).complete().content, "ok")
+
+    def test_internal_ids_stay_away_from_the_model(self):
+        call = {"id": "c1", "tool": "file_create", "args": {"title": "Sổ", "format": "md", "text": "Nội dung"}}
+        out, router = ask("Tạo file md giúp anh", ("", [call]), ("Xong ạ.", None))
+        self.assertTrue(out["files"][0]["artifactId"])
+        self.assertIn("Sổ.md", str(router.sent[1]["messages"]))
+        self.assertNotIn(out["files"][0]["artifactId"], str(router.sent[1]["messages"]))
+
+    def test_a_page_on_an_old_rule_is_left_out(self):
+        old = {"title": "Lệ phí", "url": "https://example.vn/old", "snippet": "Theo Thông tư 302/2016/TT-BTC, mức nộp là 300.000 đồng"}
+        new = {"title": "Lệ phí", "url": "https://example.vn/new", "snippet": "Nghị quyết 198/2025/QH15 bỏ lệ phí, thay Thông tư 302/2016/TT-BTC"}
+        for hits, expected in (([old, new], ["new"]), ([old], ["old"])):
+            with patch("uap.web_search.search", return_value={"ok": True, "hits": hits}):
+                out, _router = ask("Bán hàng online có phải đóng thuế không?")
+            self.assertEqual([s["name"].rsplit("/", 1)[1] for s in out["sources"] if s["type"] == "search"], expected)
+
+    def test_a_tax_question_also_looks_up_the_rule_itself(self):
+        def _search(query):
+            name = "rule" if "nghị định" in query else "asked"
+            return {"ok": True, "hits": [{"title": "Thuế", "url": f"https://example.vn/{name}", "snippet": "x"}]}
+
+        with patch("uap.web_search.search", side_effect=_search):
+            out, _router = ask("Shop anh bán online mỗi năm 300 triệu, phải nộp thuế gì?")
+        self.assertEqual([s["name"] for s in out["sources"] if s["type"] == "search"], ["https://example.vn/rule", "https://example.vn/asked"])
+        for other in ("Phí bán hàng Shopee bao nhiêu", "Công ty anh nộp thuế TNDN thế nào", "Thuê mặt bằng bán hàng ở đâu"):
+            self.assertIsNone(rule_query(other), other)
+
+    def test_newer_rules_win(self):
+        found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "x"}]}
+        with patch("uap.web_search.search", return_value=found):
+            _out, router = ask("Bán hàng online có phải đóng thuế không?")
+        self.assertIn("the newest rule wins", router.sent[0]["messages"][-1]["content"])
 
 
 class QualityModeTest(unittest.TestCase):

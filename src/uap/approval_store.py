@@ -34,6 +34,8 @@ def approval_detail(row: dict[str, Any]) -> str:
     args = row.get("args") if isinstance(row.get("args"), dict) else {}
     if row.get("tool") in {"workflow_save", "workflow_delete", "workflow_approval"}:
         return ""
+    if str(row.get("tool") or "").startswith("computer_"):
+        return scrub_text(str(args.get("summary") or ""))[:1500]
     parts = [str(args[key]).strip() for key in _DETAIL_KEYS if isinstance(args.get(key), (str, int, float)) and str(args[key]).strip()]
     return scrub_text("\n".join(parts))[:600]
 

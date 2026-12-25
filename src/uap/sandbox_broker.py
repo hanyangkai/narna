@@ -35,7 +35,7 @@ _MODEL_ENV = (
     "NANA_OPENROUTER_API_KEY",
     "NANA_OPENROUTER_MODEL",
     "TAVILY_API_KEY",
-    "EXA_API_KEY",
+    "EXA_API_KEY", "FIRECRAWL_API_KEY",
 )
 _running = 0
 _running_lock = threading.Lock()

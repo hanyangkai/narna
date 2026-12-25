@@ -8,10 +8,11 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -47,8 +48,10 @@ router = APIRouter(prefix="/v1/shop", tags=["shop"])
 
 _STATUS = {
     "plan_required": 402, "plan_limit": 402, "page_taken": 409, "no_page": 409, "no_ad_account": 409,
-    "already_published": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
+    "already_published": 409, "has_blank": 422, "locked": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
     "subscribe_failed": 502, "vietqr_not_configured": 503,
+    "not_configured": 503, "oauth_failed": 502, "bad_state": 400, "state_expired": 400,
+    "no_pages": 409, "unknown_page": 404,
 }
 
 
@@ -362,6 +365,77 @@ def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_s
     return {"page": pages_service.page_dict(page)}
 
 
+class FacebookPagePick(BaseModel):
+    page_id: str
+
+
+def _facebook_oauth_error(exc: Exception) -> HTTPException:
+    from .channels.store import ChannelStoreError
+    from .services.facebook.oauth import FacebookOAuthError
+
+    if isinstance(exc, (FacebookOAuthError, ChannelStoreError)):
+        code = exc.code
+        return HTTPException(status_code=_STATUS.get(code, 400), detail=str(exc))
+    raise exc
+
+
+@router.post("/shops/{shop_id}/facebook/oauth/login")
+def facebook_oauth_login(shop_id: int, org: Organization = Depends(get_shop_org),
+                         db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        return facebook_oauth.start_login(db, shop)
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
+
+
+@router.get("/facebook/oauth/callback")
+def facebook_oauth_callback(code: str = "", state: str = "", error: str = "",
+                            db: Session = Depends(get_db)) -> RedirectResponse:
+    from .services.facebook import oauth as facebook_oauth
+
+    base = config.workspace_url()
+    if error or not code or not state:
+        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+    try:
+        pick = facebook_oauth.finish_login(db, state, code)
+    except Exception as exc:
+        # Only the code: the message may carry a URL with the app secret.
+        logger.warning("facebook login failed (%s)", getattr(exc, "code", type(exc).__name__))
+        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+    return RedirectResponse(f"{base}/social-business?tab=channels&fb_pick={quote(pick)}", status_code=302)
+
+
+@router.get("/shops/{shop_id}/facebook/oauth/pages")
+def facebook_oauth_pages(shop_id: int, pick: str, org: Organization = Depends(get_shop_org),
+                         db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        return {"pages": facebook_oauth.list_pending_pages(db, shop, pick)}
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
+
+
+@router.post("/shops/{shop_id}/facebook/oauth/pages")
+def facebook_oauth_connect(shop_id: int, body: FacebookPagePick, pick: str,
+                           org: Organization = Depends(get_shop_org),
+                           db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        page = facebook_oauth.connect_pending_page(db, shop, pick, body.page_id, get_graph())
+    except pages_service.PageError:
+        raise
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
+    return {"page": pages_service.page_dict(page)}
+
+
 @router.delete("/shops/{shop_id}/pages/{page_pk}")
 def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
@@ -377,6 +451,10 @@ def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_shop
 class PostCreate(BaseModel):
     message: str
     page_pk: int | None = None
+
+
+class PostEdit(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
 
 
 class PostSchedule(BaseModel):
@@ -404,6 +482,21 @@ def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"post": pages_service.post_dict(pages_service.create_draft(db, shop, body.message, body.page_pk))}
+
+
+@router.patch("/shops/{shop_id}/posts/{post_id}")
+def edit_post(shop_id: int, post_id: int, body: PostEdit, org: Organization = Depends(get_shop_org),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .workspace.models import ShopApproval
+
+    shop = _shop(db, org, shop_id)
+    post = pages_service.edit_draft(db, _post(db, shop, post_id), body.message)
+    # The new words were not approved yet.
+    (db.query(ShopApproval)
+     .filter(ShopApproval.shop_id == shop.id, ShopApproval.subject_type == "post", ShopApproval.subject_id == post.id,
+             ShopApproval.status == "approved").update({"status": "pending", "decided_at": None}))
+    db.commit()
+    return {"post": pages_service.post_dict(post)}
 
 
 @router.post("/shops/{shop_id}/posts/{post_id}/publish")
@@ -472,6 +565,18 @@ def list_conversations(shop_id: int, status: str | None = None, channel: str | N
     return {"conversations": [conv_dict(db, c) for c in rows]}
 
 
+def _reply_log(m: ShopMessage) -> dict[str, Any]:
+    """How a bot reply was made, so the owner can trace a wrong answer."""
+    if m.role != "bot":
+        return {}
+    try:
+        meta = json.loads(m.meta_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+    keys = {"trace": "trace", "handoff": "handoff", "blocked_reply": "blockedReply", "send_error": "sendError"}
+    return {name: meta[key] for key, name in keys.items() if meta.get(key)}
+
+
 def _conv(db: Session, shop: Shop, cid: int) -> ShopConversation:
     conv = db.get(ShopConversation, cid)
     if conv is None or conv.shop_id != shop.id:
@@ -486,7 +591,8 @@ def get_conversation(shop_id: int, cid: int, org: Organization = Depends(get_sho
     conv = _conv(db, shop, cid)
     msgs = db.query(ShopMessage).filter(ShopMessage.conversation_id == conv.id).order_by(ShopMessage.id).all()
     return {"conversation": conv_dict(db, conv, with_last=False),
-            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at)} for m in msgs]}
+            "messages": [{"id": m.id, "role": m.role, "text": m.text, "created_at": _iso(m.created_at), **_reply_log(m)}
+                         for m in msgs]}
 
 
 class TakeoverBody(BaseModel):

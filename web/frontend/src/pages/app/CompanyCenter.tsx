@@ -1,3 +1,4 @@
+import { displayDepartment } from "../../lib/departments";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
@@ -15,6 +16,9 @@ import {
   fetchAudit,
   fetchConnectCatalog,
   fetchCosts,
+  getCompanyCustomization,
+  patchCompanyDraft,
+  publishCompanyCustomization,
   listAgentSkills,
   listApprovals,
   listKnowledgeDocs,
@@ -51,23 +55,9 @@ const TASK_COLUMNS = [
 
 const DEFAULT_PURPOSE = "Research the market, plan marketing, draft content, find customers, and report growth.";
 
-const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
-  "Market Research": "company.dept.research",
-  Marketing: "company.dept.marketing",
-  Content: "company.dept.content",
-  Sales: "company.dept.sales",
-  Analytics: "company.dept.analytics",
-  Operations: "company.dept.operations",
-};
-
 function displayAbout(about: string | undefined, t: (key: TranslationKey) => string): string {
   if (!about) return t("company.noDescription");
   return about === DEFAULT_PURPOSE ? t("company.defaultPurpose") : about;
-}
-
-function displayDepartment(name: string, t: (key: TranslationKey) => string): string {
-  const key = DEPARTMENT_KEYS[name];
-  return key ? t(key) : name;
 }
 
 function displayIndustry(industry: string | undefined, t: (key: TranslationKey) => string): string {
@@ -80,7 +70,7 @@ function statusWords(status: string | undefined, t: (key: TranslationKey) => str
   if (raw === "deployed" || raw === "live" || raw === "active") return t("company.statusLive");
   if (raw === "blocked" || raw === "failed" || raw === "error") return t("company.statusBlocked");
   if (raw === "running" || raw === "delegated") return t("company.statusWorking");
-  if (raw === "done") return t("company.task.done");
+  if (raw === "done" || raw === "completed") return t("company.task.done");
   if (raw === "open") return t("company.task.open");
   if (raw === "active") return t("company.task.active");
   if (raw === "waiting_approval") return t("company.kpiApprovals");
@@ -98,9 +88,26 @@ function paneError(error: unknown): string {
   return raw || "The request failed.";
 }
 
+const TEMPLATE_WORDS: Record<string, [TranslationKey, TranslationKey]> = {
+  "online-shop-sales": ["company.shopSalesName", "company.shopSalesSummary"],
+  "affiliate-sales": ["company.affiliateName", "company.affiliateSummary"],
+  "ai-growth-company": ["company.growthName", "company.growthSummary"],
+};
+
+function templateName(template: { templateId: string; name: string }, t: (key: TranslationKey) => string): string {
+  const words = TEMPLATE_WORDS[template.templateId];
+  return words ? t(words[0]) : template.name;
+}
+
+/** One company run costs a few cents at most, so two decimals would show it as zero. */
+function usd(value: number): string {
+  return `$${value.toFixed(value > 0 && value < 1 ? 4 : 2)}`;
+}
+
 function modelName(company: CompanySnapshot, templates: CompanyTemplate[], t: (key: TranslationKey) => string): string {
   if (company.custom || company.templateId === "custom") return t("company.customName");
-  const name = templates.find((row) => row.templateId === company.templateId)?.name || company.templateId || "";
+  const template = templates.find((row) => row.templateId === company.templateId);
+  const name = template ? templateName(template, t) : company.templateId || "";
   if (!name || name === "AI Growth Company") return t("company.growthName");
   return name;
 }
@@ -287,18 +294,18 @@ export function CompanyDirectory({
 
       <h2>{t("company.models")}</h2>
       <ul className="app-cards">
-        {templates.map((template) => (
+        {templates.filter((template) => template.deployable).map((template) => (
           <li key={template.templateId}>
-            <strong>{template.templateId === "ai-marketing-company" ? t("company.marketingName") : template.templateId === "ai-sales-company" ? t("company.salesName") : template.templateId === "ai-growth-company" || template.name === "AI Growth Company" ? t("company.growthName") : template.name}</strong>
-            <span>{template.summary === "Research · Marketing · Content · Sales · Analytics" ? t("company.growthSummary") : template.summary === "Content · SEO · Social · Campaigns" ? t("company.marketingSummary") : template.summary === "Leads · CRM · Sales operations" ? t("company.salesSummary") : template.summary}</span>
-            <button type="button" className="app-card-action app-card-action-primary" disabled={!template.deployable || busy} onClick={() => {
+            <strong>{templateName(template, t)}</strong>
+            <span>{TEMPLATE_WORDS[template.templateId] ? t(TEMPLATE_WORDS[template.templateId][1]) : template.summary}</span>
+            <button type="button" className="app-card-action app-card-action-primary" disabled={busy} onClick={() => {
               setBusy(true);
               setError(null);
-              void deployCompany({ templateId: template.templateId, name: template.name }, apiKey)
+              void deployCompany({ templateId: template.templateId, name: templateName(template, t) }, apiKey)
                 .then(onCreated)
                 .catch((err) => setError(paneError(err)))
                 .finally(() => setBusy(false));
-            }}>{template.deployable ? t("company.createFromModel") : template.templateId === "ai-marketing-company" ? t("company.marketingBlocked") : template.templateId === "ai-sales-company" ? t("company.salesBlocked") : template.blockedReason || t("company.unavailable")}</button>
+            }}>{t("company.createFromModel")}</button>
           </li>
         ))}
       </ul>
@@ -411,7 +418,7 @@ function Overview({
           <div className="app-dash-kpi"><span>{t("company.openTasks")}</span><strong>{tasks.filter((task) => task.status === "open" || task.status === "active").length}</strong></div>
           <div className="app-dash-kpi"><span>{t("company.kpiBlockedTasks")}</span><strong>{tasks.filter((task) => task.status === "blocked").length}</strong></div>
           <div className="app-dash-kpi"><span>{t("company.kpiApprovals")}</span><strong>{approvals.length}</strong></div>
-          <div className="app-dash-kpi"><span>{t("company.kpiCost")}</span><strong>{typeof company.costs?.estimatedUsd === "number" ? `$${company.costs.estimatedUsd.toFixed(2)}` : t("company.unavailable")}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.monthCost")}</span><strong>{typeof company.costs?.monthUsd === "number" ? usd(company.costs.monthUsd) : t("company.unavailable")}</strong></div>
         </div>
       </section>
       <section>
@@ -495,12 +502,16 @@ function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAva
         <>
           <p>{t("company.runStatus")}: {statusWords(latest.status || "delegated", t)}</p>
           {latest.blockedReason && <p className="app-error-inline">{blockedWords(t, latest.blockedReason)}</p>}
+          {!!latest.queued?.shop && <p>{latest.queued.shop} {t("company.queuedShop")} <Link to="/social-business?tab=approvals">{t("company.queuedShopLink")}</Link></p>}
+          {!!latest.queued?.affiliate && <p>{latest.queued.affiliate} {t("company.queuedAffiliate")} <Link to="/social-business?tab=af-today">{t("company.queuedAffiliateLink")}</Link></p>}
+          {!!latest.queued?.report && <p className="app-muted">{latest.queued.report} {t("company.queuedReport")}</p>}
           <ul className="app-plain-list">
             {(latest.outputs || []).map((output, index) => (
               <li key={`${output.role || "output"}-${index}`}>
-                <strong>{output.title || output.role || t("company.agents")}</strong>
+                <strong>{displayDepartment(output.title || output.role || t("company.agents"), t)}</strong>
+                {output.skipped ? <span>{t("company.skipped")}</span> : null}
                 {output.blockedReason ? <span>{blockedWords(t, output.blockedReason)}</span> : null}
-                {(output.answer || "").trim() ? <AskMarkdown source={(output.answer || "").trim()} /> : output.blockedReason ? null : <span>{t("company.noResult")}</span>}
+                {(output.answer || "").trim() ? <AskMarkdown source={(output.answer || "").trim()} /> : output.blockedReason || output.skipped ? null : <span>{t("company.noResult")}</span>}
               </li>
             ))}
           </ul>
@@ -803,21 +814,59 @@ function Performance({ company }: { company: CompanySnapshot }) {
 function Budget({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
   const t = useT();
   const [costs, setCosts] = useState<{ count: number; estimatedUsd: number; actualUsd: number | null; actualAvailable: boolean; promptTokens: number; completionTokens: number } | null>(null);
+  const [cap, setCap] = useState<number | null>(null);
+  const [capText, setCapText] = useState("");
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     fetchCosts(apiKey).then(setCosts).catch((err) => onError(paneError(err)));
-  }, [apiKey, onError]);
+    getCompanyCustomization(company.companyId, apiKey).then((row) => {
+      const value = row.published.rules?.monthlyBudgetUsd ?? null;
+      setCap(value);
+      setCapText(value == null ? "" : String(value));
+    }).catch((err) => onError(paneError(err)));
+  }, [apiKey, company.companyId, onError]);
+
+  const saveCap = async () => {
+    const typed = capText.trim().replace(",", ".");
+    const value = typed === "" ? null : Number(typed);
+    if (value != null && !(Number.isFinite(value) && value >= 0)) {
+      onError(t("company.budgetBad"));
+      return;
+    }
+    setBusy(true);
+    onError(null);
+    try {
+      const current = await getCompanyCustomization(company.companyId, apiKey);
+      // Publishing sends the whole draft, so someone else's unfinished changes must not go out with the cap.
+      if (current.draft) {
+        onError(t("company.budgetDraft"));
+        return;
+      }
+      await patchCompanyDraft(company.companyId, apiKey, { baseVersion: current.baseVersion, rules: { monthlyBudgetUsd: value } });
+      await publishCompanyCustomization(company.companyId, apiKey);
+      setCap(value);
+    } catch (err) {
+      onError(paneError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="app-company-body">
       <h3>{t("company.budgetUsage")}</h3>
       <p className="app-muted">{t("company.budgetLead")}</p>
       <div className="app-dash-kpis">
-        <div className="app-dash-kpi"><span>{t("company.kpiCost")}</span><strong>{costs ? `$${costs.estimatedUsd.toFixed(2)}` : t("company.loadingShort")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.monthCost")}</span><strong>{typeof company.costs?.monthUsd === "number" ? usd(company.costs.monthUsd) : t("company.unavailable")}</strong></div>
         <div className="app-dash-kpi"><span>{t("company.actualCost")}</span><strong>{costs?.actualAvailable && costs.actualUsd != null ? `$${costs.actualUsd.toFixed(2)}` : t("company.unavailable")}</strong></div>
         <div className="app-dash-kpi"><span>{t("company.billedRuns")}</span><strong>{costs?.count ?? "—"}</strong></div>
         <div className="app-dash-kpi"><span>{t("company.promptTokens")}</span><strong>{costs?.promptTokens ?? "—"}</strong></div>
         <div className="app-dash-kpi"><span>{t("company.completionTokens")}</span><strong>{costs?.completionTokens ?? "—"}</strong></div>
-        <div className="app-dash-kpi"><span>{t("company.budgetCap")}</span><strong>{t("company.notConfigured")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.budgetCap")}</span><strong>{cap == null ? t("company.notConfigured") : usd(cap)}</strong></div>
       </div>
+      <form className="app-form" onSubmit={(event) => { event.preventDefault(); void saveCap(); }}>
+        <label>{t("company.budgetInput")}<input inputMode="decimal" value={capText} placeholder={t("company.budgetNone")} onChange={(event) => setCapText(event.target.value)} /></label>
+        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>{t("company.budgetSave")}</button>
+      </form>
       <h4>{t("company.customize")}</h4>
       <p><a href={`/companies/${company.companyId}/customize`}>{t("company.openCustomize")}</a></p>
       <h4>{t("company.approvalNotes")}</h4>

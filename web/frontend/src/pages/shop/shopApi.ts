@@ -87,7 +87,7 @@ export type Overview = {
   mode: "mock" | "live";
 };
 
-export type Product = { name: string; price: number | null; old_price: number | null; unit: string; note: string; aliases: string[]; combos: { label: string; price: number }[]; stock: number | boolean | null; sku?: string };
+export type Product = { name: string; price: number | null; old_price: number | null; unit: string; note: string; aliases: string[]; combos: { label: string; price: number }[]; stock: number | boolean | null; cost?: number | null; sku?: string };
 
 export type Knowledge = {
   shop_name: string;

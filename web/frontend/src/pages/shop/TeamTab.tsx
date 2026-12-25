@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, getKey, API_BASE, type ShopSummary } from "./shopApi";
+import { DraftApprovals } from "./DraftApprovals";
 import { Card, errMsg, Notice, useAsync } from "./ui";
 
 type Lang = "vi" | "en";
@@ -75,6 +76,8 @@ export function ApprovalsPane({ shop, lang, canAdmin }: { shop: ShopSummary; lan
     }
   };
   return (
+    <div className="shop-stack">
+    <DraftApprovals shop={shop} lang={lang} canAdmin={canAdmin} />
     <Card title={lang === "en" ? "Approval center" : "Trung tâm duyệt"}>
       <p className="shop-muted">{lang === "en" ? "Publish, price, inventory, ads, and refunds stay here until an owner or admin decides." : "Đăng bài, đổi giá, tồn kho, quảng cáo và hoàn tiền nằm đây đến khi chủ shop hoặc admin quyết định."}</p>
       {data.error && <Notice kind="error">{data.error}</Notice>}
@@ -95,6 +98,7 @@ export function ApprovalsPane({ shop, lang, canAdmin }: { shop: ShopSummary; lan
       </ul>
       {data.data && data.data.approvals.length === 0 && <p className="shop-muted">{lang === "en" ? "No approvals yet." : "Chưa có việc chờ duyệt."}</p>}
     </Card>
+    </div>
   );
 }
 

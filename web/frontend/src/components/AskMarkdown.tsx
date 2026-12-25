@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*(?!\w)|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*(?!\w)|\[[^\]]+\]\((?:https?:\/\/[^)\s]+|\/social-business\?tab=[\w-]+)\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let i = 0;
@@ -17,7 +17,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     } else if (token.startsWith("*")) {
       nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else {
-      const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+      const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/social-business\?tab=[\w-]+)\)$/);
       if (link) {
         nodes.push(
           <a key={key} href={link[2]} target="_blank" rel="noreferrer">
