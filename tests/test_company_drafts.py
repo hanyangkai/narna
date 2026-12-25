@@ -45,6 +45,16 @@ class CompanyDraftsTest(unittest.TestCase):
         self.assertFalse(checked["passed"])
         self.assertIn("thấm hút; mặc bền", checked["reason"])
 
+    def test_buyers_do_not_see_commission_and_the_opening_is_written(self) -> None:
+        head = "### Bài 1 | Facebook | Tai nghe X1\n"
+        self.assertIn("in Bài 1", drafts_problem(head + "Tai nghe X1 giá 250.000đ, hoa hồng 10% khoảng 25.000đ một đơn."))
+        self.assertIn("opening line", drafts_problem(head + "[chủ điền câu móc]\nTai nghe X1 giá 250.000đ."))
+        self.assertIsNone(drafts_problem(head + "Cần tai nghe đi làm?\nMình nhận hoa hồng khi bạn mua qua link."))
+        self.assertEqual(
+            unsupported_claims("Kết nối bluetooth nhanh chóng. Đeo vào tai rất thoải mái.", "Tai nghe bluetooth X1"),
+            ["kết nối bluetooth nhanh", "đeo vào tai rất thoải mái"],
+        )
+
     def test_calendar_only_holds_written_posts(self) -> None:
         drafts = read_drafts(POSTS)
         self.assertIsNone(schedule_problem("Lịch đăng bài 7 ngày\n| Ngày 1 | Bài 1 |\n| Ngày 3 | Bài số 2 |", drafts))

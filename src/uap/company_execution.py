@@ -15,6 +15,7 @@ from .company_drafts import (
     plain_math,
     read_drafts,
     schedule_problem,
+    shows_private_figures,
     unsupported_claims,
 )
 from .company_store import CompanyStore
@@ -376,6 +377,7 @@ def execute_company_objective(
                 item
                 for item in written
                 if not unsupported_claims(item["text"], f"{title} {facts}")
+                and not shows_private_figures(item["text"])
                 and not made_up_experience({"goal": title, "facts": facts, "answer": item["text"]})
             ]
         if not checked["passed"]:

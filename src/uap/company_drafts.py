@@ -19,7 +19,10 @@ FORMAT_RULE = (
     "Write 2 to 4 posts. Start each one with this exact heading line: ### Bài 1 | Facebook | product name. "
     "Number them 1, 2, 3. The channel is Facebook, Threads, or TikTok (a video script is TikTok). "
     "The product name is the one in the owner's data. Under the heading write only the words to publish, ready to paste, "
-    "without labels such as 'Câu móc:'. End each post with a line that has only ---. Put notes to the owner after the last ---."
+    "without labels such as 'Câu móc:'. Write the opening line yourself: a question about the moment when the reader needs "
+    "this kind of product. Never leave the opening blank. Blanks are only for features, real experience, and weak points, "
+    "at most two in a post. Commission, cost, and profit are private, so no post gives those figures. End each post with a line that has only ---. Put notes to the owner after the last ---. "
+    "When the owner has not described a product, ask there for two or three real features."
 )
 
 _HEAD_RE = re.compile(
@@ -37,7 +40,8 @@ _CLAIM_RE = re.compile(
     r"(?:giữ|duy trì) (?:được )?(?:nhiệt độ|nhiệt|ấm|nóng|lạnh)[^.,\n!?]{0,30}?\b(?:giờ|tiếng|ngày|lâu|tốt)\b|"
     r"\bpin (?:trâu|khỏe|khoẻ|lâu|bền)|âm thanh (?:rất )?(?:rõ|hay|sống động|trong trẻo|chất)|âm bass|"
     r"thoáng (?:mát|khí)|mát mẻ|êm ái|\bmặc (?:rất )?êm|chính hãng|cao cấp|an toàn cho|nhỏ gọn|"
-    r"form (?:dáng )?(?:chuẩn|đẹp)|tôn dáng|đau tai|kết nối (?:nhanh|ổn định|nhạy)|tốt nhất|bán chạy|"
+    r"form (?:dáng )?(?:chuẩn|đẹp)|tôn dáng|đau tai|kết nối (?:\w+ )?(?:nhanh|ổn định|nhạy)|"
+    r"\b(?:đeo|mặc|mang|cầm)\b[^.,\n!?]{0,15}(?:thoải mái|dễ chịu)|gọn gàng|(?:đều|chạy|rất) ổn định|đáng mua|tốt nhất|bán chạy|"
     r"giảm (?:giá )?(?:đến |tới |ngay |còn )?\d[\d.,]* ?(?:%|k\b|đ\b|nghìn)|được giảm|tặng kèm|quà tặng"
 )
 _NOT_A_CLAIM_RE = re.compile(r"(?:chưa|không) (?:có|ghi|rõ|biết|nêu|nói|viết|hứa)\b[^.\n!?]{0,40}$|\b(?:thiếu|hỏi|kiểm tra)\b[^.\n!?]{0,40}$")
@@ -59,6 +63,15 @@ def unsupported_claims(text: str, known: str) -> list[str]:
             if words not in known and words not in found and not _NOT_A_CLAIM_RE.search(line[: match.start()]):
                 found.append(words)
     return found
+
+
+_PRIVATE_RE = re.compile(r"hoa hồng[^.\n]{0,25}\d|\d[\d.,]* ?(?:%|đ)[^.\n]{0,12}hoa hồng|giá vốn|lãi gộp|tiền lãi", re.I)
+_BLANK_OPENING_RE = re.compile(r"\[chủ điền (?:câu )?(?:móc|mở đầu|mở bài)", re.I)
+
+
+def shows_private_figures(text: str) -> bool:
+    """Commission, cost, or profit figures in words that buyers would read."""
+    return bool(_PRIVATE_RE.search(unicodedata.normalize("NFC", str(text or ""))))
 
 
 def _ready_to_paste(body: str) -> str:
@@ -89,11 +102,18 @@ def read_drafts(answer: str) -> list[dict[str, Any]]:
 
 def drafts_problem(answer: str) -> str | None:
     """Why the program cannot read the posts, or None."""
-    numbers = [item["number"] for item in read_drafts(answer)]
+    drafts = read_drafts(answer)
+    numbers = [item["number"] for item in drafts]
     if not numbers:
         return "The posts could not be read one by one. " + FORMAT_RULE
     if len(set(numbers)) != len(numbers):
         return "The posts could not be read one by one, because two of them have the same number. " + FORMAT_RULE
+    private = [f"Bài {item['number']}" for item in drafts if shows_private_figures(item["text"])]
+    if private:
+        return f"Buyers would see commission, cost, or profit figures in {', '.join(private)}. Remove those figures from the posts."
+    unopened = [f"Bài {item['number']}" for item in drafts if _BLANK_OPENING_RE.search(item["text"])]
+    if unopened:
+        return f"The opening line is blank in {', '.join(unopened)}. Write it: a question about when the reader needs the product."
     return None
 
 

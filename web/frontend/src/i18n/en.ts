@@ -985,6 +985,8 @@ export const en = {
   "company.affiliateSummary": "Commission · Product picks · Content · Posting schedule",
   "company.reasonMadeUpClaim": "The draft has praise or an offer that your data does not have:",
   "company.reasonDraftFormat": "The posts could not be separated, so they are not in the approval list.",
+  "company.reasonPrivate": "A post shows commission, cost, or profit, so it is not in the approval list.",
+  "company.reasonOpening": "A post has no opening line yet. Write one before you approve it.",
   "company.reasonSchedule": "The calendar has posts that were not written. Check it before you use it.",
   "company.queuedShop": "post(s) waiting for approval in",
   "company.queuedShopLink": "Sales, Approvals",

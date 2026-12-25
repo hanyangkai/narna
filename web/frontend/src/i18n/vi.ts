@@ -987,6 +987,8 @@ export const vi: Record<TranslationKey, string> = {
   "company.affiliateSummary": "Hoa hồng · Chọn sản phẩm · Nội dung · Lịch đăng",
   "company.reasonMadeUpClaim": "Bài viết có lời khen hoặc ưu đãi mà dữ liệu của anh/chị chưa ghi:",
   "company.reasonDraftFormat": "Các bài viết chưa tách riêng được, nên chưa đưa vào mục chờ duyệt.",
+  "company.reasonPrivate": "Có bài để lộ hoa hồng, giá vốn hoặc tiền lãi, nên bài đó chưa vào mục chờ duyệt.",
+  "company.reasonOpening": "Có bài còn thiếu câu mở đầu. Anh/chị viết thêm trước khi duyệt.",
   "company.reasonSchedule": "Lịch đăng có bài chưa được viết. Anh/chị xem lại lịch trước khi dùng.",
   "company.queuedShop": "bài viết đang chờ duyệt ở",
   "company.queuedShopLink": "Bán hàng, mục Duyệt",

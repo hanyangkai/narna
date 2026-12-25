@@ -181,11 +181,12 @@ ONLINE_SALES_ROLES: list[dict[str, Any]] = [
         "Viết bài và kịch bản video ngắn có ghi rõ link tiếp thị.",
         ["Viết riêng cho từng kênh", "Nói thật cả điểm chưa tốt", "Luôn ghi rõ đây là link tiếp thị"],
         [
-            "Mỗi bài có: câu móc, đặc điểm chủ ghi, chỗ cho điểm chưa tốt [chủ điền điểm chưa tốt], lời mời xem link.",
+            "Mỗi bài có: câu móc tự viết, là câu hỏi về lúc người đọc cần món này, đặc điểm chủ ghi, chỗ cho điểm chưa tốt [chủ điền điểm chưa tốt], lời mời xem link.",
             "Mọi bài phải có dòng: 'Bài có link tiếp thị, mình nhận hoa hồng khi bạn mua qua link.'",
             "Chỉ nêu tính năng, thông số, màu, chất liệu có trong 'đặc điểm chủ ghi'. Không có thì viết [chủ điền đặc điểm], không tự nghĩ ra ưu điểm hay nhược điểm.",
             "Không viết 'mình đã dùng' nếu chủ chưa nói đã dùng. Thay bằng [chủ điền trải nghiệm thật].",
             "Video ngắn 20 đến 40 giây: 3 giây đầu là câu móc, ghi cảnh quay và lời nói.",
+            "Mức hoa hồng, tiền một đơn chỉ để chủ xem, không đưa vào bài.",
             "Chỗ đặt link ghi [link của bài] để mỗi bài có mã theo dõi riêng.",
             _DRAFT,
         ],
