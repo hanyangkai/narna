@@ -8,6 +8,8 @@
 
 **Later merge note (2026-12-21):** this branch was merged again with `main` at `bd591ff`, which includes the Windows MotW desktop fix. Current `main` opens the workspace at `/`, sends `/billing` to `/settings`, and redirects unknown paths to `/`. `/work`, `/studio`, `/ask`, and `/govern` are no longer routed. The scoped page fixes remain in those source files, and the rate-limit message remains in `api.ts`. This merge did not re-run the browser acceptance journeys, so the matrix below still describes the earlier audited tree.
 
+**Later merge note (2026-12-25):** this branch was merged with `main` at `c345a41`. Main already deleted `Studio.tsx` and `Work.tsx`, so the execution-limit parser and the task assignee picker from those pages are not carried forward. The readable rate-limit message and the narrow-screen nav width remain. This merge did not re-run the browser acceptance journeys.
+
 This audit asks whether NARNA has become an Agent-first application. The current product is a chat-first workspace with business pages still available. It is not an Agent Home product.
 
 ## A. Executive summary
