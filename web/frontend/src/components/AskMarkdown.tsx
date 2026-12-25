@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*(?!\w)|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let i = 0;
@@ -14,6 +14,8 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith("**")) {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith("*")) {
+      nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else {
       const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
       if (link) {
@@ -87,6 +89,71 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
   );
 }
 
+const LIST_ITEM = /^(\s*)([-*•]|\d{1,3}[.)])\s+(.*)$/;
+const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+/** Keep the line breaks the writer put inside a paragraph. */
+function withBreaks(lines: string[], keyPrefix: string): ReactNode[] {
+  return lines.flatMap((line, index) => {
+    const nodes = inline(line.trim(), `${keyPrefix}-${index}`);
+    return index ? [<br key={`${keyPrefix}-br-${index}`} />, ...nodes] : nodes;
+  });
+}
+
+type ListEntry = { indent: number; ordered: boolean; start: number; lines: string[] };
+
+/** Read a run of list lines, including wrapped lines and blank lines between items. */
+function readList(lines: string[], from: number): { entries: ListEntry[]; next: number } {
+  const entries: ListEntry[] = [];
+  let i = from;
+  while (i < lines.length) {
+    const match = RULE.test(lines[i]) ? null : lines[i].match(LIST_ITEM);
+    if (match) {
+      const ordered = /\d/.test(match[2]);
+      entries.push({ indent: match[1].replace(/\t/g, "    ").length, ordered, start: ordered ? parseInt(match[2], 10) : 1, lines: [match[3]] });
+      i++;
+      continue;
+    }
+    if (!lines[i].trim()) {
+      let ahead = i + 1;
+      while (ahead < lines.length && !lines[ahead].trim()) ahead++;
+      if (ahead < lines.length && !RULE.test(lines[ahead]) && LIST_ITEM.test(lines[ahead])) {
+        i = ahead;
+        continue;
+      }
+      break;
+    }
+    if (/^\s{2,}\S/.test(lines[i]) && !lines[i].trim().startsWith("```")) {
+      entries[entries.length - 1].lines.push(lines[i]);
+      i++;
+      continue;
+    }
+    break;
+  }
+  return { entries, next: i };
+}
+
+function renderList(entries: ListEntry[], key: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let i = 0;
+  while (i < entries.length) {
+    const { indent, ordered, start } = entries[i];
+    const items: ReactNode[] = [];
+    while (i < entries.length && (entries[i].indent > indent || (entries[i].ordered === ordered && entries[i].indent === indent))) {
+      const entry = entries[i];
+      const children: ListEntry[] = [];
+      i++;
+      while (i < entries.length && entries[i].indent > indent) children.push(entries[i++]);
+      const itemKey = `${key}-${i}`;
+      items.push(<li key={itemKey}>{withBreaks(entry.lines, itemKey)}{children.length ? renderList(children, itemKey) : null}</li>);
+    }
+    const listKey = `${key}-list-${out.length}`;
+    out.push(ordered ? <ol key={listKey} start={start}>{items}</ol> : <ul key={listKey}>{items}</ul>);
+    // A shallower entry than the first one starts a list of its own.
+  }
+  return out;
+}
+
 /** Safe, dependency-free markdown for Ask answers. Raw HTML is never interpreted. */
 export function AskMarkdown({ source }: { source: string }) {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
@@ -96,11 +163,11 @@ export function AskMarkdown({ source }: { source: string }) {
 
   while (i < lines.length) {
     const line = lines[i];
-    if (line.startsWith("```")) {
-      const language = line.slice(3).trim().split(/\s+/)[0] || "";
+    if (line.trimStart().startsWith("```")) {
+      const language = line.trimStart().slice(3).trim().split(/\s+/)[0] || "";
       const code: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].startsWith("```")) {
+      while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
         code.push(lines[i]);
         i++;
       }
@@ -108,19 +175,25 @@ export function AskMarkdown({ source }: { source: string }) {
       blocks.push(<CodeBlock key={key++} language={language} code={code.join("\n")} />);
       continue;
     }
-    if (line.startsWith("### ")) {
-      blocks.push(<h3 key={key++}>{inline(line.slice(4), `h3-${key}`)}</h3>);
+    const heading = line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
+    if (heading) {
+      const Tag = (["h1", "h2", "h3"] as const)[Math.min(heading[1].length, 3) - 1];
+      blocks.push(<Tag key={key++}>{inline(heading[2], `h-${key}`)}</Tag>);
       i++;
       continue;
     }
-    if (line.startsWith("## ")) {
-      blocks.push(<h2 key={key++}>{inline(line.slice(3), `h2-${key}`)}</h2>);
+    if (RULE.test(line)) {
+      blocks.push(<hr key={key++} />);
       i++;
       continue;
     }
-    if (line.startsWith("# ")) {
-      blocks.push(<h1 key={key++}>{inline(line.slice(2), `h1-${key}`)}</h1>);
-      i++;
+    if (/^\s*>/.test(line)) {
+      const quote: string[] = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) {
+        quote.push(lines[i].replace(/^\s*>\s?/, ""));
+        i++;
+      }
+      blocks.push(<blockquote key={key++}>{withBreaks(quote, `q-${key}`)}</blockquote>);
       continue;
     }
     if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1])) {
@@ -159,19 +232,10 @@ export function AskMarkdown({ source }: { source: string }) {
       );
       continue;
     }
-    if (/^\s*[-*] /.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*] /, ""));
-        i++;
-      }
-      blocks.push(
-        <ul key={key++}>
-          {items.map((item, idx) => (
-            <li key={idx}>{inline(item, `li-${key}-${idx}`)}</li>
-          ))}
-        </ul>
-      );
+    if (LIST_ITEM.test(line)) {
+      const { entries, next } = readList(lines, i);
+      i = next;
+      blocks.push(...renderList(entries, `l-${key++}`));
       continue;
     }
     if (!line.trim()) {
@@ -183,15 +247,17 @@ export function AskMarkdown({ source }: { source: string }) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !lines[i].startsWith("#") &&
-      !lines[i].startsWith("```") &&
-      !/^\s*[-*] /.test(lines[i]) &&
+      !/^#{1,6}\s/.test(lines[i]) &&
+      !lines[i].trimStart().startsWith("```") &&
+      !LIST_ITEM.test(lines[i]) &&
+      !/^\s*>/.test(lines[i]) &&
+      !RULE.test(lines[i]) &&
       !(lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1]))
     ) {
       para.push(lines[i]);
       i++;
     }
-    blocks.push(<p key={key++}>{inline(para.join(" "), `p-${key}`)}</p>);
+    blocks.push(<p key={key++}>{withBreaks(para, `p-${key}`)}</p>);
   }
 
   return <div className="ask-md">{blocks}</div>;

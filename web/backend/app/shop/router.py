@@ -100,6 +100,9 @@ def install_shop(app: FastAPI) -> None:
 
     app.include_router(spec_router)
     install_commerce(app)
+    from .affiliate.router import install_affiliate
+
+    install_affiliate(app)
 
 
 # --------------------------------------------------------------------------- helpers

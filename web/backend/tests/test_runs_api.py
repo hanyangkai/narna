@@ -104,3 +104,24 @@ def test_chat_company_and_shop_approvals_share_one_board(client):
     foreign = client.get("/v1/agent/runs", headers=other)
     assert foreign.status_code == 200
     assert foreign.json()["groups"]["decide"] == []
+
+
+def test_board_shows_owner_work_once_with_a_short_title(client):
+    owner, org_id = _account(client, "board-owner")
+    workspace = tenant_workspace(org_id)
+    runs = RunStore(workspace)
+    parent = runs.create(goal="Lên kế hoạch tháng 1\n\nChi tiết: " + "bán áo thun " * 40)
+    runs.create(goal="Lên kế hoạch tháng 1", parentRunId=parent["runId"])
+    runs.create(goal="You are the AI CEO of Áo Thun. Plan the work.")
+    held = ApprovalStore(workspace).create(
+        tool="gmail_send",
+        args={"to": "khach@example.com", "subject": "Cảm ơn", "body": "Cảm ơn anh đã mua hàng"},
+        level=3,
+        reason="needs approval",
+    )
+
+    groups = client.get("/v1/agent/runs", headers=owner).json()["groups"]
+    shown = [row for rows in (groups["working"], groups["finished"]) for row in rows]
+    assert [row["title"] for row in shown] == ["Lên kế hoạch tháng 1"]
+    detail = next(row["detail"] for row in groups["decide"] if row["approvalId"] == held["approvalId"])
+    assert detail == "khach@example.com\nCảm ơn\nCảm ơn anh đã mua hàng"

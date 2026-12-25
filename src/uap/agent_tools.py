@@ -75,6 +75,17 @@ def tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
                     "snippet": str(topic.get("Text") or "")[:400],
                 }
             )
+    if not hits:
+        return {
+            "ok": False,
+            "code": "no_results",
+            "query": q,
+            "hits": [],
+            "error": (
+                "The search service has no result for this. Do not search again with other words. "
+                "Say that no live source was found, then help with what you know and mark it as not verified today."
+            ),
+        }
     return {"ok": True, "query": q, "hits": hits}
 
 
@@ -1719,9 +1730,13 @@ class AgentToolbelt:
             message,
             session_id=getattr(self, "session_id", None),
             runner=_run_routine,
+            user_zone=getattr(self, "user_zone", None),
+            confirmed_intent=True,
         )
         if not handled:
             return {"ok": False, "error": "not a routine command"}
+        if handled.get("pendingApprovalId"):
+            return {"ok": False, "needsApproval": True, "approvalId": handled["pendingApprovalId"], "preview": handled["answer"]}
         return {"ok": True, **handled}
 
     def _jobs_list(self, _args: dict[str, Any]) -> dict[str, Any]:

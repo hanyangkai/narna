@@ -94,6 +94,8 @@ from .models import (
     TelemetryContribution,
     generate_api_key,
 )
+from uap.model_router import model_error_text
+
 from .observability import configure_logging, init_sentry_if_configured
 from .rate_limit import build_rate_limiter
 from .schemas import (
@@ -201,6 +203,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],
 )
 
 RATE_LIMIT_PER_MIN = int(os.environ.get("UAP_RATE_LIMIT_PER_MIN", "120"))
@@ -2438,7 +2441,7 @@ def agent_ask(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, body.message)) from e
 
     bump_agent_turns(org=resolved, db=db)
     from uap.ask_audit import ask_completed_payload
@@ -3090,10 +3093,10 @@ async def agent_telegram_webhook(
         )
     except Exception as e:
         try:
-            send_telegram_message(chat_id, f"NARNA error: {e}")
+            send_telegram_message(chat_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3171,10 +3174,10 @@ async def agent_discord_webhook(
         )
     except Exception as e:
         try:
-            send_discord_message(channel_id, f"NARNA error: {e}")
+            send_discord_message(channel_id, model_error_text(e, text))
         except Exception:
             pass
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
 
     bump_agent_turns(org=resolved, db=db)
     try:
@@ -3232,7 +3235,7 @@ async def agent_slack_events(
     try:
         out = agent.ask(text, channel="slack", external_id=str(channel), use_tools=True)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_slack_message(channel, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3321,7 +3324,7 @@ async def agent_whatsapp_webhook(
             files=ask_files_for_org(db, resolved.id, None, account_name=str(resolved.name or "")),
         )
     except Exception as e:
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        raise HTTPException(status_code=502, detail=model_error_text(e, text)) from e
     bump_agent_turns(org=resolved, db=db)
     send_whatsapp_message(frm, format_agent_reply(out))
     return {"ok": True, "decisionId": out.get("decisionId")}
@@ -3873,10 +3876,12 @@ def agent_ask_stream(
                     project_id=body.projectId,
                     response_format=body.responseFormat,
                     thinking=bool(body.thinking),
+                    on_event=lambda kind, data: events.put((kind, data)),
+                    user_zone=body.timezone,
                 )
                 events.put(("result", out))
             except Exception as e:
-                events.put(("error", str(e)))
+                events.put(("error", model_error_text(e, body.message)))
 
         threading.Thread(target=_run, name="ask-stream", daemon=True).start()
         out = None
@@ -3884,6 +3889,9 @@ def agent_ask_stream(
             kind, payload = events.get()
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
@@ -4073,7 +4081,9 @@ def _guest_message(body: AgentAskRequest) -> str:
     return message
 
 
-def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None) -> dict[str, Any]:
+def _run_guest_ask(
+    body: AgentAskRequest, request: Request, on_token: Any = None, on_event: Any = None
+) -> dict[str, Any]:
     from uap.narna_agent import NarnaAgent
 
     from .guest_chat import client_ip, consume_guest_turn, guest_id_from, guest_router, guest_workspace
@@ -4093,6 +4103,8 @@ def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None
         mode="cheap",
         principal=f"guest:{workspace.name}",
         on_token=on_token,
+        on_event=on_event,
+        user_zone=body.timezone,
         skill_id=None,
     )
     out["plan"] = "guest"
@@ -4144,20 +4156,25 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
 
         def _run() -> None:
             try:
-                events.put(("result", _run_guest_ask(body, request, on_token=_on_token)))
+                events.put(("result", _run_guest_ask(
+                    body, request, on_token=_on_token, on_event=lambda kind, data: events.put((kind, data))
+                )))
             except HTTPException as exc:
                 detail = exc.detail
                 if isinstance(detail, dict):
                     detail = str(detail.get("message") or detail.get("error") or "guest request failed")
                 events.put(("error", str(detail)))
             except Exception as exc:
-                events.put(("error", str(exc)))
+                events.put(("error", model_error_text(exc, body.message)))
 
         threading.Thread(target=_run, name="guest-ask-stream", daemon=True).start()
         while True:
             kind, payload = events.get()
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"

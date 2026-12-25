@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from uap.agent_tasks import TaskStore
 from uap.company_execution import execute_company_objective
@@ -87,6 +88,75 @@ class RunCheckerTests(unittest.TestCase):
                 saved = tasks.get(task_id) or {}
                 self.assertNotEqual(saved.get("status"), "done")
                 self.assertEqual(saved.get("status"), "blocked")
+
+    def _company(self, root: Path, answer: str, grader: str, plan: str = "Plan") -> tuple[dict, list[dict], list[str]]:
+        store = CompanyStore(root)
+        company = store.deploy_from_template("ai-growth-company", name="Check Co")
+        objective = store.add_objective(company["companyId"], title="Viết kế hoạch bán hàng")
+        tasks = TaskStore(root)
+        task_ids = [tasks.create(title=str(dept.get("name")))["taskId"] for dept in company["departments"]]
+        delegation = store.record_delegation(
+            company["companyId"], objective_id=objective["objectiveId"], task_ids=task_ids, workforce_run_id=None
+        )
+        prompts: list[str] = []
+
+        def ask_fn(prompt: str, skill_id: str | None = None) -> dict:
+            prompts.append(prompt)
+            text = plan if "Create a short plan" in prompt else answer
+            return {"answer": text, "modelsUsed": ["test-live"], "toolsUsed": [], "sessionId": "s"}
+
+        class Router:
+            def complete(self, **_kwargs):
+                return SimpleNamespace(content=grader)
+
+        finished = execute_company_objective(
+            root,
+            company["companyId"],
+            objective=objective,
+            task_ids=task_ids,
+            delegation_id=delegation["delegationId"],
+            ask_fn=ask_fn,
+            router=Router(),
+        )
+        return finished, [tasks.get(item) or {} for item in task_ids], prompts
+
+    def test_company_apology_is_not_finished_work(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            passed = '{"results":[{"n":1,"passed":true,"evidence":"answer:chưa có thông tin"}]}'
+            finished, tasks, _prompts = self._company(Path(td), "Xin lỗi, tôi chưa có thông tin.", passed)
+            self.assertEqual(finished["status"], "blocked")
+            self.assertTrue(all(task["status"] == "blocked" for task in tasks))
+
+    def test_company_result_needs_a_readable_grade(self):
+        answer = "Kế hoạch: tuần 1 đăng 5 bài, tuần 2 chạy khuyến mãi 10%."
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            finished, tasks, prompts = self._company(Path(td), answer, "looks good to me")
+            self.assertEqual(finished["status"], "blocked")
+            self.assertEqual(len(prompts), len(tasks) + 2)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            graded = '```json\n{"results":[{"n":1,"passed":true,"evidence":"answer:tuần 1 đăng 5 bài"}]}\n```'
+            finished, tasks, _prompts = self._company(Path(td), answer, graded)
+            self.assertEqual(finished["status"], "completed")
+            self.assertTrue(all(task["status"] == "done" for task in tasks))
+
+    def test_quote_that_is_not_in_the_answer_is_rejected(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            checked = check_run(
+                Path(td),
+                {"answer": "Đăng 5 bài trong tuần 1."},
+                criteria=["Có lịch đăng"],
+                scores=[{"criterion": "Có lịch đăng", "passed": True, "evidence": "answer:đăng 9 bài trong tuần 3"}],
+            )
+            self.assertFalse(checked["passed"])
+
+    def test_ceo_criteria_are_saved_and_hidden_from_the_plan(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            name = CompanyStore(Path(td)).deploy_from_template("ai-growth-company", name="X")["departments"][0]["name"]
+            plan = "Làm trong 2 tuần.\n```json\n" + json.dumps({"criteria": {name: ["Có 3 đối thủ"]}}, ensure_ascii=False) + "\n```"
+            finished, tasks, prompts = self._company(Path(td), "Nội dung đủ dài", "{}", plan)
+            self.assertEqual(tasks[0]["doneCriteria"], ["Có 3 đối thủ"])
+            self.assertEqual(finished["outputs"][0]["answer"], "Làm trong 2 tuần.")
+            self.assertIn("Có 3 đối thủ", prompts[1])
 
     def test_notice_keeps_title_and_link_only(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
