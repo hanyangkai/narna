@@ -27,6 +27,10 @@ _CORE = (
 )
 # Words are compared without tone marks. A trailing * matches a prefix.
 _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    # Offered in the desktop app only. The names match nothing elsewhere.
+    (("may tinh", "tren may", "computer", "thu muc", "folder*", "desktop", "documents", "downloads", "man hinh", "file", "files", "tep",
+      "excel", "xlsx", "csv", "word", "docx", "pdf", "sap xep", "don dep", "organi*", "doi ten", "rename*"),
+     ("computer_list", "computer_read", "computer_find", "computer_organize", "computer_write", "computer_folders")),
     (("excel", "xlsx", "bang tinh", "spreadsheet*", "word", "docx", "slide*", "powerpoint", "pptx", "thuyet trinh", "file", "tep",
       "tai ve", "xuat", "hop dong", "bao gia", "download*"), ("file_create",)),
     (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",

@@ -126,6 +126,9 @@ def network_end(
         ended = _network().end(connection_id=connection_id, workspace_id=_workspace_id(resolved.id))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    from .loan_api import end_loans_for_connection
+
+    end_loans_for_connection(db, connection_id)
     return {"ok": True, **ended}
 
 
