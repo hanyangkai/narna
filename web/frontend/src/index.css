@@ -4938,3 +4938,7 @@ table.data-table th {
 @media (max-width: 900px) {
   .land-shop-demo { justify-self: stretch; max-width: none; }
 }
+
+.shop-signup { padding: 1.5rem 1rem 3rem; }
+.shop-signup-brand img { height: 44px; width: auto; }
+.shop-signup .signup-card > button { width: 100%; }

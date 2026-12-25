@@ -52,6 +52,14 @@ export function setShopMenusEnabled(on: boolean) {
   }
 }
 
+export function shopSignupPath(): string {
+  return "/signup?product=shop";
+}
+
+export function shopLoginPath(): string {
+  return "/social-business?login=1";
+}
+
 export function shopHomePath(): string {
   return "/social-business?tab=start";
 }

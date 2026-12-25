@@ -18,7 +18,8 @@ const LangContext = createContext<LangContextValue | null>(null);
 
 function shopPath(pathname: string): boolean {
   return pathname === "/shop" || pathname.startsWith("/shop/") || pathname.startsWith("/social-business")
-    || pathname === "/business" || pathname === "/facebook-shop";
+    || pathname === "/business" || pathname === "/facebook-shop"
+    || (pathname === "/signup" && new URLSearchParams(window.location.search).get("product") === "shop");
 }
 
 function readInitialLang(): Lang {

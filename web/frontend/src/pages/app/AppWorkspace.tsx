@@ -326,7 +326,7 @@ export default function AppWorkspace() {
   const [liveAvailable, setLiveAvailable] = useState(false);
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(() => !localStorage.getItem(KEY) && new URLSearchParams(window.location.search).get("login") === "1");
   const [shopMenus, setShopMenus] = useState(() => shopMenusEnabled());
   const shopAccount = Boolean(apiKey) && (isShopAccount());
   const hideCompanyAgent = shopAccount && !shopMenus;
