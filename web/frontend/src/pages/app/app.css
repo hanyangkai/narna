@@ -374,7 +374,7 @@
   padding-top: 4px;
   border-top: 1px solid var(--app-line);
 }
-.app-account button, .app-ghost, .app-attach, .app-msg-actions button, .app-starters button, .app-dialog button {
+.app-account button, .app-ghost, .app-attach, .app-msg-actions button, .app-starters button, .app-starters a, .app-dialog button {
   background: var(--app-surface);
   color: var(--app-text);
   border: 1px solid var(--app-line);
@@ -458,8 +458,6 @@
 }
 .app-trial { display: grid; gap: 6px; }
 .app-trial-note { margin: 0; color: var(--app-muted); font-size: 13px; }
-.app-tools-toggle { display: none; }
-.app-tools-action { color: var(--app-muted); font-size: 13px; flex: 0 0 auto; }
 .app-settings-card {
   max-width: 520px;
   background: var(--app-surface);
@@ -560,8 +558,10 @@
   overflow: auto;
 }
 .app-composer-tools { flex-wrap: wrap; }
+.app-composer-box:not(.tools-open) .app-composer-tools { display: none; }
 .app-composer-tools select { width: auto; min-width: 148px; max-width: 100%; background: var(--app-bg); }
-.app-composer-actions { justify-content: space-between; }
+.app-composer-actions { justify-content: flex-start; }
+.app-composer-actions .app-send { margin-left: auto; }
 .app-files { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 8px; margin: 0; list-style: none; }
 .app-files li { display: flex; gap: 8px; align-items: center; background: var(--app-bg); border-radius: 999px; padding: 4px 8px 4px 10px; font-size: 13px; }
 .app-error {
@@ -584,7 +584,36 @@
 .app-approval > span { flex: 1 1 240px; min-width: 0; }
 .app-approval button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; cursor: pointer; }
 .app-approval button:first-of-type { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
-.app-chat-work { width: 100%; max-width: var(--app-content); margin: 0 auto 12px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
+.app-work-card { width: 100%; max-width: var(--app-content); margin: 0 auto 12px; padding: 12px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); }
+.app-work-card p { margin: 4px 0 0; }
+.app-work-card ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.app-work-card > ul > li { display: flex; gap: 8px; align-items: baseline; }
+.app-work-card > ul > li > span { width: 14px; text-align: center; color: var(--app-muted); }
+.app-work-card > ul > li > em { margin-left: auto; font-style: normal; color: var(--app-muted); }
+.app-work-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; margin: 0; }
+.app-work-head strong { min-width: 0; overflow-wrap: anywhere; }
+.app-work-status { flex: 0 0 auto; padding: 2px 9px; border: 1px solid var(--app-line); border-radius: 999px; color: var(--app-muted); font-size: 13px; }
+.app-work-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.app-work-actions button, .app-work-actions a { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; text-decoration: none; cursor: pointer; }
+.app-work-actions button.is-main { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
+.app-work-more { max-width: var(--app-content); margin: 0 auto 12px; }
+.app-routine-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.app-routine-preview { overflow-wrap: anywhere; }
+.app-work-card .app-routine-preview { margin-top: 10px; padding: 10px 12px; border-radius: var(--app-radius-sm); background: var(--app-bg); }
+.app-work-card .app-routine-preview ul { list-style: disc; padding-left: 18px; }
+.app-loans { margin: 0 0 24px; }
+.app-loans .app-work-card { margin: 0 0 12px; }
+.app-loan-task { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--app-line); }
+.app-loan-kinds { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.app-loan-kinds legend { padding: 0; font-size: 13px; color: var(--app-muted); }
+.app-form .app-loan-kinds label { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--app-text); font-size: 14px; }
+.app-form .app-loan-kinds input { width: auto; min-height: 0; margin: 0; }
+.app-mentions { list-style: none; margin: 0; padding: 4px; display: grid; gap: 2px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); max-height: 240px; overflow: auto; }
+.app-mentions button { width: 100%; min-height: 40px; display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
+.app-mentions button:hover { background: var(--app-hover); }
+.app-mentions span { color: var(--app-muted); font-size: 13px; flex: 0 0 auto; }
+.app-handed { margin: 0; padding: 0 8px; font-size: 14px; }
+.app-handed button { margin-left: 8px; border: 0; background: transparent; color: var(--app-muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .app-panel section { margin: 0 0 22px; }
 .app-dash-head {
   display: flex;
@@ -889,24 +918,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-sidebar { width: min(72vw, 280px); }
 }
 @media (max-width: 520px) {
-  .app-tools-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    border: 1px solid var(--app-line);
-    border-radius: 12px;
-    background: var(--app-bg);
-    color: var(--app-text);
-    padding: 8px 10px;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .app-tools-toggle span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .app-composer-tools { display: none; }
-  .app-composer-box.tools-open .app-composer-tools { display: grid; grid-template-columns: 1fr; }
   .app-composer-box:not(.tools-open) > .app-muted,
   .app-composer-box:not(.tools-open) > .app-agent-card { display: none; }
   .app-composer-box { padding: 8px; gap: 6px; }
@@ -1039,9 +1050,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-tool-results { margin-top: 8px; }
 .app-tool-results p { margin: 0 0 2px; font-size: 13px; }
 .app-approval-detail { display: block; margin: 4px 0 0; color: var(--app-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.app-progress { width: 100%; max-width: var(--app-content); margin: 4px auto 12px; padding-left: 18px; color: var(--app-muted); font-size: 14px; }
-.app-chat-work ul { margin: 4px 0; padding-left: 18px; }
-.app-chat-work p { margin: 0; }
 @media (max-width: 720px) {
   .app-connect-head, .app-connect-facts div { grid-template-columns: 1fr; display: grid; }
   .app-connect-filters { flex-direction: column; }

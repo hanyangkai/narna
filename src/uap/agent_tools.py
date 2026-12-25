@@ -938,9 +938,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "name": "shell_exec",
         "description": (
             "Run allowlisted shell command inside agent workspace (ls/cat/python/git/…). "
-            "If needsApproval is returned, re-call with approved=true after user consent."
+            "If needsApproval is returned, stop: the person approves it with a button."
         ),
-        "parameters": {"command": "string", "timeout": "int", "approved": "bool"},
+        "parameters": {"command": "string", "timeout": "int"},
     },
     {
         "name": "browser_navigate",
@@ -1190,7 +1190,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "description": (
             "Make a real file the person can download: xlsx, docx, pptx, html, csv, or md. "
             "Use it whenever they ask for an Excel, Word, or PowerPoint file. "
-            "text is the complete content in Markdown. "
+            "title is a normal title in the person's language, with its accents and spaces. text is the complete content in Markdown. "
             "xlsx: one Markdown table per sheet, with a ## heading as the sheet name. The header is row 1 and the first data row is row 2. "
             "Write live formulas in cells, such as =C2-D2, and a last row that starts with Tổng for totals, such as =SUM(C2:C6). "
             "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
@@ -2042,9 +2042,13 @@ class AgentToolbelt:
 
         fmt = str(args.get("format") or "").lower().strip(" .")
         fmt = {"excel": "xlsx", "xls": "xlsx", "word": "docx", "doc": "docx", "powerpoint": "pptx", "ppt": "pptx", "slides": "pptx"}.get(fmt, fmt)
+        if fmt not in FORMATS and "<html" in str(args.get("text") or "").lower():
+            fmt = "html"
         if fmt not in FORMATS:
             return {"ok": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}
         title = re.sub(r"\.(xlsx|docx|pptx|html|csv|md)$", "", str(args.get("title") or "").strip())
+        if " " not in title:
+            title = title.replace("_", " ")
         try:
             extra = int(float(args.get("extra_rows") or 0))
         except (TypeError, ValueError):

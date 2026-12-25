@@ -46,6 +46,12 @@ TOOL_LEVELS: dict[str, int] = {
     "knowledge_ingest": 1,
     "artifact_save": 1,
     "file_create": 1,
+    "computer_folders": 0,
+    "computer_list": 0,
+    "computer_find": 0,
+    "computer_read": 0,
+    "computer_write": 3,
+    "computer_organize": 3,
     "web_search": 2,
     "web_fetch": 2,
     "social_channels_list": 2,
@@ -214,6 +220,10 @@ class ActionPolicy:
         overrides = data.get("toolOverrides") or {}
         if tool in overrides:
             return int(overrides[tool])
+        if tool in {"computer_write", "computer_organize"}:
+            from .computer_access import change_level
+
+            return change_level(self.workspace)
         if tool.startswith("mcp_"):
             from .universal_connect.mcp_servers import tool_is_read_only
 

@@ -44,7 +44,7 @@ def run_job(workspace: str | Path, payload: dict[str, Any], *, router: Any = Non
             return _run_company(root, payload, router=active, tenant_id=tenant_id)
         if kind == "ask-jobs":
             agent = NarnaAgent(workspace=root, tenant_id=tenant_id, router=active)
-            ran = agent.run_due_jobs(limit=int(payload.get("limit") or 3))
+            ran = agent.run_due_jobs(limit=int(payload.get("limit") or 3), files=payload.get("files") or None)
             return {"ok": True, "kind": kind, "ran": len(ran), "jobs": [{"jobId": row.get("jobId")} for row in ran]}
         raise ValueError(f"unknown sandbox job kind: {kind}")
     finally:
