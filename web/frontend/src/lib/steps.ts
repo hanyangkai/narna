@@ -73,6 +73,8 @@ export function blockedWords(t: (key: TranslationKey) => string, value?: string 
     return claims ? `${t("company.reasonMadeUpClaim")} ${claims}.` : t("company.reasonMadeUpClaim");
   }
   if (reason.startsWith("The posts could not be read")) return t("company.reasonDraftFormat");
+  if (reason.startsWith("Buyers would see commission")) return t("company.reasonPrivate");
+  if (reason.startsWith("The opening line is blank")) return t("company.reasonOpening");
   if (reason.startsWith("The calendar has posts")) return t("company.reasonSchedule");
   if (reason.startsWith("The monthly AI budget")) return t("company.reasonBudget");
   if (reason.startsWith("The AI model was busy")) return t("company.reasonBusy");

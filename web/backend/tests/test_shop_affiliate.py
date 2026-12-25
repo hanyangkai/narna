@@ -285,3 +285,25 @@ def test_live_client_errors_and_call_limit():
 def test_marketplace_is_not_fooled_by_lookalikes():
     assert links.marketplace_of("https://shopee.vn.evil.com/x") == "other"
     assert links.marketplace_of("https://vt.tiktok.com/x") == "tiktok_shop"
+
+
+def test_made_up_praise_is_rewritten_or_replaced_by_the_template(monkeypatch):
+    class Writer:
+        def __init__(self, *bodies):
+            self.bodies, self.prompts = list(bodies), []
+
+        def complete_json(self, _system, prompt):
+            self.prompts.append(prompt)
+            return {"body": self.bodies.pop(0)}
+
+    praise = "Tai nghe X1 kết nối nhanh, đáng mua."
+    writer = Writer(praise, "Tai nghe X1 giá 250.000đ.")
+    monkeypatch.setattr(drafting, "writing_provider", lambda: writer)
+    body, source = drafting.write("facebook", "Tai nghe X1", 250_000, "", "vi")
+    assert source == "model" and body.startswith("Tai nghe X1 giá 250.000đ.")
+    assert "kết nối nhanh; đáng mua" in writer.prompts[1]
+    monkeypatch.setattr(drafting, "writing_provider", lambda: Writer(praise, praise))
+    body, source = drafting.write("facebook", "Tai nghe X1", 250_000, "", "vi")
+    assert source == "template" and "đáng mua" not in body
+    monkeypatch.setattr(drafting, "writing_provider", lambda: Writer(praise))
+    assert drafting.write("facebook", "Tai nghe X1", None, "Kết nối nhanh, đáng mua", "vi")[1] == "model"
