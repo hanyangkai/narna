@@ -226,6 +226,12 @@ class ThirdTrialTest(unittest.TestCase):
         texts = [shape.text_frame.text for slide in slides_made for shape in slide.shapes if shape.has_text_frame]
         self.assertIn("Đã có [số khách] khách", texts)
 
+    def test_an_empty_answer_never_shows_the_internal_marker(self):
+        for message in ("Soạn file Word hợp đồng cộng tác viên", "Kể anh nghe một mẹo bán hàng"):
+            out, _router = ask(message, *[("(empty model response)", None)] * 4)
+            self.assertNotIn("empty model", out["answer"])
+            self.assertTrue(out["answer"].startswith(("Em chưa tạo được file", "Mô hình chưa trả lời")), out["answer"])
+
     def test_an_empty_answer_after_a_busy_one_is_asked_again(self):
         class Router:
             provider = "x"
