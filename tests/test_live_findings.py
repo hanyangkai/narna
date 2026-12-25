@@ -88,6 +88,19 @@ class LiveFindingsTest(unittest.TestCase):
             agent.ask("Tính lãi bán áo thun", channel="web", use_tools=False)
             self.assertTrue(agent.fts.search("Tính lãi bán áo thun", limit=8))
 
+    def test_company_instructions_are_not_routine_commands(self):
+        prompt = "Lên lịch quy trình chăm sóc khách. Danh sách quy trình mỗi ngày 8:00. Tạo quy trình chốt đơn."
+        with tempfile.TemporaryDirectory() as td:
+            agent = NarnaAgent(workspace=Path(td))
+            self.assertIn("quy trình", agent.ask(prompt, channel="web", use_tools=False)["answer"])
+            for channel in ("company-ceo", "delegate", "workflow", "job"):
+                with mock.patch("uap.workflow_chat.handle_workflow_chat") as routine, mock.patch(
+                    "uap.workspace_intents.apply_workspace_intents"
+                ) as intent:
+                    agent.ask(prompt, channel=channel, use_tools=False)
+                routine.assert_not_called()
+                intent.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

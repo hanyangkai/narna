@@ -259,6 +259,8 @@ class NarnaAgent:
         # A company run sends its own long instructions here. They are not something the person said,
         # and recalling them in chat made the chat answer in the company's format.
         internal = channel.startswith("company")
+        # Text written by the system. Its words must never be read as a command to save or list routines.
+        machine = internal or channel in {"workflow", "workforce", "delegate", "job"}
         if not internal:
             self.fts.index_turn(session_id=sid, role="user", content=msg)
             self.fts.observe_user_message(msg)
@@ -353,7 +355,7 @@ class NarnaAgent:
             skill_lines.extend(learned)
         if project_id:
             skill_lines.extend(self._project_lines(project_id, include_brief=not bool(skill_id)))
-        if channel != "workflow" and not resume_run_id:
+        if not machine and not resume_run_id:
             from .workflow_chat import handle_workflow_chat
 
             def _run_routine(workflow_id: str) -> dict[str, Any]:
@@ -919,7 +921,7 @@ class NarnaAgent:
         try:
             from .workspace_intents import apply_workspace_intents
 
-            intent = apply_workspace_intents(self.workspace, msg, session_id=sid)
+            intent = None if machine else apply_workspace_intents(self.workspace, msg, session_id=sid)
             if intent and intent.get("summary"):
                 draft = f"{draft.rstrip()}\n\n{intent['summary']}"
         except Exception:
