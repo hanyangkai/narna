@@ -21,6 +21,7 @@ COMPLAINT = [
     "bi lua", "hang loi", "hang hu", "giao sai", "giao thieu", "bao cong an", "phan nan",
     "toi te", "doi tien lai", "tra lai tien", "hoan tien", "refund",
 ]
+CANCEL = ["huy don", "huy giup don", "huy don hang", "khong lay don", "huy dat hang"]
 STOCK = ["con hang", "het hang", "ton kho", "con size", "con khong", "con ko", "con k", "co san khong", "con mau"]
 
 # (topic, knowledge field that must be filled to answer it, trigger phrases)
@@ -45,6 +46,8 @@ def detect_handoff(k: dict[str, Any], text: str) -> str | None:
         return "human_requested"
     if first_phrase(text, COMPLAINT):
         return "complaint"
+    if first_phrase(text, CANCEL):
+        return "cancel_request"
     for rule in k.get("handoff_rules", []):
         if first_phrase(text, rule["keywords"]):
             return f"rule:{rule['name']}"
@@ -67,6 +70,12 @@ def detect_redirect(k: dict[str, Any], text: str) -> str | None:
     if _BIRTH_DATE.search(text):
         return rules[0]["reply"] or default_redirect_reply(k)
     return None
+
+
+def exact_faq(k: dict[str, Any], text: str) -> str | None:
+    """The shop's own answer when the customer asks one of its FAQ questions word for word."""
+    asked = normalize(text)
+    return next((f["a"] for f in k.get("faq", []) if asked and normalize(f["q"]) == asked), None)
 
 
 def default_redirect_reply(k: dict[str, Any]) -> str:

@@ -1,3 +1,4 @@
+import { displayDepartment } from "../../lib/departments";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
@@ -51,23 +52,9 @@ const TASK_COLUMNS = [
 
 const DEFAULT_PURPOSE = "Research the market, plan marketing, draft content, find customers, and report growth.";
 
-const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
-  "Market Research": "company.dept.research",
-  Marketing: "company.dept.marketing",
-  Content: "company.dept.content",
-  Sales: "company.dept.sales",
-  Analytics: "company.dept.analytics",
-  Operations: "company.dept.operations",
-};
-
 function displayAbout(about: string | undefined, t: (key: TranslationKey) => string): string {
   if (!about) return t("company.noDescription");
   return about === DEFAULT_PURPOSE ? t("company.defaultPurpose") : about;
-}
-
-function displayDepartment(name: string, t: (key: TranslationKey) => string): string {
-  const key = DEPARTMENT_KEYS[name];
-  return key ? t(key) : name;
 }
 
 function displayIndustry(industry: string | undefined, t: (key: TranslationKey) => string): string {

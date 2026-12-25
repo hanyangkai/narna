@@ -22,32 +22,14 @@ class EmployeeLoan(Base):
     borrower_org_id: Mapped[int] = mapped_column(Integer, index=True)
     employee_id: Mapped[str] = mapped_column(String(80))
     employee_version: Mapped[int] = mapped_column(Integer, default=1)
+    # connectionId, jobKinds, reviewResults
     scope_json: Mapped[str] = mapped_column(Text, default="{}")
+    # Jobs the borrower may send in any 24 hours.
     max_tasks: Mapped[int] = mapped_column(Integer, default=5)
     budget_usd: Mapped[float] = mapped_column(Float, default=1.0)
     spent_usd: Mapped[float] = mapped_column(Float, default=0.0)
     expires_at: Mapped[str] = mapped_column(String(40), default="")
     status: Mapped[str] = mapped_column(String(16), default="offered", index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-
-
-class LoanRoom(Base):
-    __tablename__ = "loan_rooms"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    loan_id: Mapped[str] = mapped_column(String(64), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
-
-
-class LoanMessage(Base):
-    __tablename__ = "loan_messages"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    room_id: Mapped[str] = mapped_column(String(64), index=True)
-    sender_org_id: Mapped[int] = mapped_column(Integer)
-    sender_kind: Mapped[str] = mapped_column(String(16), default="member")
-    body: Mapped[str] = mapped_column(Text, default="")
-    artifact_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
