@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import "./shop.css";
 import AddonsTab from "./AddonsTab";
 import AdsTab from "./AdsTab";
+import AffiliatePane from "./AffiliatePane";
 import AssistantTab from "./AssistantTab";
 import AutomationsPage from "./AutomationsPage";
 import BusinessOpsPage from "./BusinessOpsPage";
@@ -672,7 +673,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
         <main className="shop-main shop-social-main">
-          {!channelActive && (
+          {!channelActive && socialGroup.id !== "affiliate" && (
             <p className="shop-activate" role="status">
               {t("social.inactive")}
               {tab !== "channels" && (
@@ -944,13 +945,14 @@ function EmbeddedSocialPage({
   tab: string;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   lang: "vi" | "en";
   canAdmin: boolean;
 }) {
   if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
   if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
+  if (tab.startsWith("af-")) return <AffiliatePane shop={shop} tab={tab} goto={goto} lang={lang} canAdmin={canAdmin} />;
   if (tab === "comments") return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} section="comments" />;
   if (tab === "approvals") return <ApprovalsPane shop={shop} lang={lang} canAdmin={canAdmin} />;
   if (tab === "videos") return <VideoTab shop={shop} goto={goto} lang={lang} />;

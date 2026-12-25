@@ -1,6 +1,6 @@
 import type { TranslationKey } from "../../i18n";
 
-export type SocialGroupId = "overview" | "inbox" | "content" | "commerce" | "channels";
+export type SocialGroupId = "overview" | "inbox" | "content" | "affiliate" | "commerce" | "channels";
 
 export type SocialView = {
   tab: string;
@@ -44,6 +44,17 @@ export const SOCIAL_GROUPS: SocialGroup[] = [
     ],
   },
   {
+    id: "affiliate",
+    label: "social.affiliate",
+    home: "af-today",
+    views: [
+      { tab: "af-today", label: "social.afToday" },
+      { tab: "af-create", label: "social.afCreate" },
+      { tab: "af-money", label: "social.afMoney" },
+      { tab: "af-connect", label: "social.afConnect" },
+    ],
+  },
+  {
     id: "commerce",
     label: "social.commerce",
     home: "sc-orders",
@@ -76,6 +87,7 @@ const CANONICAL: Record<string, string> = {
   chat: "overview",
   home: "overview",
   inbox: "sc-inbox",
+  affiliate: "af-today",
   social: "sc-studio",
   content: "sc-studio",
   calendar: "sc-calendar",
