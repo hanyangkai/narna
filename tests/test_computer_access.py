@@ -62,6 +62,12 @@ class ComputerCase(unittest.TestCase):
         for folder in (self.ws, self.docs, self.other):
             folder.mkdir(parents=True)
         (self.other / "luong.txt").write_text("bí mật", encoding="utf-8")
+        # Tests of the hosted service may have marked this process as a server, which turns the tools off.
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("UAP_TENANT_ROOT", "NARNA_TENANT_ROOT"):
+            os.environ.pop(name, None)
         self.addCleanup(setattr, access, "_active", access._active)
         access.activate(self.ws)
 
@@ -128,6 +134,13 @@ class FolderRules(ComputerCase):
             self.assertIn("Áo thun", self.run_tool("computer_read", path=f"Downloads/bao cao.{kind}")["text"], kind)
         self.assertFalse(self.run_tool("computer_write", path="Downloads/bao cao.xlsx", text=table)["ok"])
         self.assertFalse(self.run_tool("computer_write", path="Downloads/run.bat", text="del *")["ok"])
+
+    def test_a_pdf_is_read(self):
+        from uap.artifact_export import text_pdf
+
+        self.grant("read")
+        (self.docs / "a.pdf").write_bytes(text_pdf("Invoice", "Total 1200"))
+        self.assertIn("Total 1200", self.run_tool("computer_read", path="Downloads/a.pdf")["text"])
 
     def test_long_files_come_in_pages(self):
         self.grant("read")
