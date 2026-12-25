@@ -256,9 +256,13 @@ class NarnaAgent:
             runs.save(run)
         if not resume_run_id:
             self.sessions.append(sid, role="user", content=msg)
-        self.fts.index_turn(session_id=sid, role="user", content=msg)
-        self.fts.observe_user_message(msg)
-        self.memory_md.observe_user_message(msg)
+        # A company run sends its own long instructions here. They are not something the person said,
+        # and recalling them in chat made the chat answer in the company's format.
+        internal = channel.startswith("company")
+        if not internal:
+            self.fts.index_turn(session_id=sid, role="user", content=msg)
+            self.fts.observe_user_message(msg)
+            self.memory_md.observe_user_message(msg)
         try:
             from .knowledge import KnowledgeGraph
 
@@ -547,6 +551,8 @@ class NarnaAgent:
             "Only when native calling is not available, output ONLY a JSON block like:\n"
             '```json\n{"tool":"web_search","args":{"query":"..."}}\n```\n'
             "If information is missing, say what is missing and ask for it. Never invent prices, stock, or results. "
+            "For money, treat price, cost, and shipping as amounts per item unless told otherwise. "
+            "Compute profit per item, then multiply by the quantity with the calculator. "
             "For advice that matters, name the main risk. "
             "To save work, use task_create, project_create, knowledge_ingest, or artifact_save. "
             "If a tool returns needsApproval, stop and ask the person to approve it. "
@@ -1045,7 +1051,7 @@ class NarnaAgent:
         # Persist high-quality lessons into MEMORY.md + FTS (Honcho-lite v2)
         try:
             dqs_val = int(adqa.get("dqs") or 0)
-            if dqs_val >= 60:
+            if not internal and dqs_val >= 60:
                 lesson_line = draft.strip().split("\n")[0][:300]
                 lesson_text = lesson_line or msg[:200]
                 self.memory_md.append_lesson(lesson_text, dqs=dqs_val)
@@ -1064,16 +1070,17 @@ class NarnaAgent:
                 "guardian": adqa.get("guardian"),
             },
         )
-        self.fts.index_turn(
-            session_id=sid,
-            role="assistant",
-            content=draft,
-            meta={
-                "decisionId": record.get("decisionId"),
-                "traceId": trace.get("traceId"),
-                "dqs": adqa.get("dqs"),
-            },
-        )
+        if not internal:
+            self.fts.index_turn(
+                session_id=sid,
+                role="assistant",
+                content=draft,
+                meta={
+                    "decisionId": record.get("decisionId"),
+                    "traceId": trace.get("traceId"),
+                    "dqs": adqa.get("dqs"),
+                },
+            )
 
         structured = None
         structured_valid = None

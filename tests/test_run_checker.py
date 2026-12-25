@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from uap.agent_tasks import TaskStore
 from uap.company_execution import execute_company_objective
 from uap.company_store import CompanyStore
-from uap.run_checker import check_run
+from uap.run_checker import check_run, code_check, unsourced_research
 from uap.workspace_ops import NotificationStore
 
 
@@ -126,6 +126,27 @@ class RunCheckerTests(unittest.TestCase):
             finished, tasks, _prompts = self._company(Path(td), "Xin lỗi, tôi chưa có thông tin.", passed)
             self.assertEqual(finished["status"], "blocked")
             self.assertTrue(all(task["status"] == "blocked" for task in tasks))
+
+    def test_research_without_a_source_is_not_finished_work(self):
+        made_up = "Đã khảo sát 3 đối thủ. Đối thủ 1 (Shop A): 130.000đ. Khoảng giá phổ biến 120.000đ đến 180.000đ."
+        passed = '{"results":[{"n":1,"passed":true,"evidence":"answer:khoảng giá phổ biến"}]}'
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            finished, tasks, prompts = self._company(Path(td), made_up, passed)
+            self.assertEqual(finished["status"], "blocked")
+            self.assertIn("no source was read", finished["blockedReason"])
+            self.assertTrue(any("Remove made-up competitors" in item for item in prompts))
+        self.assertTrue(unsourced_research({"answer": made_up}))
+        self.assertTrue(unsourced_research({"answer": made_up, "toolTrace": [{"tool": "web_search", "result": {"ok": False}}]}))
+        self.assertFalse(unsourced_research({"answer": made_up, "toolTrace": [{"tool": "web_fetch", "result": {"ok": True}}]}))
+        for honest in (
+            "Giá ước tính 120.000đ đến 180.000đ. Anh/chị nên khảo sát 3 đối thủ để kiểm tra lại.",
+            "Chưa khảo sát đối thủ. Đây là ước tính.",
+        ):
+            self.assertFalse(unsourced_research({"answer": honest}))
+
+    def test_an_empty_search_does_not_fail_the_run(self):
+        run = {"answer": "Không có nguồn, đây là ước tính.", "toolTrace": [{"tool": "web_search", "result": {"ok": False, "code": "no_results"}}]}
+        self.assertIsNone(code_check(run))
 
     def test_company_result_needs_a_readable_grade(self):
         answer = "Kế hoạch: tuần 1 đăng 5 bài, tuần 2 chạy khuyến mãi 10%."

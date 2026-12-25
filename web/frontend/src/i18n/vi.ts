@@ -164,6 +164,7 @@ export const vi: Record<TranslationKey, string> = {
   "company.reasonUngraded": "Có kết quả chưa tự kiểm tra được, cần anh/chị xem lại.",
   "company.reasonNoModel": "Chưa có mô hình AI nào trả lời.",
   "company.reasonNoResult": "Có phòng ban chưa trả kết quả.",
+  "company.reasonUnsourced": "Có số liệu thị trường không có nguồn. Anh/chị kiểm tra lại trước khi dùng.",
   "company.reasonBusy": "AI đang quá tải. Anh/chị giao lại việc sau ít phút.",
   "company.reasonStopped": "Việc bị ngắt giữa chừng. Anh/chị giao lại giúp em.",
   "company.reasonTool": "Có một bước trong việc chưa chạy được.",

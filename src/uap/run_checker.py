@@ -22,6 +22,29 @@ def _trace(run: dict[str, Any]) -> list[dict[str, Any]]:
     return [item for item in rows if isinstance(item, dict)]
 
 
+_SOURCE_TOOLS = ("web_", "browser_", "read_url", "http_request", "knowledge_search", "drive_", "docs_", "sheets_", "excel_")
+_RESEARCH_RE = re.compile(
+    r"(?<!chua )(?<!se )(?<!can )\bda (?:khao sat|nghien cuu|thu thap|tham khao) .{0,40}(?:doi thu|thi truong|shop)|"
+    r"ket qua khao sat|theo khao sat|"
+    r"(?:doi thu|competitor) \d+ ?\(?.{0,4}(?:shop|brand) [a-e]\b|"
+    r"\b(?:we|i) (?:have )?(?:surveyed|researched|interviewed)|survey results"
+)
+
+
+def used_a_source(run: dict[str, Any]) -> bool:
+    """True when a step in this run really read something outside the model."""
+    return any(
+        str(item.get("tool") or "").startswith(_SOURCE_TOOLS) and (item.get("result") or {}).get("ok") is True
+        for item in _trace(run)
+        if isinstance(item.get("result"), dict)
+    )
+
+
+def unsourced_research(run: dict[str, Any]) -> bool:
+    """The answer says research was done, but no step read a source."""
+    return bool(_RESEARCH_RE.search(fold(str(run.get("answer") or "")))) and not used_a_source(run)
+
+
 def code_check(run: dict[str, Any]) -> str | None:
     """Return why the run fails a code check, or None when the code checks pass."""
     answer = str(run.get("answer") or "").strip()
@@ -29,6 +52,8 @@ def code_check(run: dict[str, Any]) -> str | None:
         return "The run has no result."
     for item in _trace(run):
         result = item.get("result")
+        if isinstance(result, dict) and result.get("code") == "no_results":
+            continue  # An empty search is an answer. The result has to say so.
         if isinstance(result, dict) and result.get("ok") is False and not result.get("needsApproval"):
             return f"Tool {item.get('tool') or 'call'} did not succeed."
     return None
@@ -150,6 +175,11 @@ def check_run(
     code_reason = code_check(run)
     if code_reason is None and must_score and is_non_answer(str(run.get("answer") or "")):
         code_reason = "The result says there is no information instead of doing the work."
+    if code_reason is None and must_score and unsourced_research(run):
+        code_reason = (
+            "The result says research was done, but no source was read. Remove made-up competitors and survey claims. "
+            "Mark every market figure as an estimate the owner has to check, and say how to check it."
+        )
     scored = list(scores) if scores is not None else None
     if scored is None and (declared or must_score) and router is not None and code_reason is None:
         scored = score_with_model(router, run, wanted)

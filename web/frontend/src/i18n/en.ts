@@ -162,6 +162,7 @@ export const en = {
   "company.reasonUngraded": "A result could not be checked automatically. Please review it.",
   "company.reasonNoModel": "No live AI model answered.",
   "company.reasonNoResult": "A department returned no result.",
+  "company.reasonUnsourced": "A result used market figures without a source. Please check them before you use them.",
   "company.reasonBusy": "The AI model was busy. Give the task again in a few minutes.",
   "company.reasonStopped": "The work was interrupted before it finished. Give the task again.",
   "company.reasonTool": "A step in the work did not succeed.",
