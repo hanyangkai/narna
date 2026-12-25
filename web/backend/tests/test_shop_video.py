@@ -144,6 +144,7 @@ def test_renamed_playlist_is_refused(client, owner, make_shop, roomy):
     assert done.status_code == 422
 
 
+@needs_ffmpeg
 def test_upload_limits(client, owner, make_shop, roomy):
     sid = make_shop().id
     base = f"/v1/shop/shops/{sid}/videos/uploads"
