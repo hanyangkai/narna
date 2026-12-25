@@ -88,11 +88,14 @@ _CURRENCY = re.compile(r"^\s*(?:đ|d|vnd|dong|k|nghin|ngan|tr|trieu)\b")
 
 
 def _non_price_numbers(k: dict[str, Any], customer_text: str) -> set[str]:
-    """Digit groups that belong to a phone, an address, or FAQ text rather than a price."""
-    blobs = [customer_text, k.get("address", ""), k.get("hotline", "")]
+    """Digit groups that belong to a phone, an address, or FAQ text rather than a price.
+
+    The customer's text only contributes phone numbers: an amount they typed never becomes a valid price.
+    """
+    blobs = [k.get("address", ""), k.get("hotline", "")]
     for item in k.get("faq", []):
         blobs.append(f"{item.get('q', '')} {item.get('a', '')}")
-    found: set[str] = set()
+    found = {re.sub(r"\D", "", phone) for phone in _PHONE.findall(strip_accents(customer_text or "").lower())}
     for blob in blobs:
         folded = strip_accents(blob or "").lower()
         found.update(re.findall(r"\d+", folded))
@@ -125,8 +128,8 @@ def invalid_amounts(
 ) -> list[int]:
     """Money amounts in `reply` that are not derivable from the knowledge base.
 
-    Phone numbers, address numbers, and numbers that only appear in the FAQ or the
-    customer's message are ignored unless the reply marks them as money.
+    Phone numbers, address numbers, and numbers that only appear in the FAQ are
+    ignored unless the reply marks them as money.
     """
     allowed = allowed_amounts(k) | (extra_allowed or set())
     cleaned = _scrub_non_prices(k, reply, customer_text)

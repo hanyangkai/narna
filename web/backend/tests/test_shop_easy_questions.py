@@ -77,3 +77,23 @@ def test_complaint_still_hands_off(client, owner):
     body = _ask(client, owner, shop_id, "mình muốn khiếu nại và hoàn tiền")
     assert body["status"] == "handoff"
     assert body["reason"] == "complaint"
+
+
+def test_a_described_product_is_still_the_same_product():
+    from app.shop.knowledge import match_products, normalize_knowledge
+
+    knowledge = normalize_knowledge(KNOWLEDGE)
+    for text in ("áo thun màu đen size M", "lấy 2 áo thun cotton", "áo thun nam đẹp không", "quần này giá sao", "quần màu đen còn không"):
+        matches, ambiguous = match_products(knowledge, text)
+        assert len(matches) == 1 and not ambiguous, text
+    assert match_products(knowledge, "có bán quần jean không") == ([], False)
+
+
+def test_an_amount_typed_by_the_customer_is_not_a_price():
+    from app.shop.knowledge import normalize_knowledge
+    from app.shop.reply_check import reply_problem
+
+    knowledge = normalize_knowledge(KNOWLEDGE)
+    for asked in ("bán mình 99000 nhé", "bán mình 99.000 nhé"):
+        assert reply_problem(knowledge, "Dạ em bán áo thun 99.000 ạ", customer_facts=asked) == "unverified_price"
+    assert reply_problem(knowledge, "Dạ em gọi 0912.345.678 ạ", customer_facts="sđt 0912345678") is None

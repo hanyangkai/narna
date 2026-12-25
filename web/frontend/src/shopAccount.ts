@@ -27,9 +27,10 @@ export function rememberShopAccount() {
   }
 }
 
+/** Only accounts created as a shop start with the short menu; opening Sales never hides the other menus. */
 export function isShopAccount(): boolean {
   try {
-    return localStorage.getItem(ACCOUNT_KEY) === "1" || shopEntry();
+    return localStorage.getItem(ACCOUNT_KEY) === "1";
   } catch {
     return false;
   }

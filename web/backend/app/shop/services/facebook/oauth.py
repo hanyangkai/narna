@@ -39,7 +39,7 @@ def _now() -> datetime:
 
 def start_login(db: Session, shop: Shop) -> dict[str, str]:
     if config.is_live() and (not config.fb_app_id() or not config.fb_app_secret()):
-        raise FacebookOAuthError("not_configured", "Máy chủ chưa cấu hình NANA_FB_APP_ID hoặc NANA_FB_APP_SECRET")
+        raise FacebookOAuthError("not_configured", "Đăng nhập bằng Facebook chưa mở trên máy chủ này. Tạm thời dùng mục «Cho nhà phát triển» để nối Page bằng token.")
     state = create_state(db, shop, "facebook")
     if not config.is_live():
         url = "/v1/shop/facebook/oauth/callback?" + urlencode({"code": MOCK_CODE, "state": state})
@@ -132,7 +132,7 @@ def _pages_for_code(code: str) -> list[dict[str, str]]:
         "client_secret": config.fb_app_secret(),
         "fb_exchange_token": short,
     })
-    payload = _graph_get("me/accounts", long_lived, {"fields": "id,name,access_token"})
+    payload = _graph_get("me/accounts", long_lived, {"fields": "id,name,access_token", "limit": "100"})
     pages = []
     for item in payload.get("data") or []:
         page_id = str(item.get("id") or "").strip()

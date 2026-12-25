@@ -328,14 +328,9 @@ export default function AppWorkspace() {
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [shopMenus, setShopMenus] = useState(() => shopMenusEnabled());
-  const shopAccount = Boolean(apiKey) && (isShopAccount() || page === "social");
+  const shopAccount = Boolean(apiKey) && (isShopAccount());
   const hideCompanyAgent = shopAccount && !shopMenus;
 
-  useEffect(() => {
-    if (page === "social") {
-      if (apiKey) rememberShopAccount();
-    }
-  }, [apiKey, page]);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
@@ -1238,7 +1233,7 @@ export default function AppWorkspace() {
             theme={theme}
             onCancel={() => setLoginOpen(false)}
             shop={page === "social" || shopEntry()}
-            onReady={(key) => {
+            onReady={(key, created) => {
               localStorage.setItem(KEY, key);
               setApiKey(key);
               setLoginOpen(false);
@@ -1246,7 +1241,7 @@ export default function AppWorkspace() {
               setItems([]);
               setActiveSessionId("");
               if (page === "social" || shopEntry()) {
-                rememberShopAccount();
+                if (created) rememberShopAccount();
                 navigate(shopHomePath());
                 return;
               }
@@ -1287,7 +1282,7 @@ export default function AppWorkspace() {
   );
 }
 
-function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key: string) => void; onCancel?: () => void; theme: string; shop?: boolean }) {
+function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key: string, created: boolean) => void; onCancel?: () => void; theme: string; shop?: boolean }) {
   const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1303,7 +1298,7 @@ function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key
       const result = kind === "signup"
         ? await signupAccount(email, undefined, shop ? "shop" : undefined, password)
         : await loginWithPassword(email, password);
-      onReady(result.apiKey);
+      onReady(result.apiKey, kind === "signup");
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -1329,7 +1324,7 @@ function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key
           const body = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Team sign-in failed");
           if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
-          onReady(body.apiKey);
+          onReady(body.apiKey, false);
         }).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
       }}>
         <p className="app-kicker">NARNA</p>

@@ -75,7 +75,7 @@ class FacebookAdapter(ChannelAdapter):
     webhook_fields = ("messages", "messaging_postbacks", "feed")
     webhook_path = "/v1/shop/facebook/webhook"
     env_vars = (
-        EnvVar("NANA_FB_APP_ID", "App ID của Meta app NARNA (Facebook Login)"),
+        EnvVar("NANA_FB_APP_ID", "App ID của Meta app NARNA (Facebook Login)", required_live=False),
         EnvVar("NANA_FB_APP_SECRET", "App secret của Meta app (ký webhook + data-deletion)", secret=True),
         EnvVar("NANA_FB_VERIFY_TOKEN", "Chuỗi verify webhook (tự đặt)"),
         EnvVar("NANA_FB_GRAPH_VERSION", "Phiên bản Graph API (mặc định v21.0)", required_live=False),

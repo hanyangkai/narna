@@ -81,3 +81,14 @@ def test_facebook_login_scope_matches_the_existing_page_permissions():
 
     assert PERMISSIONS == FacebookAdapter.permissions
     assert "pages_messaging" in PERMISSIONS
+
+
+def test_live_login_without_an_app_id_says_so_without_server_details(client, owner, monkeypatch):
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_SHOP_SECRET_KEY", "unit-test-secret-key")
+    monkeypatch.delenv("NANA_FB_APP_ID", raising=False)
+    created = client.post("/v1/shop/shops", json={"name": "Shop chưa có app"}, headers=owner["headers"])
+    shop_id = created.json()["shop"]["id"]
+    started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
+    assert started.status_code == 503
+    assert "NANA_FB" not in started.text
