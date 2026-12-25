@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.narna.mobile.data.ShopSession
+import org.narna.mobile.data.get
 import org.narna.mobile.data.str
 
 @Composable
