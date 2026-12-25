@@ -109,6 +109,17 @@ _NEWEST_RULE = (
 )
 
 
+def _for_model(tool: str, result: Any) -> Any:
+    """The result without internal names and ids, which a model would otherwise repeat to the person."""
+    if not isinstance(result, dict):
+        return result
+    if tool == "file_create" and isinstance(result.get("file"), dict):
+        return {**result, "file": {key: value for key, value in result["file"].items() if key != "artifactId"}}
+    if tool == "web_search":
+        return {key: value for key, value in result.items() if key not in {"source", "limited"}}
+    return result
+
+
 def _with_year(query: str) -> str:
     return query if re.search(r"\b20\d\d\b", query) else f"{query} {datetime.now(timezone.utc).year}"
 
@@ -1015,13 +1026,14 @@ class NarnaAgent:
                     sid_skill = str((out.get("skill") or {}).get("skillId") or "")
                     if sid_skill:
                         self.skills.bump_use(sid_skill)
-                tool_results.append({"tool": name, "result": out})
+                seen = _for_model(name, out)
+                tool_results.append({"tool": name, "result": seen})
                 if call.get("id"):
                     messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": call["id"],
-                            "content": json.dumps(out, ensure_ascii=False)[:8000],
+                            "content": json.dumps(seen, ensure_ascii=False)[:8000],
                         }
                     )
             if held_approval:
