@@ -8,10 +8,11 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -49,6 +50,8 @@ _STATUS = {
     "plan_required": 402, "plan_limit": 402, "page_taken": 409, "no_page": 409, "no_ad_account": 409,
     "already_published": 409, "has_blank": 422, "locked": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
     "subscribe_failed": 502, "vietqr_not_configured": 503,
+    "not_configured": 503, "oauth_failed": 502, "bad_state": 400, "state_expired": 400,
+    "no_pages": 409, "unknown_page": 404,
 }
 
 
@@ -359,6 +362,77 @@ def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_s
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     page = pages_service.connect_page(db, shop, get_graph(), body.page_id, body.access_token)
+    return {"page": pages_service.page_dict(page)}
+
+
+class FacebookPagePick(BaseModel):
+    page_id: str
+
+
+def _facebook_oauth_error(exc: Exception) -> HTTPException:
+    from .channels.store import ChannelStoreError
+    from .services.facebook.oauth import FacebookOAuthError
+
+    if isinstance(exc, (FacebookOAuthError, ChannelStoreError)):
+        code = exc.code
+        return HTTPException(status_code=_STATUS.get(code, 400), detail=str(exc))
+    raise exc
+
+
+@router.post("/shops/{shop_id}/facebook/oauth/login")
+def facebook_oauth_login(shop_id: int, org: Organization = Depends(get_shop_org),
+                         db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        return facebook_oauth.start_login(db, shop)
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
+
+
+@router.get("/facebook/oauth/callback")
+def facebook_oauth_callback(code: str = "", state: str = "", error: str = "",
+                            db: Session = Depends(get_db)) -> RedirectResponse:
+    from .services.facebook import oauth as facebook_oauth
+
+    base = config.workspace_url()
+    if error or not code or not state:
+        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+    try:
+        pick = facebook_oauth.finish_login(db, state, code)
+    except Exception as exc:
+        # Only the code: the message may carry a URL with the app secret.
+        logger.warning("facebook login failed (%s)", getattr(exc, "code", type(exc).__name__))
+        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+    return RedirectResponse(f"{base}/social-business?tab=channels&fb_pick={quote(pick)}", status_code=302)
+
+
+@router.get("/shops/{shop_id}/facebook/oauth/pages")
+def facebook_oauth_pages(shop_id: int, pick: str, org: Organization = Depends(get_shop_org),
+                         db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        return {"pages": facebook_oauth.list_pending_pages(db, shop, pick)}
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
+
+
+@router.post("/shops/{shop_id}/facebook/oauth/pages")
+def facebook_oauth_connect(shop_id: int, body: FacebookPagePick, pick: str,
+                           org: Organization = Depends(get_shop_org),
+                           db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .services.facebook import oauth as facebook_oauth
+
+    shop = _shop(db, org, shop_id)
+    try:
+        page = facebook_oauth.connect_pending_page(db, shop, pick, body.page_id, get_graph())
+    except pages_service.PageError:
+        raise
+    except Exception as exc:
+        raise _facebook_oauth_error(exc) from exc
     return {"page": pages_service.page_dict(page)}
 
 

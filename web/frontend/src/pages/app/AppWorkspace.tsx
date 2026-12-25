@@ -69,6 +69,7 @@ import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import { en } from "../../i18n/en";
 import { vi } from "../../i18n/vi";
 import { useLang } from "../../i18n";
+import { isShopAccount, rememberShopAccount, setShopMenusEnabled, shopEntry, shopHomePath, shopMenusEnabled } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
@@ -326,6 +327,10 @@ export default function AppWorkspace() {
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [shopMenus, setShopMenus] = useState(() => shopMenusEnabled());
+  const shopAccount = Boolean(apiKey) && (isShopAccount());
+  const hideCompanyAgent = shopAccount && !shopMenus;
+
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
@@ -916,11 +921,11 @@ export default function AppWorkspace() {
       <aside className="app-sidebar">
         <div className="app-brand">
           <button type="button" className="app-icon" onClick={() => { setCollapsed((value) => { localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1"); return !value; }); }} aria-label={t("nav.toggleSidebar")}>☰</button>
-          <Link to="/" className="app-wordmark">NARNA</Link>
+          <Link to={shopAccount ? shopHomePath() : "/"} className="app-wordmark">NARNA</Link>
         </div>
-        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
+        {!hideCompanyAgent && <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>}
         <nav className="app-links" aria-label={t("nav.workspace")}>
-          {NAV.map((item) => (
+          {NAV.filter((item) => !hideCompanyAgent || item.id === "sales" || item.id === "settings").map((item) => (
             <Link
               key={item.id}
               to={item.path}
@@ -940,12 +945,17 @@ export default function AppWorkspace() {
               {item.id === "work" && waitingCount > 0 ? <span className="app-nav-count">{waitingCount}</span> : null}
             </Link>
           ))}
+          {shopAccount && (
+            <button type="button" className="app-menu-toggle" onClick={() => { const next = !shopMenus; setShopMenusEnabled(next); setShopMenus(next); }}>
+              {shopMenus ? t("nav.hideCompanyAgent") : t("nav.showCompanyAgent")}
+            </button>
+          )}
         </nav>
-        <label className="app-search">
+        {!hideCompanyAgent && <label className="app-search">
           <span className="sr-only">{t("nav.searchConversations")}</span>
           <input value={query} onChange={(event) => { setQuery(event.target.value); refreshSessions(event.target.value); }} placeholder={t("nav.searchConversations")} />
-        </label>
-        <nav className="app-history" aria-label={t("nav.recent")}>
+        </label>}
+        {!hideCompanyAgent && <nav className="app-history" aria-label={t("nav.recent")}>
           {filteredSessions.length === 0 && <p className="app-muted">{t("nav.noConversations")}</p>}
           {filteredSessions.map((session) => (
             <div key={session.sessionId} className={`app-history-row ${conversationId === session.sessionId ? "active" : ""}`}>
@@ -983,7 +993,7 @@ export default function AppWorkspace() {
               )}
             </div>
           ))}
-        </nav>
+        </nav>}
         <div className="app-account">
           {apiKey ? (
             <>
@@ -1027,7 +1037,7 @@ export default function AppWorkspace() {
 
         {apiKey && navTab && (
           <nav className="app-tabs" aria-label={t(navItem.label)}>
-            {navItem.tabs.map((tab) => (
+            {navItem.tabs.filter((tab) => !hideCompanyAgent || tab.path !== "/learn").map((tab) => (
               <Link key={tab.path} to={tab.path} ref={navTab === tab.path ? showTab : undefined} className={navTab === tab.path ? "active" : undefined} aria-current={navTab === tab.path ? "page" : undefined}>{t(tab.label)}</Link>
             ))}
           </nav>
@@ -1193,6 +1203,7 @@ export default function AppWorkspace() {
           active={navItem.id}
           waiting={waitingCount}
           signedIn={Boolean(apiKey)}
+          hideCompanyAgent={hideCompanyAgent}
           icon={(name) => <NavGlyph name={name} />}
           onLocked={openAccount}
           onNavigate={() => setDrawer(false)}
@@ -1221,7 +1232,21 @@ export default function AppWorkspace() {
           <LoginScreen
             theme={theme}
             onCancel={() => setLoginOpen(false)}
-            onReady={(key) => { localStorage.setItem(KEY, key); setApiKey(key); setLoginOpen(false); setGuestRemaining(null); setItems([]); setActiveSessionId(""); navigate("/"); }}
+            shop={page === "social" || shopEntry()}
+            onReady={(key, created) => {
+              localStorage.setItem(KEY, key);
+              setApiKey(key);
+              setLoginOpen(false);
+              setGuestRemaining(null);
+              setItems([]);
+              setActiveSessionId("");
+              if (page === "social" || shopEntry()) {
+                if (created) rememberShopAccount();
+                navigate(shopHomePath());
+                return;
+              }
+              navigate("/");
+            }}
           />
         </div>
       )}
@@ -1257,7 +1282,7 @@ export default function AppWorkspace() {
   );
 }
 
-function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => void; onCancel?: () => void; theme: string }) {
+function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key: string, created: boolean) => void; onCancel?: () => void; theme: string; shop?: boolean }) {
   const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1271,9 +1296,9 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
     setError(null);
     try {
       const result = kind === "signup"
-        ? await signupAccount(email, undefined, undefined, password)
+        ? await signupAccount(email, undefined, shop ? "shop" : undefined, password)
         : await loginWithPassword(email, password);
-      onReady(result.apiKey);
+      onReady(result.apiKey, kind === "signup");
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -1299,13 +1324,13 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
           const body = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Team sign-in failed");
           if (body.shopId) localStorage.setItem(SHOP_STORAGE, String(body.shopId));
-          onReady(body.apiKey);
+          onReady(body.apiKey, false);
         }).catch((err) => setError(errorText(err))).finally(() => setBusy(false));
       }}>
         <p className="app-kicker">NARNA</p>
         <h1>{t("auth.title")}</h1>
-        <p className="app-muted">{t("auth.lead")}</p>
-        <SocialLoginButtons next="/app" className="app-social-login" />
+        <p className="app-muted">{shop ? t("auth.shopLead") : t("auth.lead")}</p>
+        <SocialLoginButtons next={shop ? shopHomePath() : "/app"} product={shop ? "shop" : undefined} labelPrefix={t("auth.continueWith")} className="app-social-login" />
         <label>{t("auth.email")}<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>{t("auth.password")}<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}

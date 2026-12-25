@@ -591,6 +591,9 @@
   font-weight: 650;
 }
 .shop-social-main { padding: 18px 20px 32px; }
+.shop-start-steps { list-style: none; padding: 0; display: grid; gap: 12px; }
+.shop-start-steps li { border: 1px solid var(--shop-line, #e5e7eb); border-radius: 12px; padding: 14px 16px; }
+.shop-start-steps p { margin: 6px 0 10px; }
 .shop-social-home .shop-grid { margin-top: 12px; }
 .narna-app .shop-card,
 .narna-app .shop-post,

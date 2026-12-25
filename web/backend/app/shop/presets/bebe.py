@@ -35,7 +35,7 @@ BEBE = {
         ],
         "promos": ["Thanh lý tã quần và băng vệ sinh (giá đã giảm so với giá cũ)."],
         "never_do": [
-            "Không bịa giờ mở cửa, phí ship/COD, đổi trả, giá thu mua lại, quy định ký gửi, tồn kho: nếu chưa có trong kiến thức → chuyển nhân viên.",
+            "Không bịa giờ mở cửa, phí ship/COD, đổi trả, giá thu mua lại, quy định ký gửi: nếu chưa có trong kiến thức → chuyển nhân viên. Không bịa tồn kho: nếu sản phẩm chưa ghi tồn kho thì trả lời theo size đã nhập và nói shop xác nhận lại tồn kho.",
         ],
         # intentionally empty -> guardrails hand these off to a human:
         "opening_hours": "", "shipping_policy": "", "payment_policy": "", "return_policy": "",
