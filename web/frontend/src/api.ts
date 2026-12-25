@@ -1418,7 +1418,27 @@ export type WorkflowNode = {
   radiusMeters?: number | null;
   next?: string;
   otherwise?: string;
+  /** A step that reads the shop's own records. The server fills it in. */
+  shopData?: string | null;
 };
+
+export type ShopRoutine = {
+  id: string;
+  schedule: string;
+  timezone: string;
+  nodes: WorkflowNode[];
+  workflowId?: string | null;
+};
+
+export async function listShopRoutines(apiKey: string): Promise<ShopRoutine[]> {
+  const data = await osJson<{ routines?: ShopRoutine[] }>("/v1/shop-routines", apiKey);
+  return data.routines || [];
+}
+
+export async function tryShopRoutine(routineId: string, apiKey: string): Promise<string> {
+  const data = await osJson<{ text: string }>(`/v1/shop-routines/${encodeURIComponent(routineId)}/try`, apiKey, { method: "POST" });
+  return data.text;
+}
 
 export type WorkflowRecord = {
   workflowId: string;
@@ -2574,6 +2594,8 @@ export type WorkRun = {
   title?: string;
   status?: string;
   goal?: string;
+  sessionId?: string | null;
+  toolTrace?: Array<{ tool?: string }>;
 };
 
 export type RunsBoard = {

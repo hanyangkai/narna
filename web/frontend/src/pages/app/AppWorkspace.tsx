@@ -5,7 +5,9 @@ import {
   appendAgentSessionMessage,
   askNarna,
   cancelAskTurn,
+  cancelWorkRun,
   decideApproval,
+  decideRunApproval,
   listRuns,
   createAgentSession,
   createCompanyObjective,
@@ -44,6 +46,8 @@ import { FileDownloads } from "../../components/FileDownloads";
 import { usePolling } from "../../hooks/usePolling";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
 import { MobileNav } from "./MobileNav";
+import { agentName } from "../../lib/agentText";
+import { findMention, insertMention, mentionQuery, suggestTargets, type MentionTarget } from "../../lib/mentions";
 import { approvalText, blockedWords, statusWord, stepKey, summarizeSteps } from "../../lib/steps";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
@@ -53,6 +57,8 @@ import { EmployeeCustomize } from "./EmployeeCustomize";
 import { CompanyCustomize } from "./CompanyCustomize";
 import { ProjectChatBar, ProjectsPane } from "./ProjectsPane";
 import { RunsPane } from "./RunsPane";
+import { displayDepartment } from "../../lib/departments";
+import { WorkCard, type WorkStep } from "./WorkCard";
 import { DeskPane } from "./DeskPane";
 import { NetworkPane } from "./NetworkPane";
 import { LearnPane } from "./LearnPane";
@@ -335,7 +341,8 @@ export default function AppWorkspace() {
   const [loadingSession, setLoadingSession] = useState(false);
   const [lastUser, setLastUser] = useState("");
   const [runStatus, setRunStatus] = useState("");
-  const [runProgress, setRunProgress] = useState<string[]>([]);
+  const [runProgress, setRunProgress] = useState<WorkStep[]>([]);
+  const [runGoal, setRunGoal] = useState<{ title: string; who: string } | null>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "rename" | "delete"; sessionId: string; title: string } | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -480,8 +487,6 @@ export default function AppWorkspace() {
             text: message.content || "",
             meta: message.meta as ChatMeta | undefined,
           })));
-        const companyMessage = (session.messages || []).some((message) => (message.meta as { mode?: string } | undefined)?.mode === "company");
-        if (companyMessage && !companyId) setMode("company");
       })
       .catch((err) => {
         if (!cancelled) setError(errorText(err));
@@ -707,7 +712,7 @@ export default function AppWorkspace() {
       const taskIds = (delegation as { taskIds?: string[] } | undefined)?.taskIds || [];
       setRunProgress((company.tasks || [])
         .filter((task) => taskIds.length === 0 || taskIds.includes(task.taskId))
-        .map((task) => `${task.title.split(":")[0]}: ${taskWord(task.status)}`));
+        .map((task) => ({ name: displayDepartment(task.title.split(":")[0], t), status: task.status })));
       if (status === "completed" || status === "blocked" || status === "failed") return company;
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
@@ -728,7 +733,7 @@ export default function AppWorkspace() {
       .filter((row) => row.role !== "ceo" && (row.answer || "").trim())
       .map((row) => {
         const why = row.blockedReason ? `*${blockedWords(t, row.blockedReason)}*\n\n` : "";
-        return `### ${row.title || row.role || "Agent"}\n\n${why}${(row.answer || "").trim()}`;
+        return `### ${displayDepartment(row.title || row.role || "Agent", t)}\n\n${why}${(row.answer || "").trim()}`;
       });
     return [
       blocked ? `**${t("company.needsReview")}** ${blockedWords(t, delegation?.blockedReason)}`.trim() : `**${t("company.completed")}**`,
@@ -736,12 +741,17 @@ export default function AppWorkspace() {
     ].join("\n\n");
   };
 
-  const runCompany = async (message: string) => {
+  const companyMeta = (company: string, answer: string, sessionId: string, status?: string): ChatMeta => ({
+    answer, dqs: null, guardian: null, decisionId: "", sessionId, modelsUsed: [], sources: [], mode: "company", companyId: company, status,
+  });
+
+  /** `goal` is the message without the company's name in front. */
+  const runCompany = async (message: string, companyKey?: string, goal = message) => {
     if (catalogStatus === "ready" && !liveAvailable) {
       setError(t("company.ceoNoModel"));
       return;
     }
-    let company = selectedCompany || companies.find((row) => row.companyId === companyChoice) || companies.find((row) => row.default) || companies[0];
+    let company = companies.find((row) => row.companyId === companyKey) || selectedCompany || companies.find((row) => row.companyId === companyChoice) || companies.find((row) => row.default) || companies[0];
     if (!company && apiKey) {
       company = await ensureCompany(apiKey);
       setCompanies((prev) => [company!, ...prev.filter((row) => row.companyId !== company!.companyId)]);
@@ -758,14 +768,15 @@ export default function AppWorkspace() {
     setInput("");
     setRunStatus("");
     setRunProgress([]);
+    setRunGoal({ title: goal, who: company.name });
     try {
       let sessionId = activeSessionId || conversationId || "";
       if (!sessionId) {
-        const created = await createAgentSession(apiKey, { channel: "app-company", title: message.slice(0, 80) });
+        const created = await createAgentSession(apiKey, { channel: "app-company", title: goal.slice(0, 80) });
         sessionId = created.sessionId;
       }
       await appendAgentSessionMessage(sessionId, { role: "user", content: message, meta: { mode: "company", companyId: company.companyId } }, apiKey);
-      const objective = await createCompanyObjective(company.companyId, { title: message.slice(0, 160), detail: message }, apiKey);
+      const objective = await createCompanyObjective(company.companyId, { title: goal.slice(0, 160), detail: goal }, apiKey);
       setRunStatus("delegated");
       const delegated = await delegateCompanyObjective(company.companyId, { objectiveId: objective.objectiveId, runWorkforce: true }, apiKey);
       const delegationId = delegated.delegation?.delegationId || delegated.company.delegations?.[0]?.delegationId;
@@ -779,7 +790,8 @@ export default function AppWorkspace() {
         const latest = await pollCompany(company.companyId);
         setCompanies((prev) => prev.map((row) => (row.companyId === latest.companyId ? latest : row)));
         const summary = companySummary(latest);
-        setItems((prev) => [...prev, { role: "assistant", text: summary }]);
+        const ended = latest.delegations?.[0]?.status;
+        setItems((prev) => [...prev, { role: "assistant", text: summary, meta: companyMeta(company!.companyId, summary, sessionId, ended) }]);
         await appendAgentSessionMessage(sessionId, { role: "assistant", content: summary, meta: { mode: "company", companyId: company.companyId, status: latest.delegations?.[0]?.status } }, apiKey);
       }
       refreshSessions();
@@ -788,8 +800,23 @@ export default function AppWorkspace() {
       setError(errorText(err));
     } finally {
       setBusy(false);
+      setRunGoal(null);
       listRuns(apiKey).then(setRunBoard).catch(() => undefined);
     }
+  };
+
+  const targets = useMemo<MentionTarget[]>(() => (apiKey ? [
+    ...skills.map((skill) => ({ kind: "agent" as const, id: skill.skillId, name: agentName(skill.name, lang) })),
+    ...companies.map((company) => ({ kind: "company" as const, id: company.companyId, name: company.name })),
+  ] : []).filter((row, index, all) => all.findIndex((other) => other.kind === row.kind && other.name === row.name) === index), [apiKey, skills, companies, lang]);
+
+  /** Send to whoever the message names with @, else to the current choice. */
+  const send = (message: string) => {
+    const named = findMention(message, targets);
+    if (named?.target.kind === "company") return runCompany(message, named.target.id, named.rest || message);
+    if (named) return runAsk(message, named.target.id);
+    if (mode === "company") return runCompany(message);
+    return runAsk(message, mode === "agent" ? agentId || skillId || undefined : undefined);
   };
 
   const submit = () => {
@@ -799,15 +826,7 @@ export default function AppWorkspace() {
       setLoginOpen(true);
       return;
     }
-    if (mode === "agent") {
-      void runAsk(message, agentId || skillId || undefined);
-      return;
-    }
-    if (mode === "company") {
-      void runCompany(message);
-      return;
-    }
-    void runAsk(message);
+    void send(message);
   };
 
   const loadBoard = useCallback(() => listRuns(apiKey).then(setRunBoard), [apiKey]);
@@ -825,6 +844,12 @@ export default function AppWorkspace() {
   const decideChat = async (approvalId: string, decision: "approve" | "deny") => {
     if (!apiKey) return;
     try {
+      const shopItem = (runBoard?.groups.decide || []).find((row) => String(row.approvalId) === approvalId && row.source === "shop");
+      if (shopItem) {
+        await decideRunApproval(approvalId, apiKey, { shopId: shopItem.shopId, approve: decision === "approve" }, decision);
+        await loadBoard();
+        return;
+      }
       const result = await decideApproval(approvalId, decision, apiKey);
       const answer = result.ask?.answer || result.run?.answer || "";
       setItems((prev) => prev.map((item) => {
@@ -842,9 +867,11 @@ export default function AppWorkspace() {
     const sessionId = activeSessionId || conversationId;
     if (!sessionId || busy) return;
     const previous = items.slice(0, index).reverse().find((item) => item.role === "user");
-    if (mode === "company" && previous) {
-      setItems((prev) => prev.slice(0, Math.max(0, index - 1)));
-      await runCompany(previous.text);
+    const byCompany = items[index]?.meta?.mode === "company" ? items[index].meta?.companyId : undefined;
+    if (previous && (byCompany || mode === "company")) {
+      const named = findMention(previous.text, targets);
+      setItems((prev) => prev.slice(0, prev.map((item) => item.role).lastIndexOf("user", index)));
+      await runCompany(previous.text, byCompany, named?.rest || previous.text);
       return;
     }
     if (!apiKey) {
@@ -857,7 +884,7 @@ export default function AppWorkspace() {
     try {
       const next = await regenerateAgentSession(sessionId, index, apiKey);
       setItems((prev) => prev.slice(0, index));
-      await runAsk(next.message);
+      await send(next.message);
     } catch (err) {
       setError(errorText(err));
     }
@@ -979,7 +1006,7 @@ export default function AppWorkspace() {
           </div>
         </header>
 
-        {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => mode === "company" ? void runCompany(lastUser) : void runAsk(lastUser, mode === "agent" ? skillId : undefined)}>{t("chat.retry")}</button> : null}</div>}
+        {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => void send(lastUser)}>{t("chat.retry")}</button> : null}</div>}
         {!apiKey && page === "chat" && (
           <div className="app-guest-limit">
             <p>{guestRemaining === 0 ? t("auth.guestLimit") : guestRemaining == null ? t("auth.guestChat") : `${guestRemaining} ${t("auth.guestWindow")}`}</p>
@@ -1049,7 +1076,11 @@ export default function AppWorkspace() {
             items={items}
             streamText={streamText}
             status={status}
-            progress={busy ? runProgress : []}
+            work={busy && runGoal ? { ...runGoal, status: runStatus || "running", steps: runProgress } : null}
+            sessionId={conversationId || activeSessionId}
+            targets={targets}
+            onCancelRun={(runId) => { void cancelWorkRun(runId, apiKey).then(loadBoard).catch((err) => setError(errorText(err))); }}
+            shopSetup={Boolean(apiKey) && companies.some((row) => row.business) && !companies.some((row) => row.business?.facebookConnected)}
             busy={busy}
             input={input}
             setInput={setInput}
@@ -1164,7 +1195,7 @@ export default function AppWorkspace() {
           {selectedSkill && <p><strong>{t("page.agent")}</strong> {selectedSkill.name}</p>}
           {selectedCompany && <p><strong>{t("chat.company")}</strong> {selectedCompany.name}</p>}
           {runStatus && <p><strong>{t("chat.runStatus")}</strong> {statusWord(t, runStatus)}</p>}
-          {runProgress.length > 0 && <ul>{runProgress.map((line) => <li key={line}>{line}</li>)}</ul>}
+          {runProgress.length > 0 && <ul>{runProgress.map((step) => <li key={step.name}>{step.name}: {taskWord(step.status)}</li>)}</ul>}
           {items[items.length - 1]?.meta?.decisionId && <p><strong>{t("chat.decision")}</strong> {items[items.length - 1]?.meta?.decisionId}</p>}
           <h3>{t("chat.artifacts")}</h3>
           {artifacts.length === 0 && <p className="app-muted">{t("chat.noArtifacts")}</p>}
@@ -1282,7 +1313,11 @@ function ChatPane(props: {
   loading: boolean;
   items: ChatItem[];
   streamText: string;
-  progress?: string[];
+  work?: { title: string; who: string; status: string; steps: WorkStep[] } | null;
+  sessionId?: string;
+  targets: MentionTarget[];
+  onCancelRun: (runId: string) => void;
+  shopSetup?: boolean;
   status: string;
   busy: boolean;
   input: string;
@@ -1317,39 +1352,22 @@ function ChatPane(props: {
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
   const [toolsOpen, setToolsOpen] = useState(false);
-  const { t } = useLang();
-  const modeLabel = props.mode === "company" ? t("page.company") : t("page.agent");
+  const { t, lang } = useLang();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const targetLabel = props.mode === "company"
     ? (props.selectedCompany?.name || t("chat.selectCompany"))
-    : props.mode === "agent"
-      ? (props.selectedSkill?.name || t("chat.narnaAgent"))
-      : (props.liveAvailable ? t("chat.usesTools") : props.catalogStatus === "loading" ? t("chat.loadingModels") : props.signedIn ? t("chat.noLiveNote") : t("chat.noLiveModel"));
-  const decide = props.board?.groups.decide || [];
+    : (props.selectedSkill ? agentName(props.selectedSkill.name, lang) : t("chat.narnaAgent"));
+  // A step that a message below already asks about is shown there, not twice.
+  const asked = new Set(props.items.flatMap((item) => (item.meta?.pendingApprovals || []).map((row) => String(row.approvalId))));
+  const decide = (props.board?.groups.decide || []).filter((row) => !asked.has(String(row.approvalId)));
   // A run that waits for an answer is already shown with its buttons.
-  const working = (props.board?.groups.working || []).filter((row) => row.status !== "waiting_approval");
+  const working = (props.board?.groups.working || []).filter((row) => row.status !== "waiting_approval" && !(props.busy && row.sessionId && row.sessionId === props.sessionId));
+  const typed = props.busy ? null : mentionQuery(props.input);
+  const matches = typed === null || findMention(props.input, props.targets) ? [] : suggestTargets(props.targets, typed);
+  const sourceName = (source: string) => t(source === "company" ? "runs.sourceCompany" : source === "shop" ? "runs.sourceShop" : "runs.sourceChat");
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`}>
       <div className="app-log" ref={props.logRef}>
-        {decide.length > 0 || working.length > 0 ? (
-          <div className="app-chat-work">
-            {working.length > 0 ? (
-              <div>
-                <p><strong>{t("chat.workingNow")}</strong></p>
-                <ul>
-                  {working.slice(0, 3).map((row) => <li key={row.runId}>{row.title || row.goal}</li>)}
-                </ul>
-                {working.length > 3 ? <p className="app-muted"><Link to="/runs">+{working.length - 3} {t("runs.more")}</Link></p> : null}
-              </div>
-            ) : null}
-            {decide.map((item) => (
-              <div key={item.approvalId} className="app-approval">
-                <span>{approvalText(t, item)}{item.detail ? <small className="app-approval-detail">{item.detail}</small> : null}</span>
-                <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t("runs.approve")}</button>
-                <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
-              </div>
-            ))}
-          </div>
-        ) : null}
         {props.loading && <p className="app-muted">{t("chat.loadingConversation")}</p>}
         {empty && props.page !== "company" && (
           <div className="app-welcome">
@@ -1361,6 +1379,13 @@ function ChatPane(props: {
                 {props.starters.map((starter) => (
                   <button key={starter} type="button" onClick={() => props.setInput(t(starter as TranslationKey))}>{t(starter as TranslationKey)}</button>
                 ))}
+                {props.shopSetup ? (
+                  <>
+                    <Link to="/social-business?tab=channels">{t("chat.setupFacebook")}</Link>
+                    <Link to="/social-business?tab=sc-products">{t("chat.setupProducts")}</Link>
+                    <Link to="/workflows">{t("chat.setupRoutines")}</Link>
+                  </>
+                ) : null}
               </div>
             )}
           </div>
@@ -1368,6 +1393,9 @@ function ChatPane(props: {
         {props.items.map((item, index) => (
           <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
             <p className="app-msg-role">{item.role === "user" ? t("chat.you") : "NARNA"}</p>
+            {item.role === "assistant" && item.meta?.mode === "company" && item.meta.status ? (
+              <p className="app-work-head"><strong>{props.companies.find((row) => row.companyId === item.meta?.companyId)?.name || t("page.company")}</strong><span className={`app-work-status is-${item.meta.status}`}>{statusWord(t, item.meta.status)}</span></p>
+            ) : null}
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
             <FileDownloads files={item.meta?.files} apiKey={props.apiKey} />
             {item.role === "assistant" && item.meta?.workflowId ? (
@@ -1402,14 +1430,40 @@ function ChatPane(props: {
         ))}
         {props.streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(props.streamText)} /></div></article>}
         {props.status && <p className="app-status">{props.status}</p>}
-        {(props.progress || []).length > 0 && <ul className="app-progress">{(props.progress || []).map((line) => <li key={line}>{line}</li>)}</ul>}
+        {props.work ? <WorkCard title={props.work.title} who={props.work.who} status={props.work.status} steps={props.work.steps} /> : null}
+        {working.slice(0, 3).map((row) => {
+          const last = [...(row.toolTrace || [])].reverse().map((step) => stepKey(step.tool || "")).find(Boolean);
+          return (
+            <WorkCard key={row.runId} title={row.title || row.goal || t("chat.workingNow")} who={last ? t(last) : undefined} status={row.status}>
+              {row.sessionId && row.sessionId !== props.sessionId ? <Link to={`/chat/${row.sessionId}`}>{t("workflow.openChat")}</Link> : null}
+              <button type="button" onClick={() => props.onCancelRun(row.runId)}>{t("runs.cancel")}</button>
+            </WorkCard>
+          );
+        })}
+        {working.length > 3 ? <p className="app-muted app-work-more"><Link to="/runs">+{working.length - 3} {t("runs.more")}</Link></p> : null}
+        {decide.map((item) => (
+          <WorkCard key={`${item.source}-${item.approvalId}`} title={approvalText(t, item)} who={sourceName(String(item.source))} status="waiting_approval" detail={item.detail}>
+            <button type="button" className="is-main" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t("runs.approve")}</button>
+            <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
+          </WorkCard>
+        ))}
       </div>
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
         <div className={`app-composer-box ${toolsOpen ? "tools-open" : ""}`}>
-        <button type="button" className="app-tools-toggle" aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>
-          <span>{modeLabel} · {targetLabel}</span>
-          <span className="app-tools-action">{toolsOpen ? t("chat.hide") : t("chat.change")}</span>
-        </button>
+        {props.page === "chat" && props.mode !== "chat" ? (
+          <p className="app-handed">{t("chat.handedTo")} <strong>{targetLabel}</strong><button type="button" onClick={() => props.setMode("chat")}>{t("chat.remove")}</button></p>
+        ) : null}
+        {matches.length > 0 ? (
+          <ul className="app-mentions" aria-label={t("chat.mentionList")}>
+            {matches.map((row) => (
+              <li key={`${row.kind}-${row.id}`}>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { props.setInput(insertMention(props.input, row.name)); inputRef.current?.focus(); }}>
+                  <strong>{row.name}</strong><span>{row.kind === "company" ? t("page.company") : t("chat.namedAgent")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <div className="app-composer-tools">
           <select value={props.mode} onChange={(event) => props.setMode(event.target.value as Mode)} aria-label={t("chat.mode")}>
             <option value="chat">{t("page.agent")}</option>
@@ -1419,7 +1473,7 @@ function ChatPane(props: {
           {props.mode === "agent" && (
             <select value={props.skillId} onChange={(event) => props.setSkillId(event.target.value)} aria-label={t("page.agent")}>
               <option value="">{t("chat.narnaAgent")}</option>
-              {props.skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
+              {props.skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{agentName(skill.name, lang)}</option>)}
             </select>
           )}
           {props.mode === "company" && (
@@ -1434,7 +1488,7 @@ function ChatPane(props: {
             {props.skillMarkdown && <p>{skillSummary(props.skillMarkdown, props.selectedSkill.name)}</p>}
           </div>
         )}
-        {props.selectedCompany && props.mode === "company" && (
+        {props.selectedCompany && props.mode === "company" && props.page !== "chat" && (
           <p className="app-muted">{t("chat.delegating")} {props.selectedCompany.name}. {t("chat.delegatingNote")}</p>
         )}
         {props.signedIn && !props.liveAvailable && props.catalogStatus === "ready" && (
@@ -1448,6 +1502,7 @@ function ChatPane(props: {
           </ul>
         )}
         <textarea
+          ref={inputRef}
           value={props.input}
           onChange={(event) => {
             props.setInput(event.target.value);
@@ -1459,6 +1514,10 @@ function ChatPane(props: {
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
+              if (matches.length > 0) {
+                props.setInput(insertMention(props.input, matches[0].name));
+                return;
+              }
               props.onSubmit();
             }
           }}
@@ -1468,7 +1527,8 @@ function ChatPane(props: {
             {t("chat.attach")}
             <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,video/*" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
-          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
+          {props.signedIn && props.page === "chat" ? <button type="button" className="app-attach" aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>{t("chat.advanced")}</button> : null}
+          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" onMouseDown={(event) => event.preventDefault()} disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
         </div>
         </div>
       </form>

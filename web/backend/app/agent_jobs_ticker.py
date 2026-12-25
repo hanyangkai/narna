@@ -112,6 +112,7 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
                         "kind": "ask-jobs",
                         "tenantId": path.name,
                         "limit": limit_per_tenant,
+                        "files": files,
                     },
                     router=router,
                     llm=llm,

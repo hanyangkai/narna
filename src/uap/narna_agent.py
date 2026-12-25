@@ -1488,7 +1488,7 @@ class NarnaAgent:
             )
         return {**row, "skillImproved": improved}
 
-    def run_due_jobs(self, *, limit: int = 10) -> list[dict[str, Any]]:
+    def run_due_jobs(self, *, limit: int = 10, files: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         """Execute due scheduled Ask jobs and fan-out results to channels (Hermes cron)."""
         from .job_delivery import deliver_job_result
 
@@ -1503,7 +1503,7 @@ class NarnaAgent:
                 try:
                     ran = store.run(
                         workflow_id,
-                        ask_fn=lambda text: self.ask(text, channel="workflow", capture_skill=False),
+                        ask_fn=lambda text: self.ask(text, channel="workflow", capture_skill=False, files=files),
                         deliver=True,
                     )
                     answer = f"Workflow {workflow_id} {ran.get('status')}"
@@ -1525,6 +1525,7 @@ class NarnaAgent:
                     use_tools=True,
                     capture_skill=True,
                     skill_id=str(job.get("skillId") or "") or None,
+                    files=files,
                 )
             delivery = deliver_job_result(
                 channel=str(job.get("channel") or "job"),

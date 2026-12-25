@@ -74,7 +74,7 @@ class WorkflowMuseGapTests(unittest.TestCase):
             )
             self.assertEqual(ran["status"], "done")
             messages = AgentSessionStore(td).get(session["sessionId"])["messages"]
-            self.assertTrue(any("Kết quả quy trình" in str(item.get("content") or "") for item in messages))
+            self.assertTrue(any(": xong" in str(item.get("content") or "") for item in messages))
             paused = store.set_paused(owned["workflowId"], True)
             self.assertTrue(paused and paused.get("paused"))
             self.assertFalse(paused.get("scheduleJobId"))
