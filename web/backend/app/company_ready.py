@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import logging
 import threading
 
 from sqlalchemy.orm import Session
@@ -119,19 +120,20 @@ def prepare_workspace(
 
 
 def remember_ask_result(db: Session, org_id: int, workspace: Path, message: str, result: dict[str, Any]) -> None:
-    from uap.company_documents import save_company_result
-    from uap.company_store import CompanyStore
+    """Keep the lesson of a chat turn. The answer is already with the person, so a failure here is only logged.
 
-    company = CompanyStore(workspace).ensure_default()
-    saved = save_company_result(
-        workspace,
-        title=f"{company.get('name')}: {message}"[:160],
-        text=str(result.get("answer") or ""),
-        company_name=str(company.get("name") or "company"),
-        result=result,
-    )
+    The answer itself stays in the conversation. Saving it as company knowledge made later jobs quote
+    earlier drafts, with their examples, as facts about the shop.
+    """
+    from uap.company_store import CompanyStore
     from uap.harness_lessons import record_lesson
 
-    recorded = record_lesson(workspace, message, result, employee_id=str(result.get("employeeId") or "") or None)
-    if saved or recorded:
-        sync_workspace(db, org_id, workspace)
+    try:
+        # Two answers of one account can finish together and would both insert the same rows.
+        with _prepare_lock(org_id):
+            CompanyStore(workspace).ensure_default()
+            if record_lesson(workspace, message, result, employee_id=str(result.get("employeeId") or "") or None):
+                sync_workspace(db, org_id, workspace)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        logging.getLogger(__name__).exception("could not keep the lesson of a chat turn for org %s", org_id)

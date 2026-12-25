@@ -1,55 +1,33 @@
 package org.narna.mobile
 
+import android.app.Application
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.navigation.compose.rememberNavController
-import dagger.hilt.android.AndroidEntryPoint
-import org.narna.mobile.data.preferences.UserPreferences
-import org.narna.mobile.data.storage.SecureStorage
-import org.narna.mobile.navigation.NavGraph
-import org.narna.mobile.navigation.Screen
-import org.narna.mobile.ui.theme.NARNATheme
-import javax.inject.Inject
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.lifecycle.AndroidViewModel
+import org.narna.mobile.data.SecureStore
+import org.narna.mobile.data.ShopApi
+import org.narna.mobile.data.ShopSession
+import org.narna.mobile.ui.NanaApp
+import org.narna.mobile.ui.NanaTheme
 
-@AndroidEntryPoint
+/** Keeps the session across rotation. */
+class SessionHolder(app: Application) : AndroidViewModel(app) {
+    private val store = SecureStore(app)
+    val session = ShopSession(ShopApi(BuildConfig.API_BASE, { store.apiKey }), store)
+}
+
 class MainActivity : ComponentActivity() {
-
-    @Inject
-    lateinit var secureStorage: SecureStorage
-
-    @Inject
-    lateinit var userPreferences: UserPreferences
+    private val holder: SessionHolder by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
         setContent {
-            val darkTheme by userPreferences.darkTheme.collectAsState(initial = false)
-
-            NARNATheme(darkTheme = darkTheme) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    val navController = rememberNavController()
-                    val startDestination = if (secureStorage.isPaired()) {
-                        Screen.Main.route
-                    } else {
-                        Screen.Onboarding.route
-                    }
-
-                    NavGraph(
-                        navController = navController,
-                        startDestination = startDestination
-                    )
-                }
+            NanaTheme {
+                NanaApp(holder.session)
             }
         }
     }

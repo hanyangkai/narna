@@ -48,7 +48,7 @@ function Capabilities({ caps, lang }: { caps: ChannelCapabilities; lang: Lang })
         {caps.human_agent_window_hours && caps.message_window_hours && caps.human_agent_window_hours > caps.message_window_hours
           ? (en ? `The owner can reply for up to ${Math.round(caps.human_agent_window_hours / 24)} days if Human Agent is approved. ` : `Chủ shop có thể trả lời đến ${Math.round(caps.human_agent_window_hours / 24)} ngày nếu được duyệt tính năng Human Agent. `)
           : ""}
-        {caps.publish_kinds.length ? (en ? `Post types: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : "posts")).join(", ")}.` : `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : "bài viết")).join(", ")}.`) : ""}
+        {caps.publish_kinds.length ? (en ? `Post types: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "videos" : "posts")).join(", ")}.` : `Loại bài: ${caps.publish_kinds.map((k) => (k === "reel" ? "Reels" : k === "video" ? "video" : "bài viết")).join(", ")}.`) : ""}
       </p>
     </>
   );

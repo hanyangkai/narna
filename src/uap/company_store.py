@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_departments import DepartmentStore
 from .agent_skills import SkillStore
 from .agent_tasks import TaskStore
@@ -44,7 +45,7 @@ class CompanyStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["companyId"])).write_text(
+        write_text_atomic(self._path(str(row["companyId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 

@@ -102,7 +102,13 @@ def install_shop(app: FastAPI) -> None:
     from .workspace.spec_router import router as spec_router
 
     app.include_router(spec_router)
+    from .video.router import install_video
+
+    install_video(app)
     install_commerce(app)
+    from .affiliate.router import install_affiliate
+
+    install_affiliate(app)
 
 
 # --------------------------------------------------------------------------- helpers

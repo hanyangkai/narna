@@ -91,6 +91,29 @@ def network_rule(
     return {"ok": True, "connection": connection}
 
 
+@router.put("/v1/agent/network/{connection_id}/auto-share")
+def network_auto_share(
+    connection_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _require(request, org, db, "workspace.write")
+    kinds = body.get("kinds")
+    if not isinstance(kinds, list):
+        raise HTTPException(status_code=400, detail="kinds must be a list")
+    try:
+        connection = _network().set_auto_share(
+            connection_id=connection_id,
+            workspace_id=_workspace_id(resolved.id),
+            kinds=[str(kind) for kind in kinds],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "connection": connection}
+
+
 @router.post("/v1/agent/network/{connection_id}/end")
 def network_end(
     connection_id: str,

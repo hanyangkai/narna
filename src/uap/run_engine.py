@@ -47,6 +47,10 @@ def resume_approval(
         raise ValueError("approval is no longer pending")
 
     decided = store.decide(approval_id, status="denied" if deny else "approved")
+    from .workflow_chat import DELETE_TOOL, SAVE_TOOL
+
+    if str((decided or {}).get("tool") or "") in {SAVE_TOOL, DELETE_TOOL}:
+        return _finish_routine(root, decided or {}, store=store, runs=runs, deny=deny)
     runtime = _agent_for(root, agent)
     run = _run_for_approval(runs, approval_id)
     if deny:
@@ -132,14 +136,54 @@ def resume_approval(
             capture_skill=False,
         )
         run = runs.get(run_id)
-    if run and run.get("sessionId"):
+    if run and run.get("sessionId") and not str((continued or {}).get("answer") or "").strip():
+        # The continued run already wrote its own answer. Never put raw tool data in the conversation.
+        done = result.get("ok") is not False if isinstance(result, dict) else True
         runtime.sessions.append(
             str(run["sessionId"]),
             role="assistant",
-            content="Đã duyệt và chạy công cụ.\n" + json.dumps(result, ensure_ascii=False)[:4000],
+            content="Đã duyệt và chạy xong bước này." if done else "Đã duyệt nhưng bước này chưa chạy được.",
             meta={"approvalId": approval_id, "runId": run.get("runId")},
         )
     return {"ok": True, "approval": executed, "result": result, "run": run, "ask": continued, "continued": True}
+
+
+def _finish_routine(
+    root: Path,
+    row: dict[str, Any],
+    *,
+    store: ApprovalStore,
+    runs: RunStore,
+    deny: bool,
+) -> dict[str, Any]:
+    """Save, delete, or drop a routine preview, then close its run."""
+    from .agent_session import AgentSessionStore
+    from .workflow_chat import apply_routine_decision
+
+    approval_id = str(row["approvalId"])
+    result = apply_routine_decision(root, str(row.get("tool") or ""), dict(row.get("args") or {}), deny=deny)
+    approval = row if deny else store.mark_executed(approval_id, result)
+    run = _run_for_approval(runs, approval_id)
+    answer = str(result.get("answer") or "")
+    if run:
+        run.update({"status": "done", "answer": answer, "pendingApprovalId": None, "pendingCall": None})
+        run = runs.save(run)
+    session_id = str((run or {}).get("sessionId") or row.get("sessionId") or "")
+    if session_id:
+        AgentSessionStore(root).append(
+            session_id,
+            role="assistant",
+            content=answer,
+            meta={"approvalId": approval_id, "workflowId": result.get("workflowId")},
+        )
+    return {
+        "ok": True,
+        "approval": approval,
+        "result": result,
+        "run": run,
+        "ask": {"answer": answer, "workflowId": result.get("workflowId"), "runStatus": "done"},
+        "continued": True,
+    }
 
 
 def resume_one_run(workspace: str | Path, run_id: str, *, agent: Any | None = None) -> dict[str, Any] | None:
