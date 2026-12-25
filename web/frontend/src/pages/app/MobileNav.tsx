@@ -11,16 +11,14 @@ export function MobileNav(props: {
   active: NavItem["id"];
   waiting: number;
   signedIn: boolean;
-  hideCompanyAgent?: boolean;
   icon: (name: NavItem["icon"]) => ReactNode;
   onLocked: () => void;
   onNavigate?: () => void;
 }) {
   const { t } = useLang();
-  const items = NAV.filter((item) => !props.hideCompanyAgent || item.id === "sales" || item.id === "settings");
   return (
     <nav className="app-mobile-nav" aria-label={t("nav.workspace")}>
-      {items.map((item) => {
+      {NAV.map((item) => {
         const active = props.active === item.id;
         const count = item.id === "work" ? props.waiting : 0;
         return (

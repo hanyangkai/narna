@@ -50,6 +50,8 @@ function CompanyInspectRedirect() {
 function SocialBusinessRedirect() {
   const { search } = useLocation();
   markShopEntry();
+  // A signed-out visitor from the shop pages creates a NARNA account first, then lands in Sales. Links that carry a tab or a result keep their target.
+  if (!search && !localStorage.getItem("uap_api_key")) return <Navigate to="/signup" replace />;
   return <Navigate to={`/social-business${search}`} replace />;
 }
 
@@ -57,7 +59,7 @@ const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.s
 
 export default function App() {
   const { pathname } = useLocation();
-  const accountChrome = ["/signup", "/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
+  const accountChrome = ["/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
       {accountChrome && <Nav />}
