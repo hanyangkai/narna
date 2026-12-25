@@ -244,7 +244,7 @@ def handle_customer_message(
         result.reply_text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
         result.intent = "redirect"
 
-    bad = guardrails.invalid_amounts(k, result.reply_text, extra_allowed)
+    bad = guardrails.invalid_amounts(k, result.reply_text, extra_allowed, customer_text=text)
     if bad:
         logger.warning("price guard blocked reply (amounts %s)", bad)
         res = _handoff(db, shop, conv, k, send, text, "unverified_price", now)
