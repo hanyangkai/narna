@@ -73,7 +73,7 @@ def _line(db: Session, order: ShopOrder) -> str:
     line = f"Đơn #{order.id}" + (f" ({what})" if what else "")
     line += f": {ORDER_LABELS.get(order.status, order.status)}."
     if order.total_amount:
-        line += f" Tổng {format_vnd(order.total_amount)}."
+        line += f" {'Tạm tính' if order.status == 'new' else 'Tổng'} {format_vnd(order.total_amount)}."
     ship = (
         db.query(ShopShipment)
         .filter(ShopShipment.shop_id == order.shop_id, ShopShipment.order_id == order.id)
