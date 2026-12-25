@@ -243,6 +243,13 @@ class ThirdTrialTest(unittest.TestCase):
         with patch("uap.model_router.time.sleep"):
             self.assertEqual(FallbackRouter([Router(busy, "ok"), Router("")]).complete().content, "ok")
 
+    def test_internal_ids_stay_away_from_the_model(self):
+        call = {"id": "c1", "tool": "file_create", "args": {"title": "Sổ", "format": "md", "text": "Nội dung"}}
+        out, router = ask("Tạo file md giúp anh", ("", [call]), ("Xong ạ.", None))
+        self.assertTrue(out["files"][0]["artifactId"])
+        self.assertIn("Sổ.md", str(router.sent[1]["messages"]))
+        self.assertNotIn(out["files"][0]["artifactId"], str(router.sent[1]["messages"]))
+
     def test_newer_rules_win(self):
         found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "x"}]}
         with patch("uap.web_search.search", return_value=found):
