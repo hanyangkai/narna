@@ -102,6 +102,10 @@ def _file_title(text: str) -> str:
     return first[:80] or "Tài liệu"
 
 
+def _with_year(query: str) -> str:
+    return query if re.search(r"\b20\d\d\b", query) else f"{query} {datetime.now(timezone.utc).year}"
+
+
 def _today(zone: str | None) -> str:
     """The date where the person is, because a model does not know it."""
     try:
@@ -512,7 +516,7 @@ class NarnaAgent:
                     "shopReview": report,
                 }
         from .table_facts import table_facts
-        from .work_guides import guide_lines, needs_live_facts
+        from .work_guides import guide_lines, needs_live_facts, web_query
 
         guides = [] if machine else guide_lines(msg)
         facts = table_facts(msg, files)
@@ -522,7 +526,7 @@ class NarnaAgent:
             # Rules, fees, and rates change. The model would answer these from old training data.
             if on_event:
                 on_event("step", {"tool": "web_search"})
-            found = self.tools.call("web_search", {"query": f"{msg[:200]} {datetime.now(timezone.utc).year}"})
+            found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
             live_hits = [hit for hit in (found.get("hits") or [])[:5] if hit.get("url")] if found.get("ok") else []
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
             live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits) or (

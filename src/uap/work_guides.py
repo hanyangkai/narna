@@ -111,12 +111,24 @@ _CHANGING = (
 )
 
 
+_WEB = r"(?:tim|tra cuu|nghien cuu|kiem tra|search|look up)[^.!?\n]{0,20}\b(?:web|internet|mang|google|online)\b"
+
+
+def web_query(message: str) -> str:
+    """The message as a search query, without the words that only ask for the search."""
+    line = " ".join(str(message or "").split())
+    line = re.sub(r"(?i)^(?:em |hãy |giúp anh |giúp em )*(?:tìm|tra cứu|nghiên cứu|kiểm tra|search|look up)(?: giúp (?:anh|chị|em|mình))?(?: (?:trên |on )?(?:the )?(?:web|internet|mạng|google))?\s*[:,-]?\s*", "", line)
+    return re.sub(r"(?i)[.,?!]?\s*(?:so sánh giúp (?:anh|chị|em|mình)|có nguồn|giúp (?:anh|chị|em|mình))\b.*$", "", line).strip(" .,?:")[:200] or line[:200]
+
+
 def needs_live_facts(message: str) -> bool:
-    """True for questions about rules, fees, and rates, which change after a model was trained."""
+    """True when the person asks for a web search, or about rules, fees, and rates, which change over time."""
     raw = str(message or "").lower()
     text = fold(raw)
     if len(text) > 500:
         return False
+    if re.search(rf"\b{_WEB}", text):
+        return True
     if re.search(r"\b(?:viet|soan|dich|lam bai)\b", text) and "?" not in raw:
         return False
     # "thuê" (rent) and "thuế" (tax) are the same word without tone marks.

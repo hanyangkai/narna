@@ -17,7 +17,7 @@ from uap.narna_agent import NarnaAgent
 from uap.table_facts import table_facts
 from uap.tool_select import select_tools
 from uap.agent_tools import TOOL_SPECS, openai_tools_schema
-from uap.work_guides import guide_lines, needs_live_facts
+from uap.work_guides import guide_lines, needs_live_facts, web_query
 
 SALES = """ngay,san_pham,so_luong,gia_ban,gia_von
 2026-12-01,Áo thun đen,12,120000,45000
@@ -145,6 +145,10 @@ class LiveFactsTest(unittest.TestCase):
         self.assertTrue(needs_live_facts("Phí bán hàng Shopee bao nhiêu"))
         self.assertFalse(needs_live_facts("Anh thuê mặt bằng 8 triệu, tính giúp anh hoà vốn"))
         self.assertFalse(needs_live_facts("Viết slogan cho shop áo"))
+        self.assertTrue(needs_live_facts("Tìm web: giá vải cotton"))
+        self.assertFalse(needs_live_facts("Tìm giúp anh tên hay cho shop"))
+        self.assertEqual(web_query("Nghiên cứu trên web: phí Shopee là bao nhiêu? So sánh giúp anh, có nguồn"), "phí Shopee là bao nhiêu")
+        self.assertEqual(web_query("Tìm web: giá vải cotton"), "giá vải cotton")
 
     def test_results_reach_the_model_as_data(self):
         found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "Ngưỡng mới"}]}
