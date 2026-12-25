@@ -323,7 +323,7 @@ class NarnaAgent:
             return any(t.get("tool") == "file_create" and (t.get("result") or {}).get("ok") for t in tool_trace)
 
         if _made():
-            return draft
+            return draft if draft.strip() else "Em làm xong file rồi ạ. Bấm nút bên dưới để tải."
         usable = "file_create" not in blocked and (allowed is None or "file_create" in allowed)
         if wanted and usable:
             from .agent_tools import TOOL_SPECS
@@ -363,7 +363,7 @@ class NarnaAgent:
                 tool_trace.append({"tool": "file_create", "args": {"title": args.get("title"), "format": wanted}, "result": out})
                 name = out["file"]["filename"]
                 return f"{out.get('summary') or 'Em làm xong file rồi ạ.'}\n\nBấm nút bên dưới để tải **{name}**."
-            return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại."
+            return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại.".lstrip()
         saved = any((t.get("result") or {}).get("ok") and t.get("tool") in _SAVING_TOOLS for t in tool_trace)
         page = re.search(r"```html\s*(<!doctype html.*?</html>)\s*```", draft, re.S | re.I) if usable and not machine else None
         if page:
@@ -593,7 +593,7 @@ class NarnaAgent:
                     "shopReview": report,
                 }
         from .table_facts import table_facts
-        from .work_guides import guide_lines, needs_live_facts, web_query
+        from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
         guides = [] if machine else guide_lines(msg)
         facts = table_facts(msg, files)
@@ -604,7 +604,14 @@ class NarnaAgent:
             if on_event:
                 on_event("step", {"tool": "web_search"})
             found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
-            live_hits = _current([hit for hit in (found.get("hits") or [])[:8] if hit.get("url")])[:5] if found.get("ok") else []
+            hits = [hit for hit in (found.get("hits") or [])[:8] if hit.get("url")] if found.get("ok") else []
+            rule = rule_query(msg)
+            if rule:
+                newest = self.tools.call("web_search", {"query": _with_year(rule)})
+                first = [hit for hit in (newest.get("hits") or [])[:4] if hit.get("url")] if newest.get("ok") else []
+                known = {hit["url"] for hit in first}
+                hits = first + [hit for hit in hits if hit["url"] not in known]
+            live_hits = _current(hits)[:7 if rule else 5]
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
             live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits)
             live_rule = _NEWEST_RULE if live_hits else ""
@@ -1102,6 +1109,8 @@ class NarnaAgent:
             draft = result.content
 
         draft = _without_tool_calls(draft)
+        if draft.strip() in {"(empty model response)", "(tool call)"}:
+            draft = ""
         if not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
             draft = self._fix_math(draft, messages=messages, models_used=models_used, usage=usage)
             draft = self._finish_file(
@@ -1116,7 +1125,7 @@ class NarnaAgent:
                 notify=_notify,
                 machine=machine,
             )
-        if draft.strip() in {"(empty model response)", "(tool call)"}:
+        if not draft.strip() and not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
         made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
