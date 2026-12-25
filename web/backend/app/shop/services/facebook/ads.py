@@ -16,7 +16,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ... import config, security
-from ...knowledge import load_knowledge
+from ...knowledge import load_knowledge, public_products
 from ...llm import LLMProvider
 from ...models import Shop, ShopAdAccount, ShopAdDraft, ShopOrder, ShopPage
 from ...plans import plan_allows
@@ -174,7 +174,7 @@ def propose(db: Session, shop: Shop, provider: LLMProvider, goal: str = "") -> l
         ai = provider.complete_json(
             "Bạn là chuyên gia quảng cáo Facebook cho shop Việt Nam. Chỉ dùng giá/khuyến mãi có trong dữ liệu. "
             'Trả về JSON {"proposals":[{"name","headline","primary_text","description"}]} (tối đa 3).',
-            json.dumps({"shop": name, "goal": goal, "products": k.get("products"), "promos": k.get("promos"),
+            json.dumps({"shop": name, "goal": goal, "products": public_products(k), "promos": k.get("promos"),
                         "website": link}, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - fall back to templates
         ai = None

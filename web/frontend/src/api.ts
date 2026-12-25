@@ -1668,6 +1668,7 @@ export async function fetchCosts(apiKey?: string): Promise<{
   actualAvailable: boolean;
   promptTokens: number;
   completionTokens: number;
+  monthUsd: number;
 }> {
   return osJson("/v1/agent/costs", apiKey);
 }
@@ -2200,7 +2201,9 @@ export type CompanySnapshot = {
     workforceRunId?: string | null;
     status?: string;
     blockedReason?: string | null;
-    outputs?: Array<{ title?: string; role?: string; answer?: string; blockedReason?: string | null }>;
+    /** Where the posts of the run went: a shop's approval list, the affiliate drafts, or only this report. */
+    queued?: { shop: number; affiliate: number; report: number } | null;
+    outputs?: Array<{ title?: string; role?: string; answer?: string; blockedReason?: string | null; skipped?: boolean; drafts?: unknown[] }>;
   }>;
   documents?: Array<{ docId?: string; title?: string; source?: string; updatedAt?: string }>;
   business?: {
@@ -2212,7 +2215,7 @@ export type CompanySnapshot = {
   tasks?: Array<{ taskId: string; title: string; status: string; detail?: string; assignee?: string | null }>;
   workforceRuns?: Array<{ runId: string; objective?: string; status?: string; outputs?: Array<{ role?: string; answer?: string }> }>;
   pendingApprovals?: Array<{ approvalId: string; tool?: string; status?: string }>;
-  costs?: { estimatedUsd?: number; count?: number };
+  costs?: { estimatedUsd?: number; count?: number; monthUsd?: number };
   openTaskCount?: number;
   pendingApprovalCount?: number;
   approvalPolicies?: string[];
@@ -2559,7 +2562,7 @@ export async function unarchiveEmployee(employeeId: string, apiKey: string): Pro
 
 export type CompanyCustomization = {
   baseVersion: number;
-  published: { brand?: { voice?: string }; rules?: { blockedTools?: string[] } };
+  published: { brand?: { voice?: string }; rules?: { blockedTools?: string[]; monthlyBudgetUsd?: number | null } };
   draft?: { brand?: { voice?: string }; rules?: { blockedTools?: string[] } } | null;
   approvalPolicyNotes?: string[];
 };

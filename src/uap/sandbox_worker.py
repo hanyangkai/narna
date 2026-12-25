@@ -31,6 +31,7 @@ def job_router() -> Any:
 
 
 def run_job(workspace: str | Path, payload: dict[str, Any], *, router: Any = None) -> dict[str, Any]:
+    from .metered_router import MeteredRouter
     from .narna_agent import NarnaAgent
 
     root = Path(workspace)
@@ -43,7 +44,7 @@ def run_job(workspace: str | Path, payload: dict[str, Any], *, router: Any = Non
         if kind == "company":
             return _run_company(root, payload, router=active, tenant_id=tenant_id)
         if kind == "ask-jobs":
-            agent = NarnaAgent(workspace=root, tenant_id=tenant_id, router=active)
+            agent = NarnaAgent(workspace=root, tenant_id=tenant_id, router=MeteredRouter(active, root, kind="job"))
             ran = agent.run_due_jobs(limit=int(payload.get("limit") or 3), files=payload.get("files") or None)
             return {"ok": True, "kind": kind, "ran": len(ran), "jobs": [{"jobId": row.get("jobId")} for row in ran]}
         raise ValueError(f"unknown sandbox job kind: {kind}")
@@ -56,8 +57,16 @@ def run_job(workspace: str | Path, payload: dict[str, Any], *, router: Any = Non
 
 def _run_company(root: Path, payload: dict[str, Any], *, router: Any, tenant_id: str) -> dict[str, Any]:
     from .company_execution import execute_company_objective
+    from .metered_router import MeteredRouter
     from .narna_agent import NarnaAgent
 
+    router = MeteredRouter(
+        router,
+        root,
+        kind="company",
+        company_id=str(payload.get("companyId") or "") or None,
+        session_id=str(payload.get("delegationId") or "") or None,
+    )
     files = payload.get("files") if isinstance(payload.get("files"), list) else None
     principal = str(payload.get("principal") or "") or None
 
@@ -80,6 +89,11 @@ def _run_company(root: Path, payload: dict[str, Any], *, router: Any, tenant_id:
         delegation_id=str(payload.get("delegationId") or ""),
         ask_fn=ask_fn,
         router=router,
+        facts="\n\n".join(
+            str(row.get("text") or "")
+            for row in files or []
+            if str(row.get("name") or "").startswith(("marketing-facts:", "social-business:"))
+        ),
     )
     return {"ok": True, "kind": "company", "delegation": finished}
 

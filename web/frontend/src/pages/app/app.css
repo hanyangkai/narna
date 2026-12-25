@@ -88,6 +88,7 @@
   .narna-app.is-collapsed .app-search,
   .narna-app.is-collapsed .app-history,
   .narna-app.is-collapsed .app-nav-label,
+  .narna-app.is-collapsed .app-menu-toggle,
   .narna-app.is-collapsed .app-account > span,
   .narna-app.is-collapsed .app-new-label { display: none; }
   .narna-app.is-collapsed .app-new-short { display: inline; }
@@ -1445,3 +1446,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-top .app-theme-btn { display: none; }
   .app-top h1 { max-width: none; }
 }
+
+.app-menu-toggle { border: 0; background: none; color: var(--app-muted, #6b7280); font: inherit; font-size: 13px; text-align: left; padding: 10px 12px; cursor: pointer; }
+.app-menu-toggle:hover { text-decoration: underline; }

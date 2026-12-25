@@ -16,9 +16,20 @@ type LangContextValue = {
 
 const LangContext = createContext<LangContextValue | null>(null);
 
+function shopPath(pathname: string): boolean {
+  return pathname === "/shop" || pathname.startsWith("/shop/") || pathname.startsWith("/social-business")
+    || pathname === "/business" || pathname === "/facebook-shop";
+}
+
 function readInitialLang(): Lang {
   if (typeof window === "undefined") return "en";
-  return detectLang(localStorage.getItem(LANG_KEY), navigator.language);
+  const saved = localStorage.getItem(LANG_KEY);
+  if (saved === "en" || saved === "vi") return saved;
+  if (shopPath(window.location.pathname)) {
+    localStorage.setItem(LANG_KEY, "vi");
+    return "vi";
+  }
+  return detectLang(saved, navigator.language);
 }
 
 export function LangProvider({ children }: { children: ReactNode }) {

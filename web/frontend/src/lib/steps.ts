@@ -67,6 +67,16 @@ export function blockedWords(t: (key: TranslationKey) => string, value?: string 
   if (reason.startsWith("The result says there is no information")) return t("company.reasonNoInfo");
   if (reason.startsWith("The result could not be checked")) return t("company.reasonUngraded");
   if (reason.startsWith("No live model")) return t("company.reasonNoModel");
+  if (reason.startsWith("The draft says the writer used")) return t("company.reasonMadeUpUse");
+  if (reason.startsWith("The draft says things about the product")) {
+    const claims = /did not give: (.*?)\. Remove them/.exec(reason)?.[1];
+    return claims ? `${t("company.reasonMadeUpClaim")} ${claims}.` : t("company.reasonMadeUpClaim");
+  }
+  if (reason.startsWith("The posts could not be read")) return t("company.reasonDraftFormat");
+  if (reason.startsWith("Buyers would see commission")) return t("company.reasonPrivate");
+  if (reason.startsWith("The opening line is blank")) return t("company.reasonOpening");
+  if (reason.startsWith("The calendar has posts")) return t("company.reasonSchedule");
+  if (reason.startsWith("The monthly AI budget")) return t("company.reasonBudget");
   if (reason.startsWith("The AI model was busy")) return t("company.reasonBusy");
   if (/timed out|sandbox|docker/i.test(reason)) return t("company.reasonStopped");
   if (/returned no result|has no result/.test(reason)) return t("company.reasonNoResult");

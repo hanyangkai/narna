@@ -82,7 +82,7 @@ def reply_problem(k: dict[str, Any], reply: str, *, customer_facts: str = "", ex
     `customer_facts` is the customer's own contact text (their phone may be read back to them). It never
     makes a price, a discount, a code or a link valid.
     """
-    if invalid_amounts(k, reply, extra_allowed):
+    if invalid_amounts(k, reply, extra_allowed, customer_text=customer_facts):
         return "unverified_price"
     facts = _facts(k)
     plain = normalize(reply)

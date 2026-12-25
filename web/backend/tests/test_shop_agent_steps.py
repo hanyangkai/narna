@@ -9,7 +9,7 @@ from conftest import fb_post, msg_event
 from app.shop import config, order_lookup, reply_check
 from app.shop.knowledge import load_knowledge
 from app.shop.llm import LLMProvider, ReplyRequest, ReplyResult, set_provider
-from app.shop.llm.http_providers import GeminiProvider, RoutedProvider, build_provider
+from app.shop.llm.http_providers import ClaudeProvider, GeminiProvider, RoutedProvider, build_provider
 from app.shop.llm.routing import is_hard
 from app.shop.models import ShopConversation, ShopMessage, ShopOrder
 from app.shop.shipping.models import ShopShipment
@@ -230,3 +230,96 @@ def test_large_model_only_for_hard_questions_and_small_is_its_backup(monkeypatch
         return RoutedProvider(small, large).generate_reply(req).reply_text
 
     assert ask(big, False) == "small" and ask(big, True) == "big" and ask(Busy(), True) == "small"
+
+
+# ---------------------------------------------------------------- order saved, then a person
+class OrderThenHandoff(LLMProvider):
+    def __init__(self, order, reply="", handoff=True):
+        self.order, self.reply, self.handoff = order, reply, handoff
+
+    def generate_reply(self, req):
+        return ReplyResult(reply_text=self.reply, intent="order", handoff=self.handoff, handoff_reason="no_shipping_info",
+                           order=self.order)
+
+
+LAN = {"customer_name": "Lan", "phone": "0912345678", "address": "12 Lê Lợi Hà Nội", "notes": ""}
+
+
+def test_saved_order_is_confirmed_before_a_person_takes_over(client, bebe, db):
+    set_provider(OrderThenHandoff({**LAN, "items": [{"name": "Băng vệ sinh gói nhỏ", "qty": 2}]}))
+    res = say(client, "lấy 2 gói nhỏ, tên Lan, 0912345678, 12 Lê Lợi Hà Nội")
+    text = last_reply(db).text
+    assert res["status"] == "handoff" and res["reason"] == "no_shipping_info"
+    assert f"#{res['order_id']}" in text and "2 x Băng vệ sinh gói nhỏ" in text and "56.000đ" in text
+    assert "chưa gồm phí ship" in text and "12 Lê Lợi" in text and "báo phí ship" in text
+
+
+def test_total_is_left_to_a_person_when_a_combo_price_may_apply(client, bebe, db):
+    set_provider(OrderThenHandoff({**LAN, "items": [{"name": "Băng vệ sinh Comfy Night", "qty": 2}]}))
+    say(client, "lấy 2 Comfy Night, Lan, 0912345678, 12 Lê Lợi Hà Nội")
+    text = last_reply(db).text
+    assert "130.000" not in text and "báo tổng tiền, phí ship" in text
+
+
+def test_blocked_reply_still_confirms_the_order_and_asks_what_is_missing(client, bebe, db):
+    order = {"customer_name": "", "phone": "0912345678", "address": "", "notes": "",
+             "items": [{"name": "Băng vệ sinh gói nhỏ", "qty": 1}]}
+    set_provider(OrderThenHandoff(order, reply="Dạ ship 77.000đ ạ", handoff=False))
+    res = say(client, "lấy 1 gói nhỏ 0912345678")
+    text = last_reply(db).text
+    assert res["reason"] == "unverified_price" and "77.000" not in text
+    assert "xin thêm họ tên, địa chỉ nhận hàng" in text
+
+
+def test_handoff_without_an_order_keeps_the_usual_message(client, bebe, db):
+    set_provider(OrderThenHandoff(None))
+    say(client, "shop tư vấn giúp")
+    assert "ghi nhận đơn" not in last_reply(db).text
+
+
+# ---------------------------------------------------------------- Claude for hard questions
+def claude_reply(text, stop="end_turn"):
+    return {"stop_reason": stop, "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": text}],
+            "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 0,
+                      "output_tokens": 50}}
+
+
+def test_claude_request_and_reply():
+    sent = []
+
+    def transport(method, url, payload, headers):
+        sent.append((url, payload, headers))
+        return claude_reply('{"reply_text": "Dạ có ạ", "intent": "faq"}')
+
+    req = ReplyRequest(system_prompt="SYS", user_text="so sánh", knowledge={}, hard=True, history=[
+        {"role": "bot", "text": "chào"}, {"role": "customer", "text": "hi"}, {"role": "bot", "text": ""}])
+    res = ClaudeProvider("K", "claude-haiku-5-5", transport).generate_reply(req)
+    url, payload, headers = sent[0]
+    assert res.reply_text == "Dạ có ạ" and not res.handoff
+    assert (res.trace["tokensIn"], res.trace["cachedTokens"], res.trace["tokensOut"]) == (1000, 900, 50)
+    assert url == "https://api.anthropic.com/v1/messages" and headers["x-api-key"] == "K"
+    assert payload["system"][0]["text"] == "SYS" and "temperature" not in payload
+    assert [m["role"] for m in payload["messages"]] == ["user", "user"]  # no leading or empty bot turn
+
+
+@pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
+def test_claude_refusal_or_cut_reply_goes_to_the_backup(stop):
+    claude = ClaudeProvider("K", "claude-haiku-5-5", lambda *a: claude_reply('{"reply_text": "Dạ"}', stop))
+    req = ReplyRequest(system_prompt="", history=[], user_text="x", knowledge={}, hard=True)
+    assert RoutedProvider(Spy("small"), claude).generate_reply(req).reply_text == "small"
+
+
+@pytest.mark.parametrize("router", ["mock", "openrouter"])
+def test_claude_needs_both_key_and_model_name(monkeypatch, router):
+    monkeypatch.setattr(config, "is_live", lambda: True)
+    monkeypatch.setenv("UAP_ROUTER_PROVIDER", router)
+    monkeypatch.setenv("NANA_SHOP_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("NANA_GEMINI_API_KEY", "K")
+    monkeypatch.delenv("NANA_OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("NANA_ANTHROPIC_API_KEY", "C")
+    assert not isinstance(build_provider(), RoutedProvider)
+    monkeypatch.setenv("NANA_SHOP_LLM_MODEL_HARD", "claude-haiku-5-5")
+    routed = build_provider()
+    assert isinstance(routed, RoutedProvider) and isinstance(routed.large.providers[0], ClaudeProvider)
+    monkeypatch.delenv("NANA_ANTHROPIC_API_KEY")
+    assert not isinstance(build_provider(), RoutedProvider)  # never sends a Claude name to another provider
