@@ -57,6 +57,8 @@ import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
+import { en } from "../../i18n/en";
+import { vi } from "../../i18n/vi";
 import { useLang } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
@@ -121,14 +123,16 @@ function saveGuestThread(id: string, title: string, items: ChatItem[]) {
   ]);
 }
 
+const BUSY_TEXT = { en: en["app.tooMany"], vi: vi["app.tooMany"] };
+
 function errorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes("rate_limited") || raw.includes("Quá nhiều yêu cầu")) {
-    return "Too many requests. Wait a moment and try again.";
+    return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
   }
   try {
     const parsed = JSON.parse(raw) as { detail?: unknown; error?: unknown };
-    if (parsed.error === "rate_limited") return "Too many requests. Wait a moment and try again.";
+    if (parsed.error === "rate_limited") return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
     if (typeof parsed.detail === "string" && parsed.detail.trim()) return parsed.detail;
     if (parsed.detail && typeof parsed.detail === "object" && "message" in parsed.detail && typeof (parsed.detail as { message?: unknown }).message === "string") {
       return (parsed.detail as { message: string }).message;
