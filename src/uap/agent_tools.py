@@ -45,48 +45,9 @@ def tool_web_fetch(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
-    """DuckDuckGo Instant Answer API (no key). Fallback: empty hits."""
-    q = str(args.get("query") or "").strip()
-    if not q:
-        return {"ok": False, "error": "query required"}
-    url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode(
-        {"q": q, "format": "json", "no_html": 1, "skip_disambig": 1}
-    )
-    try:
-        data = json.loads(_http_get(url, timeout=15))
-    except Exception as e:
-        return {"ok": False, "error": str(e), "query": q, "hits": []}
-    hits: list[dict[str, str]] = []
-    abstract = str(data.get("AbstractText") or "").strip()
-    if abstract:
-        hits.append(
-            {
-                "title": str(data.get("Heading") or q),
-                "url": str(data.get("AbstractURL") or ""),
-                "snippet": abstract[:500],
-            }
-        )
-    for topic in (data.get("RelatedTopics") or [])[:5]:
-        if isinstance(topic, dict) and topic.get("Text"):
-            hits.append(
-                {
-                    "title": str(topic.get("Text") or "")[:80],
-                    "url": str(topic.get("FirstURL") or ""),
-                    "snippet": str(topic.get("Text") or "")[:400],
-                }
-            )
-    if not hits:
-        return {
-            "ok": False,
-            "code": "no_results",
-            "query": q,
-            "hits": [],
-            "error": (
-                "The search service has no result for this. Do not search again with other words. "
-                "Say that no live source was found, then help with what you know and mark it as not verified today."
-            ),
-        }
-    return {"ok": True, "query": q, "hits": hits}
+    from .web_search import search
+
+    return search(str(args.get("query") or ""))
 
 
 def tool_calculator(args: dict[str, Any]) -> dict[str, Any]:
@@ -954,7 +915,7 @@ def tool_text_to_speech(args: dict[str, Any], *, workspace: Path) -> dict[str, A
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "web_search",
-        "description": "Search the public web (DuckDuckGo). Use for current facts.",
+        "description": "Search the public web. Use for current facts and prices. Give the links you used.",
         "parameters": {"query": "string"},
     },
     {

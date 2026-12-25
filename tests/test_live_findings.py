@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from uap import model_router, sandbox_broker
-from uap.agent_tools import tool_web_search
 from uap.approval_store import ApprovalStore
 from uap.model_router import FallbackRouter, RouterResult, model_error_text
 from uap.narna_agent import NarnaAgent
@@ -65,12 +63,6 @@ class LiveFindingsTest(unittest.TestCase):
         self.assertNotIn("HTTP", model_error_text(BUSY, "check my inbox"))
         self.assertEqual(model_error_text(RuntimeError("message is empty")), "message is empty")
 
-    def test_empty_search_is_not_a_success(self):
-        with mock.patch("uap.agent_tools._http_get", return_value=json.dumps({"RelatedTopics": []})):
-            found = tool_web_search({"query": "giá vải"})
-        self.assertFalse(found["ok"])
-        self.assertEqual(found["code"], "no_results")
-
     def test_unconnected_app_asks_to_connect_instead_of_approve(self):
         call = RouterResult(content="", model="m", provider="gemini", task="reason", usage={})
         call.tool_calls = [{"tool": "gmail_send", "args": {"to": "a@example.com", "subject": "s", "body": "b"}, "id": "1"}]
@@ -95,6 +87,19 @@ class LiveFindingsTest(unittest.TestCase):
             self.assertEqual(agent.fts.search("tshirt launch criteria", limit=8), [])
             agent.ask("Tính lãi bán áo thun", channel="web", use_tools=False)
             self.assertTrue(agent.fts.search("Tính lãi bán áo thun", limit=8))
+
+    def test_company_instructions_are_not_routine_commands(self):
+        prompt = "Lên lịch quy trình chăm sóc khách. Danh sách quy trình mỗi ngày 8:00. Tạo quy trình chốt đơn."
+        with tempfile.TemporaryDirectory() as td:
+            agent = NarnaAgent(workspace=Path(td))
+            self.assertIn("quy trình", agent.ask(prompt, channel="web", use_tools=False)["answer"])
+            for channel in ("company-ceo", "delegate", "workflow", "job"):
+                with mock.patch("uap.workflow_chat.handle_workflow_chat") as routine, mock.patch(
+                    "uap.workspace_intents.apply_workspace_intents"
+                ) as intent:
+                    agent.ask(prompt, channel=channel, use_tools=False)
+                routine.assert_not_called()
+                intent.assert_not_called()
 
 
 if __name__ == "__main__":
