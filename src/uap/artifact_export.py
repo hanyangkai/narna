@@ -44,13 +44,40 @@ def text_pdf(title: str, text: str) -> bytes:
     return bytes(out)
 
 
+_OFFICE = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+
+def _built(kind: str, title: str, text: str, extra_rows: int) -> bytes | None:
+    """Formatted Office file. None when the libraries are not installed, as in the small desktop build."""
+    if kind not in _OFFICE:
+        return None
+    from . import file_maker
+
+    try:
+        if kind == "xlsx":
+            return file_maker.xlsx(title, text, extra_rows=extra_rows)
+        return file_maker.docx(title, text) if kind == "docx" else file_maker.pptx(title, text)
+    except ImportError:
+        return None
+
+
 def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str]:
     title = str(artifact.get("title") or "artifact")
     text = str(artifact.get("text") or "")
     kind = str(fmt or "md").lower()
+    built = _built(kind, title, text, int(artifact.get("extraRows") or 0))
+    if built is not None:
+        return built, _OFFICE[kind], f"{title}.{kind}"
     if kind in {"md", "markdown"}:
         body = f"# {title}\n\n{text}\n".encode("utf-8")
         return body, "text/markdown; charset=utf-8", f"{title}.md"
+    if kind == "html" and "<html" in text.lower():
+        page = text.split("```html", 1)[-1].split("```", 1)[0] if "```html" in text else text
+        return page.strip().encode("utf-8"), "text/html; charset=utf-8", f"{title}.html"
     if kind == "html":
         body = (
             "<!doctype html><html><head><meta charset='utf-8'><title>"
@@ -62,6 +89,16 @@ def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str
             + "</pre></body></html>"
         ).encode("utf-8")
         return body, "text/html; charset=utf-8", f"{title}.html"
+    if kind == "csv" and artifact.get("kind", "csv") == "csv" and ("," in text or "|" in text):
+        from .file_maker import blocks
+
+        table = next((block["rows"] for block in blocks(text) if block["type"] == "table"), None)
+        buffer = io.StringIO()
+        if table:
+            csv.writer(buffer).writerows(table)
+        # The mark at the start makes Excel read the Vietnamese letters correctly.
+        body = (buffer.getvalue() or text).encode("utf-8-sig")
+        return body, "text/csv; charset=utf-8", f"{title}.csv"
     if kind == "csv":
         buffer = io.StringIO()
         writer = csv.writer(buffer)

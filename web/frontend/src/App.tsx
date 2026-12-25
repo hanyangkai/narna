@@ -90,6 +90,8 @@ export default function App() {
             <Route path="/settings" element={<AppWorkspace />} />
             <Route path="/runs" element={<AppWorkspace />} />
             <Route path="/desk" element={<AppWorkspace />} />
+            <Route path="/memory" element={<AppWorkspace />} />
+            <Route path="/notifications" element={<AppWorkspace />} />
             <Route path="/network" element={<AppWorkspace />} />
             <Route path="/learn" element={<AppWorkspace />} />
             <Route path="/projects" element={<AppWorkspace />} />

@@ -3,7 +3,7 @@ import { canonicalSocialTab, SOCIAL_GROUPS, socialGroupFor } from "./socialNav";
 
 describe("embedded social navigation", () => {
   it("exposes the social groups", () => {
-    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["start", "overview", "teach", "inbox", "content", "commerce", "channels"]);
+    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["start", "overview", "teach", "inbox", "content", "affiliate", "commerce", "channels"]);
     expect(canonicalSocialTab("start")).toBe("start");
   });
 
@@ -20,6 +20,8 @@ describe("embedded social navigation", () => {
     expect(canonicalSocialTab("social")).toBe("sc-studio");
     expect(canonicalSocialTab("orders")).toBe("sc-orders");
     expect(canonicalSocialTab("stores")).toBe("sc-stores");
+    expect(canonicalSocialTab("affiliate")).toBe("af-today");
+    expect(socialGroupFor("af-money").id).toBe("affiliate");
     expect(canonicalSocialTab("company")).toBe("overview");
     expect(canonicalSocialTab("chat")).toBe("overview");
     expect(socialGroupFor("sc-inbox").id).toBe("inbox");

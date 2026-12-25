@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _TOOLS = {
@@ -68,7 +69,7 @@ def write_request(workspace: str | Path, tool: str, args: dict[str, Any] | None 
         "createdAt": _now(),
     }
     path = outbox_dir(workspace) / f"{request_id}.json"
-    path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if _PROCESSOR is not None:
         return _PROCESSOR(Path(workspace), request_id)
     if (os.environ.get("NARNA_SOCIAL_OUTBOX_WAIT") or "").strip() == "1":
@@ -103,7 +104,7 @@ def save_request(workspace: str | Path, row: dict[str, Any]) -> None:
     if not _SAFE.fullmatch(request_id):
         raise ValueError("invalid outbox id")
     path = outbox_dir(workspace) / f"{request_id}.json"
-    path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def org_id_from_workspace(workspace: str | Path) -> int | None:

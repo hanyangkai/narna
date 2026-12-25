@@ -3,11 +3,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import "./shop.css";
 import AddonsTab from "./AddonsTab";
 import AdsTab from "./AdsTab";
+import AffiliatePane from "./AffiliatePane";
 import AssistantTab from "./AssistantTab";
 import AutomationsPage from "./AutomationsPage";
 import BusinessOpsPage from "./BusinessOpsPage";
 import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace from "./CommerceWorkspace";
+import VideoTab from "./VideoTab";
 import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
@@ -81,7 +83,7 @@ const TAB_EN: Record<string, string> = {
   customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
   ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
   "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
-  "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
+  videos: "Cut videos", "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
   "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
   "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
   "sc-integrations": "Integrations", members: "Team", audit: "Audit log", jobs: "Server jobs",
@@ -102,7 +104,7 @@ const PAGE_VI: Record<string, string> = {
   customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
   ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
   "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
-  "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
+  videos: "Cắt ghép video", "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
   "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
   "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
   "sc-integrations": "Tích hợp", members: "Thành viên", audit: "Nhật ký", jobs: "Việc máy chủ",
@@ -123,7 +125,7 @@ const SECTIONS: Section[] = [
   { id: "company", vi: "Công ty AI", en: "AI Company", icon: "🏢", home: "company", pages: ["company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo"] },
   { id: "helpers", vi: "Agent phụ", en: "Helper agents", icon: "🧩", home: "helpers", pages: ["helpers"] },
   { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "ops", "customers", "shipping", "projects", "documents", "team"] },
-  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
+  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "videos", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
   { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "stores", "sc-products", "products", "orders", "sc-orders", "inventory", "sc-inventory", "sc-customers", "fulfillment"] },
   { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "agents", "templates", "sc-command", "tasks", "command", "automations", "runs"] },
   { id: "automations", vi: "Tự động hóa", en: "Automations", icon: "✨", home: "skills", pages: ["skills", "addons"] },
@@ -684,7 +686,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
           )}
         </div>
         <main className="shop-main shop-social-main">
-          {!channelActive && (
+          {!channelActive && socialGroup.id !== "affiliate" && (
             <p className="shop-activate" role="status">
               {teachTab ? t("social.teachBeforeChannel") : t("social.inactive")}
               {tab !== "channels" && (
@@ -827,7 +829,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
                   : "Bạn dạy Nana và thử bot được ngay. Kết nối kênh khi muốn nhận tin từ khách.")
                 : (lang === "en"
                   ? "Social business stays inactive until a channel is connected. No name is required."
-                  : "Social business chỉ hoạt động sau khi kết nối một kênh. Không cần đặt tên.")}
+                  : "Bán hàng chỉ hoạt động sau khi kết nối một kênh. Không cần đặt tên.")}
               {tab !== "channels" && (
                 <button type="button" className="shop-link" onClick={() => goto("channels")}>
                   {lang === "en" ? "Connect a channel" : "Kết nối kênh"}
@@ -964,7 +966,7 @@ function EmbeddedSocialPage({
   tab: string;
   shop: ShopSummary;
   overview: Overview;
-  goto: (tab: string) => void;
+  goto: (tab: string, extra?: Record<string, string>) => void;
   reloadOverview: () => void;
   lang: "vi" | "en";
   canAdmin: boolean;
@@ -972,8 +974,10 @@ function EmbeddedSocialPage({
   if (tab === "start") return <ShopStart goto={goto} lang={lang} />;
   if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
   if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
+  if (tab.startsWith("af-")) return <AffiliatePane shop={shop} tab={tab} goto={goto} lang={lang} canAdmin={canAdmin} />;
   if (tab === "comments") return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} section="comments" />;
   if (tab === "approvals") return <ApprovalsPane shop={shop} lang={lang} canAdmin={canAdmin} />;
+  if (tab === "videos") return <VideoTab shop={shop} goto={goto} lang={lang} />;
   if (tab === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} lang={lang} />;
   if (tab === "shipping") return <ShippingTab shop={shop} lang={lang} />;
   if (tab === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
@@ -1033,6 +1037,7 @@ function ShopPage({
 }) {
   if (page === "assistant") return <AssistantTab shop={shop} lang={lang} />;
   if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} lang={lang} />;
+  if (page === "videos") return <VideoTab shop={shop} goto={goto} lang={lang} />;
   if (page === "skills") return <SkillsTab shop={shop} lang={lang} />;
   if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
   if (page === "company") return <CompanyHirePage goto={goto} />;

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 
@@ -55,7 +56,7 @@ class GoalStore:
             row["companyId"] = linked
         rows = self._read()
         rows.append(row)
-        self.path.write_text(json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row
 
     def update(self, goal_id: str, *, status: str | None = None, progress: str | None = None) -> dict[str, Any]:
@@ -71,7 +72,7 @@ class GoalStore:
             if progress is not None:
                 row["progress"] = " ".join(str(progress).split())[:240]
             row["updatedAt"] = _iso()
-            self.path.write_text(json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            write_text_atomic(self.path, json.dumps(rows[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             return row
         raise KeyError("goal not found")
 
@@ -100,7 +101,7 @@ class GoalStore:
             rows = self._read()
             by_id = {str(row.get("goalId")): row for row in updated}
             merged = [by_id.get(str(row.get("goalId")), row) for row in rows]
-            self.path.write_text(json.dumps(merged[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            write_text_atomic(self.path, json.dumps(merged[-80:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return updated
 
 
@@ -214,7 +215,7 @@ def apply_retention(workspace: str | Path, *, days: int) -> dict[str, Any]:
     policy = {"days": keep_days, "removed": removed, "appliedAt": _iso()}
     policy_path = root / "retention.json"
     policy_path.parent.mkdir(parents=True, exist_ok=True)
-    policy_path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(policy_path, json.dumps(policy, indent=2) + "\n", encoding="utf-8")
     return policy
 
 

@@ -66,8 +66,9 @@ def test_hosted_override_selects_requested_provider(monkeypatch):
     org = Organization(name="anon_test", plan="free")
     router = _router_for_org(org, override={"provider": "openrouter", "modelReason": "openrouter/free"})
     assert router.provider == "openrouter"
-    assert router.api_key == "free-openrouter"
     assert router.models["reason"] == "openrouter/free"
+    # The chosen model answers first. The other hosted one is only used when it is busy.
+    assert [row.api_key for row in router.routers] == ["free-openrouter", "free-gemini"]
 
 
 def test_hosted_override_rejects_unavailable_model(monkeypatch):

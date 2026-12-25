@@ -184,6 +184,7 @@ def init_db() -> None:
     from .shop import models as shop_models  # noqa: F401
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
+    from .shop.video import models as video_models  # noqa: F401
     from . import workspace_records  # noqa: F401
     from . import loan_models  # noqa: F401
 

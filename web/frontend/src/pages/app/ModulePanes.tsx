@@ -24,7 +24,8 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { WorkflowBoard } from "./WorkflowBoard";
-import { useT } from "../../i18n";
+import { useLang, useT } from "../../i18n";
+import { agentName, agentSummary } from "../../lib/agentText";
 
 function paneError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
@@ -59,7 +60,7 @@ export function AgentsPane({
   skills: Array<{ skillId: string; name: string; tags?: string[]; description?: string; whenToUse?: string }>;
   onChanged: () => void;
 }) {
-  const t = useT();
+  const { lang, t } = useLang();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [name, setName] = useState("");
@@ -102,8 +103,8 @@ export function AgentsPane({
         {employees.map((employee) => (
           <li key={employee.employeeId}>
             <Link to={`/agents/${employee.employeeId}/customize`} className="app-agent-row">
-              <strong>{employee.profile?.name || employee.employeeId}</strong>
-              <span className="app-badge">{employee.profile?.role || t("agents.employee")}</span>
+              <strong>{agentName(employee.profile?.name || employee.employeeId, lang)}</strong>
+              {employee.profile?.role !== employee.profile?.name && <span className="app-badge">{agentName(employee.profile?.role || t("agents.employee"), lang)}</span>}
             </Link>
           </li>
         ))}
@@ -111,16 +112,16 @@ export function AgentsPane({
 
       <h2>{t("agents.create")}</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>When to use<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder="Use when the task matches this skill" /></label>
-        <label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save agent</button>
+        <label>{t("agents.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("agents.whenToUse")}<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder={t("agents.whenHint")} /></label>
+        <label>{t("agents.instructions")}<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("agents.save")}</button>
       </form>
 
       <h2>{t("agents.addSkill")}</h2>
-      <p className="app-muted">Upload a SKILL.md file or a zip from Claude, Codex, NVIDIA, or Adobe. Chat sees the name and when to use it, and loads the instructions only when the task matches. A skill that needs a missing app connection stops and names that connection.</p>
+      <p className="app-muted">{t("agents.skillLead")}</p>
       <label className="app-card-action">
-        Upload skill file
+        {t("agents.upload")}
         <input type="file" accept=".md,.zip,text/markdown,application/zip" hidden onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -135,7 +136,7 @@ export function AgentsPane({
       </label>
 
       <h2>{t("agents.templates")}</h2>
-      <p className="app-muted">Role templates install automatically when you open this workspace. Re-install only if one was removed.</p>
+      <p className="app-muted">{t("agents.templatesLead")}</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
         {templates.map((template) => {
@@ -146,10 +147,10 @@ export function AgentsPane({
           );
           return (
             <li key={template.templateId}>
-              <strong>{template.name}</strong>
-              <span>{template.summary}</span>
+              <strong>{agentName(template.name, lang)}</strong>
+              <span>{agentSummary(template.name, template.summary, lang)}</span>
               {installed ? (
-                <span className="app-badge">Ready</span>
+                <span className="app-badge">{t("agents.ready")}</span>
               ) : (
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => {
                   setBusy(true);
@@ -158,7 +159,7 @@ export function AgentsPane({
                     .then(() => onChanged())
                     .catch((err) => setError(paneError(err)))
                     .finally(() => setBusy(false));
-                }}>Install</button>
+                }}>{t("agents.install")}</button>
               )}
             </li>
           );
@@ -179,7 +180,7 @@ export function AgentProfile({
   name: string;
   onDeleted: () => void;
 }) {
-  const t = useT();
+  const { lang, t } = useLang();
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -192,14 +193,14 @@ export function AgentProfile({
   return (
     <div className="app-module-strip">
       <div className="app-panel-inner">
-        <h2>{name}</h2>
-        <p className="app-muted">Tasks sent below run through the shared Ask runtime with this agent.</p>
+        <h2>{agentName(name, lang)}</h2>
+        <p className="app-muted">{t("agents.profileLead")}</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         {markdown && <pre className="app-skill-body">{markdown}</pre>}
         <p><Link to={`/agents/${skillId}/customize`}>{t("agents.customize")}</Link></p>
         <button type="button" className="app-card-action" onClick={() => {
           void deleteAgentSkill(skillId, apiKey).then(onDeleted).catch((err) => setError(paneError(err)));
-        }}>Delete agent</button>
+        }}>{t("agents.delete")}</button>
       </div>
     </div>
   );
@@ -571,7 +572,7 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
           event.target.value = "";
           if (!file) return;
           if (file.size > 2_000_000) {
-            setError(t("knowledge.tooLarge"));
+            setError(t("knowledge.tooBig"));
             return;
           }
           setBusy(true);

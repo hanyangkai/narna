@@ -7,7 +7,8 @@ from uap.agent_session import AgentSessionStore
 from uap.agent_workflows import WorkflowStore, draft_workflow
 from uap.narna_agent import NarnaAgent
 from uap.model_router import ModelRouter
-from uap.workflow_chat import handle_workflow_chat
+from uap.run_engine import resume_approval
+from uap.workflow_chat import handle_workflow_chat, looks_like_routine_command
 from uap.workspace_ops import next_schedule_run, parse_schedule, schedule_minutes
 
 
@@ -106,7 +107,10 @@ class WorkflowMuseGapTests(unittest.TestCase):
                 session_id=session["sessionId"],
             )
             self.assertIsNotNone(created)
-            self.assertIn("Đã tạo quy trình", created["answer"])
+            self.assertIn("Chưa lưu và chưa chạy gì", created["answer"])
+            self.assertEqual(WorkflowStore(td).list_workflows(), [])
+            saved = resume_approval(td, created["pendingApprovalId"])
+            self.assertIn("Đã lưu quy trình", saved["ask"]["answer"])
             rows = WorkflowStore(td).list_workflows()
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0].get("sessionId"), session["sessionId"])
@@ -119,7 +123,7 @@ class WorkflowMuseGapTests(unittest.TestCase):
             self.assertIn("tạm dừng", reply["answer"])
             self.assertTrue(WorkflowStore(td).get(rows[0]["workflowId"]).get("paused"))
 
-    def test_chat_command_runs_the_first_pass(self):
+    def test_a_new_routine_waits_for_its_time_and_runs_on_command(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             session = AgentSessionStore(td).get_or_create(None, channel="web")
             ran = {"count": 0}
@@ -138,47 +142,63 @@ class WorkflowMuseGapTests(unittest.TestCase):
                 runner=runner,
             )
             self.assertIsNotNone(created)
-            self.assertEqual(ran["count"], 1)
-            self.assertIn("Đã chạy lần đầu", created["answer"])
-            self.assertIn("xong:", created["answer"])
-            held = handle_workflow_chat(
-                td,
-                "Chỉ lên lịch mỗi tối viết báo cáo tồn kho",
-                session_id=session["sessionId"],
-                runner=runner,
-            )
-            self.assertEqual(ran["count"], 1)
-            self.assertIn("chỉ lên lịch", held["answer"])
+            resume_approval(td, created["pendingApprovalId"])
+            self.assertEqual(ran["count"], 0)
             morning = next(row for row in WorkflowStore(td).list_workflows() if "doanh số" in str(row.get("name") or ""))
             again = handle_workflow_chat(td, "Chạy quy trình " + str(morning.get("name")), runner=runner)
-            self.assertEqual(ran["count"], 2)
+            self.assertEqual(ran["count"], 1)
             self.assertIn("Đã chạy quy trình", again["answer"])
 
-    def test_agent_command_creates_routine_and_marks_trial_run_failed(self):
+    def test_agent_previews_a_routine_and_saves_it_after_consent(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             session = AgentSessionStore(td).get_or_create(None, channel="web")
             agent = NarnaAgent(workspace=td, router=ModelRouter(provider="mock"))
-            reply = agent.ask(
-                "Mỗi sáng viết báo cáo doanh số",
-                session_id=session["sessionId"],
-                capture_skill=False,
-            )
-            self.assertIn("Đã tạo quy trình", reply["answer"])
-            self.assertIn("Đã chạy lần đầu: Thất bại", reply["answer"])
-            self.assertIn("mỗi ngày lúc 07:30", reply["answer"])
+            reply = agent.ask("Mỗi sáng 7:30 gửi báo cáo", session_id=session["sessionId"], capture_skill=False)
+            self.assertEqual(reply["runStatus"], "waiting_approval")
+            self.assertIn("mỗi ngày lúc 07:30 (giờ Việt Nam)", reply["answer"])
             self.assertNotIn("daily 07:30", reply["answer"])
-            self.assertNotIn("T00:30:00Z", reply["answer"])
-            self.assertIn("Chưa có mô hình trực tiếp", reply["answer"])
-            self.assertIn("\n\n", reply["answer"])
-            messages = AgentSessionStore(td).get(session["sessionId"])["messages"]
-            self.assertEqual(sum(1 for item in messages if item.get("role") == "assistant"), 1)
-            self.assertNotIn("MEMORY.md", reply["answer"])
-            self.assertEqual(reply.get("runStatus"), "failed")
-            self.assertTrue(reply.get("workflowId"))
+            self.assertEqual(WorkflowStore(td).list_workflows(), [])
+            approval_id = reply["pendingApprovals"][0]["approvalId"]
+            done = resume_approval(td, approval_id, agent=agent)
+            self.assertEqual(done["run"]["status"], "done")
             rows = WorkflowStore(td).list_workflows()
             self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["status"], "failed")
-            self.assertTrue(rows[0].get("nextRunAt"))
+            self.assertEqual(rows[0].get("runs") or [], [])
+            trigger = next(node for node in rows[0]["nodes"] if node["type"] == "trigger")
+            self.assertEqual(trigger["timezone"], "Asia/Ho_Chi_Minh")
+            again = resume_approval(td, approval_id, agent=agent)
+            self.assertFalse(again["continued"])
+            self.assertEqual(len(WorkflowStore(td).list_workflows()), 1)
+
+    def test_denied_preview_saves_nothing_and_delete_asks_first(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            preview = handle_workflow_chat(td, "Mỗi sáng viết báo cáo doanh số")
+            resume_approval(td, preview["pendingApprovalId"], deny=True)
+            self.assertEqual(WorkflowStore(td).list_workflows(), [])
+            preview = handle_workflow_chat(td, "Mỗi sáng viết báo cáo doanh số")
+            resume_approval(td, preview["pendingApprovalId"])
+            name = WorkflowStore(td).list_workflows()[0]["name"]
+            asked = handle_workflow_chat(td, "Xóa quy trình " + name)
+            self.assertEqual(len(WorkflowStore(td).list_workflows()), 1)
+            resume_approval(td, asked["pendingApprovalId"])
+            self.assertEqual(WorkflowStore(td).list_workflows(), [])
+
+    def test_ordinary_sentences_do_not_become_routines(self):
+        for text in (
+            "Khách hỏi mỗi ngày gửi hàng mấy giờ thì trả lời sao",
+            "Báo cáo doanh số hàng ngày của tôi có ổn không?",
+            "Viết bài giới thiệu kem chống nắng dùng mỗi sáng",
+            "Ngày mai họp với khách, tóm tắt giúp anh file này",
+            "Mỗi ngày khách hỏi nhiều, viết giúp anh câu trả lời",
+        ):
+            self.assertFalse(looks_like_routine_command(text), text)
+        for text in ("Mỗi sáng 7:30 gửi báo cáo", "Gửi báo cáo doanh số lúc 7:30 mỗi sáng", "Every morning at 8:00 send me a report"):
+            self.assertTrue(looks_like_routine_command(text), text)
+
+    def test_browser_zone_is_used_until_a_profile_is_saved(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+            preview = handle_workflow_chat(td, "Every morning at 8:00 send me a report", user_zone="Europe/Paris")
+            self.assertIn("Europe/Paris", preview["answer"])
 
     def test_deny_stops_a_waiting_routine(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:

@@ -198,7 +198,14 @@ def test_workspace_network_reviews_private_messages(client):
         json={"text": "Which evening works for the shared plan?"},
     )
     assert plan.status_code == 200, plan.text
-    assert plan.json()["message"]["status"] == "delivered"
+    assert plan.json()["message"]["status"] == "held"
+    unseen = client.get(f"/v1/agent/network/{connection_id}/messages", headers=peer)
+    assert not unseen.json()["messages"]
+    client.post(
+        f"/v1/agent/network/messages/{plan.json()['message']['messageId']}/decide",
+        headers=owner,
+        json={"approve": True},
+    )
     seen = client.get(f"/v1/agent/network/{connection_id}/messages", headers=peer)
     assert any(row["text"].startswith("Which evening") for row in seen.json()["messages"])
 

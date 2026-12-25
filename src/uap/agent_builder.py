@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_control import AgentControlStore
 from .agent_skills import SkillStore
 
@@ -64,7 +65,7 @@ class AgentSpecStore:
     def save(self, skill_id: str, spec: dict[str, Any]) -> dict[str, Any]:
         row = dict(spec)
         row["skillId"] = skill_id
-        (self.root / f"{skill_id}.json").write_text(
+        write_text_atomic((self.root / f"{skill_id}.json"),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         return row
