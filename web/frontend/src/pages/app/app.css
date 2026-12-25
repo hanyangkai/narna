@@ -913,6 +913,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-composer select, .app-composer textarea { padding-top: 8px; padding-bottom: 8px; }
   .app-composer { padding-bottom: 8px; }
 }
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
+}
 .app-connect-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .app-connect-head h2 { margin: 0 0 6px; }
 .app-connect-count { margin: 0; color: var(--app-muted); white-space: nowrap; }
@@ -1347,4 +1352,72 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @media (max-width: 520px) {
   .app-workflow-guide { grid-template-columns: 1fr; }
+}
+
+/* Phone bottom menu: the same five items as the sidebar. Desktop keeps the sidebar only. */
+.app-mobile-nav { display: none; }
+@media (max-width: 900px) {
+  .app-mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    flex-shrink: 0;
+    margin-top: auto;
+    border-top: 1px solid var(--app-line);
+    background: var(--app-bg);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  .app-mobile-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 52px;
+    padding: 4px 2px;
+    border-radius: 12px;
+    color: var(--app-muted);
+    text-decoration: none;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .app-mobile-nav a.active { color: var(--app-text); font-weight: 600; }
+  .app-mobile-nav a.active .app-mobile-nav-icon { background: var(--app-accent-soft); }
+  .app-mobile-nav-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+  }
+  .app-mobile-nav-icon .app-nav-icon { width: 22px; height: 22px; }
+  .app-mobile-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-mobile-nav-count {
+    position: absolute;
+    top: -3px;
+    right: 4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: #d94a38;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+  }
+  /* Typing: give the keyboard the room. */
+  .narna-app:has(.app-composer textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel input:focus) .app-mobile-nav { display: none; }
+  /* The menu lives at the bottom now, so the drawer only holds chat history. */
+  .app-sidebar .app-links { display: none; }
+  .app-composer { padding-bottom: 8px; }
+}
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
 }

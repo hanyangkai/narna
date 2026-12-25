@@ -41,6 +41,7 @@ import {
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { usePolling } from "../../hooks/usePolling";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
+import { MobileNav } from "./MobileNav";
 import { approvalText, blockedWords, statusWord, stepKey, summarizeSteps } from "../../lib/steps";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
@@ -1135,6 +1136,14 @@ export default function AppWorkspace() {
             </div>
           </div></div>
         )}
+        <MobileNav
+          active={navItem.id}
+          waiting={waitingCount}
+          signedIn={Boolean(apiKey)}
+          icon={(name) => <NavGlyph name={name} />}
+          onLocked={openAccount}
+          onNavigate={() => setDrawer(false)}
+        />
       </section>
 
       {contextOpen && (
