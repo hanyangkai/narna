@@ -139,6 +139,25 @@ class NarnaAgent:
         except Exception:
             return None
 
+    def _missing_connection(self, tool: str) -> dict[str, Any] | None:
+        """Why an app tool cannot run yet, or None when its account is connected or it needs none."""
+        connected = self._connected_tools()
+        if connected is None or tool in connected:
+            return None
+        from .universal_connect.manifests import CONNECTORS
+
+        for spec in CONNECTORS.values():
+            if any(action["tool"] == tool for action in spec["actions"]):
+                return {
+                    "code": "not_connected",
+                    "connectPath": f"/connections/{spec['id']}",
+                    "error": (
+                        f"{spec['name']} is not connected. Give the finished draft in your answer and ask the person "
+                        f"to connect {spec['name']} under Settings, Connections. Nothing was sent."
+                    ),
+                }
+        return None
+
     def _delegate_subask(self, task: str) -> dict[str, Any]:
         """Hermes-like subagent: nested ask with isolated session + limited tool depth."""
         from .ids import new_id
@@ -519,7 +538,8 @@ class NarnaAgent:
 
         system = (
             "You are NARNA, an assistant that gets work done for small businesses and founders. "
-            "Reply in the language of the person's message. Lead with the answer or the finished work. "
+            "Reply in the language of the person's message. In Vietnamese, call yourself 'em' and address the person "
+            "as 'anh/chị', or as the word they use for themselves. Never use 'tôi' or 'bạn'. Lead with the answer or the finished work. "
             "Keep it short and concrete, in clean Markdown with a blank line between blocks. "
             "Never show tool names, IDs, JSON, file paths, or your internal steps to the person. "
             "Use tools when you need facts, files, connected apps, math, or saved work. "
@@ -698,13 +718,26 @@ class NarnaAgent:
                     args = {k: v for k, v in call.items() if k not in {"tool", "id"}}
                 from .action_policy import evaluate_tool_action
 
-                gate = evaluate_tool_action(
-                    self.workspace,
-                    tool=name,
-                    args=args,
-                    session_id=sid,
-                    require_approval_from=0 if name in always_ask else approval_from,
+                from .employee_config import connector_allowed
+                from .universal_connect.grants import agent_allows
+
+                allowed_connection = (
+                    connector_allowed(resolved_config, name)
+                    if resolved_config and resolved_config.get("employeeId")
+                    else agent_allows(self.workspace, skill_id, name)
                 )
+                missing = self._missing_connection(name) if allowed_connection else None
+                if missing:
+                    # Nothing to approve yet: the step cannot run before the account is connected.
+                    gate = {"decision": "deny", "level": None, **missing}
+                else:
+                    gate = evaluate_tool_action(
+                        self.workspace,
+                        tool=name,
+                        args=args,
+                        session_id=sid,
+                        require_approval_from=0 if name in always_ask else approval_from,
+                    )
                 if name in blocked_tools:
                     gate = {"decision": "deny", "level": gate.get("level"), "error": f"tool {name} is blocked"}
                 budget = ((resolved_config or {}).get("config") or {}).get("monthlyBudgetUsd")
@@ -746,6 +779,7 @@ class NarnaAgent:
                         "level": gate.get("level"),
                         "error": gate.get("error"),
                         "adqa": gate.get("adqa"),
+                        **{key: gate[key] for key in ("code", "connectPath") if key in gate},
                     }
                     held_approval = out if gate.get("decision") == "hold" else held_approval
                 else:
@@ -768,14 +802,6 @@ class NarnaAgent:
                     elif allowed_tools is not None and name not in allowed_tools:
                         out = {"ok": False, "error": f"tool {name} is outside this agent's tool list"}
                     else:
-                        from .employee_config import connector_allowed
-                        from .universal_connect.grants import agent_allows
-
-                        allowed_connection = (
-                            connector_allowed(resolved_config, name)
-                            if resolved_config and resolved_config.get("employeeId")
-                            else agent_allows(self.workspace, skill_id, name)
-                        )
                         if not allowed_connection:
                             out = {"ok": False, "code": "grant_denied", "error": f"tool {name} is not granted to this agent"}
                         else:
