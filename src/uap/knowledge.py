@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 
@@ -28,7 +29,7 @@ class KnowledgeGraph:
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def upsert_entity(
         self,

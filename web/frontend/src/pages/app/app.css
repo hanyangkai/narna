@@ -42,7 +42,7 @@
   background: var(--app-bg);
   color: var(--app-text);
   color-scheme: light;
-  font-family: "Sora Variable", "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -356,6 +356,16 @@
   color: var(--app-sidebar-text);
   font-weight: 600;
 }
+.app-nav-count { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--app-text); color: var(--app-bg); font-size: 12px; font-weight: 600; text-align: center; }
+.is-collapsed .app-nav-count { position: absolute; margin: -18px 0 0 18px; }
+.app-tabs { display: flex; gap: 4px; padding: 0 24px; overflow-x: auto; border-bottom: 1px solid var(--app-line); flex: 0 0 auto; scrollbar-width: none; }
+.app-tabs a { flex: 0 0 auto; padding: 10px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--app-muted); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.app-tabs a:hover { color: var(--app-text); }
+.app-tabs a.active { color: var(--app-text); border-bottom-color: var(--app-text); font-weight: 600; }
+@media (max-width: 720px) { .app-tabs { padding: 0 12px; } }
+.app-card-action + .app-card-action { margin-left: 8px; }
+.app-form select { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; }
+.app-panel .app-muted a { color: var(--app-text); text-decoration: underline; }
 .app-account {
   flex: 0 0 auto;
   justify-content: space-between;
@@ -537,6 +547,7 @@
   padding: 10px;
   box-shadow: var(--app-shadow);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .app-composer textarea {
@@ -570,7 +581,10 @@
 .app-browser-shot { display: block; max-width: 100%; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); margin: 8px 0 16px; }
 .app-browser-shot.is-live { cursor: crosshair; }
 .app-approval { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.app-chat-work { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
+.app-approval > span { flex: 1 1 240px; min-width: 0; }
+.app-approval button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; cursor: pointer; }
+.app-approval button:first-of-type { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
+.app-chat-work { width: 100%; max-width: var(--app-content); margin: 0 auto 12px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
 .app-panel section { margin: 0 0 22px; }
 .app-dash-head {
   display: flex;
@@ -899,6 +913,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .app-composer select, .app-composer textarea { padding-top: 8px; padding-bottom: 8px; }
   .app-composer { padding-bottom: 8px; }
 }
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
+}
 .app-connect-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .app-connect-head h2 { margin: 0 0 6px; }
 .app-connect-count { margin: 0; color: var(--app-muted); white-space: nowrap; }
@@ -1018,6 +1037,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font: inherit;
 }
 .app-tool-results { margin-top: 8px; }
+.app-tool-results p { margin: 0 0 2px; font-size: 13px; }
+.app-approval-detail { display: block; margin: 4px 0 0; color: var(--app-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-progress { width: 100%; max-width: var(--app-content); margin: 4px auto 12px; padding-left: 18px; color: var(--app-muted); font-size: 14px; }
+.app-chat-work ul { margin: 4px 0; padding-left: 18px; }
+.app-chat-work p { margin: 0; }
 @media (max-width: 720px) {
   .app-connect-head, .app-connect-facts div { grid-template-columns: 1fr; display: grid; }
   .app-connect-filters { flex-direction: column; }
@@ -1328,4 +1352,72 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 @media (max-width: 520px) {
   .app-workflow-guide { grid-template-columns: 1fr; }
+}
+
+/* Phone bottom menu: the same five items as the sidebar. Desktop keeps the sidebar only. */
+.app-mobile-nav { display: none; }
+@media (max-width: 900px) {
+  .app-mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    flex-shrink: 0;
+    margin-top: auto;
+    border-top: 1px solid var(--app-line);
+    background: var(--app-bg);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  .app-mobile-nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 52px;
+    padding: 4px 2px;
+    border-radius: 12px;
+    color: var(--app-muted);
+    text-decoration: none;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+  .app-mobile-nav a.active { color: var(--app-text); font-weight: 600; }
+  .app-mobile-nav a.active .app-mobile-nav-icon { background: var(--app-accent-soft); }
+  .app-mobile-nav-icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+  }
+  .app-mobile-nav-icon .app-nav-icon { width: 22px; height: 22px; }
+  .app-mobile-nav-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-mobile-nav-count {
+    position: absolute;
+    top: -3px;
+    right: 4px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: #d94a38;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+  }
+  /* Typing: give the keyboard the room. */
+  .narna-app:has(.app-composer textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-panel input:focus) .app-mobile-nav { display: none; }
+  /* The menu lives at the bottom now, so the drawer only holds chat history. */
+  .app-sidebar .app-links { display: none; }
+  .app-composer { padding-bottom: 8px; }
+}
+/* Small phones: theme and language live in Settings, so the top bar keeps only the title and Context. */
+@media (max-width: 520px) {
+  .app-top .app-theme-btn { display: none; }
+  .app-top h1 { max-width: none; }
 }

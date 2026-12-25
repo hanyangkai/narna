@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..atomic_file import write_text_atomic
 from .manifests import CONNECTORS, action_index
 
 
@@ -34,7 +35,7 @@ def save_grants(workspace: str | Path, agents: dict[str, Any]) -> dict[str, Any]
             continue
         cleaned[str(agent_id)] = [str(item) for item in connectors if str(item) in CONNECTORS or str(item) == "mcp"]
     payload = {"agents": cleaned}
-    _path(Path(workspace)).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(_path(Path(workspace)), json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return payload
 
 

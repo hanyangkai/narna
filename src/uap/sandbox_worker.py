@@ -79,6 +79,7 @@ def _run_company(root: Path, payload: dict[str, Any], *, router: Any, tenant_id:
         task_ids=[str(item) for item in (payload.get("taskIds") or [])],
         delegation_id=str(payload.get("delegationId") or ""),
         ask_fn=ask_fn,
+        router=router,
     )
     return {"ok": True, "kind": "company", "delegation": finished}
 

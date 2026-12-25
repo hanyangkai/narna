@@ -7,6 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .company_store import CompanyStore
 
 _SECRET_KEYS = {"documents", "connections", "connectionIds", "keys", "apiKey", "token", "members", "history"}
@@ -64,7 +65,7 @@ def _write_version(workspace: str | Path, company: dict[str, Any]) -> None:
     customization = ensure_customization(company)
     version = int(customization.get("publishedVersion") or 1)
     path = _versions_dir(workspace, str(company["companyId"])) / f"{version}.json"
-    path.write_text(json.dumps(customization["published"], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(customization["published"], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def get_customization(workspace: str | Path, company_id: str) -> dict[str, Any]:
@@ -193,5 +194,5 @@ def save_as_template(workspace: str | Path, company_id: str) -> dict[str, Any]:
     folder = Path(workspace) / ".uap" / "company-user-templates"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{company_id}.json"
-    path.write_text(json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return template
