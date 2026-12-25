@@ -1,0 +1,153 @@
+"""Pick the few tools a message needs, so a short chat does not carry every tool schema."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from .text_fold import fold
+
+MAX_TOOLS = 15
+FIND_TOOL = {
+    "name": "find_tools",
+    "description": (
+        "Find more tools by keyword when the listed tools cannot do the job, "
+        "for example gmail, spreadsheet, slack, browser, image, code."
+    ),
+    "parameters": {"query": "string"},
+}
+_CORE = (
+    "web_search",
+    "web_fetch",
+    "knowledge_search",
+    "memory_search",
+    "task_create",
+    "task_list",
+    "workflow_manage",
+)
+# Words are compared without tone marks. A trailing * matches a prefix.
+_GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("excel", "xlsx", "bang tinh", "spreadsheet*", "word", "docx", "slide*", "powerpoint", "pptx", "thuyet trinh", "file", "tep",
+      "tai ve", "xuat", "hop dong", "bao gia", "download*"), ("file_create",)),
+    (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",
+      "customer*", "fanpage", "page"),
+     ("social_channels_list", "social_inbox_read", "social_reply", "social_draft_create", "social_schedule")),
+    (("dang bai", "bai dang", "bai viet", "caption", "content", "post", "len lich"),
+     ("social_channels_list", "social_draft_create", "social_schedule", "artifact_save")),
+    (("email", "mail", "thu dien tu", "gmail", "outlook"),
+     ("gmail_search", "gmail_read", "gmail_send", "outlook_search", "outlook_read", "outlook_send")),
+    (("lich hen", "lich hop", "cuoc hop", "calendar", "meeting"),
+     ("calendar_list", "calendar_create", "ms_calendar_list", "ms_calendar_create")),
+    (("bang tinh", "sheet*", "excel", "spreadsheet*"), ("sheets_search", "sheets_read", "excel_search", "excel_read")),
+    (("drive", "google docs", "tai lieu", "document*"),
+     ("drive_search", "drive_read", "docs_search", "docs_read", "knowledge_ingest", "artifact_save")),
+    (("don hang", "order*", "shopify", "woocommerce", "san pham", "product*"),
+     ("shopify_products", "shopify_orders", "woocommerce_orders", "social_inbox_read")),
+    (("file", "tep", "thu muc", "folder"), ("workspace_list", "workspace_read", "workspace_write", "grep_workspace")),
+    (("anh", "hinh anh", "hinh", "image*", "logo", "banner", "poster"), ("image_gen", "vision_describe")),
+    (("trang web", "website", "trinh duyet", "browser", "http*", "url", "link"),
+     ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_vision")),
+    (("code", "python", "script", "lap trinh", "chay lenh", "shell"),
+     ("code_exec", "execute_code", "shell_exec", "workspace_read", "workspace_write")),
+    (("tinh", "cong", "phan tram", "calculat*", "%", "bao nhieu tien"), ("calculator",)),
+    (("hom nay", "bay gio", "ngay may", "today", "now"), ("datetime_now",)),
+    (("nhac", "moi ngay", "moi sang", "hang tuan", "quy trinh", "routine*", "schedule*"), ("workflow_manage", "jobs_list")),
+    (("du an", "project*"), ("project_create", "project_list", "task_update")),
+    (("viec", "task*"), ("task_create", "task_list", "task_update")),
+    (("ky nang", "skill*"), ("skill_list", "skill_get", "skill_save", "skill_hub_list", "skill_hub_install")),
+    (("nghien cuu", "doi thu", "research", "competitor*", "so sanh"), ("web_search", "web_fetch", "parallel_delegate")),
+    (("giong noi", "doc thanh tieng", "voice", "audio"), ("text_to_speech",)),
+    (("nho giup", "ghi nho", "remember"), ("profile_get", "profile_set", "memory_query")),
+)
+_PRODUCTS = {
+    "slack": "slack_", "teams": "teams_", "notion": "notion_", "linear": "linear_", "asana": "asana_",
+    "hubspot": "hubspot_", "salesforce": "salesforce_", "trello": "trello_", "shopify": "shopify_",
+    "woocommerce": "woocommerce_", "telegram": "telegram_", "stripe": "stripe_", "discord": "discord_",
+    "sharepoint": "sharepoint_", "onedrive": "onedrive_", "gmail": "gmail_", "outlook": "outlook_",
+}
+
+
+def _hit(text: str, word: str) -> bool:
+    if word == "%":
+        return "%" in text
+    if word.endswith("*"):
+        return re.search(rf"(?<!\w){re.escape(word[:-1])}", text) is not None
+    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text) is not None
+
+
+def _search(specs: list[dict[str, Any]], query: str) -> list[str]:
+    words = [word for word in re.findall(r"\w+", fold(query)) if len(word) > 2]
+    ranked: list[tuple[int, str]] = []
+    for spec in specs:
+        name = str(spec["name"])
+        name_text = fold(name.replace("_", " "))
+        detail = fold(str(spec.get("description") or ""))
+        score = sum(3 if word in name_text else 1 if word in detail else 0 for word in words)
+        if score:
+            ranked.append((-score, name))
+    ranked.sort()
+    return [name for _score, name in ranked]
+
+
+def _offline(specs: list[dict[str, Any]], connected: set[str] | None) -> set[str]:
+    """Names of app tools whose account is not connected. None means the state is unknown."""
+    if connected is None:
+        return set()
+    from .universal_connect.runtime import TOOL_ACTIONS
+
+    return {str(spec["name"]) for spec in specs if spec["name"] in TOOL_ACTIONS and spec["name"] not in connected}
+
+
+def select_tools(
+    specs: list[dict[str, Any]],
+    message: str,
+    *,
+    allowed: set[str] | None = None,
+    blocked: set[str] | None = None,
+    keep: list[str] | None = None,
+    connected: set[str] | None = None,
+    limit: int = MAX_TOOLS,
+) -> list[dict[str, Any]]:
+    """Return tool specs for this message, best match first, plus find_tools when some were left out."""
+    usable = [
+        spec
+        for spec in specs
+        if (allowed is None or spec["name"] in allowed) and spec["name"] not in (blocked or set())
+    ]
+    if len(usable) <= limit:
+        return usable
+    by_name = {str(spec["name"]): spec for spec in usable}
+    text = fold(message)
+    chosen: list[str] = [name for name in (keep or [])]
+    offline = _offline(usable, connected)
+    # A product the person names stays in, so that the answer can offer to connect it.
+    for product, prefix in _PRODUCTS.items():
+        if _hit(text, product):
+            chosen.extend(name for name in by_name if name.startswith(prefix))
+    for words, names in _GROUPS:
+        if any(_hit(text, word) for word in words):
+            chosen.extend(name for name in names if name not in offline)
+    chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith("mcp_")], message)[:4])
+    room = limit - 1
+    picked = [name for name in dict.fromkeys(chosen) if name in by_name][: room - 3]
+    picked = [name for name in dict.fromkeys([*picked, *_CORE]) if name in by_name][:room]
+    return [by_name[name] for name in picked] + [FIND_TOOL]
+
+
+def find_tools(
+    specs: list[dict[str, Any]],
+    query: str,
+    *,
+    allowed: set[str] | None = None,
+    blocked: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Tools that match the query, limited to the ones this agent may use."""
+    usable = [
+        spec
+        for spec in specs
+        if (allowed is None or spec["name"] in allowed) and spec["name"] not in (blocked or set())
+    ]
+    by_name = {str(spec["name"]): spec for spec in usable}
+    names = [name for words, group in _GROUPS if any(_hit(fold(query), word) for word in words) for name in group]
+    names = [name for name in dict.fromkeys([*_search(usable, query), *names]) if name in by_name]
+    return [by_name[name] for name in names[:8]]

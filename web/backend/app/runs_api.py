@@ -21,11 +21,28 @@ from .models import Organization
 router = APIRouter()
 
 
+# Steps inside a company run or a sub-ask. Their parent run already shows the work.
+_INTERNAL_CHANNELS = {"company-ceo", "company", "employee", "delegate", "network"}
+_INTERNAL_PROMPTS = ("You are the AI CEO of ", "You are the head of ")
+
+
+def _is_internal(row: dict[str, Any]) -> bool:
+    return bool(row.get("parentRunId")) or row.get("channel") in _INTERNAL_CHANNELS or str(row.get("goal") or "").startswith(_INTERNAL_PROMPTS)
+
+
+def _run_title(row: dict[str, Any]) -> str:
+    """One short line for a list. The full request stays in goal."""
+    lines = [" ".join(line.split()) for line in str(row.get("goal") or "").splitlines()]
+    first = next((line for line in lines if line), "")
+    return first if len(first) <= 90 else first[:89].rsplit(" ", 1)[0] + "…"
+
+
 def _public_run(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "runId": row.get("runId"),
         "status": row.get("status"),
         "goal": row.get("goal"),
+        "title": _run_title(row),
         "sessionId": row.get("sessionId"),
         "skillId": row.get("skillId"),
         "projectId": row.get("projectId"),
@@ -87,7 +104,7 @@ def runs_board(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from uap.agent_jobs import AgentJobStore
-    from uap.approval_store import ApprovalStore
+    from uap.approval_store import ApprovalStore, approval_detail
     from uap.run_store import RunStore
 
     resolved, ws, _principal = _require(request, org, db, "workspace.read")
@@ -109,13 +126,15 @@ def runs_board(
                 "requestedBy": row.get("requestingAgent"),
                 "action": row.get("tool"),
                 "content": row.get("intendedOutcome") or row.get("reason"),
+                "detail": approval_detail(row),
                 "destination": row.get("sessionId"),
                 "risk": row.get("riskLevel") or row.get("level"),
                 "status": row.get("status"),
             }
         )
     decide.extend(_shop_approvals(db, resolved.id))
-    visible = [row for row in runs if str(row.get("channel") or "") not in {"company", "employee", "delegate", "network"} and not row.get("parentRunId")]
+    visible = [row for row in runs if not _is_internal(row)]
+    visible.sort(key=lambda row: str(row.get("updatedAt") or ""), reverse=True)
     working = [_public_run(row) for row in visible if row.get("status") in {"running", "waiting_approval", "queued", "checking"}]
     upcoming = []
     for row in jobs:
@@ -146,7 +165,7 @@ def runs_board(
             "upcoming": upcoming,
             "finished": finished,
         },
-        "runs": [_public_run(row) for row in runs],
+        "runs": [_public_run(row) for row in visible],
     }
 
 

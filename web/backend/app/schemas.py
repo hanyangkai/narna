@@ -279,6 +279,8 @@ class AgentAskRequest(BaseModel):
     projectId: str | None = None
     responseFormat: str | None = None
     thinking: bool = False
+    # Browser time zone, used for a new routine when the workspace has not saved one
+    timezone: str | None = None
 
 
 class AgentOutcomeRequest(BaseModel):

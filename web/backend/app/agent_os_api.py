@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -14,6 +16,13 @@ from .models import Organization
 from .tenants import tenant_id_for_org, tenant_workspace
 
 router = APIRouter()
+
+
+def download_header(filename: str) -> str:
+    """Header for a file name that may hold Vietnamese letters. A plain header only allows Latin-1."""
+    name = " ".join(re.sub(r'[\\/:*?"<>|\r\n]', " ", filename).split()) or "narna"
+    plain = name.encode("ascii", "ignore").decode("ascii").strip(" .") or "narna"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name)}"
 
 
 def _resolved(request: Request, org: Organization | None, db: Session) -> Organization:
@@ -1237,7 +1246,7 @@ def artifact_export(
         payload, media, filename = export_artifact(row, format)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
-    return Response(content=payload, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return Response(content=payload, media_type=media, headers={"Content-Disposition": download_header(filename)})
 
 
 @router.get("/v1/agent/command-center")

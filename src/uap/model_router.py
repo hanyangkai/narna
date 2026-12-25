@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import os
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 
 TASK_ALIASES: dict[str, str] = {
@@ -171,6 +173,38 @@ def normalize_task(task: str | None) -> str:
     return TASK_ALIASES.get(t, "reason")
 
 
+def split_for_stream(text: str) -> list[str]:
+    """Cut text into small pieces that join back to exactly the same text."""
+    return re.findall(r"\s*\S+\s*", text) or ([text] if text else [])
+
+
+def _add_call_part(partial: dict[int, dict[str, Any]], position: int, call: dict[str, Any]) -> None:
+    """Collect one streamed fragment of a tool call."""
+    function = call.get("function") if isinstance(call.get("function"), dict) else {}
+    index = call.get("index")
+    if not isinstance(index, int):
+        # Some providers send whole calls without an index, one or more per chunk.
+        index = len(partial) if function.get("name") else max(partial, default=position)
+    row = partial.setdefault(index, {"id": None, "name": "", "arguments": ""})
+    row["id"] = call.get("id") or row["id"]
+    row["name"] = str(function.get("name") or "") or row["name"]
+    row["arguments"] += str(function.get("arguments") or "")
+
+
+def _finished_calls(partial: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+    for index in sorted(partial):
+        row = partial[index]
+        if not row["name"]:
+            continue
+        try:
+            args = json.loads(row["arguments"] or "{}")
+        except ValueError:
+            args = {"_raw": row["arguments"]}
+        calls.append({"tool": row["name"], "args": args if isinstance(args, dict) else {}, "id": row["id"]})
+    return calls
+
+
 class ModelRouter:
     """Select and invoke a chat model for a cognitive task tag."""
 
@@ -280,7 +314,7 @@ class ModelRouter:
         messages: list[dict[str, Any]],
         task: str = "reason",
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         response_format: str | None = None,
@@ -399,7 +433,7 @@ class ModelRouter:
         messages: list[dict[str, Any]],
         mode: str = "cheap",
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
         response_format: str | None = None,
@@ -431,6 +465,9 @@ class ModelRouter:
             response_format=response_format,
             thinking=thinking,
         )
+        if a.tool_calls:
+            # A tool has to run first. A second draft without its result would be guesswork.
+            return a
         b = self.complete(
             messages=messages,
             task="challenge" if m == "critical" else "reason",
@@ -458,12 +495,13 @@ class ModelRouter:
         if marker in user_question:
             user_question = user_question.split(marker, 1)[1]
         merge_prompt = (
-            "You are a decision synthesizer. Merge the following draft answers into one "
-            "careful recommendation. Note agreements, disagreements, and missing evidence.\n\n"
+            "Write the one best answer to the person's question, using the drafts below as material. "
+            "Keep the language, form of address, and formatting of the drafts. Correct a mistake when another draft shows it. "
+            "The person never sees the drafts: do not mention them, compare them, or describe your process.\n\n"
         )
         for i, d in enumerate(drafts, 1):
             merge_prompt += f"--- Draft {i} ({d.model}) ---\n{d.content}\n\n"
-        merge_prompt += "Produce the final recommendation now.\n\nUser question:\n" + user_question.strip()
+        merge_prompt += "Write the final answer now.\n\nUser question:\n" + user_question.strip()
         merged = self.complete(
             messages=[{"role": "user", "content": merge_prompt}],
             task="decide" if m == "critical" else "reason",
@@ -546,12 +584,14 @@ class ModelRouter:
         messages: list[dict[str, Any]],
         task: str = "reason",
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 2048,
         response_format: str | None = None,
         thinking: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        sink: dict[str, Any] | None = None,
     ):
-        """Yield answer tokens for the final model response."""
-        if self.provider == "mock":
+        """Yield answer tokens. Tool calls, usage, and the model name go into sink, never into the text."""
+        if self.provider == "mock" or (tools and self.provider == "anthropic"):
             result = self.complete(
                 messages=messages,
                 task=task,
@@ -559,10 +599,12 @@ class ModelRouter:
                 max_tokens=max_tokens,
                 response_format=response_format,
                 thinking=thinking,
+                tools=tools,
             )
-            for word in (result.content or "").split(" "):
-                if word:
-                    yield word + " "
+            if sink is not None:
+                sink.update({"toolCalls": result.tool_calls or [], "usage": result.usage, "model": result.model})
+            if not result.tool_calls:
+                yield from split_for_stream(result.content or "")
             return
         if self.provider == "anthropic":
             yield from self._anthropic_stream(
@@ -577,6 +619,8 @@ class ModelRouter:
             task=task,
             temperature=temperature,
             max_tokens=max_tokens,
+            tools=tools,
+            sink=sink,
         )
 
     def _anthropic_messages(self, messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
@@ -698,6 +742,8 @@ class ModelRouter:
         task: str,
         temperature: float,
         max_tokens: int,
+        tools: list[dict[str, Any]] | None = None,
+        sink: dict[str, Any] | None = None,
     ):
         tag = normalize_task(task)
         model = self.pick_model(tag)
@@ -712,6 +758,11 @@ class ModelRouter:
             "max_tokens": max_tokens,
             "stream": True,
         }
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        if self.provider in {"openai", "gemini", "openrouter"}:
+            body["stream_options"] = {"include_usage": True}
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "narna-model-router/0.1",
@@ -728,6 +779,7 @@ class ModelRouter:
             method="POST",
         )
         chunks: list[str] = []
+        partial: dict[int, dict[str, Any]] = {}
         try:
             with urllib.request.urlopen(req, timeout=90) as resp:
                 for raw in resp:
@@ -741,18 +793,29 @@ class ModelRouter:
                         data = json.loads(payload)
                     except Exception:
                         continue
+                    if sink is not None and data.get("usage"):
+                        sink["usage"] = {
+                            "promptTokens": int(data["usage"].get("prompt_tokens") or 0),
+                            "completionTokens": int(data["usage"].get("completion_tokens") or 0),
+                        }
+                    if sink is not None and data.get("model"):
+                        sink["model"] = str(data["model"])
                     choices = data.get("choices") or []
                     if not choices:
                         continue
-                    delta = ((choices[0].get("delta") or {}).get("content")) or ""
+                    change = choices[0].get("delta") or {}
+                    for position, call in enumerate(change.get("tool_calls") or []):
+                        _add_call_part(partial, position, call)
+                    delta = change.get("content") or ""
                     if delta:
                         chunks.append(str(delta))
                         yield str(delta)
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:500]
             raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
-        if not chunks:
-            yield "(empty model response)"
+        calls = _finished_calls(partial)
+        if sink is not None:
+            sink["toolCalls"] = calls
 
     def _anthropic_stream(
         self,
@@ -807,8 +870,6 @@ class ModelRouter:
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:500]
             raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
-        if not chunks:
-            yield "(empty model response)"
 
     def _openai_compat_complete(
         self,
@@ -908,8 +969,33 @@ class ModelRouter:
         )
 
 
+_BUSY = re.compile(r"router http (408|429|5\d\d)|timed out|timeout|urlopen error|connection reset|remote end closed", re.I)
+
+
+def is_busy_error(exc: BaseException) -> bool:
+    """True when the model may answer the same request a little later."""
+    return isinstance(exc, (TimeoutError, ConnectionError)) or bool(_BUSY.search(str(exc)))
+
+
+def model_error_text(exc: BaseException, message: str = "") -> str:
+    """What a person sees when no model answered. The provider's raw reply stays in the log."""
+    text = str(exc)
+    if not is_busy_error(exc) and "router HTTP" not in text and "hosted free LLM" not in text:
+        return text
+    logging.getLogger("narna.model").warning("model call failed: %s", text[:500])
+    vietnamese = bool(re.search(r"[ăâđêôơưàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵấầẩẫậắằẳẵặếềểễệốồổỗộớờởỡợứừửữự]", message, re.I))
+    if vietnamese:
+        return "AI đang quá tải nên chưa trả lời được. Anh/chị thử lại sau ít phút."
+    return "The AI model is busy and could not answer. Try again in a few minutes."
+
+
 class FallbackRouter:
-    """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free."""
+    """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free.
+
+    Free tiers limit requests per minute, so when every router is busy the round runs again.
+    """
+
+    RETRY_WAITS = (3.0, 9.0)
 
     def __init__(self, routers: list[Any]) -> None:
         if not routers:
@@ -924,8 +1010,9 @@ class FallbackRouter:
 
     def stream_complete(self, **kwargs: Any):
         last_error: Exception | None = None
-        for router in self.routers:
+        for router in self._rounds(lambda: last_error):
             stream = getattr(router, "stream_complete", None)
+            yielded = False
             try:
                 if stream is None:
                     result = router.complete(**kwargs)
@@ -933,17 +1020,20 @@ class FallbackRouter:
                         yield result.content
                     self.provider = result.provider
                     return
-                yielded = False
                 for token in stream(**kwargs):
                     yielded = True
                     yield token
-                if yielded:
+                if yielded or (kwargs.get("sink") or {}).get("toolCalls"):
                     self.provider = getattr(router, "provider", self.provider)
                     return
             except Exception as exc:  # noqa: BLE001
+                if yielded:
+                    # Another model would start over and its text would pile onto this one.
+                    raise
                 last_error = exc
                 continue
-        raise last_error or RuntimeError("hosted free LLM failed")
+        if last_error:
+            raise last_error
 
     def complete_mode(self, **kwargs: Any) -> RouterResult:
         return self._call("complete_mode", **kwargs)
@@ -963,10 +1053,20 @@ class FallbackRouter:
             return router.capabilities(task)
         return capabilities_for(getattr(router, "provider", "mock"), "")
 
+    def _rounds(self, error: Callable[[], Exception | None]):
+        """Yield each router, then the whole list again after a wait while the last error is a busy one."""
+        yield from self.routers
+        for wait in self.RETRY_WAITS:
+            last = error()
+            if last is None or not is_busy_error(last):
+                return
+            time.sleep(wait)
+            yield from self.routers
+
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None
         last_result: RouterResult | None = None
-        for router in self.routers:
+        for router in self._rounds(lambda: None if last_result is not None else last_error):
             try:
                 result = getattr(router, method)(**kwargs)
             except Exception as exc:  # noqa: BLE001 — free tiers fail over on quota/outage

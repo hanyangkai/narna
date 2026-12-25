@@ -23,16 +23,16 @@ platform :android do
       }
     )
     
-    # Upload to Google Play (Production track)
+    # Upload to the internal testing track as a draft; promote to production in Play Console by hand.
     upload_to_play_store(
-      track: "production",
-      release_status: "completed",
+      track: "internal",
+      release_status: "draft",
       aab: "app/build/outputs/bundle/release/app-release.aab",
       json_key: ENV["GOOGLE_PLAY_JSON_KEY_PATH"],
       skip_upload_apk: true,
       skip_upload_metadata: false,
-      skip_upload_images: false,
-      skip_upload_screenshots: false
+      skip_upload_images: true,
+      skip_upload_screenshots: true
     )
     
     # Send notification

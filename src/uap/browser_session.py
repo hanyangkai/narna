@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic_file import write_text_atomic
+
 
 _lock = threading.Lock()
 _sessions: dict[str, Any] = {}
@@ -60,7 +62,7 @@ def set_takeover(workspace: Path | str, active: bool) -> dict[str, Any]:
     path = takeover_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     row = {"active": bool(active)}
-    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(row) + "\n", encoding="utf-8")
     return row
 
 

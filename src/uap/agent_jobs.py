@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 
@@ -33,7 +34,7 @@ class AgentJobStore:
         return json.loads(self.index.read_text(encoding="utf-8"))
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.index.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.index, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def list_jobs(self) -> list[dict[str, Any]]:
         return list(self._read().get("jobs") or [])
@@ -91,7 +92,7 @@ class AgentJobStore:
             "updatedAt": _iso(now),
             "standard": "NGS-0029-jobs",
         }
-        (self.root / f"{jid}.json").write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic((self.root / f"{jid}.json"), json.dumps(row, indent=2) + "\n", encoding="utf-8")
         idx = self._read()
         jobs = [j for j in (idx.get("jobs") or []) if j.get("jobId") != jid]
         jobs.append(
@@ -157,7 +158,7 @@ class AgentJobStore:
             row["enabled"] = False
             row["nextRunAt"] = None
         row["updatedAt"] = _iso(now)
-        (self.root / f"{job_id}.json").write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic((self.root / f"{job_id}.json"), json.dumps(row, indent=2) + "\n", encoding="utf-8")
         idx = self._read()
         jobs = []
         for j in idx.get("jobs") or []:
