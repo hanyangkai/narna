@@ -584,7 +584,7 @@ class NarnaAgent:
                     "shopReview": report,
                 }
         from .table_facts import table_facts
-        from .work_guides import guide_lines, needs_live_facts, web_query
+        from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
         guides = [] if machine else guide_lines(msg)
         facts = table_facts(msg, files)
@@ -595,7 +595,14 @@ class NarnaAgent:
             if on_event:
                 on_event("step", {"tool": "web_search"})
             found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
-            live_hits = _current([hit for hit in (found.get("hits") or [])[:8] if hit.get("url")])[:5] if found.get("ok") else []
+            hits = [hit for hit in (found.get("hits") or [])[:8] if hit.get("url")] if found.get("ok") else []
+            rule = rule_query(msg)
+            if rule:
+                newest = self.tools.call("web_search", {"query": _with_year(rule)})
+                first = [hit for hit in (newest.get("hits") or [])[:4] if hit.get("url")] if newest.get("ok") else []
+                known = {hit["url"] for hit in first}
+                hits = first + [hit for hit in hits if hit["url"] not in known]
+            live_hits = _current(hits)[:7 if rule else 5]
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
             live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits)
             live_rule = _NEWEST_RULE if live_hits else ""

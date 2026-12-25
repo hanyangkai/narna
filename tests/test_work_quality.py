@@ -19,7 +19,7 @@ from uap.run_checker import evidence_exists
 from uap.table_facts import table_facts
 from uap.tool_select import select_tools
 from uap.agent_tools import TOOL_SPECS, openai_tools_schema
-from uap.work_guides import guide_lines, needs_live_facts, web_query
+from uap.work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
 SALES = """ngay,san_pham,so_luong,gia_ban,gia_von
 2026-12-01,Áo thun đen,12,120000,45000
@@ -257,6 +257,17 @@ class ThirdTrialTest(unittest.TestCase):
             with patch("uap.web_search.search", return_value={"ok": True, "hits": hits}):
                 out, _router = ask("Bán hàng online có phải đóng thuế không?")
             self.assertEqual([s["name"].rsplit("/", 1)[1] for s in out["sources"] if s["type"] == "search"], expected)
+
+    def test_a_tax_question_also_looks_up_the_rule_itself(self):
+        def _search(query):
+            name = "rule" if "nghị định" in query else "asked"
+            return {"ok": True, "hits": [{"title": "Thuế", "url": f"https://example.vn/{name}", "snippet": "x"}]}
+
+        with patch("uap.web_search.search", side_effect=_search):
+            out, _router = ask("Shop anh bán online mỗi năm 300 triệu, phải nộp thuế gì?")
+        self.assertEqual([s["name"] for s in out["sources"] if s["type"] == "search"], ["https://example.vn/rule", "https://example.vn/asked"])
+        for other in ("Phí bán hàng Shopee bao nhiêu", "Công ty anh nộp thuế TNDN thế nào", "Thuê mặt bằng bán hàng ở đâu"):
+            self.assertIsNone(rule_query(other), other)
 
     def test_newer_rules_win(self):
         found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "x"}]}
