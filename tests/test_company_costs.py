@@ -18,6 +18,7 @@ from uap.cost_ledger import CostLedger, estimate_usd
 from uap.metered_router import MeteredRouter
 from uap.model_router import RouterResult
 from uap.online_sales_roles import ONLINE_SALES_ROLES, role_for_department
+from uap.run_checker import made_up_experience
 from uap.sandbox_worker import run_job
 
 
@@ -166,6 +167,41 @@ class PlanTest(unittest.TestCase):
         every = '```json\n{"skip":{"Nội dung":"x","Quảng cáo":"y"}}\n```'
         self.assertEqual(split_plan(every, self.DEPARTMENTS)[2], {})
         self.assertEqual(split_plan("Không có JSON", self.DEPARTMENTS), ("Không có JSON", {}, {}))
+
+
+    def test_a_broken_block_is_repaired_or_hidden(self) -> None:
+        short = '```json\n{"criteria":{"Nội dung":["Có 3 bài"]}\n```'
+        self.assertEqual(split_plan("Kế hoạch\n" + short, self.DEPARTMENTS), ("Kế hoạch", {"Nội dung": ["Có 3 bài"]}, {}))
+        self.assertEqual(split_plan('Kế hoạch\n```json\n{"criteria": oops}\n```', self.DEPARTMENTS), ("Kế hoạch", {}, {}))
+
+
+class MadeUpClaimTest(unittest.TestCase):
+    def test_a_false_i_used_it_is_caught(self) -> None:
+        def made_up(answer: str, facts: str = "") -> bool:
+            return made_up_experience({"goal": "Tăng hoa hồng", "answer": answer, "facts": facts})
+
+        self.assertTrue(made_up("Mình dùng thực tế thấy em tai nghe này kết nối nhanh"))
+        self.assertTrue(made_up("Mình đã xài thử rồi nhé"))
+        self.assertFalse(made_up("Mình đã dùng thử 2 tuần", facts="đặc điểm chủ ghi: mình đã dùng thử 2 tuần"))
+        self.assertFalse(made_up("[chủ điền trải nghiệm thật]. Bài có link tiếp thị, mình nhận hoa hồng khi bạn mua."))
+        self.assertFalse(made_up("Không viết 'mình đã dùng thử' khi chưa dùng"))
+
+    def test_the_grader_sees_the_facts_for_content_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = CompanyStore(root)
+            company = store.deploy_from_template("affiliate-sales")
+            objective = store.add_objective(company["companyId"], title="Tăng hoa hồng")
+            tasks = TaskStore(root)
+            ids = [tasks.create(title=d["name"])["taskId"] for d in company["departments"]]
+            run = store.record_delegation(company["companyId"], objective_id=objective["objectiveId"], task_ids=ids, workforce_run_id=None)
+            router = FakeRouter()
+            run_job(root, {"kind": "company", "companyId": company["companyId"], "delegationId": run["delegationId"],
+                           "objective": objective, "taskIds": ids,
+                           "files": [{"name": "marketing-facts:A", "text": "Tai nghe X1 pin 6 giờ"}]}, router=router)
+            grades = [p for p in router.prompts if "You check another agent's work" in p]
+            self.assertEqual([("pin 6 giờ" in p, "[chủ điền]" in p) for p in grades],
+                             [(False, False), (False, False), (True, True), (False, False)])
 
 
 class OnlineSalesTemplateTest(unittest.TestCase):

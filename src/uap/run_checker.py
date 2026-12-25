@@ -73,6 +73,15 @@ def is_non_answer(answer: str) -> bool:
     return len(text) < 240 and bool(_NO_ANSWER_RE.search(text))
 
 
+_USED_IT_RE = re.compile(r"(?<!khong viet )(?<!['\"“‘])\bminh (?:da |dang )?(?:dung|xai) (?:thu|thuc te|roi|thay|duoc|qua|em)\b")
+
+
+def made_up_experience(run: dict[str, Any]) -> bool:
+    """A draft that says "I used it" although the owner never said so. Buyers would read a false review."""
+    known = fold(f"{run.get('goal') or ''} {run.get('facts') or ''}")
+    return bool(_USED_IT_RE.search(fold(run.get("answer") or ""))) and not _USED_IT_RE.search(known)
+
+
 def _words(text: str) -> str:
     return " " + " ".join(re.findall(r"\w+", fold(text))) + " "
 
@@ -149,7 +158,12 @@ def score_with_model(router: Any, run: dict[str, Any], criteria: list[str]) -> l
         "in the language of the answer.\n"
         f"Request: {str(run.get('goal') or '')[:800]}\n"
         f"Criteria: {json.dumps(numbered, ensure_ascii=False)}\n"
-        f"Answer: {str(run.get('answer') or '')[:6000]}\n"
+        + (
+            f"Facts the owner gave. A product claim that is not in them is made up:\n{str(run.get('facts'))[:6000]}\n"
+            if run.get("facts")
+            else ""
+        )
+        + f"Answer: {str(run.get('answer') or '')[:6000]}\n"
         f"Tools: {json.dumps(_trace(run), ensure_ascii=False)[:4000]}"
     )
     rows: Any = None
@@ -204,6 +218,11 @@ def check_run(
         code_reason = (
             "The result says research was done, but no source was read. Remove made-up competitors and survey claims. "
             "Mark every market figure as an estimate the owner has to check, and say how to check it."
+        )
+    if code_reason is None and "facts" in run and made_up_experience(run):
+        code_reason = (
+            "The draft says the writer used the product, but the owner did not say so. "
+            "Remove it and leave [chủ điền trải nghiệm thật] in its place."
         )
     scored = list(scores) if scores is not None else None
     if scored is None and (declared or must_score) and router is not None and code_reason is None:

@@ -93,14 +93,21 @@ def _shop_facts(db: Session, shop: Any) -> str:
             else:
                 bits.append(f"lãi gộp {money(row['revenue'] - row['cost'] * row['qty'])}")
             bits.append(_stock(catalog.get(name)))
+            bits.append(_features((catalog.get(name) or {}).get("note")))
             lines.append(f"- {name}: {', '.join(bits)}")
 
     unsold = [item for name, item in catalog.items() if name and name not in sold]
     if unsold:
         lines.append(f"\n## Đang có mà 30 ngày chưa bán được ({len(unsold)} món)")
         for item in unsold[:UNSOLD_PRODUCTS]:
-            price = money(item["price"]) if item.get("price") else "chưa ghi giá"
-            lines.append(f"- {item['name']}: {price}, {_stock(item)}")
+            bits = [f"giá {money(item['price'])}" if item.get("price") else "chưa ghi giá"]
+            if item.get("cost") is None:
+                bits.append("chưa có giá vốn")
+            else:
+                bits.append(f"giá vốn {money(item['cost'])}")
+                if item.get("price"):
+                    bits.append(f"lãi gộp {money(item['price'] - item['cost'])} một món")
+            lines.append(f"- {item['name']}: {', '.join([*bits, _stock(item), _features(item.get('note'))])}")
 
     board = build_dashboard(db, shop, start, end)["kpis"]
     lines.append("\n## Khách")
@@ -127,6 +134,12 @@ def _stock(item: dict[str, Any] | None) -> str:
     if stock is None:
         return "chưa ghi tồn kho"
     return f"còn {stock}" if stock > 0 else "HẾT HÀNG"
+
+
+def _features(note: Any) -> str:
+    """What the owner wrote about the product. Without it, a writer must not make up features."""
+    text = " ".join(str(note or "").split())[:200]
+    return f"đặc điểm chủ ghi: {text}" if text else "chủ chưa ghi đặc điểm"
 
 
 def _affiliate_facts(db: Session, shop: Any) -> str:
@@ -207,6 +220,7 @@ def _affiliate_facts(db: Session, shop: Any) -> str:
             made = [post for post in posts.values() if post.item_id == item.id]
             live = sum(1 for post in made if post.status == "published")
             bits.append(f"{len(made)} bài, {live} đã đăng")
+            bits.append(_features(item.notes))
             lines.append(f"- {item.name or 'Chưa đặt tên'}: {', '.join(bits)}")
     lines.append("\n## Số còn thiếu, không được tự nghĩ ra")
     lines += ["- lượt xem và lượt bấm link của từng bài", "- giá và tỷ lệ hiện tại trên sàn, vì số ở trên do chủ nhập"]

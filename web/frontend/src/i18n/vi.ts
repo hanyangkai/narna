@@ -971,6 +971,7 @@ export const vi: Record<TranslationKey, string> = {
   "company.noPreview": "Không có bản xem trước",
   "company.openKnowledge": "Mở Kiến thức",
   "company.budgetLead": "Chi phí ước tính theo giá niêm yết của mô hình. Khi chạm hạn mức tháng, công ty dừng gọi AI cho đến tháng sau hoặc khi anh/chị tăng hạn mức.",
+  "company.reasonMadeUpUse": "Bài viết nói đã dùng sản phẩm dù anh/chị chưa ghi như vậy. Anh/chị sửa đoạn đó trước khi đăng.",
   "company.reasonBudget": "Đã hết hạn mức chi phí AI của tháng này. Anh/chị tăng hạn mức ở mục Ngân sách để chạy tiếp.",
   "company.dept.salesFigures": "Số liệu bán hàng",
   "company.dept.campaign": "Chiến dịch",

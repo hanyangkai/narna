@@ -280,6 +280,7 @@ class CompanyStore:
                     "employeeIds": employee_ids,
                     "availableRoles": available,
                     "responsibilities": list(spec.get("responsibilities") or []),
+                    "checks": list(spec.get("checks") or []),
                 }
             )
 

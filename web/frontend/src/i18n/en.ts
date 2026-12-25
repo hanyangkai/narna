@@ -969,6 +969,7 @@ export const en = {
   "company.noPreview": "No preview",
   "company.openKnowledge": "Open Knowledge",
   "company.budgetLead": "Costs are estimates from the model's list price. When the monthly cap is reached, the company stops calling AI until next month or until you raise the cap.",
+  "company.reasonMadeUpUse": "The draft claims the product was used, but you did not say so. Fix that part before posting.",
   "company.reasonBudget": "This month's AI budget is used up. Raise it under Budget to continue.",
   "company.dept.salesFigures": "Sales figures",
   "company.dept.campaign": "Campaign",
