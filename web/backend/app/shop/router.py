@@ -396,7 +396,7 @@ def facebook_oauth_callback(code: str = "", state: str = "", error: str = "",
                             db: Session = Depends(get_db)) -> RedirectResponse:
     from .services.facebook import oauth as facebook_oauth
 
-    base = config.public_base_url()
+    base = config.workspace_url()
     if error or not code or not state:
         return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
     try:

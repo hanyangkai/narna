@@ -946,7 +946,7 @@ export default function AppWorkspace() {
             </Link>
           ))}
           {shopAccount && (
-            <button type="button" className="app-nav-label" onClick={() => { const next = !shopMenus; setShopMenusEnabled(next); setShopMenus(next); }}>
+            <button type="button" className="app-menu-toggle" onClick={() => { const next = !shopMenus; setShopMenusEnabled(next); setShopMenus(next); }}>
               {shopMenus ? t("nav.hideCompanyAgent") : t("nav.showCompanyAgent")}
             </button>
           )}

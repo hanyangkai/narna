@@ -60,6 +60,11 @@ def public_base_url() -> str:
     return env("NANA_SHOP_PUBLIC_URL", "https://shop.narna.org").rstrip("/")
 
 
+def workspace_url() -> str:
+    """Site that serves /social-business, where the owner is signed in (not the shop subdomain)."""
+    return env("UAP_SITE_URL", "https://narna.org").rstrip("/")
+
+
 # --------------------------------------------------------------------------- multi-channel
 def api_base_url() -> str:
     """Public base of this API; OAuth redirect URIs and webhook URLs are derived from it."""

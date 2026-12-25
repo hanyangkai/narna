@@ -19,6 +19,7 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
     callback = client.get(authorize, follow_redirects=False)
     assert callback.status_code == 302, callback.text
     location = callback.headers["location"]
+    assert location.startswith("https://narna.org/social-business?")
     pick = parse_qs(urlparse(location).query)["fb_pick"][0]
 
     listed = client.get(f"/v1/shop/shops/{shop_id}/facebook/oauth/pages", params={"pick": pick}, headers=headers)

@@ -946,7 +946,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
 }
 
 function tabIsTeach(tab: string): boolean {
-  return tab === "knowledge" || tab === "playground";
+  return tab === "start" || tab === "knowledge" || tab === "playground";
 }
 
 const EMBEDDED_COMMERCE = new Set([
