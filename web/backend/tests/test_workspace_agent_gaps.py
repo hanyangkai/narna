@@ -57,6 +57,11 @@ def test_network_agents_coordinate_and_reply(client):
     invite = client.post("/v1/agent/network/invites", headers=owner)
     accepted = client.post("/v1/agent/network/accept", headers=peer, json={"token": invite.json()["token"]})
     connection_id = accepted.json()["connection"]["connectionId"]
+    for headers in (owner, peer):
+        allowed = client.put(
+            f"/v1/agent/network/{connection_id}/auto-share", headers=headers, json={"kinds": ["schedule"]}
+        )
+        assert allowed.json()["connection"]["autoShare"] == ["schedule"]
     saved = client.put("/v1/agent/network/availability", headers=peer, json={"text": "Thursday evening"})
     assert saved.status_code == 200, saved.text
     coordinated = client.post(
@@ -66,7 +71,7 @@ def test_network_agents_coordinate_and_reply(client):
     )
     assert coordinated.status_code == 200, coordinated.text
     assert coordinated.json()["message"]["status"] == "delivered"
-    assert coordinated.json()["draft"].endswith("?")
+    assert coordinated.json()["draft"] == "the shared evening plan"
     inbound = client.get(f"/v1/agent/network/{connection_id}/messages", headers=peer).json()["messages"]
     message_id = next(row["messageId"] for row in inbound if not row["mine"])
     replied = client.post(

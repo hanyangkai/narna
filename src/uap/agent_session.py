@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -97,7 +98,7 @@ class AgentSessionStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["sessionId"])).write_text(
+        write_text_atomic(self._path(str(row["sessionId"])),
             json.dumps(row, indent=2) + "\n", encoding="utf-8"
         )
 

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .memory import LocalMemoryAdapter
 
 
@@ -49,7 +50,7 @@ class DurableMemory:
             "updatedAt": _now(),
             "module": "Memory",
         }
-        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return {"ok": True, "scope": scope, "scopeId": scope_id, "keys": list(records.keys())}
 
     def get(

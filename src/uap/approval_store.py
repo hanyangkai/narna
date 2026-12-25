@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .audit_chain import AuditChain
 from .ids import new_id
 
@@ -17,6 +18,24 @@ _STATUSES = {"pending", "approved", "denied", "executed"}
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+# Arguments that tell the owner what the step will do, in reading order.
+_DETAIL_KEYS = (
+    "to", "recipient", "channel", "chat_id", "customer", "subject", "title", "text", "message", "body", "content",
+    "caption", "when", "start", "command", "cmd", "code", "url", "selector", "path",
+)
+
+
+def approval_detail(row: dict[str, Any]) -> str:
+    """What exactly will run or be sent, so that the owner can decide. Tool names stay out."""
+    from .secret_scrub import scrub_text
+
+    args = row.get("args") if isinstance(row.get("args"), dict) else {}
+    if row.get("tool") in {"workflow_save", "workflow_delete", "workflow_approval"}:
+        return ""
+    parts = [str(args[key]).strip() for key in _DETAIL_KEYS if isinstance(args.get(key), (str, int, float)) and str(args[key]).strip()]
+    return scrub_text("\n".join(parts))[:600]
 
 
 class ApprovalStore:
@@ -33,7 +52,7 @@ class ApprovalStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["approvalId"])).write_text(
+        write_text_atomic(self._path(str(row["approvalId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 

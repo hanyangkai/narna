@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useT } from "../../i18n";
+import { useLang } from "../../i18n";
 import PaymentQr from "../../components/PaymentQr";
 import {
   checkoutCrypto,
@@ -22,7 +22,7 @@ function planLabel(plan: string): string {
 }
 
 export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: string) => void }) {
-  const t = useT();
+  const { lang, t } = useLang();
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [target, setTarget] = useState<"cloud" | "team" | "business" | "">("");
@@ -86,9 +86,9 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
       <div className="app-settings-card">
         <p><strong>{t("settings.accountPlan")}</strong> {planLabel(current)}</p>
         {status?.email && <p className="app-muted">{status.email}</p>}
-        {status?.planExpiresAt && <p className="app-muted">Renews or ends {status.planExpiresAt}</p>}
+        {status?.planExpiresAt && <p className="app-muted">{t("plan.ends")} {new Date(status.planExpiresAt).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")}</p>}
         {status?.agentTurnsHardCap != null && (
-          <p className="app-muted">{status.agentTurnsInPeriod || 0} / {status.agentTurnsHardCap} agent turns this period</p>
+          <p className="app-muted">{status.agentTurnsInPeriod || 0} / {status.agentTurnsHardCap} {t("plan.turns")}</p>
         )}
         <p className="app-muted">{t("settings.upgradeNote")}</p>
       </div>
@@ -100,8 +100,8 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
           return (
             <article key={plan.plan} className={`app-plan-card ${plan.plan === "cloud" ? "featured" : ""}`}>
               <h3>{planLabel(plan.plan)}</h3>
-              <p className="app-plan-price">{plan.usd === 0 ? "Free" : plan.plan === "team" ? `$${plan.usd}/seat/mo` : `$${plan.usd}/mo`}</p>
-              <p className="app-muted">{plan.seats || 1} seat{(plan.seats || 1) === 1 ? "" : "s"}</p>
+              <p className="app-plan-price">{plan.usd === 0 ? t("plan.free") : `$${plan.usd}${t(plan.plan === "team" ? "plan.perSeat" : "plan.perMonth")}`}</p>
+              <p className="app-muted">{plan.seats || 1} {t((plan.seats || 1) === 1 ? "plan.seat" : "plan.seats")}</p>
               {active ? <p><strong>{t("settings.currentPlan")}</strong></p> : payable ? (
                 <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
                   {t("settings.upgrade")}
@@ -113,14 +113,14 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
       </div>
       {target === "team" && !checkout && (
         <label className="app-setting">
-          Team seats
+          {t("plan.teamSeats")}
           <input type="number" min={3} max={50} value={seats} onChange={(event) => setSeats(Math.max(3, Math.min(50, Number(event.target.value) || 3)))} />
         </label>
       )}
       {!checkout && (
         <div className="app-plan-pay">
           <label className="app-setting">
-            Network
+            {t("plan.network")}
             <select value={network} onChange={(event) => setNetwork(event.target.value)}>
               {(networks.length ? networks : [{ id: "base", name: "Base", chainId: 8453, assets: ["usdc", "usdt"], rpcConfigured: true }]).map((row) => (
                 <option key={row.id} value={row.id}>{row.name}</option>
@@ -138,11 +138,11 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
       )}
       {checkout && (
         <div className="app-settings-card">
-          <p><strong>Send {checkout.expectedAmount} {checkout.asset.toUpperCase()}</strong> on {checkout.network}</p>
-          <p className="app-muted">This invoice upgrades the signed-in account.</p>
+          <p><strong>{t("plan.send")} {checkout.expectedAmount} {checkout.asset.toUpperCase()}</strong> {t("plan.on")} {checkout.network}</p>
+          <p className="app-muted">{t("plan.invoice")}</p>
           <p className="mono">{checkout.recipientWallet}</p>
-          <PaymentQr payload={checkout.qrPayload} label={`Scan ${checkout.asset.toUpperCase()}`} />
-          <p className="app-muted">Waiting for confirmation. Invoice {checkout.invoiceId}</p>
+          <PaymentQr payload={checkout.qrPayload} label={`${t("plan.scan")} ${checkout.asset.toUpperCase()}`} />
+          <p className="app-muted">{t("plan.waiting")} {checkout.invoiceId}</p>
         </div>
       )}
     </div>

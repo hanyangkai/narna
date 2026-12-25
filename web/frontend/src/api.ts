@@ -508,13 +508,17 @@ export type AgentAskResponse = {
   challenge?: string | null;
   mockMode?: boolean;
   hostedFree?: boolean;
-  pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>;
+  pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string; detail?: string }>;
   runStatus?: string;
   workflowId?: string;
   artifactId?: string;
   thinkingRequested?: boolean;
   thinkingApplied?: boolean;
+  files?: MadeFile[];
 };
+
+/** A file the answer made. It is built again from the saved text at each download. */
+export type MadeFile = { artifactId: string; title: string; format: string; filename: string };
 
 export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
   const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}`, {
@@ -557,6 +561,9 @@ export async function askNarna(
     onStatus?: (phase: string) => void;
     onTurn?: (turnId: string) => void;
     onToken?: (text: string) => void;
+    /** The text shown so far was not the answer. Clear it. */
+    onReset?: () => void;
+    onStep?: (tool: string) => void;
   }
 ): Promise<AgentAskResponse> {
   const headers: Record<string, string> = {
@@ -573,6 +580,11 @@ export async function askNarna(
     challenge: opts?.challenge ?? false,
     files: opts?.files ?? [],
   };
+  try {
+    payload.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    // The server falls back to the workspace time zone.
+  }
   if (opts?.mode) payload.mode = opts.mode;
   if (opts?.skillId) payload.skillId = opts.skillId;
   if (opts?.projectId) payload.projectId = opts.projectId;
@@ -591,14 +603,27 @@ export async function askNarna(
   }
 
   if (opts?.stream !== false) {
+    // Once the server has taken the message, asking again would run and charge it twice.
+    let accepted = false;
     try {
-      const res = await fetch(`${API_BASE}${askPath}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-        signal: opts?.signal,
-      });
+      const send = () =>
+        fetch(`${API_BASE}${askPath}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+          signal: opts?.signal,
+        });
+      let res = await send();
+      for (let tries = 0; tries < RESTART_TRIES && serverIsRestarting(res) && !opts?.signal?.aborted; tries += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, RESTART_WAIT_MS));
+        res = await send();
+      }
+      if (!res.ok && res.status !== 404 && res.status !== 405) {
+        accepted = true;
+        throw new Error(await res.text());
+      }
       if (res.ok && res.body) {
+        accepted = true;
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buf = "";
@@ -634,6 +659,15 @@ export async function askNarna(
                 // ignore malformed token frames
               }
             }
+            if (event === "reset") opts?.onReset?.();
+            if (event === "step" && data) {
+              try {
+                const step = JSON.parse(data) as { tool?: string };
+                if (step.tool) opts?.onStep?.(step.tool);
+              } catch {
+                // ignore malformed step frames
+              }
+            }
             if (event === "result" && data) {
               result = JSON.parse(data) as AgentAskResponse;
             }
@@ -645,8 +679,10 @@ export async function askNarna(
           }
         }
         if (result) return result;
+        throw new Error("The connection closed before the answer finished.");
       }
     } catch (err) {
+      if (accepted) throw err;
       if (opts?.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
         throw err;
       }
@@ -662,6 +698,14 @@ export async function askNarna(
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+const RESTART_TRIES = 12;
+const RESTART_WAIT_MS = 5000;
+
+/** An update restarts the API for under a minute. The proxy then answers with its own HTML page, and the message has not reached NARNA. */
+export function serverIsRestarting(res: { status: number; headers: { get(name: string): string | null } }): boolean {
+  return [502, 503].includes(res.status) && (res.headers.get("content-type") || "").includes("text/html");
 }
 
 export async function recordAgentOutcome(
@@ -1235,6 +1279,16 @@ export async function fetchPartnerCerts(): Promise<Record<string, unknown>> {
   return res.json();
 }
 
+/** The server asked for a pause. retryAfterMs says how long. */
+export class RateLimitError extends Error {
+  retryAfterMs: number;
+
+  constructor(retryAfterMs: number) {
+    super("Quá nhiều yêu cầu. Thử lại sau một phút.");
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 async function osJson<T>(path: string, apiKey: string | undefined, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { ...askHeaders(apiKey), ...(init?.headers as Record<string, string> | undefined) };
   if (init?.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -1242,7 +1296,7 @@ async function osJson<T>(path: string, apiKey: string | undefined, init?: Reques
   if (!res.ok) {
     const detail = await res.text();
     if (res.status === 429 || detail.includes("rate_limited")) {
-      throw new Error("Quá nhiều yêu cầu. Thử lại sau một phút.");
+      throw new RateLimitError((Number(res.headers.get("Retry-After")) || 60) * 1000);
     }
     throw new Error(detail);
   }
@@ -1300,7 +1354,7 @@ export async function listApprovals(apiKey?: string): Promise<Array<{ approvalId
 
 export type ApprovalDecision = {
   ok?: boolean;
-  ask?: { answer?: string; pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string }>; runStatus?: string };
+  ask?: { answer?: string; pendingApprovals?: Array<{ approvalId?: string; level?: number; error?: string; detail?: string }>; runStatus?: string };
   run?: { answer?: string; status?: string };
 };
 
@@ -1783,7 +1837,9 @@ export async function createProductImage(prompt: string, apiKey?: string): Promi
   return osJson("/v1/agent/image", apiKey, { method: "POST", body: JSON.stringify({ prompt }) });
 }
 
-export type NetworkConnection = { connectionId: string; peerLabel: string; rule: string; status: string };
+export type NetworkShareKind = "schedule" | "question";
+
+export type NetworkConnection = { connectionId: string; peerLabel: string; rule: string; status: string; autoShare?: NetworkShareKind[] };
 
 export async function listNetwork(apiKey?: string): Promise<{ connections: NetworkConnection[]; note: string }> {
   return osJson("/v1/agent/network", apiKey);
@@ -1801,11 +1857,15 @@ export async function saveNetworkRule(connectionId: string, rule: string, apiKey
   await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/rule`, apiKey, { method: "PUT", body: JSON.stringify({ rule }) });
 }
 
+export async function saveNetworkAutoShare(connectionId: string, kinds: NetworkShareKind[], apiKey?: string): Promise<void> {
+  await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/auto-share`, apiKey, { method: "PUT", body: JSON.stringify({ kinds }) });
+}
+
 export async function endNetworkConnection(connectionId: string, apiKey?: string): Promise<void> {
   await osJson(`/v1/agent/network/${encodeURIComponent(connectionId)}/end`, apiKey, { method: "POST", body: "{}" });
 }
 
-export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; fromWorkspace: string; mine?: boolean; repliedBy?: string | null; replyId?: string | null };
+export type NetworkMessage = { messageId: string; text: string; status: string; reason?: string; reasonCode?: string; fromWorkspace: string; mine?: boolean; repliedBy?: string | null; replyId?: string | null };
 
 export async function listNetworkMessages(connectionId: string, apiKey?: string): Promise<NetworkMessage[]> {
   const data = await osJson<{ messages?: NetworkMessage[] }>(`/v1/agent/network/${encodeURIComponent(connectionId)}/messages`, apiKey);
@@ -2502,6 +2562,7 @@ export type RunApproval = {
   requestedBy?: string;
   action?: string;
   content?: string;
+  detail?: string;
   destination?: string;
   risk?: string | number;
   target?: string;
@@ -2510,6 +2571,7 @@ export type RunApproval = {
 
 export type WorkRun = {
   runId: string;
+  title?: string;
   status?: string;
   goal?: string;
 };

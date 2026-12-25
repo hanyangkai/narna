@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _LOCKS: dict[str, threading.Lock] = {}
@@ -84,9 +85,7 @@ class RunStore:
         row["updatedAt"] = _now()
         path = self._path(str(row["runId"]))
         with _lock_for(path):
-            tmp = path.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            tmp.replace(path)
+            write_text_atomic(path, json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row
 
     def claim_call(self, run_id: str, call_id: str) -> bool:

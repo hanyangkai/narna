@@ -11,11 +11,14 @@ import {
   loadNetworkAvailability,
   proposeNetworkMessage,
   replyNetwork,
+  saveNetworkAutoShare,
   saveNetworkAvailability,
   saveNetworkRule,
   type NetworkConnection,
   type NetworkMessage,
+  type NetworkShareKind,
 } from "../../api";
+import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
 
 function fail(err: unknown, fallback: string): string {
@@ -64,11 +67,21 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
     if (incoming) setToken(incoming);
   }, [params]);
 
-  useEffect(() => {
-    if (!openId) return;
-    const timer = window.setInterval(() => loadMessages(openId), 5000);
-    return () => window.clearInterval(timer);
-  }, [openId, apiKey]);
+  usePolling(() => listNetworkMessages(openId, apiKey).then(setMessages), 6000, Boolean(openId));
+
+  const autoShare = connections.find((row) => row.connectionId === openId)?.autoShare || [];
+  const toggleShare = (kind: NetworkShareKind) => {
+    const next = autoShare.includes(kind) ? autoShare.filter((row) => row !== kind) : [...autoShare, kind];
+    saveNetworkAutoShare(openId, next, apiKey).then(load).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+  };
+
+  const statusLabel = (message: NetworkMessage) => {
+    if (message.status === "delivered") return message.mine === false ? t("network.received") : t("network.status.delivered");
+    if (message.status === "held") {
+      return message.reasonCode === "private" ? `${t("network.status.held")}. ${t("network.reason.private")}` : t("network.status.held");
+    }
+    return t("network.status.dropped");
+  };
 
   const open = (connection: NetworkConnection) => {
     setOpenId(connection.connectionId);
@@ -128,6 +141,12 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
               <label>{t("network.rule")}<textarea value={rule} onChange={(event) => setRule(event.target.value)} rows={4} /></label>
               <button type="submit" className="app-card-action">{t("network.saveRule")}</button>
             </form>
+            <fieldset className="app-form">
+              <legend>{t("network.autoShare")}</legend>
+              <p className="app-muted">{t("network.autoShareHint")}</p>
+              <label><input type="checkbox" checked={autoShare.includes("schedule")} onChange={() => toggleShare("schedule")} /> {t("network.shareSchedule")}</label>
+              <label><input type="checkbox" checked={autoShare.includes("question")} onChange={() => toggleShare("question")} /> {t("network.shareQuestion")}</label>
+            </fieldset>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
               saveNetworkAvailability(availability, apiKey).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
@@ -160,7 +179,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
                 <li key={message.messageId}>
                   <p className="app-muted">{message.mine ? t("network.you") : t("network.peer")}</p>
                   <p>{message.text}</p>
-                  <p className="app-muted">{message.status}{message.reason ? ` · ${message.reason}` : ""}</p>
+                  <p className="app-muted">{statusLabel(message)}</p>
                   {message.status === "delivered" && message.mine === false && !message.repliedBy && (
                     <button type="button" className="app-card-action" onClick={() => { void replyNetwork(openId, message.messageId, apiKey).then(() => loadMessages(openId)).catch((err: unknown) => setError(fail(err, t("network.loadError")))); }}>{t("network.reply")}</button>
                   )}
