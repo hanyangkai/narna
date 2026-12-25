@@ -262,6 +262,8 @@ def on_startup() -> None:
     start_jobs_ticker()
     from .shop.commerce.jobs import start_worker
     start_worker()
+    from .shop.video.worker import start_worker as start_video_worker
+    start_video_worker()
     from uap.run_engine import resume_open_runs
     from .tenants import cloud_data_root
 

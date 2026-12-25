@@ -418,6 +418,7 @@ export const en = {
   "social.comments": "Comments",
   "social.approvals": "Approvals",
   "social.studio": "Studio",
+  "social.videos": "Cut videos",
   "social.calendar": "Calendar",
   "social.campaigns": "Campaigns",
   "social.ads": "Ads",

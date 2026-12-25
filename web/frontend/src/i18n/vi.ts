@@ -420,6 +420,7 @@ export const vi: Record<TranslationKey, string> = {
   "social.comments": "Bình luận",
   "social.approvals": "Duyệt",
   "social.studio": "Xưởng nội dung",
+  "social.videos": "Cắt ghép video",
   "social.calendar": "Lịch",
   "social.campaigns": "Chiến dịch",
   "social.ads": "Quảng cáo",
