@@ -938,9 +938,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "name": "shell_exec",
         "description": (
             "Run allowlisted shell command inside agent workspace (ls/cat/python/git/…). "
-            "If needsApproval is returned, re-call with approved=true after user consent."
+            "If needsApproval is returned, stop: the person approves it with a button."
         ),
-        "parameters": {"command": "string", "timeout": "int", "approved": "bool"},
+        "parameters": {"command": "string", "timeout": "int"},
     },
     {
         "name": "browser_navigate",
