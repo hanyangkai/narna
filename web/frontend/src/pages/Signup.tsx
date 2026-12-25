@@ -1,259 +1,82 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import PaymentQr from "../components/PaymentQr";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { signupAccount } from "../api";
 import SocialLoginButtons from "../components/SocialLoginButtons";
-import {
-  checkoutCrypto,
-  fetchBillingStatus,
-  fetchCryptoConfig,
-  fetchCryptoNetworks,
-  signupAccount,
-  type BillingCryptoCheckoutResponse,
-  type BillingCryptoConfig,
-  type BillingCryptoNetwork,
-  type SignupResponse,
-} from "../api";
+import { useLang } from "../i18n";
+import { homeAfterSignIn, shopEntry } from "../shopAccount";
+import { signupProblem } from "../lib/signupProblem";
+import { SHOP_STORAGE } from "./shop/shopApi";
 
-type Step = "signup" | "pay" | "done";
+const SIGN_IN_PATH = "/?login=1";
 
+/** One NARNA account for everything: chat, work, AI team and sales. Plans and payment live in Settings. */
 export default function Signup() {
-  const [step, setStep] = useState<Step>("signup");
+  const { t, lang } = useLang();
+  const navigate = useNavigate();
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [signup, setSignup] = useState<SignupResponse | null>(null);
-
-  const [networks, setNetworks] = useState<BillingCryptoNetwork[]>([]);
-  const [cryptoConfig, setCryptoConfig] = useState<BillingCryptoConfig | null>(null);
-  const [network, setNetwork] = useState("base");
-  const [asset, setAsset] = useState<"usdc" | "usdt">("usdc");
-  const [checkout, setCheckout] = useState<BillingCryptoCheckoutResponse | null>(null);
-  const [plan, setPlan] = useState<string>("free");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<ReturnType<typeof signupProblem> | null>(null);
 
   useEffect(() => {
-    fetchCryptoNetworks()
-      .then((rows) => {
-        setNetworks(rows);
-        const base = rows.find((n) => n.id === "base");
-        if (base) setNetwork("base");
-        else if (rows[0]) setNetwork(rows[0].id);
-      })
-      .catch(() => undefined);
-    fetchCryptoConfig().then(setCryptoConfig).catch(() => undefined);
-  }, []);
+    document.title = `NARNA — ${t("signup.title")}`;
+  }, [lang, t]);
 
-  const onSignup = async () => {
-    setError(null);
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (password.length < 8 || password.length > 64) {
+      setProblem("password");
       return;
     }
-    setLoading(true);
+    setBusy(true);
+    setProblem(null);
     try {
-      const out = await signupAccount(email.trim(), name.trim() || undefined, undefined, password);
-      setSignup(out);
+      // "shop" only picks the Vietnamese sales welcome email; the account itself is the same.
+      const out = await signupAccount(email.trim(), name.trim() || undefined, shopEntry() ? "shop" : undefined, password);
       localStorage.setItem("uap_api_key", out.apiKey);
-      setStep("pay");
+      localStorage.removeItem(SHOP_STORAGE);
+      navigate(homeAfterSignIn());
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
+      setProblem(signupProblem(e instanceof Error ? e.message : String(e)));
+      setBusy(false);
     }
   };
-
-  const onPayPro = async () => {
-    if (!signup?.apiKey) return;
-    setError(null);
-    setLoading(true);
-    try {
-      const out = await checkoutCrypto(signup.apiKey, "cloud", asset, network);
-      setCheckout(out);
-      setStep("pay");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const pollPlan = async () => {
-    if (!signup?.apiKey) return;
-    try {
-      const st = await fetchBillingStatus(signup.apiKey);
-      setPlan(st.plan);
-      if (st.plan !== "free") setStep("done");
-    } catch {
-      /* ignore */
-    }
-  };
-
-  useEffect(() => {
-    if (step !== "pay") return;
-    const t = window.setInterval(pollPlan, 5000);
-    return () => window.clearInterval(t);
-  }, [step, signup?.apiKey]);
 
   return (
-    <div className="layout-wide signup-page">
+    <div className="layout-wide signup-page signup-single">
+      <Link to="/" className="signup-brand"><img src="/brand/narna-logo.png" alt="NARNA" /></Link>
       <header className="page-header">
-        <p className="pill-label">Sign up</p>
-        <h1>Create your NARNA Cloud account</h1>
-        <p>
-          Create a free account with email. Upgrade to Pro with <strong>USDC / USDT</strong> — no Stripe, no
-          card.
-        </p>
+        <h1>{t("signup.title")}</h1>
+        <p>{t("signup.lead")}</p>
       </header>
-
-      <div className="signup-steps" aria-label="Progress">
-        {(["signup", "pay"] as const).map((s, i) => (
-          <span
-            key={s}
-            className={`signup-step-dot${step === s || (step === "done" && s === "pay") ? " active" : ""}${
-              ["pay", "done"].indexOf(step) > i ? " done" : ""
-            }`}
-          >
-            {i + 1}
-          </span>
-        ))}
-      </div>
-
-      {error && <div className="error signup-error">{error}</div>}
-
-      {step === "signup" && (
-        <div className="card signup-card">
-          <SocialLoginButtons next="/app" labelPrefix="Sign up with" />
-          <p className="muted" style={{ margin: "0.75rem 0" }}>or create with email</p>
-          <label>
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              minLength={8}
-            />
-          </label>
-          <label>
-            Name <span className="muted">(optional)</span>
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Your name or team"
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={loading || !email.trim() || password.length < 8}
-            onClick={onSignup}
-          >
-            {loading ? "Creating…" : "Create free account"}
-          </button>
-          <p className="signup-foot">
-            Already have an account? <Link to="/account">Sign in</Link>
-          </p>
-        </div>
-      )}
-
-      {step === "pay" && signup && (
-        <div className="card signup-card">
-          <h2>Pay with USDC or USDT</h2>
-          <p>Pro is $20/month. Send the exact amount — bot confirms on-chain in a few minutes.</p>
-          {!checkout && (
-            <>
-              <div className="console-bar" style={{ marginTop: "1rem" }}>
-                <label>
-                  Network
-                  <select value={network} onChange={(e) => setNetwork(e.target.value)}>
-                    {networks.map((n) => (
-                      <option key={n.id} value={n.id}>
-                        {n.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Asset
-                  <select
-                    value={asset}
-                    onChange={(e) => setAsset(e.target.value as "usdc" | "usdt")}
-                  >
-                    <option value="usdc">USDC</option>
-                    <option value="usdt">USDT</option>
-                  </select>
-                </label>
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={loading}
-                onClick={onPayPro}
-              >
-                Create payment invoice
-              </button>
-              <button type="button" className="btn btn-secondary" onClick={() => setStep("done")}>
-                Skip — stay on free
-              </button>
-            </>
-          )}
-          {checkout && (
-            <div className="invoice-card" style={{ marginTop: "1rem" }}>
-              <p>
-                <strong>Amount:</strong>{" "}
-                <span className="mono">
-                  {checkout.expectedAmount} {checkout.asset.toUpperCase()}
-                </span>
-              </p>
-              <p className="mono" style={{ wordBreak: "break-all" }}>
-                {checkout.recipientWallet}
-              </p>
-              <PaymentQr payload={checkout.qrPayload} label="Scan in wallet app" />
-              <p className="signup-foot">Waiting for confirmation… Plan: {plan}</p>
-              <Link to="/billing" className="btn btn-secondary">
-                Open billing dashboard
-              </Link>
-            </div>
-          )}
-          {cryptoConfig && (
-            <p className="signup-foot muted">
-              Treasury ({cryptoConfig.cryptoMode}): same wallet on 5 EVM chains.
-            </p>
-          )}
-        </div>
-      )}
-
-      {step === "done" && signup && (
-        <div className="card signup-card">
-          <h2>You&apos;re all set</h2>
-          <p>
-            Plan: <strong>{plan === "cloud" ? "Pro" : plan}</strong>
-            {plan === "cloud" ? " — active for 30 days" : " — free tier"}
-          </p>
-          <div className="land-cta">
-            <Link to="/" className="btn btn-primary">
-              Open Ask
-            </Link>
-            <Link to="/billing" className="btn btn-secondary">
-              Billing
-            </Link>
-            <Link to="/console" className="btn btn-secondary">
-              Console
-            </Link>
+      <form className="card signup-card" onSubmit={(event) => void submit(event)}>
+        <SocialLoginButtons next={homeAfterSignIn() === "/" ? "/app" : homeAfterSignIn()} labelPrefix={t("auth.continueWith")} />
+        {problem && (
+          <div className="error signup-error" role="alert">
+            {t(`signup.error.${problem}`)}
+            {problem === "exists" && <> <Link to={SIGN_IN_PATH}>{t("nav.signIn")}</Link></>}
           </div>
-        </div>
-      )}
+        )}
+        <label>
+          {t("signup.name")}
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={120} />
+        </label>
+        <label>
+          {t("auth.email")}
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+        </label>
+        <label>
+          {t("signup.password")}
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={8} maxLength={64} required />
+        </label>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? t("signup.creating") : t("signup.create")}
+        </button>
+        <p className="signup-foot">{t("signup.plans")}</p>
+        <p className="signup-foot">{t("signup.haveAccount")} <Link to={SIGN_IN_PATH}>{t("nav.signIn")}</Link></p>
+        <p className="signup-foot"><Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
+      </form>
     </div>
   );
 }

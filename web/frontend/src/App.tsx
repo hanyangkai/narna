@@ -2,11 +2,10 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
-import { markShopEntry, shopSignupPath } from "./shopAccount";
+import { markShopEntry } from "./shopAccount";
 const Account = lazy(() => import("./pages/Account"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
-const ShopSignup = lazy(() => import("./pages/ShopSignup"));
 const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -51,22 +50,16 @@ function CompanyInspectRedirect() {
 function SocialBusinessRedirect() {
   const { search } = useLocation();
   markShopEntry();
-  // A new visitor from the shop pages starts at signup. Links that carry a tab or a result keep their target.
-  if (!search && !localStorage.getItem("uap_api_key")) return <Navigate to={shopSignupPath()} replace />;
+  // A signed-out visitor from the shop pages creates a NARNA account first, then lands in Sales. Links that carry a tab or a result keep their target.
+  if (!search && !localStorage.getItem("uap_api_key")) return <Navigate to="/signup" replace />;
   return <Navigate to={`/social-business${search}`} replace />;
-}
-
-function SignupRoute() {
-  const [params] = useSearchParams();
-  return params.get("product") === "shop" ? <ShopSignup /> : <Signup />;
 }
 
 const IS_SHOP_HOST = typeof window !== "undefined" && window.location.hostname.startsWith("shop.");
 
 export default function App() {
-  const { pathname, search } = useLocation();
-  const shopSignup = pathname === "/signup" && new URLSearchParams(search).get("product") === "shop";
-  const accountChrome = !shopSignup && ["/signup", "/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
+  const { pathname } = useLocation();
+  const accountChrome = ["/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
       {accountChrome && <Nav />}
@@ -111,7 +104,7 @@ export default function App() {
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />
-            <Route path="/signup" element={<SignupRoute />} />
+            <Route path="/signup" element={<Signup />} />
             <Route path="/checkout" element={<Navigate to="/settings" replace />} />
             <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
             <Route path="/account" element={<Account />} />
