@@ -173,6 +173,30 @@ def normalize_task(task: str | None) -> str:
     return TASK_ALIASES.get(t, "reason")
 
 
+def _cached_system(system: str) -> list[dict[str, Any]]:
+    """Mark the tools and system prompt as reusable, so repeated turns read them at the cached price."""
+    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+
+def _anthropic_usage(raw: dict[str, Any]) -> dict[str, int]:
+    """Anthropic reports cached input apart from input_tokens; promptTokens is all of it, as elsewhere."""
+    cached = int(raw.get("cache_read_input_tokens") or 0)
+    return {
+        "promptTokens": int(raw.get("input_tokens") or 0) + cached + int(raw.get("cache_creation_input_tokens") or 0),
+        "completionTokens": int(raw.get("output_tokens") or 0),
+        "cachedTokens": cached,
+    }
+
+
+def _openai_usage(raw: dict[str, Any]) -> dict[str, int]:
+    details = raw.get("prompt_tokens_details") if isinstance(raw.get("prompt_tokens_details"), dict) else {}
+    return {
+        "promptTokens": int(raw.get("prompt_tokens") or 0),
+        "completionTokens": int(raw.get("completion_tokens") or 0),
+        "cachedTokens": int(details.get("cached_tokens") or raw.get("prompt_cache_hit_tokens") or 0),
+    }
+
+
 def split_for_stream(text: str) -> list[str]:
     """Cut text into small pieces that join back to exactly the same text."""
     return re.findall(r"\s*\S+\s*", text) or ([text] if text else [])
@@ -672,7 +696,7 @@ class ModelRouter:
         if applied:
             body["thinking"] = {"type": "enabled", "budget_tokens": 1024}
         if system:
-            body["system"] = system
+            body["system"] = _cached_system(system)
         if tools:
             body["tools"] = [
                 {
@@ -726,10 +750,7 @@ class ModelRouter:
             model=str(data.get("model") or model),
             provider="anthropic",
             task=task,
-            usage={
-                "promptTokens": int(usage_raw.get("input_tokens") or 0),
-                "completionTokens": int(usage_raw.get("output_tokens") or 0),
-            },
+            usage=_anthropic_usage(usage_raw),
             tool_calls=native_calls or None,
             thinking_requested=bool(thinking),
             thinking_applied=applied,
@@ -794,10 +815,7 @@ class ModelRouter:
                     except Exception:
                         continue
                     if sink is not None and data.get("usage"):
-                        sink["usage"] = {
-                            "promptTokens": int(data["usage"].get("prompt_tokens") or 0),
-                            "completionTokens": int(data["usage"].get("completion_tokens") or 0),
-                        }
+                        sink["usage"] = _openai_usage(data["usage"])
                     if sink is not None and data.get("model"):
                         sink["model"] = str(data["model"])
                     choices = data.get("choices") or []
@@ -839,7 +857,7 @@ class ModelRouter:
             "stream": True,
         }
         if system:
-            body["system"] = system
+            body["system"] = _cached_system(system)
         req = urllib.request.Request(
             f"{self._resolve_base()}/v1/messages",
             data=json.dumps(body).encode("utf-8"),
@@ -953,10 +971,7 @@ class ModelRouter:
                         }
                     )
         usage_raw = data.get("usage") or {}
-        usage = {
-            "promptTokens": int(usage_raw.get("prompt_tokens") or 0),
-            "completionTokens": int(usage_raw.get("completion_tokens") or 0),
-        }
+        usage = _openai_usage(usage_raw)
         return RouterResult(
             content=content or ("(tool call)" if native_calls else "(empty model response)"),
             model=str(data.get("model") or model),
@@ -1066,7 +1081,8 @@ class FallbackRouter:
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None
         last_result: RouterResult | None = None
-        for router in self._rounds(lambda: None if last_result is not None else last_error):
+        # An empty answer with a busy router before it is worth another round. On its own it is not.
+        for router in self._rounds(lambda: last_error):
             try:
                 result = getattr(router, method)(**kwargs)
             except Exception as exc:  # noqa: BLE001 — free tiers fail over on quota/outage

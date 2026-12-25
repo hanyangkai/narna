@@ -12,15 +12,22 @@ from fastapi import FastAPI, HTTPException, Request
 def install_desktop_os(app: FastAPI, ws: Path) -> None:
     @app.get("/v1/agent/approvals")
     def approvals_list(status: str | None = None) -> dict[str, Any]:
-        from uap.approval_store import ApprovalStore
+        from uap.approval_store import ApprovalStore, approval_detail
 
         rows = ApprovalStore(ws).list_approvals(status=status)
+        rows = [{**row, "detail": approval_detail(row)} for row in rows]
         return {"ok": True, "approvals": rows, "count": len(rows)}
 
     @app.post("/v1/agent/approvals/{approval_id}/approve")
-    def approval_approve(approval_id: str) -> dict[str, Any]:
+    def approval_approve(approval_id: str, request: Request) -> dict[str, Any]:
+        from uap.approval_store import ApprovalStore
+        from uap.desktop_server import from_this_computer
         from uap.narna_config import make_agent
         from uap.run_engine import resume_approval
+
+        waiting = ApprovalStore(ws).get(approval_id) or {}
+        if str(waiting.get("tool") or "").startswith("computer_") and not from_this_computer(request):
+            raise HTTPException(status_code=403, detail="only on this computer")
 
         try:
             resumed = resume_approval(ws, approval_id, agent=make_agent(ws))

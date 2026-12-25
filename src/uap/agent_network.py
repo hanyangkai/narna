@@ -153,6 +153,11 @@ class AgentNetwork:
             "createdAt": row.get("createdAt"),
         }
 
+    def peer(self, *, connection_id: str, workspace_id: str) -> str:
+        """The workspace on the other side of an active connection."""
+        row = self._connection(self._read(), connection_id, workspace_id)
+        return next(item for item in row["workspaces"] if item != workspace_id)
+
     def _connection(self, data: dict[str, Any], connection_id: str, workspace_id: str) -> dict[str, Any]:
         row = next((item for item in data["connections"] if item.get("connectionId") == connection_id), None)
         if row is None or workspace_id not in (row.get("workspaces") or []) or row.get("status") != "active":

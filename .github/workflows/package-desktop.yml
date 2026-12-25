@@ -15,6 +15,7 @@ on:
       - "desktop/**"
       - "src/uap/desktop_app.py"
       - "src/uap/desktop_bridge.py"
+      - "src/uap/computer_access.py"
       - "src/uap/windows_motw.py"
       - "scripts/build_desktop_exe.ps1"
       - "scripts/build_desktop_mac.sh"
@@ -62,6 +63,7 @@ jobs:
           if (-not $p.WaitForExit(90000)) { Stop-Process -Id $p.Id -Force; Write-Host "timeout" }
           Get-Content $log -ErrorAction SilentlyContinue
           if (-not (Select-String -Path $log -Pattern "WINDOW_OK" -Quiet)) { Write-Error "NARNA.exe did not open its window"; exit 1 }
+          if (-not (Select-String -Path $log -Pattern "FILES_OK" -Quiet)) { Write-Error "NARNA.exe cannot make and read Office files"; exit 1 }
           if (-not $legacy.HasExited) { Stop-Process -Id $legacy.Id -Force; Write-Error "old NARNA-Desktop.exe was not stopped"; exit 1 }
           Write-Host "NARNA.exe window OK, old build stopped"
       - name: Smoke test (Mark of the Web / Zone.Identifier on Python.Runtime.dll)
@@ -135,6 +137,7 @@ jobs:
           kill $PID 2>/dev/null || true
           cat ~/.narna/desktop.log || true
           grep -q WINDOW_OK ~/.narna/desktop.log || { echo "NARNA.app did not open its window"; exit 1; }
+          grep -q FILES_OK ~/.narna/desktop.log || { echo "NARNA.app cannot make and read Office files"; exit 1; }
           echo "NARNA.app window OK"
       - uses: actions/upload-artifact@v4
         with:
