@@ -13,8 +13,10 @@ import {
   type WorkflowNode,
   type WorkflowRecord,
 } from "../../api";
+import { AskMarkdown } from "../../components/AskMarkdown";
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
+import { ShopRoutines } from "./ShopRoutines";
 
 type StartWhen = "manual" | "hourly" | "daily" | "weekdays" | "monday" | "once" | "location" | "event";
 type StepType = "action" | "task" | "condition" | "approval";
@@ -24,6 +26,7 @@ type DraftStep = {
   type: StepType;
   title: string;
   prompt: string;
+  shopData?: string | null;
 };
 
 const STEP_TYPES: StepType[] = ["action", "task", "condition", "approval"];
@@ -110,6 +113,7 @@ function stepsFromWorkflow(row: WorkflowRecord): DraftStep[] {
     type: (STEP_TYPES.includes(node.type as StepType) ? node.type : "action") as StepType,
     title: node.title || "",
     prompt: node.contains || node.prompt || "",
+    shopData: node.shopData,
   }));
   return steps.length ? steps : [blankStep()];
 }
@@ -159,6 +163,7 @@ function buildNodes(
       title: (step.title.trim() || prompt).slice(0, 80),
       prompt,
       contains: step.type === "condition" ? prompt.slice(0, 120) : undefined,
+      shopData: step.type === "action" ? step.shopData || undefined : undefined,
     });
   });
   const edges = nodes.slice(0, -1).map((node, index) => ({ from: String(node.nodeId), to: String(nodes[index + 1].nodeId), when: "always" }));
@@ -473,6 +478,8 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
 
       {error && <p className="app-error-inline" role="alert">{error}</p>}
 
+      {!companyId && <ShopRoutines apiKey={apiKey} savedCount={rows.length} onSaved={() => { reload().catch((err) => setError(paneError(err))); }} />}
+
       <section className="app-workflow-stage">
         <h3>{t("workflow.upcoming")}</h3>
         {upcoming.length === 0 && <p className="app-muted">{t("workflow.upcomingEmpty")}</p>}
@@ -549,7 +556,7 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
                         {(last.outputs || []).filter((output) => output.type !== "trigger").map((output, index) => (
                           <li key={`${row.workflowId}-out-${index}`}>
                             <strong>{output.title || output.type || t("workflow.step")}</strong>
-                            <span>{outputText(t, output)}</span>
+                            <div className="app-routine-preview"><AskMarkdown source={outputText(t, output)} /></div>
                           </li>
                         ))}
                       </ol>
@@ -644,7 +651,8 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
                 <label>{t("workflow.stepTitle")}<input value={step.title} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, title: event.target.value } : item))} /></label>
                 <label>
                   {step.type === "condition" ? t("workflow.contains") : t("workflow.instruction")}
-                  <textarea value={step.prompt} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, prompt: event.target.value } : item))} rows={3} required />
+                  <textarea value={step.prompt} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, prompt: event.target.value } : item))} rows={3} required readOnly={Boolean(step.shopData)} />
+                  {step.shopData ? <small className="app-muted">{t("shopRoutine.fixedStep")}</small> : null}
                 </label>
               </li>
             ))}

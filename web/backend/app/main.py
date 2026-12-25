@@ -189,6 +189,9 @@ app.include_router(loan_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)
+from .shop_routines import router as shop_routines_router
+
+app.include_router(shop_routines_router)
 from .social_outbox import install_social_processor
 
 install_social_processor()

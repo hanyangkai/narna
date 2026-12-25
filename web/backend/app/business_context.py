@@ -75,6 +75,13 @@ def ask_files_for_org(
         extra.append({"name": "shop-30-day.json", "text": json.dumps(company_sales(db, org_id), ensure_ascii=False)})
     except Exception:
         pass
+    try:
+        from .shop_routines import refresh_shop_work
+        from .tenants import tenant_workspace
+
+        refresh_shop_work(db, org_id, tenant_workspace(org_id))
+    except Exception:
+        pass
     return merge_ask_files(existing, extra)
 
 
