@@ -914,7 +914,7 @@ pre.code-block {
 }
 
 .legal-doc h1 {
-  font-family: "Sora Variable", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   font-size: 1.85rem;
   margin-bottom: 1rem;
 }
@@ -1234,7 +1234,7 @@ table.data-table th {
 
 /* —— Landing (cmem-style clarity) —— */
 :root {
-  --font-display: "Sora Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
 }
 
 .land-hero {
@@ -2814,8 +2814,17 @@ table.data-table th {
   margin: 0.4rem 0;
 }
 
-.ask-md ul {
-  padding-left: 1.2rem;
+.ask-md ul,
+.ask-md ol {
+  margin: 0.4rem 0;
+  padding-left: 1.4rem;
+}
+
+.ask-md blockquote {
+  margin: 0.4rem 0;
+  padding-left: 0.8rem;
+  border-left: 3px solid currentColor;
+  opacity: 0.8;
 }
 
 .ask-image-preview {
@@ -2955,7 +2964,7 @@ table.data-table th {
 
 .ask-empty-brand {
   margin: 0;
-  font-family: "Sora Variable", "Sora", sans-serif;
+  font-family: "Be Vietnam Pro", sans-serif;
   font-size: clamp(1.8rem, 4vw, 2.6rem);
   font-weight: 650;
   letter-spacing: -0.03em;
@@ -3975,7 +3984,7 @@ table.data-table th {
 
 /* Agent bot landing */
 .land-brand-mark {
-  font-family: "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   font-size: clamp(2.5rem, 6vw, 4rem);
   font-weight: 700;
   letter-spacing: -0.04em;
@@ -4006,7 +4015,7 @@ table.data-table th {
 }
 
 .land-bot-step h3 {
-  font-family: "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   margin: 0.5rem 0 0.65rem;
   font-size: 1.15rem;
 }
@@ -4108,7 +4117,7 @@ table.data-table th {
 }
 
 .land-store-card h3 {
-  font-family: "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   margin: 0;
 }
 

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _INDEX_LOCKS: dict[str, threading.Lock] = {}
@@ -57,9 +58,7 @@ class DecisionTraceStore:
 
     def _write_index(self, data: dict[str, Any]) -> None:
         data["tenantId"] = self.tenant_id
-        tmp = self.index.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.index)
+        write_text_atomic(self.index, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def _path(self, trace_id: str) -> Path:
         return self.root / f"{trace_id}.json"
@@ -122,7 +121,7 @@ class DecisionTraceStore:
             "updatedAt": _now(),
             "standard": "NGS-0030-trace",
         }
-        self._path(tid).write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self._path(tid), json.dumps(row, indent=2) + "\n", encoding="utf-8")
         with _index_lock(self.index):
             idx = self._read_index()
             traces = list(idx.get("traces") or [])
@@ -185,7 +184,7 @@ class DecisionTraceStore:
         if lesson:
             row["lesson"] = lesson
         row["updatedAt"] = _now()
-        self._path(str(row["traceId"])).write_text(
+        write_text_atomic(self._path(str(row["traceId"])),
             json.dumps(row, indent=2) + "\n", encoding="utf-8"
         )
         return row
@@ -195,5 +194,5 @@ class DecisionTraceStore:
         if not tid:
             raise ValueError("traceId required")
         row["updatedAt"] = _now()
-        self._path(tid).write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self._path(tid), json.dumps(row, indent=2) + "\n", encoding="utf-8")
         return row

@@ -332,7 +332,7 @@ function RecentShipments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-export default function ShippingTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: Lang }) {
+export default function ShippingTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const providers = useAsync(() => sapi<{ providers: ProviderInfo[] }>(`/shipping/providers`), []);
   const conns = useAsync(() => sapi<{ connections: Connection[] }>(`/shops/${shop.id}/shipping/connections`), [shop.id]);

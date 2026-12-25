@@ -1,5 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { useT } from "../../i18n";
+import type { TranslationKey } from "../../i18n/en";
+import { AskMarkdown } from "../../components/AskMarkdown";
+import { blockedWords } from "../../lib/steps";
+import { CompanySocialConnect } from "./CompanySocialConnect";
 import {
   createAgentTask,
   createCompanyDepartment,
@@ -13,38 +18,74 @@ import {
   listAgentSkills,
   listApprovals,
   listKnowledgeDocs,
-  listWorkflows,
-  runWorkflow,
   updateAgentTask,
   updateCompany,
   updateCompanyDepartment,
   type CompanySnapshot,
   type CompanyTemplate,
   type ConnectConnector,
-  type WorkflowRecord,
 } from "../../api";
+import { WorkflowBoard } from "./WorkflowBoard";
 
 export const COMPANY_SECTIONS = [
-  ["overview", "Overview"],
-  ["ceo", "AI CEO"],
-  ["organization", "Organization"],
-  ["tasks", "Tasks & Projects"],
-  ["workflows", "Workflows"],
-  ["connections", "Connections"],
-  ["knowledge", "Knowledge"],
-  ["performance", "Performance"],
-  ["budget", "Budget & Usage"],
-  ["settings", "Settings"],
+  ["overview", "company.overview"],
+  ["ceo", "company.ceo"],
+  ["organization", "company.organization"],
+  ["tasks", "company.tasks"],
+  ["workflows", "company.routines"],
+  ["connections", "company.connections"],
+  ["knowledge", "company.knowledge"],
+  ["performance", "company.performance"],
+  ["budget", "company.budget"],
+  ["settings", "company.settings"],
 ] as const;
 
 export type CompanySection = (typeof COMPANY_SECTIONS)[number][0];
 
 const TASK_COLUMNS = [
-  ["open", "Open"],
-  ["active", "Active"],
-  ["blocked", "Blocked"],
-  ["done", "Done"],
+  ["open", "company.task.open"],
+  ["active", "company.task.active"],
+  ["blocked", "company.task.blocked"],
+  ["done", "company.task.done"],
 ] as const;
+
+const DEFAULT_PURPOSE = "Research the market, plan marketing, draft content, find customers, and report growth.";
+
+const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
+  "Market Research": "company.dept.research",
+  Marketing: "company.dept.marketing",
+  Content: "company.dept.content",
+  Sales: "company.dept.sales",
+  Analytics: "company.dept.analytics",
+  Operations: "company.dept.operations",
+};
+
+function displayAbout(about: string | undefined, t: (key: TranslationKey) => string): string {
+  if (!about) return t("company.noDescription");
+  return about === DEFAULT_PURPOSE ? t("company.defaultPurpose") : about;
+}
+
+function displayDepartment(name: string, t: (key: TranslationKey) => string): string {
+  const key = DEPARTMENT_KEYS[name];
+  return key ? t(key) : name;
+}
+
+function displayIndustry(industry: string | undefined, t: (key: TranslationKey) => string): string {
+  if (!industry) return "";
+  return industry.toLowerCase() === "growth" ? t("company.industryGrowth") : industry;
+}
+
+function statusWords(status: string | undefined, t: (key: TranslationKey) => string): string {
+  const raw = String(status || "").toLowerCase();
+  if (raw === "deployed" || raw === "live" || raw === "active") return t("company.statusLive");
+  if (raw === "blocked" || raw === "failed" || raw === "error") return t("company.statusBlocked");
+  if (raw === "running" || raw === "delegated") return t("company.statusWorking");
+  if (raw === "done") return t("company.task.done");
+  if (raw === "open") return t("company.task.open");
+  if (raw === "active") return t("company.task.active");
+  if (raw === "waiting_approval") return t("company.kpiApprovals");
+  return status || t("company.statusReady");
+}
 
 function paneError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
@@ -57,9 +98,17 @@ function paneError(error: unknown): string {
   return raw || "The request failed.";
 }
 
-function modelName(company: CompanySnapshot, templates: CompanyTemplate[]): string {
-  if (company.custom || company.templateId === "custom") return "Custom company";
-  return templates.find((row) => row.templateId === company.templateId)?.name || company.templateId || "Company model";
+function modelName(company: CompanySnapshot, templates: CompanyTemplate[], t: (key: TranslationKey) => string): string {
+  if (company.custom || company.templateId === "custom") return t("company.customName");
+  const name = templates.find((row) => row.templateId === company.templateId)?.name || company.templateId || "";
+  if (!name || name === "AI Growth Company") return t("company.growthName");
+  return name;
+}
+
+function agentName(company: CompanySnapshot, skillId?: string | null): string {
+  if (!skillId) return "";
+  if (company.ceo?.skillId === skillId) return company.ceo.name || "";
+  return (company.departments || []).flatMap((row) => row.agents || []).find((row) => row.skillId === skillId)?.name || "";
 }
 
 function agentCount(company: CompanySnapshot): number {
@@ -72,23 +121,23 @@ function agentCount(company: CompanySnapshot): number {
   return ids.size;
 }
 
-function departmentStatus(company: CompanySnapshot, departmentId: string, agentIds: string[]): string {
+function departmentStatus(company: CompanySnapshot, departmentId: string, agentIds: string[], t: (key: TranslationKey) => string): string {
   const tasks = (company.tasks || []).filter((task) => agentIds.includes(String(task.assignee || "")) || task.title.startsWith(`${(company.departments || []).find((row) => row.departmentId === departmentId)?.name || ""}:`));
-  if (tasks.some((task) => task.status === "blocked")) return "Review";
-  if (tasks.some((task) => task.status === "open" || task.status === "active")) return "Working";
-  if (tasks.some((task) => task.status === "done")) return "Done";
-  return agentIds.length ? "Idle" : "Unstaffed";
+  if (tasks.some((task) => task.status === "blocked")) return t("company.dept.review");
+  if (tasks.some((task) => task.status === "open" || task.status === "active")) return t("company.dept.working");
+  if (tasks.some((task) => task.status === "done")) return t("company.dept.done");
+  return agentIds.length ? t("company.dept.idle") : t("company.dept.unstaffed");
 }
 
-function activeTaskCount(company: CompanySnapshot): number | "Not available" {
-  if (!company.tasks) return company.openTaskCount ?? "Not available";
+function activeTaskCount(company: CompanySnapshot, t: (key: TranslationKey) => string): number | string {
+  if (!company.tasks) return company.openTaskCount ?? t("company.unavailable");
   return company.tasks.filter((task) => task.status === "open" || task.status === "active").length;
 }
 
-function latestActivity(company: CompanySnapshot): string {
+function latestActivity(company: CompanySnapshot, t: (key: TranslationKey) => string): string {
   const delegation = company.delegations?.[0];
-  if (!delegation) return "No delegated work yet";
-  return `Latest CEO run: ${delegation.status || "delegated"}`;
+  if (!delegation) return "";
+  return statusWords(delegation.status || "delegated", t);
 }
 
 export function CompanyDirectory({
@@ -106,22 +155,23 @@ export function CompanyDirectory({
   onCreated: (company: CompanySnapshot) => void;
   onChanged: () => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [model, setModel] = useState("all");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
   const [about, setAbout] = useState("");
-  const [departments, setDepartments] = useState("Marketing, Sales, Operations");
+  const [departments, setDepartments] = useState(() => t("company.defaultDepartments"));
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [pendingDelete, setPendingDelete] = useState<CompanySnapshot | null>(null);
 
-  const models = useMemo(() => ["all", ...new Set(companies.map((company) => modelName(company, templates)))], [companies, templates]);
+  const models = useMemo(() => ["all", ...new Set(companies.map((company) => modelName(company, templates, t)))], [companies, templates, t]);
   const visible = companies.filter((company) => {
-    const haystack = `${company.name} ${company.about || ""} ${modelName(company, templates)}`.toLowerCase();
+    const haystack = `${company.name} ${displayAbout(company.about, t)} ${modelName(company, templates, t)}`.toLowerCase();
     if (query.trim() && !haystack.includes(query.trim().toLowerCase())) return false;
-    if (model !== "all" && modelName(company, templates) !== model) return false;
+    if (model !== "all" && modelName(company, templates, t) !== model) return false;
     return true;
   });
 
@@ -150,14 +200,14 @@ export function CompanyDirectory({
     <div className="app-panel"><div className="app-panel-inner app-panel-wide">
       <div className="app-dash-head app-company-list-head">
         <div className="app-company-toolbar">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search companies" aria-label="Search companies" />
-          <select value={model} onChange={(event) => setModel(event.target.value)} aria-label="Filter by company model">
-            {models.map((item) => <option key={item} value={item}>{item === "all" ? "All models" : item}</option>)}
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.search")} aria-label={t("company.search")} />
+          <select value={model} onChange={(event) => setModel(event.target.value)} aria-label={t("company.allModels")}>
+            {models.map((item) => <option key={item} value={item}>{item === "all" ? t("company.allModels") : item}</option>)}
           </select>
         </div>
       </div>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
-      {visible.length === 0 && <p className="app-muted">{companies.length === 0 ? "The default AI Growth Company appears here after sign-in." : "No company matches this search."}</p>}
+      {visible.length === 0 && <p className="app-muted">{companies.length === 0 ? t("company.defaultAppears") : t("company.searchEmpty")}</p>}
       <ul className="app-company-grid">
         {visible.map((company) => {
           const status = (company.status || "deployed").toLowerCase();
@@ -168,23 +218,23 @@ export function CompanyDirectory({
               <button type="button" className="app-dash-company" onClick={() => onOpen(company.companyId)}>
                 <div className="app-dash-company-top">
                   <strong>{company.name}</strong>
-                  <span className={`app-dash-pill${live ? " is-live" : ""}`}>{status}</span>
+                  <span className={`app-dash-pill${live ? " is-live" : ""}`}>{live ? t("company.statusLive") : statusWords(status, t)}</span>
                 </div>
-                <p className="app-muted">{company.about || "No company description yet."}</p>
-                <p className="app-muted">{modelName(company, templates)}{company.default ? " · Default" : ""}</p>
+                <p className="app-muted">{displayAbout(company.about, t)}</p>
+                <p className="app-muted">{modelName(company, templates, t)}{company.default ? ` · ${t("company.defaultMark")}` : ""}{displayIndustry(company.industry, t) ? ` · ${displayIndustry(company.industry, t)}` : ""}</p>
                 <dl className="app-dash-metrics">
-                  <div><dt>CEO</dt><dd>{company.ceo?.name || "Not assigned"}</dd></div>
-                  <div><dt>Agents</dt><dd>{agentCount(company)}</dd></div>
-                  <div><dt>Departments</dt><dd>{(company.departments || []).length}</dd></div>
-                  <div><dt>Open tasks</dt><dd>{activeTaskCount(company)}</dd></div>
+                  <div><dt>{t("company.ceo")}</dt><dd>{company.ceo?.name || t("company.notAssigned")}</dd></div>
+                  <div><dt>{t("company.agents")}</dt><dd>{agentCount(company)}</dd></div>
+                  <div><dt>{t("company.departments")}</dt><dd>{(company.departments || []).length}</dd></div>
+                  <div><dt>{t("company.openTasks")}</dt><dd>{activeTaskCount(company, t)}</dd></div>
                 </dl>
-                <p className="app-muted">{latestActivity(company)}</p>
+                <p className="app-muted">{company.delegations?.[0] ? latestActivity(company, t) : t("company.noDelegated")}</p>
               </button>
               <div className="app-card-actions">
-                <button type="button" className="app-card-action app-card-action-primary" onClick={() => onOpen(company.companyId)}>Open dashboard</button>
-                <button type="button" className="app-card-action app-card-action-ghost" onClick={() => { setEditing(company.companyId); setEditName(company.name); }}>Edit</button>
+                <button type="button" className="app-card-action app-card-action-primary" onClick={() => onOpen(company.companyId)}>{t("company.openDashboard")}</button>
+                <button type="button" className="app-card-action app-card-action-ghost" onClick={() => { setEditing(company.companyId); setEditName(company.name); }}>{t("company.edit")}</button>
                 <button type="button" className="app-card-action app-card-action-danger" disabled={Boolean(company.default)} onClick={() => setPendingDelete(company)}>
-                  {company.default ? "Default company stays" : "Delete"}
+                  {company.default ? t("company.defaultStays") : t("company.delete")}
                 </button>
               </div>
               {editing === company.companyId && (
@@ -197,8 +247,8 @@ export function CompanyDirectory({
                     .catch((err) => setError(paneError(err)))
                     .finally(() => setBusy(false));
                 }}>
-                  <label>Company name<input value={editName} onChange={(event) => setEditName(event.target.value)} required /></label>
-                  <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>Save name</button>
+                  <label>{t("company.editName")}<input value={editName} onChange={(event) => setEditName(event.target.value)} required /></label>
+                  <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>{t("company.saveName")}</button>
                 </form>
               )}
             </article>
@@ -210,10 +260,10 @@ export function CompanyDirectory({
       {pendingDelete && (
         <div className="app-dialog-backdrop" role="presentation">
           <div className="app-dialog" role="dialog" aria-labelledby="delete-company-title">
-            <h2 id="delete-company-title">Delete {pendingDelete.name}?</h2>
-            <p>This removes the company record. Department agents installed in the workspace are kept.</p>
+            <h2 id="delete-company-title">{t("company.deleteTitle").replace("{name}", pendingDelete.name)}</h2>
+            <p>{t("company.deleteLead")}</p>
             <div className="app-dialog-actions">
-              <button type="button" onClick={() => setPendingDelete(null)}>Cancel</button>
+              <button type="button" onClick={() => setPendingDelete(null)}>{t("company.cancel")}</button>
               <button type="button" className="app-primary app-danger" disabled={busy} onClick={() => {
                 setBusy(true);
                 setError(null);
@@ -221,26 +271,26 @@ export function CompanyDirectory({
                   .then(() => { setPendingDelete(null); onChanged(); })
                   .catch((err) => setError(paneError(err)))
                   .finally(() => setBusy(false));
-              }}>Delete company</button>
+              }}>{t("company.deleteCompany")}</button>
             </div>
           </div>
         </div>
       )}
 
-      <h2>Create a company</h2>
+      <h2>{t("company.create")}</h2>
       <form className="app-form" onSubmit={(event) => void createCustom(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>Mission<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
-        <label>Departments<input value={departments} onChange={(event) => setDepartments(event.target.value)} /></label>
-        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>Create company</button>
+        <label>{t("company.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("company.mission")}<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
+        <label>{t("company.departments")}<input value={departments} onChange={(event) => setDepartments(event.target.value)} /></label>
+        <button type="submit" className="app-card-action app-card-action-primary" disabled={busy}>{t("company.createCompany")}</button>
       </form>
 
-      <h2>Company models</h2>
+      <h2>{t("company.models")}</h2>
       <ul className="app-cards">
         {templates.map((template) => (
           <li key={template.templateId}>
-            <strong>{template.name}</strong>
-            <span>{template.summary}</span>
+            <strong>{template.templateId === "ai-marketing-company" ? t("company.marketingName") : template.templateId === "ai-sales-company" ? t("company.salesName") : template.templateId === "ai-growth-company" || template.name === "AI Growth Company" ? t("company.growthName") : template.name}</strong>
+            <span>{template.summary === "Research · Marketing · Content · Sales · Analytics" ? t("company.growthSummary") : template.summary === "Content · SEO · Social · Campaigns" ? t("company.marketingSummary") : template.summary === "Leads · CRM · Sales operations" ? t("company.salesSummary") : template.summary}</span>
             <button type="button" className="app-card-action app-card-action-primary" disabled={!template.deployable || busy} onClick={() => {
               setBusy(true);
               setError(null);
@@ -248,7 +298,7 @@ export function CompanyDirectory({
                 .then(onCreated)
                 .catch((err) => setError(paneError(err)))
                 .finally(() => setBusy(false));
-            }}>{template.deployable ? "Create from this model" : template.blockedReason || "Unavailable"}</button>
+            }}>{template.deployable ? t("company.createFromModel") : template.templateId === "ai-marketing-company" ? t("company.marketingBlocked") : template.templateId === "ai-sales-company" ? t("company.salesBlocked") : template.blockedReason || t("company.unavailable")}</button>
           </li>
         ))}
       </ul>
@@ -275,9 +325,11 @@ export function CompanyCommand({
   onSwitch: (companyId: string) => void;
   onCompany: (company: CompanySnapshot) => void;
 }) {
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
   const latest = company.delegations?.[0];
-  const working = activeTaskCount(company) !== "Not available" && activeTaskCount(company) !== 0 || latest?.status === "running" || latest?.status === "delegated";
+  const openCount = activeTaskCount(company, t);
+  const working = openCount !== t("company.unavailable") && openCount !== 0 || latest?.status === "running" || latest?.status === "delegated";
 
   return (
     <div className="app-company-shell">
@@ -285,21 +337,24 @@ export function CompanyCommand({
         <div className="app-company-identity">
           <span className="app-company-avatar" aria-hidden="true">{(company.name || "C").slice(0, 1)}</span>
           <div>
-            <p className="app-kicker">AI Company</p>
+            <p className="app-kicker">{t("company.kicker")}</p>
             <h2>{company.name}</h2>
-            <p className="app-muted">{company.ceo?.name || "AI CEO"} · {latest?.status === "blocked" || latest?.status === "failed" ? "Blocked" : working ? "Working" : company.status || "Ready"}</p>
+            <p className="app-muted">{company.ceo?.name || t("company.ceo")} · {latest?.status === "blocked" || latest?.status === "failed" ? t("company.statusBlocked") : working ? t("company.statusWorking") : statusWords(company.status, t)}</p>
           </div>
         </div>
         <div className="app-company-header-actions">
-          <select aria-label="Switch company" value={company.companyId} onChange={(event) => onSwitch(event.target.value)}>
+          <select aria-label={t("company.switch")} value={company.companyId} onChange={(event) => onSwitch(event.target.value)}>
             {companies.map((row) => <option key={row.companyId} value={row.companyId}>{row.name}</option>)}
           </select>
-          <button type="button" className="app-card-action" onClick={() => onSection("ceo")}>Command AI CEO</button>
+          <button type="button" className="app-card-action" onClick={() => onSection("ceo")}>{t("company.commandCeo")}</button>
         </div>
       </header>
-      <nav className="app-company-nav" aria-label="Company">
+      <nav className="app-company-nav" aria-label={t("company.kicker")}>
         {COMPANY_SECTIONS.map(([id, label]) => (
-          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>{label}</button>
+          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>
+            {t(label)}
+            {id === "workflows" ? <span className="app-muted"> · {t("workflow.kicker")}</span> : null}
+          </button>
         ))}
       </nav>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
@@ -307,7 +362,7 @@ export function CompanyCommand({
       {section === "ceo" && <CeoDesk company={company} liveAvailable={liveAvailable} />}
       {section === "organization" && <Organization apiKey={apiKey} company={company} onCompany={onCompany} onError={setError} />}
       {section === "tasks" && <TasksBoard apiKey={apiKey} company={company} onCompany={onCompany} onError={setError} />}
-      {section === "workflows" && <CompanyWorkflows apiKey={apiKey} onError={setError} />}
+      {section === "workflows" && <CompanyWorkflows apiKey={apiKey} companyId={company.companyId} onError={setError} />}
       {section === "connections" && <CompanyConnections apiKey={apiKey} company={company} onError={setError} />}
       {section === "knowledge" && <CompanyKnowledge apiKey={apiKey} company={company} onError={setError} />}
       {section === "performance" && <Performance company={company} />}
@@ -328,6 +383,7 @@ function Overview({
   onError: (value: string | null) => void;
   onCompany: (company: CompanySnapshot) => void;
 }) {
+  const t = useT();
   const [events, setEvents] = useState<Array<{ eventId: string; kind: string; ts?: string; payload?: Record<string, unknown> }>>([]);
   const [approvals, setApprovals] = useState<Array<{ approvalId: string; tool: string; status: string; reason?: string }>>([]);
 
@@ -346,45 +402,48 @@ function Overview({
   return (
     <div className="app-company-body">
       <section>
-        <h3>Company summary</h3>
-        <p>{company.about || "No business description yet."}</p>
+        <h3>{t("company.summary")}</h3>
+        <p>{displayAbout(company.about, t)}</p>
         <div className="app-dash-kpis">
-          <div className="app-dash-kpi"><span>AI CEO</span><strong>{company.ceo?.name || "Not assigned"}</strong></div>
-          <div className="app-dash-kpi"><span>Agents</span><strong>{agentCount(company)}</strong></div>
-          <div className="app-dash-kpi"><span>Departments</span><strong>{(company.departments || []).length}</strong></div>
-          <div className="app-dash-kpi"><span>Open tasks</span><strong>{tasks.filter((task) => task.status === "open" || task.status === "active").length}</strong></div>
-          <div className="app-dash-kpi"><span>Blocked tasks</span><strong>{tasks.filter((task) => task.status === "blocked").length}</strong></div>
-          <div className="app-dash-kpi"><span>Pending approvals</span><strong>{approvals.length}</strong></div>
-          <div className="app-dash-kpi"><span>Estimated cost</span><strong>{typeof company.costs?.estimatedUsd === "number" ? `$${company.costs.estimatedUsd.toFixed(2)}` : "Not available"}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.ceo")}</span><strong>{company.ceo?.name || t("company.notAssigned")}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiAgents")}</span><strong>{agentCount(company)}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiDepartments")}</span><strong>{(company.departments || []).length}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.openTasks")}</span><strong>{tasks.filter((task) => task.status === "open" || task.status === "active").length}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiBlockedTasks")}</span><strong>{tasks.filter((task) => task.status === "blocked").length}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiApprovals")}</span><strong>{approvals.length}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiCost")}</span><strong>{typeof company.costs?.estimatedUsd === "number" ? `$${company.costs.estimatedUsd.toFixed(2)}` : t("company.unavailable")}</strong></div>
         </div>
       </section>
       <section>
-        <h3>Objectives</h3>
-        {(company.objectives || []).length === 0 && <p className="app-muted">No objectives yet. Give the AI CEO a request in the chat below.</p>}
+        <h3>{t("company.objectives")}</h3>
+        {(company.objectives || []).length === 0 && <p className="app-muted">{t("company.noObjectives")}</p>}
         <ul className="app-plain-list">
           {(company.objectives || []).slice(0, 6).map((objective) => (
-            <li key={objective.objectiveId}><strong>{objective.title}</strong><span>{objective.status || "open"} · Progress is the stored objective status</span></li>
+            <li key={objective.objectiveId}><strong>{objective.title}</strong><span>{statusWords(objective.status || "open", t)} · {t("company.objectiveProgress")}</span></li>
           ))}
         </ul>
       </section>
       <section>
-        <h3>Department status</h3>
+        <h3>{t("company.departmentStatus")}</h3>
         <ul className="app-plain-list">
           {(company.departments || []).map((department) => {
             const ids = department.agentIds || (department.agents || []).map((agent) => agent.skillId);
             const lead = (department.agents || []).find((agent) => agent.skillId === department.headSkillId)?.name;
             return (
               <li key={department.departmentId}>
-                <strong>{department.name}</strong>
-                <span>{(department.agents || []).length} agents · {departmentStatus(company, department.departmentId, ids)}{lead ? ` · Lead ${lead}` : ""}</span>
+                <strong>{displayDepartment(department.name, t)}</strong>
+                <span>{(department.agents || []).length} {t("company.deptAgents")} · {departmentStatus(company, department.departmentId, ids, t)}{lead ? ` · ${t("company.deptLead")} ${lead}` : ""}</span>
+                {(department.availableRoles || []).length > 0 && (
+                  <span>{department.availableRoles?.map((role) => `${role.name}: ${t("company.canAdd")}`).join(" · ")}</span>
+                )}
               </li>
             );
           })}
         </ul>
       </section>
       <section>
-        <h3>Approval queue</h3>
-        {approvals.length === 0 && <p className="app-muted">No actions are waiting for approval.</p>}
+        <h3>{t("company.approvals")}</h3>
+        {approvals.length === 0 && <p className="app-muted">{t("company.noApprovals")}</p>}
         <ul className="app-plain-list">
           {approvals.map((approval) => (
             <li key={approval.approvalId}>
@@ -395,61 +454,63 @@ function Overview({
                   void decideApproval(approval.approvalId, "approve", apiKey)
                     .then(() => listApprovals(apiKey).then(setApprovals))
                     .catch((err) => onError(paneError(err)));
-                }}>Approve</button>
+                }}>{t("company.approve")}</button>
                 <button type="button" className="app-card-action" onClick={() => {
                   void decideApproval(approval.approvalId, "deny", apiKey)
                     .then(() => listApprovals(apiKey).then(setApprovals))
                     .catch((err) => onError(paneError(err)));
-                }}>Deny</button>
+                }}>{t("company.deny")}</button>
               </div>
             </li>
           ))}
         </ul>
       </section>
       <section>
-        <h3>Activity</h3>
-        {events.length === 0 && <p className="app-muted">No audit events recorded yet.</p>}
+        <h3>{t("company.activity")}</h3>
+        {events.length === 0 && <p className="app-muted">{t("company.noAudit")}</p>}
         <ul className="app-plain-list">
           {events.map((event) => (
-            <li key={event.eventId}><strong>{event.kind}</strong><span>{event.ts || "Time not recorded"}</span></li>
+            <li key={event.eventId}><strong>{event.kind}</strong><span>{event.ts || t("company.timeMissing")}</span></li>
           ))}
         </ul>
       </section>
-      <p className="app-muted">Use the chat under this dashboard to give the AI CEO an objective. The CEO creates department tasks and the result stays on this company.</p>
-      <button type="button" className="app-card-action" onClick={() => onCompany(company)}>Refresh company</button>
+      <p className="app-muted">{t("company.overviewLead")}</p>
+      <button type="button" className="app-card-action" onClick={() => onCompany(company)}>{t("company.refresh")}</button>
     </div>
   );
 }
 
 function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAvailable: boolean }) {
+  const t = useT();
   const latest = company.delegations?.[0];
   return (
     <div className="app-company-body">
-      <h3>AI CEO command</h3>
-      <p className="app-muted">Chat below sends the request to this company. The CEO records an objective, creates one task per department, and runs department agents. A created task is not treated as finished work.</p>
-      {!liveAvailable && <p className="app-error-inline" role="status">No live model is configured, so the CEO cannot execute a new request until a model is available.</p>}
-      <p><strong>Current CEO:</strong> {company.ceo?.name || "Not assigned"}</p>
-      <h3>Latest delegation</h3>
-      {!latest && <p className="app-muted">The CEO has not delegated work yet.</p>}
+      <h3>{t("company.ceoCommand")}</h3>
+      <p className="app-muted">{t("company.ceoLead")}</p>
+      {!liveAvailable && <p className="app-error-inline" role="status">{t("company.ceoNoModel")}</p>}
+      <p><strong>{t("company.currentCeo")}:</strong> {company.ceo?.name || t("company.notAssigned")}</p>
+      <h3>{t("company.latest")}</h3>
+      {!latest && <p className="app-muted">{t("company.notDelegated")}</p>}
       {latest && (
         <>
-          <p>Status: {latest.status || "delegated"}</p>
-          {latest.blockedReason && <p className="app-error-inline">{latest.blockedReason}</p>}
+          <p>{t("company.runStatus")}: {statusWords(latest.status || "delegated", t)}</p>
+          {latest.blockedReason && <p className="app-error-inline">{blockedWords(t, latest.blockedReason)}</p>}
           <ul className="app-plain-list">
             {(latest.outputs || []).map((output, index) => (
               <li key={`${output.role || "output"}-${index}`}>
-                <strong>{output.title || output.role || "Agent"}</strong>
-                <span>{output.blockedReason || (latest.status === "blocked" || latest.status === "failed" ? "No completed result stored" : output.answer || "No result stored")}</span>
+                <strong>{output.title || output.role || t("company.agents")}</strong>
+                {output.blockedReason ? <span>{blockedWords(t, output.blockedReason)}</span> : null}
+                {(output.answer || "").trim() ? <AskMarkdown source={(output.answer || "").trim()} /> : output.blockedReason ? null : <span>{t("company.noResult")}</span>}
               </li>
             ))}
           </ul>
         </>
       )}
-      <h3>Department tasks from company work</h3>
-      {(company.tasks || []).length === 0 && <p className="app-muted">No company tasks yet.</p>}
+      <h3>{t("company.departmentTasks")}</h3>
+      {(company.tasks || []).length === 0 && <p className="app-muted">{t("company.noTasks")}</p>}
       <ul className="app-plain-list">
         {(company.tasks || []).slice(0, 12).map((task) => (
-          <li key={task.taskId}><strong>{task.title}</strong><span>{task.status}{task.assignee ? ` · ${task.assignee}` : ""}</span></li>
+          <li key={task.taskId}><strong>{task.title}</strong><span>{statusWords(task.status, t)}{agentName(company, task.assignee) ? ` · ${agentName(company, task.assignee)}` : ""}</span></li>
         ))}
       </ul>
     </div>
@@ -467,6 +528,7 @@ function Organization({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -486,40 +548,40 @@ function Organization({
 
   return (
     <div className="app-company-body">
-      <h3>Organization</h3>
-      <p className="app-muted">Company → AI CEO → departments → assigned agents. Assigning an existing workspace agent does not create a second agent.</p>
+      <h3>{t("company.organization")}</h3>
+      <p className="app-muted">{t("company.orgLead")}</p>
       <div className="app-org-ceo">
-        <strong>{company.ceo?.name || "AI CEO"}</strong>
-        <span>{company.ceo?.skillId || "No CEO skill stored"}</span>
+        <strong>{company.ceo?.name || t("company.ceo")}</strong>
+        <span>{company.ceo?.skillId || t("company.noCeoSkill")}</span>
       </div>
       {(company.departments || []).map((department) => {
         const assigned = department.agentIds || [];
         return (
           <section key={department.departmentId} className="app-org-dept">
             <div className="app-dash-company-top">
-              <label>Department name
+              <label>{t("company.departmentName")}
                 <input
-                  defaultValue={department.name}
+                  defaultValue={displayDepartment(department.name, t)}
                   disabled={busy}
                   onBlur={(event) => {
                     const next = event.target.value.trim();
-                    if (!next || next === department.name) return;
+                    if (!next || next === department.name || next === displayDepartment(department.name, t)) return;
                     save(department.departmentId, { name: next });
                   }}
                 />
               </label>
               <button type="button" className="app-card-action" disabled={busy} onClick={() => {
-                if (!window.confirm(`Remove ${department.name} from this company?`)) return;
+                if (!window.confirm(t("company.removeDepartmentConfirm").replace("{name}", displayDepartment(department.name, t)))) return;
                 setBusy(true);
                 void deleteCompanyDepartment(company.companyId, department.departmentId, apiKey)
                   .then(onCompany)
                   .catch((err) => onError(paneError(err)))
                   .finally(() => setBusy(false));
-              }}>Remove department</button>
+              }}>{t("company.removeDepartment")}</button>
             </div>
-            <label>Lead agent
-              <select aria-label={`${department.name} lead agent`} value={department.headSkillId || ""} disabled={busy} onChange={(event) => save(department.departmentId, { headSkillId: event.target.value })}>
-                <option value="">No lead</option>
+            <label>{t("company.leadAgent")}
+              <select aria-label={`${displayDepartment(department.name, t)} ${t("company.leadAgent")}`} value={department.headSkillId || ""} disabled={busy} onChange={(event) => save(department.departmentId, { headSkillId: event.target.value })}>
+                <option value="">{t("company.noLead")}</option>
                 {skills.map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
               </select>
             </label>
@@ -527,19 +589,19 @@ function Organization({
               {(department.agents || []).map((agent) => (
                 <li key={agent.skillId}>
                   <strong>{agent.name}</strong>
-                  <span>{agent.skillId === department.headSkillId ? "Lead" : "Agent"}</span>
-                  <button type="button" className="app-card-action" disabled={busy} onClick={() => save(department.departmentId, { agentIds: assigned.filter((id) => id !== agent.skillId) })}>Remove from department</button>
+                  <span>{agent.skillId === department.headSkillId ? t("company.deptLead") : t("company.agents")}</span>
+                  <button type="button" className="app-card-action" disabled={busy} onClick={() => save(department.departmentId, { agentIds: assigned.filter((id) => id !== agent.skillId) })}>{t("company.removeFromDepartment")}</button>
                 </li>
               ))}
             </ul>
-            <label>Add existing agent
-              <select aria-label={`Add agent to ${department.name}`} defaultValue="" disabled={busy} onChange={(event) => {
+            <label>{t("company.addAgent")}
+              <select aria-label={`${t("company.addAgent")} ${displayDepartment(department.name, t)}`} defaultValue="" disabled={busy} onChange={(event) => {
                 const skillId = event.target.value;
                 event.target.value = "";
                 if (!skillId || assigned.includes(skillId)) return;
                 save(department.departmentId, { agentIds: [...assigned, skillId] });
               }}>
-                <option value="">Choose an agent</option>
+                <option value="">{t("company.chooseAgent")}</option>
                 {skills.filter((skill) => !assigned.includes(skill.skillId)).map((skill) => <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>)}
               </select>
             </label>
@@ -556,8 +618,8 @@ function Organization({
           .catch((err) => onError(paneError(err)))
           .finally(() => setBusy(false));
       }}>
-        <label>New department<input value={name} onChange={(event) => setName(event.target.value)} /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Add department</button>
+        <label>{t("company.newDepartment")}<input value={name} onChange={(event) => setName(event.target.value)} /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("company.addDepartment")}</button>
       </form>
     </div>
   );
@@ -574,6 +636,7 @@ function TasksBoard({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [title, setTitle] = useState("");
   const [query, setQuery] = useState("");
   const tasks = (company.tasks || []).filter((task) => !query.trim() || task.title.toLowerCase().includes(query.trim().toLowerCase()));
@@ -587,21 +650,21 @@ function TasksBoard({
 
   return (
     <div className="app-company-body">
-      <h3>Tasks and projects</h3>
-      <p className="app-muted">This board shows tasks created by company delegations. Stored statuses are open, active, blocked, and done. Queued, timed out, and cancelled are not stored by the task API.</p>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search tasks" aria-label="Search tasks" />
+      <h3>{t("company.tasksProjects")}</h3>
+      <p className="app-muted">{t("company.taskLead")}</p>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.searchTasks")} aria-label={t("company.searchTasks")} />
       <div className="app-kanban">
         {TASK_COLUMNS.map(([status, label]) => (
           <section key={status}>
-            <h4>{label}</h4>
+            <h4>{t(label)}</h4>
             {tasks.filter((task) => task.status === status).map((task) => (
               <article key={task.taskId} className="app-kanban-card">
                 <strong>{task.title}</strong>
-                <span>{task.assignee || "Unassigned"}</span>
-                {task.status === "blocked" ? <p>Blocked. No completed result is stored for this task.</p> : task.detail ? <p>{task.detail}</p> : null}
+                <span>{task.assignee || t("company.unassigned")}</span>
+                {task.status === "blocked" ? <p>{t("company.taskBlocked")}</p> : task.detail ? <p>{task.detail}</p> : null}
                 <div className="app-card-actions">
                   {TASK_COLUMNS.filter(([next]) => next !== status).map(([next, nextLabel]) => (
-                    <button key={next} type="button" className="app-card-action" onClick={() => move(task.taskId, next)}>{nextLabel}</button>
+                    <button key={next} type="button" className="app-card-action" onClick={() => move(task.taskId, next)}>{t(nextLabel)}</button>
                   ))}
                 </div>
               </article>
@@ -614,131 +677,122 @@ function TasksBoard({
         if (!title.trim()) return;
         onError(null);
         void createAgentTask({ title: title.trim(), detail: `Company ${company.name}` }, apiKey)
-          .then(() => { setTitle(""); onError("Task created in the workspace. It appears on this board after the next company refresh if it is linked to a company delegation. Manual tasks stay in the workspace task list."); })
+          .then(() => { setTitle(""); onError(t("company.taskCreated")); })
           .catch((err) => onError(paneError(err)));
       }}>
-        <label>New workspace task<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <button type="submit" className="app-card-action">Create task</button>
+        <label>{t("company.newTask")}<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
+        <button type="submit" className="app-card-action">{t("company.createTask")}</button>
       </form>
-      <p className="app-muted">Retry of a failed CEO run is available from the company chat error action when a previous request exists. The task API has no separate retry endpoint.</p>
+      <p className="app-muted">{t("company.taskRetry")}</p>
     </div>
   );
 }
 
-function CompanyWorkflows({ apiKey, onError }: { apiKey: string; onError: (value: string | null) => void }) {
-  const [rows, setRows] = useState<WorkflowRecord[]>([]);
-  useEffect(() => {
-    listWorkflows(apiKey).then(setRows).catch((err) => onError(paneError(err)));
-  }, [apiKey, onError]);
+function CompanyWorkflows({ apiKey, companyId }: { apiKey: string; companyId: string; onError: (value: string | null) => void }) {
+  const t = useT();
   return (
     <div className="app-company-body">
-      <h3>Workflows</h3>
-      <p className="app-muted">Workflows are stored on this workspace. They are not isolated per company yet. A run is successful only when the workflow API returns that status.</p>
-      {rows.length === 0 && <p className="app-muted">No workflows yet. Create them in Automation.</p>}
-      <ul className="app-plain-list">
-        {rows.map((workflow) => {
-          const last = workflow.runs?.[workflow.runs.length - 1];
-          return (
-            <li key={workflow.workflowId}>
-              <strong>{workflow.name}</strong>
-              <span>{workflow.status || "saved"} · Last run: {last?.status || "Not run"}</span>
-              <button type="button" className="app-card-action" onClick={() => {
-                void runWorkflow(workflow.workflowId, apiKey)
-                  .then(() => listWorkflows(apiKey).then(setRows))
-                  .catch((err) => onError(paneError(err)));
-              }}>Run</button>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="app-muted">Pause, resume, schedule editing, and cancel are not available on the current workflow API.</p>
-      <Link to="/workflows">Open Automation</Link>
+      <p className="app-kicker">{t("workflow.kicker")}</p>
+      <h3>{t("company.routines")}</h3>
+      <WorkflowBoard apiKey={apiKey} companyId={companyId} />
     </div>
   );
 }
 
 function CompanyConnections({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [connectors, setConnectors] = useState<ConnectConnector[]>([]);
   useEffect(() => {
     fetchConnectCatalog(apiKey).then((catalog) => setConnectors(catalog.connectors || [])).catch((err: unknown) => onError(paneError(err)));
   }, [apiKey, onError]);
+  const connected = connectors.filter((connector) => connector.status === "connected" || connector.account?.status === "connected");
   return (
     <div className="app-company-body">
-      <h3>Connections</h3>
-      <p className="app-muted">Connections belong to the signed-in workspace. A company does not get a separate credential store. An account is shown as connected only when the connections API returns it.</p>
-      <p>{company.business?.facebookConnected ? "A Facebook Page is connected for Social business." : "Facebook is not connected."}</p>
+      <CompanySocialConnect onError={onError} />
       {company.business?.note && <p className="app-muted">{company.business.note}</p>}
-      {connectors.length === 0 && <p className="app-muted">No connectors returned.</p>}
-      <ul className="app-plain-list">
-        {connectors.map((connector) => (
-          <li key={connector.id}>
-            <strong>{connector.name}</strong>
-            <span>{connector.account?.accountLabel || "No account"} · {connector.account?.status || connector.status || "Status not reported"}</span>
-          </li>
-        ))}
-      </ul>
-      <Link to="/connections">Manage connections</Link>
+      <h3>{t("company.appsTitle")}</h3>
+      <p className="app-muted">{t("company.appsLead")}</p>
+      <p className="app-muted">{connected.length}/{connectors.length} {t("company.socialConnected")}</p>
+      <Link className="app-card-action app-card-action-primary" to="/connections">{t("company.openConnections")}</Link>
     </div>
   );
 }
 
 function CompanyKnowledge({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [docs, setDocs] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
   const [query, setQuery] = useState("");
   const reload = (q?: string) => listKnowledgeDocs(apiKey, q).then(setDocs).catch((err) => onError(paneError(err)));
   useEffect(() => { void reload(); }, [apiKey]);
   return (
     <div className="app-company-body">
-      <h3>Knowledge</h3>
-      <p className="app-muted">Knowledge search uses the workspace document store. Company-only document permissions are not configured, so this list is the workspace library plus documents saved from this company&apos;s finished work.</p>
+      <h3>{t("company.knowledge")}</h3>
+      <p className="app-muted">{t("company.knowledgeLead")}</p>
       <form className="app-form" onSubmit={(event) => { event.preventDefault(); void reload(query); }}>
-        <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <button type="submit" className="app-card-action">Search</button>
+        <label>{t("company.searchDocs")}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <button type="submit" className="app-card-action">{t("company.searchDocs")}</button>
       </form>
-      <h4>Saved from this company</h4>
-      {(company.documents || []).length === 0 && <p className="app-muted">No company documents saved yet.</p>}
+      <h4>{t("company.savedFromCompany")}</h4>
+      {(company.documents || []).length === 0 && <p className="app-muted">{t("company.noCompanyDocs")}</p>}
       <ul className="app-plain-list">
-        {(company.documents || []).map((doc) => <li key={doc.docId || doc.title}><strong>{doc.title}</strong><span>{doc.updatedAt || "Saved"}</span></li>)}
+        {(company.documents || []).map((doc) => <li key={doc.docId || doc.title}><strong>{doc.title}</strong><span>{doc.updatedAt || t("workflow.status.saved")}</span></li>)}
       </ul>
-      <h4>Workspace documents</h4>
-      {docs.length === 0 && <p className="app-muted">No workspace documents matched.</p>}
+      <h4>{t("company.workspaceDocs")}</h4>
+      {docs.length === 0 && <p className="app-muted">{t("company.noDocs")}</p>}
       <ul className="app-plain-list">
-        {docs.map((doc) => <li key={doc.docId}><strong>{doc.title}</strong><span>{doc.snippet || "No preview"}</span></li>)}
+        {docs.map((doc) => <li key={doc.docId}><strong>{doc.title}</strong><span>{doc.snippet || t("company.noPreview")}</span></li>)}
       </ul>
-      <Link to="/knowledge">Open Knowledge</Link>
+      <Link to="/knowledge">{t("company.openKnowledge")}</Link>
     </div>
   );
 }
 
+function kpiMeasure(kpi: NonNullable<CompanySnapshot["kpis"]>[number], t: (key: "company.kpiDone" | "company.kpiCited" | "company.kpiTasks" | "company.kpiObjectives" | "company.kpiOpen") => string): string {
+  if (kpi.measuredValue == null && kpi.measuredDone == null) return t("company.kpiOpen");
+  const done = kpi.measuredDone ?? 0;
+  const total = kpi.measuredTotal ?? 0;
+  const parts = [`${done} ${t("company.kpiDone")}`, `${total} ${t("company.kpiTasks")}`];
+  if (kpi.measuredCited != null) parts.unshift(`${kpi.measuredCited} ${t("company.kpiCited")}`);
+  if (kpi.kpiId === "research-briefs" && kpi.measuredObjectives != null) parts.push(`${kpi.measuredObjectives} ${t("company.kpiObjectives")}`);
+  if (kpi.kpiId === "open-work") return `${kpi.measuredValue ?? 0} ${t("company.kpiOpen")}`;
+  return parts.join(" · ");
+}
+
 function Performance({ company }: { company: CompanySnapshot }) {
+  const t = useT();
   const tasks = company.tasks || [];
   const done = tasks.filter((task) => task.status === "done").length;
   const blocked = tasks.filter((task) => task.status === "blocked").length;
-  const rate = tasks.length ? `${Math.round((done / tasks.length) * 100)}%` : "Not available";
+  const rate = tasks.length ? `${Math.round((done / tasks.length) * 100)}%` : "0%";
+  const sales = company.sales;
+  const revenue = sales?.available
+    ? `${sales.revenue ?? 0}${sales.currency ? ` ${sales.currency}` : ""}`
+    : t("company.noShopSales");
   return (
     <div className="app-company-body">
-      <h3>Performance</h3>
-      <p className="app-muted">These figures are counted from this company&apos;s stored tasks and delegations. Revenue, orders, leads, and response time are not available because this company has no measured sales source attached.</p>
+      <h3>{t("company.performance")}</h3>
+      <p className="app-muted">{t("company.performanceLead")}</p>
       <div className="app-dash-kpis">
-        <div className="app-dash-kpi"><span>Company tasks</span><strong>{tasks.length}</strong></div>
-        <div className="app-dash-kpi"><span>Done</span><strong>{done}</strong></div>
-        <div className="app-dash-kpi"><span>Blocked</span><strong>{blocked}</strong></div>
-        <div className="app-dash-kpi"><span>Task completion</span><strong>{rate}</strong></div>
-        <div className="app-dash-kpi"><span>Delegations</span><strong>{(company.delegations || []).length}</strong></div>
-        <div className="app-dash-kpi"><span>Revenue</span><strong>Not available</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiCompanyTasks")}</span><strong>{tasks.length}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiDone")}</span><strong>{done}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiBlocked")}</span><strong>{blocked}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiCompletion")}</span><strong>{rate}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiDelegations")}</span><strong>{(company.delegations || []).length}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiOrders")}</span><strong>{sales?.available ? sales.orders : t("company.noShopSales")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiRevenue")}</span><strong>{revenue}</strong></div>
       </div>
-      <h4>Department load</h4>
+      <h4>{t("company.departmentLoad")}</h4>
       <ul className="app-plain-list">
         {(company.departments || []).map((department) => {
           const rows = tasks.filter((task) => task.title.startsWith(`${department.name}:`));
-          return <li key={department.departmentId}><strong>{department.name}</strong><span>{rows.length} tasks · {rows.filter((task) => task.status === "done").length} done · {rows.filter((task) => task.status === "blocked").length} blocked</span></li>;
+          return <li key={department.departmentId}><strong>{displayDepartment(department.name, t)}</strong><span>{rows.length} {t("company.kpiTasks")} · {rows.filter((task) => task.status === "done").length} {t("company.kpiDone")} · {rows.filter((task) => task.status === "blocked").length} {t("company.kpiBlocked")}</span></li>;
         })}
       </ul>
       {(company.kpis || []).length > 0 && (
         <>
-          <h4>Company KPI targets</h4>
+          <h4>{t("company.kpiTargets")}</h4>
           <ul className="app-plain-list">
-            {(company.kpis || []).map((kpi) => <li key={kpi.kpiId || kpi.name}><strong>{kpi.name}</strong><span>{kpi.target || "No target stored"} · Measured value not available</span></li>)}
+            {(company.kpis || []).map((kpi) => <li key={kpi.kpiId || kpi.name}><strong>{kpi.name}</strong><span>{kpi.target || t("company.kpiNoTarget")} · {kpiMeasure(kpi, t)}</span></li>)}
           </ul>
         </>
       )}
@@ -747,26 +801,30 @@ function Performance({ company }: { company: CompanySnapshot }) {
 }
 
 function Budget({ apiKey, company, onError }: { apiKey: string; company: CompanySnapshot; onError: (value: string | null) => void }) {
+  const t = useT();
   const [costs, setCosts] = useState<{ count: number; estimatedUsd: number; actualUsd: number | null; actualAvailable: boolean; promptTokens: number; completionTokens: number } | null>(null);
   useEffect(() => {
     fetchCosts(apiKey).then(setCosts).catch((err) => onError(paneError(err)));
   }, [apiKey, onError]);
   return (
     <div className="app-company-body">
-      <h3>Budget and usage</h3>
-      <p className="app-muted">Usage is the workspace cost ledger. A separate company budget cap is not configured, so agents are not stopped by a company spending limit.</p>
+      <h3>{t("company.budgetUsage")}</h3>
+      <p className="app-muted">{t("company.budgetLead")}</p>
       <div className="app-dash-kpis">
-        <div className="app-dash-kpi"><span>Estimated cost</span><strong>{costs ? `$${costs.estimatedUsd.toFixed(2)}` : "Loading"}</strong></div>
-        <div className="app-dash-kpi"><span>Actual cost</span><strong>{costs?.actualAvailable && costs.actualUsd != null ? `$${costs.actualUsd.toFixed(2)}` : "Not available"}</strong></div>
-        <div className="app-dash-kpi"><span>Billed runs</span><strong>{costs?.count ?? "—"}</strong></div>
-        <div className="app-dash-kpi"><span>Prompt tokens</span><strong>{costs?.promptTokens ?? "—"}</strong></div>
-        <div className="app-dash-kpi"><span>Completion tokens</span><strong>{costs?.completionTokens ?? "—"}</strong></div>
-        <div className="app-dash-kpi"><span>Company budget cap</span><strong>Not configured</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.kpiCost")}</span><strong>{costs ? `$${costs.estimatedUsd.toFixed(2)}` : t("company.loadingShort")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.actualCost")}</span><strong>{costs?.actualAvailable && costs.actualUsd != null ? `$${costs.actualUsd.toFixed(2)}` : t("company.unavailable")}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.billedRuns")}</span><strong>{costs?.count ?? "—"}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.promptTokens")}</span><strong>{costs?.promptTokens ?? "—"}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.completionTokens")}</span><strong>{costs?.completionTokens ?? "—"}</strong></div>
+        <div className="app-dash-kpi"><span>{t("company.budgetCap")}</span><strong>{t("company.notConfigured")}</strong></div>
       </div>
-      <h4>Approval policies</h4>
-      {(company.approvalPolicies || []).length === 0 && <p className="app-muted">No approval policy stored on this company.</p>}
+      <h4>{t("company.customize")}</h4>
+      <p><a href={`/companies/${company.companyId}/customize`}>{t("company.openCustomize")}</a></p>
+      <h4>{t("company.approvalNotes")}</h4>
+      <p className="app-muted">{t("company.approvalNotesHelp")}</p>
+      {(company.approvalPolicies || []).length === 0 && <p className="app-muted">{t("company.approvalNotesEmpty")}</p>}
       <ul className="app-plain-list">
-        {(company.approvalPolicies || []).map((policy) => <li key={policy}><strong>{policy}</strong></li>)}
+        {(company.approvalPolicies || []).map((policy) => <li key={policy}>{policy}</li>)}
       </ul>
     </div>
   );
@@ -783,34 +841,35 @@ function CompanySettings({
   onCompany: (company: CompanySnapshot) => void;
   onError: (value: string | null) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(company.name);
-  const [about, setAbout] = useState(company.about || "");
-  const [industry, setIndustry] = useState(company.industry || "");
+  const [about, setAbout] = useState(company.about === DEFAULT_PURPOSE ? t("company.defaultPurpose") : (company.about || ""));
+  const [industry, setIndustry] = useState(displayIndustry(company.industry, t) || company.industry || "");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setName(company.name);
-    setAbout(company.about || "");
-    setIndustry(company.industry || "");
-  }, [company]);
+    setAbout(company.about === DEFAULT_PURPOSE ? t("company.defaultPurpose") : (company.about || ""));
+    setIndustry(displayIndustry(company.industry, t) || company.industry || "");
+  }, [company, t]);
   return (
     <div className="app-company-body">
-      <h3>Company settings</h3>
+      <h3>{t("company.companySettings")}</h3>
       <form className="app-form" onSubmit={(event) => {
         event.preventDefault();
         setBusy(true);
         onError(null);
-        void updateCompany(company.companyId, { name: name.trim(), about: about.trim(), industry: industry.trim() }, apiKey)
+        void updateCompany(company.companyId, { name: name.trim(), about: about.trim(), industry: industry.trim() === t("company.industryGrowth") ? "growth" : industry.trim() }, apiKey)
           .then(onCompany)
           .catch((err) => onError(paneError(err)))
           .finally(() => setBusy(false));
       }}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>Description<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
-        <label>Business type<input value={industry} onChange={(event) => setIndustry(event.target.value)} /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save settings</button>
+        <label>{t("company.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("company.description")}<textarea value={about} onChange={(event) => setAbout(event.target.value)} rows={3} /></label>
+        <label>{t("company.industry")}<input value={industry} onChange={(event) => setIndustry(event.target.value)} /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("company.saveSettings")}</button>
       </form>
-      <p className="app-muted">Avatar, default language, timezone, and company membership are not stored on the company record. Workspace members stay in Settings.</p>
-      <Link to="/settings">Open workspace settings</Link>
+      <p className="app-muted">{t("company.workspaceNote")}</p>
+      <Link to="/settings">{t("company.openWorkspaceSettings")}</Link>
     </div>
   );
 }

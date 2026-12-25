@@ -167,7 +167,7 @@ def router_from_config(
     provider_override: str | None = None,
 ) -> Any:
     """Build ModelRouter from ~/.narna BYOK config (desktop + CLI)."""
-    from .model_router import ModelRouter
+    from .model_router import ModelRouter, infer_provider
 
     cfg = load_narna_config(home)
     provider = (provider_override or cfg.get("provider") or "mock").lower()
@@ -175,6 +175,11 @@ def router_from_config(
     base_url = cfg.get("baseUrl") or None
     if not api_key and provider != "ollama":
         provider = "mock"
+    elif api_key:
+        inferred = infer_provider(api_key, provider)
+        if inferred != provider:
+            provider = inferred
+            base_url = None
     models: dict[str, str] = {}
     model = cfg.get("model")
     if model:

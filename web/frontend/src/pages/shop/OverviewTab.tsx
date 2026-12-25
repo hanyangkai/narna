@@ -12,7 +12,7 @@ type Service = {
   mode: string | null;
 };
 
-export default function OverviewTab({ overview, goto, lang = "vi" }: { overview: Overview; goto: (tab: string) => void; lang?: "vi" | "en" }) {
+export default function OverviewTab({ overview, goto, lang = "en" }: { overview: Overview; goto: (tab: string) => void; lang?: "vi" | "en" }) {
   const caps = useAsync(() => api<{ services: Service[] }>(`/shops/${overview.shop.id}/facebook/capabilities`), [overview.shop.id]);
   const q = overview.quota;
   const tone = q.percent >= 100 ? "bad" : q.percent >= 80 ? "warn" : "ok";

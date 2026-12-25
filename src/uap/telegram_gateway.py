@@ -13,6 +13,10 @@ def telegram_enabled() -> bool:
     return bool(os.environ.get("UAP_TELEGRAM_BOT_TOKEN", "").strip())
 
 
+def telegram_missing() -> list[str]:
+    return [] if telegram_enabled() else ["UAP_TELEGRAM_BOT_TOKEN"]
+
+
 def _token() -> str:
     return os.environ.get("UAP_TELEGRAM_BOT_TOKEN", "").strip()
 
@@ -113,11 +117,9 @@ def extract_telegram_text(update: dict[str, Any]) -> tuple[str | None, str | Non
 
 def format_agent_reply(out: dict[str, Any]) -> str:
     answer = str(out.get("answer") or "").strip()
-    dqs = out.get("dqs")
-    guardian = out.get("guardian")
-    badge = f"\n\n— Verified by ADQA · DQS {dqs} · {guardian}"
-    tools = out.get("toolsUsed") or []
-    if tools:
-        names = ", ".join(sorted({str(t.get("tool")) for t in tools}))
-        badge += f"\nTools: {names}"
+    badge = f"\n\n— Verified by ADQA · DQS {out.get('dqs')} · {out.get('guardian')}"
+    pending = out.get("pendingApprovals") or []
+    ids = [str(item.get("approvalId")) for item in pending if isinstance(item, dict) and item.get("approvalId")]
+    if ids:
+        badge += "\n\n" + "\n".join(f"Đồng ý: approve {item}\nTừ chối: deny {item}" for item in ids)
     return (answer[:3500] + badge)[:4000]

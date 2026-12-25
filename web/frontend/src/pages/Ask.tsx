@@ -23,6 +23,7 @@ import { extractAskArtifacts, type AskArtifact } from "../askArtifacts";
 import AskArtifactPanel from "../components/AskArtifactPanel";
 import AskDisclosure from "../components/AskDisclosure";
 import { AskMarkdown } from "../components/AskMarkdown";
+import { FileDownloads } from "../components/FileDownloads";
 import ExperienceNav from "../components/ExperienceNav";
 import { BRAND } from "../brand";
 
@@ -595,6 +596,7 @@ export default function Ask() {
                 <div className="ask-bubble-body">
                   {item.role === "assistant" ? <AskMarkdown source={item.text} /> : item.text}
                 </div>
+                <FileDownloads files={item.meta?.files} apiKey={apiKey()} />
                 {artifacts.length > 0 && (
                   <div className="ask-artifact-cards">
                     {artifacts.map((artifact) => (

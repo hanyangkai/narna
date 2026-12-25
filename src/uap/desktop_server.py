@@ -75,6 +75,7 @@ class ConfigBody(BaseModel):
 class JobBody(BaseModel):
     schedule: str
     deliverTo: str | None = None
+    skillId: str | None = None
 
 
 class GatewayConfigBody(BaseModel):
@@ -254,6 +255,7 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
                         task_ids=task_ids,
                         delegation_id=str(delegation["delegationId"]),
                         ask_fn=_ask,
+                        router=make_agent(ws).router,
                     )
                 except Exception:
                     return
@@ -351,6 +353,14 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             cfg["baseUrl"] = body.baseUrl.strip() or None
         if body.model is not None:
             cfg["model"] = body.model.strip() or None
+        key = str(cfg.get("apiKey") or "").strip()
+        if key:
+            from uap.model_router import infer_provider
+
+            inferred = infer_provider(key, str(cfg.get("provider") or "openrouter"))
+            if inferred != cfg["provider"]:
+                cfg["provider"] = inferred
+                cfg["baseUrl"] = None
         save_config(ws, cfg)
         return {"ok": True, **get_config()}
 
@@ -363,10 +373,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
         api_key = (body.llmApiKey or cfg.get("apiKey") or "").strip() or None
         base_url = body.llmBaseUrl or cfg.get("baseUrl") or None
         if body.llmProvider or body.llmApiKey or body.llmBaseUrl or body.model:
-            from uap.model_router import ModelRouter
+            from uap.model_router import ModelRouter, infer_provider
 
             if not api_key:
                 provider = "mock"
+            else:
+                provider = infer_provider(api_key, provider)
             models: dict[str, str] = {}
             model = body.model or cfg.get("model")
             if model:
@@ -613,6 +625,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None) -> 
             run_at=parsed.get("runAt"),
             channel=str(parsed.get("channel") or "job"),
             deliver_to=str(deliver) if deliver else None,
+            skill_id=body.skillId,
         )
         return {"ok": True, "job": row}
 
@@ -968,6 +981,12 @@ load();
     from uap.desktop_os import install_desktop_os
 
     install_desktop_os(app, ws)
+    try:
+        from uap.run_engine import resume_open_runs
+
+        resume_open_runs(ws)
+    except Exception:
+        pass
     _install_desktop_company(app, ws)
 
     @app.get("/")

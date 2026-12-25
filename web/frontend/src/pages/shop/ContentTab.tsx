@@ -337,7 +337,7 @@ function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-export default function ContentTab({ shop, overview, reloadOverview, lang = "vi", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
+export default function ContentTab({ shop, overview, reloadOverview, lang = "en", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
   const en = lang === "en";
   const [sub, setSub] = useState<"posts" | "inbox" | "comments">(section === "all" ? "inbox" : section);
   useEffect(() => {

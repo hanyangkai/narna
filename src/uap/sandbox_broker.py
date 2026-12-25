@@ -34,6 +34,8 @@ _MODEL_ENV = (
     "NANA_SHOP_LLM_MODEL",
     "NANA_OPENROUTER_API_KEY",
     "NANA_OPENROUTER_MODEL",
+    "TAVILY_API_KEY",
+    "EXA_API_KEY",
 )
 _running = 0
 _running_lock = threading.Lock()
@@ -143,7 +145,12 @@ def _image() -> str:
 
 
 def _model_env(llm: dict[str, Any] | None) -> list[str]:
-    env = ["PYTHONPATH=/app/src:/app/web/backend", "UAP_SHELL_BACKEND=local", "UAP_TENANT_SANDBOX=off"]
+    env = [
+        "PYTHONPATH=/app/src:/app/web/backend",
+        "UAP_SHELL_BACKEND=local",
+        "UAP_TENANT_SANDBOX=off",
+        "NARNA_SOCIAL_OUTBOX_WAIT=1",
+    ]
     for name in _MODEL_ENV:
         value = (os.environ.get(name) or "").strip()
         if value:
@@ -170,7 +177,11 @@ def _host_workspace(workspace: Path) -> str:
 def _wait_container(container_id: str, timeout: float) -> int:
     deadline = time.time() + timeout
     while time.time() < deadline:
-        status, raw = _docker("POST", f"/containers/{container_id}/wait", timeout=min(30, max(1, deadline - time.time())))
+        try:
+            status, raw = _docker("POST", f"/containers/{container_id}/wait", timeout=min(30, max(1, deadline - time.time())))
+        except TimeoutError:
+            # The container is still working. Docker answers this call only when it stops.
+            continue
         if status == 200:
             try:
                 return int(json.loads(raw.decode("utf-8")).get("StatusCode") or 0)

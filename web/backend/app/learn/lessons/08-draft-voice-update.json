@@ -1,0 +1,28 @@
+{
+  "order": 8,
+  "id": "draft-voice-update",
+  "version": 2,
+  "title": "Cập nhật giọng",
+  "titleEn": "Voice update",
+  "minutes": 8,
+  "level": "beginner",
+  "steps": {
+    "example": "Bản cập nhật soạn thành nháp.",
+    "practice": "Quản trị xem thử trước khi đăng.",
+    "check": "Người học không thấy bài nháp.",
+    "keep": "Chỉ giữ sau khi được duyệt."
+  },
+  "practice": {
+    "screen": "/agents/{employeeId}/customize",
+    "sampleLabel": "mẫu",
+    "sample": "Giọng mẫu bản 2."
+  },
+  "check": {
+    "kind": "voice"
+  },
+  "sources": [
+    "Draft lesson review"
+  ],
+  "reviewedAt": "",
+  "status": "draft"
+}

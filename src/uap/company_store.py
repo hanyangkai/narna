@@ -8,16 +8,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_departments import DepartmentStore
 from .agent_skills import SkillStore
 from .agent_tasks import TaskStore
-from .agent_templates import get_template, install_template
+from .agent_templates import get_template
 from .company_templates import get_company_template
 from .ids import new_id
 from .org_profile import OrgProfileStore
 from .workspace_ops import GoalStore
 
 _CO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_SOURCE_RE = re.compile(r"https?://|source:|nguồn", re.I)
+_KPI_DEPARTMENT = {
+    "research-briefs": "research",
+    "approved-drafts": "content",
+    "qualified-leads": "sales",
+    "weekly-report": "analytics",
+}
 
 
 def _now() -> str:
@@ -37,7 +45,7 @@ class CompanyStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["companyId"])).write_text(
+        write_text_atomic(self._path(str(row["companyId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
@@ -166,10 +174,13 @@ class CompanyStore:
         principal: str | None,
         custom: bool,
     ) -> dict[str, Any]:
+        from .employees import EmployeeStore, materialize_role_skill, new_employee
+
         departments = DepartmentStore(self.workspace)
         members = [principal] if principal else []
-        ceo_install = install_template(self.workspace, str(template["ceoRoleTemplateId"]))
-        ceo_skill = ceo_install["skill"]
+        employees = EmployeeStore(self.workspace)
+        company_id = new_id("co")
+        ceo_skill = materialize_role_skill(self.workspace, str(template["ceoRoleTemplateId"]))
         dept_rows: list[dict[str, Any]] = []
         assignments: list[dict[str, Any]] = []
         reporting: list[dict[str, Any]] = []
@@ -179,20 +190,46 @@ class CompanyStore:
             "role": "AI CEO",
             "roleTemplateId": template["ceoRoleTemplateId"],
             "skillId": ceo_skill.get("skillId"),
+            "legacySkillId": ceo_skill.get("skillId"),
             "departmentId": None,
             "reportsTo": None,
         }
+        ceo_row = new_employee(
+            company_id=company_id,
+            department_id=None,
+            skill=ceo_skill,
+            legacy_skill_id=str(ceo_skill.get("skillId") or ""),
+            source_type="template",
+            source_id=str(template["ceoRoleTemplateId"]),
+            role="AI CEO",
+            migration_key=f"assignment:{company_id}:{ceo_assignment['assignmentId']}",
+            connection_ids=[],
+        )
+        ceo_row["profile"]["name"] = "AI CEO"
+        ceo_row["profile"]["role"] = "AI CEO"
+        ceo_employee = employees.save(ceo_row)
+        ceo_assignment["employeeId"] = ceo_employee["employeeId"]
         assignments.append(ceo_assignment)
 
         for spec in template.get("departments") or []:
             dept = departments.create(name=str(spec.get("name") or "Department"), members=members)
             skill_ids: list[str] = []
+            employee_ids: list[str] = []
             head_skill_id = None
-            for role_id in spec.get("roleTemplateIds") or []:
-                if get_template(str(role_id)) is None:
+            head_employee_id = None
+            available: list[dict[str, Any]] = []
+            role_ids = [str(role_id) for role_id in (spec.get("roleTemplateIds") or [])]
+            head_role = str(spec.get("headRoleTemplateId") or "")
+            # New companies start with the department head. Other template roles stay available to add.
+            staffed = [head_role] if head_role in role_ids else role_ids[:1]
+            for role_id in role_ids:
+                template_row = get_template(role_id)
+                if template_row is None:
                     continue
-                installed = install_template(self.workspace, str(role_id))
-                skill = installed["skill"]
+                if role_id not in staffed:
+                    available.append({"roleTemplateId": role_id, "name": template_row.get("name") or role_id})
+                    continue
+                skill = materialize_role_skill(self.workspace, role_id)
                 skill_id = str(skill.get("skillId") or "")
                 if skill_id:
                     skill_ids.append(skill_id)
@@ -201,9 +238,25 @@ class CompanyStore:
                     "role": skill.get("name") or role_id,
                     "roleTemplateId": role_id,
                     "skillId": skill_id,
+                    "legacySkillId": skill_id,
                     "departmentId": dept["departmentId"],
                     "reportsTo": ceo_assignment["assignmentId"],
                 }
+                employee = employees.save(
+                    new_employee(
+                        company_id=company_id,
+                        department_id=dept["departmentId"],
+                        skill=skill,
+                        legacy_skill_id=skill_id,
+                        source_type="template",
+                        source_id=role_id,
+                        role=str(skill.get("name") or role_id),
+                        migration_key=f"assignment:{company_id}:{assignment['assignmentId']}",
+                        connection_ids=[],
+                    )
+                )
+                assignment["employeeId"] = employee["employeeId"]
+                employee_ids.append(employee["employeeId"])
                 assignments.append(assignment)
                 reporting.append(
                     {
@@ -211,8 +264,9 @@ class CompanyStore:
                         "to": ceo_assignment["assignmentId"],
                     }
                 )
-                if role_id == spec.get("headRoleTemplateId"):
+                if role_id == head_role or head_skill_id is None:
                     head_skill_id = skill_id
+                    head_employee_id = employee["employeeId"]
             departments.update(dept["departmentId"], agent_ids=skill_ids)
             dept_rows.append(
                 {
@@ -220,7 +274,10 @@ class CompanyStore:
                     "key": spec.get("key"),
                     "name": dept["name"],
                     "headSkillId": head_skill_id,
+                    "headEmployeeId": head_employee_id,
                     "agentIds": skill_ids,
+                    "employeeIds": employee_ids,
+                    "availableRoles": available,
                     "responsibilities": list(spec.get("responsibilities") or []),
                 }
             )
@@ -232,6 +289,7 @@ class CompanyStore:
                 title=str(kpi.get("name") or "KPI"),
                 target=str(kpi.get("target") or ""),
                 kpi=str(kpi.get("kpiId") or ""),
+                company_id=company_id,
             )
             kpi_rows.append({**kpi, "goalId": goal.get("goalId")})
 
@@ -240,7 +298,6 @@ class CompanyStore:
         if not str(current.get("name") or "").strip():
             profile.save(name=name, industry=industry, about=about, timezone_name=str(current.get("timezone") or "UTC"))
 
-        company_id = new_id("co")
         row = {
             "companyId": company_id,
             "name": " ".join(str(name).split())[:120],
@@ -253,6 +310,7 @@ class CompanyStore:
             "ceo": {
                 "assignmentId": ceo_assignment["assignmentId"],
                 "skillId": ceo_skill.get("skillId"),
+                "employeeId": ceo_assignment.get("employeeId"),
                 "roleTemplateId": template["ceoRoleTemplateId"],
                 "name": "AI CEO",
             },
@@ -500,6 +558,9 @@ class CompanyStore:
                     **dept,
                     "name": stored.get("name") or dept.get("name"),
                     "agentIds": stored.get("agentIds") or dept.get("agentIds") or [],
+                    "employeeIds": dept.get("employeeIds") or [],
+                    "headEmployeeId": dept.get("headEmployeeId"),
+                    "availableRoles": dept.get("availableRoles") or [],
                     "agents": [
                         {
                             "skillId": skill_id,
@@ -511,7 +572,7 @@ class CompanyStore:
             )
         approvals = ApprovalStore(self.workspace).list_approvals(status="pending")
         costs = CostLedger(self.workspace).summary()
-        return {
+        snapshot = {
             **row,
             "departments": live_departments,
             "tasks": company_tasks,
@@ -521,3 +582,65 @@ class CompanyStore:
             "openTaskCount": len([task for task in company_tasks if task.get("status") != "done"]),
             "pendingApprovalCount": len(approvals),
         }
+        snapshot["kpis"] = measure_company_kpis(snapshot)
+        return snapshot
+
+
+def _department_tasks(company: dict[str, Any], tasks: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    department = next((item for item in company.get("departments") or [] if item.get("key") == key), None)
+    if department is None:
+        return []
+    prefix = f"{department.get('name')}:"
+    return [task for task in tasks if str(task.get("title") or "").startswith(prefix)]
+
+
+def _task_evidence(company: dict[str, Any], task: dict[str, Any], department_name: str) -> str:
+    chunks = [str(task.get("detail") or "")]
+    task_id = task.get("taskId")
+    for delegation in company.get("delegations") or []:
+        if task_id not in (delegation.get("taskIds") or []):
+            continue
+        for output in delegation.get("outputs") or []:
+            title = str(output.get("title") or output.get("role") or "")
+            if department_name and title and department_name.lower() not in title.lower():
+                continue
+            chunks.append(str(output.get("answer") or ""))
+    return "\n".join(chunks)
+
+
+def measure_company_kpis(company: dict[str, Any]) -> list[dict[str, Any]]:
+    """Count KPI results from stored company tasks and delegation outputs. Do not invent sales figures."""
+    tasks = list(company.get("tasks") or [])
+    objectives = list(company.get("objectives") or [])
+    measured: list[dict[str, Any]] = []
+    for kpi in company.get("kpis") or []:
+        row = dict(kpi)
+        kpi_id = str(row.get("kpiId") or "")
+        department_key = _KPI_DEPARTMENT.get(kpi_id)
+        if kpi_id == "open-work" or not department_key:
+            open_count = len([task for task in tasks if task.get("status") != "done"])
+            done = len([task for task in tasks if task.get("status") == "done"])
+            row["measuredValue"] = open_count if kpi_id == "open-work" else done
+            row["measuredDone"] = done
+            row["measuredTotal"] = len(tasks)
+            row["measuredCited"] = None
+            row["measuredObjectives"] = len(objectives)
+            measured.append(row)
+            continue
+        department = next((item for item in company.get("departments") or [] if item.get("key") == department_key), None)
+        dept_tasks = _department_tasks(company, tasks, department_key)
+        done_tasks = [task for task in dept_tasks if task.get("status") == "done"]
+        cited = None
+        if kpi_id == "research-briefs":
+            department_name = str((department or {}).get("name") or "")
+            cited = len([
+                task for task in done_tasks
+                if _SOURCE_RE.search(_task_evidence(company, task, department_name))
+            ])
+        row["measuredValue"] = cited if cited is not None else len(done_tasks)
+        row["measuredDone"] = len(done_tasks)
+        row["measuredTotal"] = len(dept_tasks)
+        row["measuredCited"] = cited
+        row["measuredObjectives"] = len(objectives)
+        measured.append(row)
+    return measured

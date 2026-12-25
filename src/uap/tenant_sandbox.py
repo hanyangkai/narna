@@ -34,11 +34,32 @@ def sandbox_mode() -> str:
     return "off"
 
 
-def sandbox_max() -> int:
+def _mem_available_bytes() -> int | None:
     try:
-        return max(1, int(os.environ.get("UAP_SANDBOX_MAX") or "2"))
-    except ValueError:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except Exception:
+        return None
+    return None
+
+
+def sandbox_max() -> int:
+    raw = (os.environ.get("UAP_SANDBOX_MAX") or "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            return 2
+    available = _mem_available_bytes()
+    if available is None:
         return 2
+    gib = available / (1024 ** 3)
+    if gib >= 6:
+        return 4
+    if gib >= 3:
+        return 3
+    return 2
 
 
 def sandbox_memory() -> str:

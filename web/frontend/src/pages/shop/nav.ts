@@ -67,6 +67,7 @@ export type PageId =
   | "sc-overview"
   | "sc-command"
   | "sc-accounts"
+  | "videos"
   | "sc-studio"
   | "sc-calendar"
   | "sc-inbox"
@@ -172,6 +173,7 @@ export const MODULES: NavModule[] = [
       { id: "comments", label: "Bình luận", summary: "Bình luận công khai và tin nhắn riêng." },
       { id: "ads", label: "Quảng cáo", summary: "Tóm tắt quảng cáo Facebook và bản nháp luôn tạm dừng." },
       { id: "social_stats", label: "Hiệu quả", summary: "Bài đăng, bình luận và hội thoại theo kênh." },
+      { id: "videos", label: "Cắt ghép video", summary: "Gửi video, nói muốn cắt thế nào, xem thử rồi đăng." },
       { id: "sc-studio", label: "Xưởng nội dung", summary: "Bản nháp nội dung đa kênh. Chế độ thử không gọi mô hình." },
       { id: "sc-calendar", label: "Lịch nội dung", summary: "Nội dung đã lên lịch trên các kênh." },
       { id: "sc-inbox", label: "Hộp thư chung", summary: "Hội thoại và bình luận đa kênh trong một hộp thư." },

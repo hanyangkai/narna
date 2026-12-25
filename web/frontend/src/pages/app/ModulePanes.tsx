@@ -2,7 +2,6 @@ import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createAgentSkill,
-  createWorkflow,
   deleteAgentSkill,
   deleteKnowledgeDoc,
   deployCompany,
@@ -14,17 +13,19 @@ import {
   ingestKnowledgeDoc,
   installAgentTemplate,
   listAgentTemplates,
+  listEmployees,
   listKnowledgeDocs,
-  listWorkflows,
-  runWorkflow,
   uploadKnowledgeFile,
   type AccountMe,
   type AgentTemplate,
   type BillingStatus,
+  type EmployeeRecord,
   type CompanySnapshot,
   type CompanyTemplate,
-  type WorkflowRecord,
 } from "../../api";
+import { WorkflowBoard } from "./WorkflowBoard";
+import { useLang, useT } from "../../i18n";
+import { agentName, agentSummary } from "../../lib/agentText";
 
 function paneError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
@@ -59,7 +60,9 @@ export function AgentsPane({
   skills: Array<{ skillId: string; name: string; tags?: string[]; description?: string; whenToUse?: string }>;
   onChanged: () => void;
 }) {
+  const { lang, t } = useLang();
   const [templates, setTemplates] = useState<AgentTemplate[]>([]);
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [name, setName] = useState("");
   const [whenToUse, setWhenToUse] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -69,6 +72,10 @@ export function AgentsPane({
   useEffect(() => {
     listAgentTemplates().then(setTemplates).catch((err) => setError(paneError(err)));
   }, []);
+
+  useEffect(() => {
+    listEmployees(apiKey).then(setEmployees).catch((err) => setError(paneError(err)));
+  }, [apiKey, skills]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -90,46 +97,31 @@ export function AgentsPane({
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>My agents</h2>
-      {skills.length === 0 && <p className="app-muted">No agents are installed in this workspace.</p>}
-      {([
-        ["Company", (skill: { tags?: string[] }) => (skill.tags || []).includes("company") || (skill.tags || []).includes("agent-template")],
-        ["Social business", (skill: { tags?: string[] }) => (skill.tags || []).includes("social-business")],
-        ["Connections", (skill: { tags?: string[] }) => (skill.tags || []).includes("connection")],
-        ["Operating practices", (skill: { tags?: string[] }) => (skill.tags || []).includes("practice")],
-        ["Added skills", (skill: { tags?: string[] }) => !(skill.tags || []).some((tag) => ["company", "agent-template", "social-business", "connection", "practice"].includes(tag))],
-      ] as const).map(([title, match]) => {
-        const rows = skills.filter(match);
-        if (rows.length === 0) return null;
-        return (
-          <section key={title}>
-            <h3>{title}</h3>
-            <ul className="app-cards">
-              {rows.map((skill) => (
-                <li key={skill.skillId}>
-                  <Link to={`/app/agents/${skill.skillId}`} className="app-agent-row">
-                    <strong>{skill.name}</strong>
-                    <span className="app-badge">{skill.whenToUse || skill.description || "Workspace agent"}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      <h2>{t("agents.mine")}</h2>
+      {employees.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
+      <ul className="app-cards">
+        {employees.map((employee) => (
+          <li key={employee.employeeId}>
+            <Link to={`/agents/${employee.employeeId}/customize`} className="app-agent-row">
+              <strong>{agentName(employee.profile?.name || employee.employeeId, lang)}</strong>
+              {employee.profile?.role !== employee.profile?.name && <span className="app-badge">{agentName(employee.profile?.role || t("agents.employee"), lang)}</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
 
-      <h2>Create agent</h2>
+      <h2>{t("agents.create")}</h2>
       <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>When to use<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder="Use when the task matches this skill" /></label>
-        <label>Instructions<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save agent</button>
+        <label>{t("agents.name")}<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>{t("agents.whenToUse")}<input value={whenToUse} onChange={(event) => setWhenToUse(event.target.value)} placeholder={t("agents.whenHint")} /></label>
+        <label>{t("agents.instructions")}<textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} rows={5} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("agents.save")}</button>
       </form>
 
-      <h2>Add a skill</h2>
-      <p className="app-muted">Upload a SKILL.md file or a zip from Claude, Codex, NVIDIA, or Adobe. Chat sees the name and when to use it, and loads the instructions only when the task matches. A skill that needs a missing app connection stops and names that connection.</p>
+      <h2>{t("agents.addSkill")}</h2>
+      <p className="app-muted">{t("agents.skillLead")}</p>
       <label className="app-card-action">
-        Upload skill file
+        {t("agents.upload")}
         <input type="file" accept=".md,.zip,text/markdown,application/zip" hidden onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -143,8 +135,8 @@ export function AgentsPane({
         }} />
       </label>
 
-      <h2>Agent templates</h2>
-      <p className="app-muted">Role templates install automatically when you open this workspace. Re-install only if one was removed.</p>
+      <h2>{t("agents.templates")}</h2>
+      <p className="app-muted">{t("agents.templatesLead")}</p>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       <ul className="app-cards">
         {templates.map((template) => {
@@ -155,10 +147,10 @@ export function AgentsPane({
           );
           return (
             <li key={template.templateId}>
-              <strong>{template.name}</strong>
-              <span>{template.summary}</span>
+              <strong>{agentName(template.name, lang)}</strong>
+              <span>{agentSummary(template.name, template.summary, lang)}</span>
               {installed ? (
-                <span className="app-badge">Ready</span>
+                <span className="app-badge">{t("agents.ready")}</span>
               ) : (
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => {
                   setBusy(true);
@@ -167,7 +159,7 @@ export function AgentsPane({
                     .then(() => onChanged())
                     .catch((err) => setError(paneError(err)))
                     .finally(() => setBusy(false));
-                }}>Install</button>
+                }}>{t("agents.install")}</button>
               )}
             </li>
           );
@@ -188,6 +180,7 @@ export function AgentProfile({
   name: string;
   onDeleted: () => void;
 }) {
+  const { lang, t } = useLang();
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -200,13 +193,14 @@ export function AgentProfile({
   return (
     <div className="app-module-strip">
       <div className="app-panel-inner">
-        <h2>{name}</h2>
-        <p className="app-muted">Tasks sent below run through the shared Ask runtime with this agent.</p>
+        <h2>{agentName(name, lang)}</h2>
+        <p className="app-muted">{t("agents.profileLead")}</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         {markdown && <pre className="app-skill-body">{markdown}</pre>}
+        <p><Link to={`/agents/${skillId}/customize`}>{t("agents.customize")}</Link></p>
         <button type="button" className="app-card-action" onClick={() => {
           void deleteAgentSkill(skillId, apiKey).then(onDeleted).catch((err) => setError(paneError(err)));
-        }}>Delete agent</button>
+        }}>{t("agents.delete")}</button>
       </div>
     </div>
   );
@@ -521,90 +515,17 @@ export function CompanyOverview({
 }
 
 export function WorkflowsPane({ apiKey }: { apiKey: string }) {
-  const [rows, setRows] = useState<WorkflowRecord[]>([]);
-  const [name, setName] = useState("");
-  const [steps, setSteps] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState("");
-  const [result, setResult] = useState<WorkflowRecord | null>(null);
-
-  const reload = () => listWorkflows(apiKey).then(setRows);
-
-  useEffect(() => {
-    reload().catch((err) => setError(paneError(err)));
-  }, [apiKey]);
-
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    const parsed = steps.split("\n").map((line) => line.trim()).filter(Boolean).map((prompt) => ({ title: prompt.slice(0, 80), prompt }));
-    if (!name.trim() || parsed.length === 0) return;
-    setBusy("create");
-    setError(null);
-    try {
-      await createWorkflow({ name: name.trim(), steps: parsed }, apiKey);
-      setName("");
-      setSteps("");
-      await reload();
-    } catch (err) {
-      setError(paneError(err));
-    } finally {
-      setBusy("");
-    }
-  };
-
+  const t = useT();
   return (
-    <div className="app-panel"><div className="app-panel-inner">
-      <h2>Create workflow</h2>
-      <p className="app-muted">Each line is one step. Running the workflow executes those steps on the server through the shared Ask runtime.</p>
-      <form className="app-form" onSubmit={(event) => void create(event)}>
-        <label>Name<input value={name} onChange={(event) => setName(event.target.value)} required /></label>
-        <label>Steps<textarea value={steps} onChange={(event) => setSteps(event.target.value)} rows={4} required placeholder="Summarize this week's open orders" /></label>
-        <button type="submit" className="app-card-action" disabled={busy === "create"}>Save workflow</button>
-      </form>
-      {error && <p className="app-error-inline" role="alert">{error}</p>}
-      {rows.length === 0 && !error && (
-        <div className="app-empty-panel">
-          <h2>No workflows yet</h2>
-          <p className="app-muted">Saved workflows appear here and can be run from this page.</p>
-        </div>
-      )}
-      <ul className="app-cards">
-        {rows.map((row) => (
-          <li key={row.workflowId}>
-            <strong>{row.name}</strong>
-            <span>{row.status || "saved"} · {(row.nodes || []).length} steps</span>
-            <button type="button" className="app-card-action" disabled={busy === row.workflowId} onClick={() => {
-              setBusy(row.workflowId);
-              setError(null);
-              void runWorkflow(row.workflowId, apiKey)
-                .then((workflow) => {
-                  setResult(workflow);
-                  return reload();
-                })
-                .catch((err) => setError(paneError(err)))
-                .finally(() => setBusy(""));
-            }}>{busy === row.workflowId ? "Running" : "Run"}</button>
-          </li>
-        ))}
-      </ul>
-      {result && (
-        <div className="app-empty-panel">
-          <h2>{result.name} · {result.status || "done"}</h2>
-          <ul className="app-plain-list">
-            {(result.runs?.[result.runs.length - 1]?.outputs || []).map((output, index) => (
-              <li key={`${result.workflowId}-${index}`}>
-                <strong>{output.title || output.type || "Step"}</strong>
-                <span>{output.error || output.answer || ""}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <div className="app-panel"><div className="app-panel-inner app-panel-wide">
+      <p className="app-kicker">{t("workflow.kicker")}</p>
+      <WorkflowBoard apiKey={apiKey} />
     </div></div>
   );
 }
 
 export function KnowledgePane({ apiKey }: { apiKey: string }) {
+  const t = useT();
   const [rows, setRows] = useState<Array<{ docId: string; title: string; snippet?: string }>>([]);
   const [query, setQuery] = useState("");
   const [title, setTitle] = useState("");
@@ -637,21 +558,21 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
 
   return (
     <div className="app-panel"><div className="app-panel-inner">
-      <h2>Add knowledge</h2>
-      <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later, including long results saved from finished company work. Memory in the context panel is separate from these files.</p>
+      <h2>{t("knowledge.add")}</h2>
+      <p className="app-muted">{t("knowledge.lead")}</p>
       <form className="app-form" onSubmit={(event) => void saveText(event)}>
-        <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-        <label>Text<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save document</button>
+        <label>{t("knowledge.title")}<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
+        <label>{t("knowledge.text")}<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("knowledge.save")}</button>
       </form>
       <label className="app-file-pick">
-        Upload PDF, DOCX, XLSX, CSV, TXT, Markdown, or HTML
+        {t("knowledge.upload")}
         <input type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.markdown,.html,.htm,.json" onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
           if (file.size > 2_000_000) {
-            setError("Files larger than 2 MB are not accepted.");
+            setError(t("knowledge.tooBig"));
             return;
           }
           setBusy(true);
@@ -668,17 +589,17 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
         setError(null);
         void reload(query.trim() || undefined).catch((err) => setError(paneError(err)));
       }}>
-        <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <button type="submit" className="app-card-action">Search</button>
+        <label>{t("knowledge.search")}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <button type="submit" className="app-card-action">{t("knowledge.search")}</button>
       </form>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       {rows.length === 0 && !error && (
         <div className="app-empty-panel">
-          <h2>No documents yet</h2>
-          <p className="app-muted">Saved documents and successful uploads appear here.</p>
+          <h2>{t("knowledge.empty")}</h2>
+          <p className="app-muted">{t("knowledge.emptyLead")}</p>
         </div>
       )}
-      {rows.length > 0 && <h2>Documents</h2>}
+      {rows.length > 0 && <h2>{t("knowledge.documents")}</h2>}
       <ul className="app-cards">
         {rows.map((row) => (
           <li key={row.docId}>
@@ -688,7 +609,7 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
               void deleteKnowledgeDoc(row.docId, apiKey)
                 .then(() => reload(query.trim() || undefined))
                 .catch((err) => setError(paneError(err)));
-            }}>Delete</button>
+            }}>{t("knowledge.delete")}</button>
           </li>
         ))}
       </ul>

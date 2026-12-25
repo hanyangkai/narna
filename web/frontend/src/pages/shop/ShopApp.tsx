@@ -3,11 +3,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import "./shop.css";
 import AddonsTab from "./AddonsTab";
 import AdsTab from "./AdsTab";
+import AffiliatePane from "./AffiliatePane";
 import AssistantTab from "./AssistantTab";
 import AutomationsPage from "./AutomationsPage";
 import BusinessOpsPage from "./BusinessOpsPage";
 import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace from "./CommerceWorkspace";
+import VideoTab from "./VideoTab";
 import WorkspaceHome from "./WorkspaceHome";
 import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
@@ -69,6 +71,9 @@ import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopB
 import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
 import { contentSection, resolvePage, type PageId } from "./nav";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
+import { useLang } from "../../i18n";
+import { canonicalSocialTab, SOCIAL_GROUPS, socialGroupFor } from "./socialNav";
+import SocialHome from "./SocialHome";
 
 const TAB_EN: Record<string, string> = {
   chat: "New chat", home: "Home", assistant: "Assistant", skills: "Skills", overview: "Overview", business: "Business",
@@ -77,7 +82,7 @@ const TAB_EN: Record<string, string> = {
   customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
   ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
   "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
-  "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
+  videos: "Cut videos", "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
   "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
   "sc-inventory": "Inventory", "sc-customers": "Channel customers", "sc-analytics": "Profit", "sc-agents": "Agents",
   "sc-integrations": "Integrations", members: "Team", audit: "Audit log", jobs: "Server jobs",
@@ -98,7 +103,7 @@ const PAGE_VI: Record<string, string> = {
   customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
   ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
   "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
-  "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
+  videos: "Cắt ghép video", "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
   "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
   "sc-inventory": "Tồn kho", "sc-customers": "Khách đa kênh", "sc-analytics": "Lợi nhuận", "sc-agents": "Đội AI",
   "sc-integrations": "Tích hợp", members: "Thành viên", audit: "Nhật ký", jobs: "Việc máy chủ",
@@ -119,7 +124,7 @@ const SECTIONS: Section[] = [
   { id: "company", vi: "Công ty AI", en: "AI Company", icon: "🏢", home: "company", pages: ["company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo"] },
   { id: "helpers", vi: "Agent phụ", en: "Helper agents", icon: "🧩", home: "helpers", pages: ["helpers"] },
   { id: "business", vi: "Kinh doanh", en: "Business", icon: "📈", home: "business", pages: ["business", "overview", "ops", "customers", "shipping", "projects", "documents", "team"] },
-  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
+  { id: "social", vi: "Nội dung & MXH", en: "Social & Content", icon: "📣", home: "sc-studio", pages: ["sc-studio", "videos", "sc-calendar", "sc-inbox", "sc-accounts", "accounts", "social", "calendar", "inbox", "comments", "channels", "content", "sc-listening", "sc-campaigns", "ads", "social_stats"] },
   { id: "commerce", vi: "Thương mại", en: "Commerce", icon: "🧾", home: "sc-overview", pages: ["sc-overview", "sc-stores", "stores", "sc-products", "products", "orders", "sc-orders", "inventory", "sc-inventory", "sc-customers", "fulfillment"] },
   { id: "workforce", vi: "Đội AI", en: "AI Workforce", icon: "🤖", home: "sc-agents", pages: ["sc-agents", "agents", "templates", "sc-command", "tasks", "command", "automations", "runs"] },
   { id: "automations", vi: "Tự động hóa", en: "Automations", icon: "✨", home: "skills", pages: ["skills", "addons"] },
@@ -458,10 +463,12 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   const [key, setKey] = useState(getKey());
   const [params, setParams] = useSearchParams();
   const rawTab = params.get("tab") || "";
-  const resolvedTab = rawTab === "assistant" ? "chat" : PAGE_VI[rawTab] ? rawTab : resolvePage(rawTab || null);
-  const baseTab = PAGE_VI[resolvedTab] ? resolvedTab : "chat";
-  const assistantOpen = rawTab === "assistant" || params.get("assistant") === "1";
-  const [lang, setLang] = useState<"vi" | "en">(() => (localStorage.getItem("narna_lang") === "en" ? "en" : "vi"));
+  const resolvedTab = embedded
+    ? canonicalSocialTab(rawTab || "overview")
+    : rawTab === "assistant" ? "chat" : PAGE_VI[rawTab] ? rawTab : resolvePage(rawTab || null);
+  const baseTab = embedded ? resolvedTab : PAGE_VI[resolvedTab] ? resolvedTab : "chat";
+  const assistantOpen = !embedded && (rawTab === "assistant" || params.get("assistant") === "1");
+  const { lang, setLang, t } = useLang();
   const [query, setQuery] = useState("");
   const [notesOpen, setNotesOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -502,14 +509,25 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
     || (marketplaces.data?.marketplaces ?? []).some((market) => market.accounts.some((account) => account.status === "connected"))
     || (tiktok.data?.connections ?? []).some((connection) => connection.status === "connected");
   const activationKnown = Boolean(channels.data || channels.error);
-  const tab = !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
+  const tab = !embedded && !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
 
   useEffect(() => {
-    if (rawTab || !current || !activationKnown || channelActive) return;
+    if (embedded || rawTab || !current || !activationKnown || channelActive) return;
     const next = new URLSearchParams(params);
     next.set("tab", "channels");
     setParams(next, { replace: true });
-  }, [rawTab, current, activationKnown, channelActive, params, setParams]);
+  }, [embedded, rawTab, current, activationKnown, channelActive, params, setParams]);
+
+  useEffect(() => {
+    if (!embedded) return;
+    const raw = params.get("tab");
+    if (!raw) return;
+    const nextTab = canonicalSocialTab(raw);
+    if (nextTab === raw) return;
+    const next = new URLSearchParams(params);
+    next.set("tab", nextTab);
+    setParams(next, { replace: true });
+  }, [embedded, params, setParams]);
   const section = sectionFor(tab);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
   const refreshActivation = useRef(() => {});
@@ -557,7 +575,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
       next.set("tab", tab);
       next.set("assistant", "1");
     } else {
-      const pageId = PAGE_VI[t] ? t : resolvePage(t);
+      const pageId = embedded ? canonicalSocialTab(t) : PAGE_VI[t] ? t : resolvePage(t);
       next.set("tab", pageId);
       if (extra) {
         for (const [key, value] of Object.entries(extra)) next.set(key, value);
@@ -577,7 +595,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   };
 
   if (embedded && !key) {
-    return <div className="shop-center shop-muted">Sign in to the AI Workspace to open Social business.</div>;
+    return <div className="shop-center shop-muted">{t("social.signIn")}</div>;
   }
   if (!key || (shops.error && !shops.data)) {
     return (
@@ -589,17 +607,14 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
           setKey(k);
         }}
         error={key ? shops.error : null}
-        onLang={(next) => {
-          localStorage.setItem("narna_lang", next);
-          setLang(next);
-        }}
+        onLang={setLang}
       />
     );
   }
-  if (shops.loading && !shops.data) return <div className="shop-center shop-muted">Đang tải…</div>;
+  if (shops.loading && !shops.data) return <div className="shop-center shop-muted">{t("social.loading")}</div>;
   if (createError) return <div className="shop-center"><p className="shop-muted">{createError}</p></div>;
   if (adding || list.length === 0) {
-    return <div className="shop-center shop-muted">{lang === "en" ? "Opening Social business…" : "Đang mở Social business…"}</div>;
+    return <div className="shop-center shop-muted">{t("social.opening")}</div>;
   }
 
   const ov = overview.data;
@@ -619,6 +634,75 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
       .filter((page) => `${sectionLabel(item)} ${labelOf(page)}`.toLowerCase().includes(query.trim().toLowerCase()))
       .map((page) => ({ page, label: `${sectionLabel(item)} · ${labelOf(page)}` })),
   ).slice(0, 8);
+  const socialGroup = socialGroupFor(tab);
+  if (embedded) {
+    return (
+      <div className="shop-app shop-shell shop-embedded">
+        <div className="shop-social-chrome">
+          <div className="shop-social-tabs" role="tablist" aria-label={t("page.social")}>
+            {SOCIAL_GROUPS.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                role="tab"
+                aria-selected={socialGroup.id === group.id}
+                className={socialGroup.id === group.id ? "on" : ""}
+                onClick={() => goto(group.home)}
+              >
+                {t(group.label)}
+                {group.id === "inbox" && ov && ov.needs_human > 0 && <span className="shop-dot">{ov.needs_human}</span>}
+                {group.id === "commerce" && ov && ov.new_orders > 0 && <span className="shop-dot">{ov.new_orders}</span>}
+              </button>
+            ))}
+          </div>
+          {socialGroup.views.length > 1 && (
+            <div className="shop-social-subnav" role="tablist" aria-label={t(socialGroup.label)}>
+              {socialGroup.views.map((view) => (
+                <button
+                  key={view.tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === view.tab}
+                  className={tab === view.tab ? "on" : ""}
+                  onClick={() => goto(view.tab)}
+                >
+                  {t(view.label)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <main className="shop-main shop-social-main">
+          {!channelActive && socialGroup.id !== "affiliate" && (
+            <p className="shop-activate" role="status">
+              {t("social.inactive")}
+              {tab !== "channels" && (
+                <button type="button" className="shop-link" onClick={() => goto("channels")}>
+                  {t("social.connectChannel")}
+                </button>
+              )}
+            </p>
+          )}
+          {overview.error && <Notice kind="error">{overview.error}</Notice>}
+          {session.data && !session.data.can_write && (
+            <Notice kind="info">{t("social.readOnly")}</Notice>
+          )}
+          {current && ov && (
+            <EmbeddedSocialPage
+              tab={tab}
+              shop={current}
+              overview={ov}
+              goto={goto}
+              reloadOverview={reloadOverview}
+              lang={lang}
+              canAdmin={canAdmin}
+            />
+          )}
+          {!ov && !overview.error && <p className="shop-muted">{t("social.loading")}</p>}
+        </main>
+      </div>
+    );
+  }
   return (
     <div className={`shop-app shop-shell${embedded ? " shop-embedded" : ""}`}>
       <header className="shop-topbar">
@@ -655,11 +739,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
           <button type="button" className="btn btn-ghost" aria-expanded={notesOpen} onClick={() => setNotesOpen((open) => !open)}>
             {lang === "en" ? "Alerts" : "Cần xử lý"}{alertCount > 0 ? ` (${alertCount})` : ""}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => {
-            const next = lang === "vi" ? "en" : "vi";
-            localStorage.setItem("narna_lang", next);
-            setLang(next);
-          }}>{lang === "vi" ? "EN" : "VI"}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setLang(lang === "vi" ? "en" : "vi")}>{lang === "vi" ? "EN" : "VI"}</button>
           <select aria-label={lang === "en" ? "Workspace" : "Không gian làm việc"} value={current?.id} onChange={(e) => { localStorage.setItem(SHOP_STORAGE, e.target.value); setShopId(Number(e.target.value)); }}>
             {list.map((s) => (
               <option key={s.id} value={s.id}>
@@ -848,6 +928,42 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
+const EMBEDDED_COMMERCE = new Set([
+  "sc-inbox", "sc-studio", "sc-calendar", "sc-campaigns", "sc-stores", "sc-products",
+  "sc-inventory", "sc-orders", "sc-customers", "sc-accounts", "sc-integrations", "sc-analytics",
+]);
+
+function EmbeddedSocialPage({
+  tab,
+  shop,
+  overview,
+  goto,
+  reloadOverview,
+  lang,
+  canAdmin,
+}: {
+  tab: string;
+  shop: ShopSummary;
+  overview: Overview;
+  goto: (tab: string, extra?: Record<string, string>) => void;
+  reloadOverview: () => void;
+  lang: "vi" | "en";
+  canAdmin: boolean;
+}) {
+  if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
+  if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
+  if (tab.startsWith("af-")) return <AffiliatePane shop={shop} tab={tab} goto={goto} lang={lang} canAdmin={canAdmin} />;
+  if (tab === "comments") return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} section="comments" />;
+  if (tab === "approvals") return <ApprovalsPane shop={shop} lang={lang} canAdmin={canAdmin} />;
+  if (tab === "videos") return <VideoTab shop={shop} goto={goto} lang={lang} />;
+  if (tab === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} lang={lang} />;
+  if (tab === "shipping") return <ShippingTab shop={shop} lang={lang} />;
+  if (tab === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
+  if (tab === "channels") return <ChannelsTab shop={shop} goto={goto} lang={lang} />;
+  if (tab === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} lang={lang} />;
+  return <SocialHome shop={shop} overview={overview} goto={goto} />;
+}
+
 function ShopPage({
   page,
   section,
@@ -871,9 +987,10 @@ function ShopPage({
   openAgent: (ref: string) => void;
   lang: "vi" | "en";
 }) {
-  if (page === "assistant") return <AssistantTab shop={shop} />;
-  if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} />;
-  if (page === "skills") return <SkillsTab shop={shop} />;
+  if (page === "assistant") return <AssistantTab shop={shop} lang={lang} />;
+  if (page.startsWith("sc-")) return <CommerceWorkspace shop={shop} tab={page} goto={goto} lang={lang} />;
+  if (page === "videos") return <VideoTab shop={shop} goto={goto} lang={lang} />;
+  if (page === "skills") return <SkillsTab shop={shop} lang={lang} />;
   if (page === "home") return <><WorkspaceHome shop={shop} lang={lang} goto={goto} /><AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} /></>;
   if (page === "company") return <CompanyHirePage goto={goto} />;
   if (page === "company_inspect") return <CompanyInspectPage goto={goto} />;
@@ -885,7 +1002,7 @@ function ShopPage({
   if (page === "helpers") return <HelperAgentsPage shop={shop} goto={goto} />;
   if (page === "agent") return <AgentDetailPage shop={shop} agentRef={agentRef} role={role} goto={goto} />;
   if (page === "templates") return <TemplatesPage shop={shop} goto={goto} />;
-  if (page === "overview") return <><OverviewTab overview={overview} goto={goto} /><ActivityCard shop={shop} goto={goto} /></>;
+  if (page === "overview") return <><OverviewTab overview={overview} goto={goto} lang={lang} /><ActivityCard shop={shop} goto={goto} /></>;
   if (page === "ops") return <BusinessOpsPage shop={shop} goto={goto} />;
   if (page === "tasks") return <TasksPage shop={shop} role={role} goto={goto} />;
   if (page === "command") return <CommandPage shop={shop} role={role} goto={goto} />;
@@ -895,31 +1012,31 @@ function ShopPage({
   if (page === "accounts") return <AccountsPage shop={shop} goto={goto} />;
   if (page === "calendar") return <CalendarPage shop={shop} goto={goto} />;
   if (page === "social_stats") return <SocialStatsPage shop={shop} />;
-  if (page === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} />;
+  if (page === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} lang={lang} />;
   if (page === "sales") return <SalesPage shop={shop} />;
   if (page === "marketing") return <MarketingPage shop={shop} />;
   if (page === "finance") return <FinancePage shop={shop} />;
-  if (page === "customers") return <CustomersTab shop={shop} />;
-  if (page === "channels") return <ChannelsTab shop={shop} goto={goto} />;
+  if (page === "customers") return <CustomersTab shop={shop} lang={lang} />;
+  if (page === "channels") return <ChannelsTab shop={shop} goto={goto} lang={lang} />;
   if (page === "health") return <HealthPage shop={shop} goto={goto} />;
-  if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} />;
+  if (section) return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} section={section} lang={lang} />;
   if (page === "stores") return <StoresPage currentId={shop.id} onSelect={(id) => { localStorage.setItem(SHOP_STORAGE, String(id)); window.location.assign("/shop"); }} goto={goto} />;
-  if (page === "orders") return <OrdersTab shop={shop} />;
+  if (page === "orders") return <OrdersTab shop={shop} lang={lang} />;
   if (page === "products") return <ProductsEditor shop={shop} />;
   if (page === "inventory") return <InventoryPage shop={shop} />;
-  if (page === "shipping") return <ShippingTab shop={shop} />;
+  if (page === "shipping") return <ShippingTab shop={shop} lang={lang} />;
   if (page === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
-  if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} />;
+  if (page === "ads") return <AdsTab shop={shop} overview={overview} reloadOverview={reloadOverview} goto={goto} lang={lang} />;
   if (page === "agents") return <><AgentsRoster shop={shop} openAgent={openAgent} goto={goto} />{role !== "staff" && <AgentsPage shop={shop} goto={goto} />}<CustomAgentsPanel shop={shop} role={role} /></>;
   if (page === "runs") return <><ActivityCard shop={shop} goto={goto} /><RunsPage shop={shop} /></>;
   if (page === "automations") return <><AutomationsPage shop={shop} goto={goto} /><AutomationRules shop={shop} /></>;
-  if (page === "knowledge") return <KnowledgeTab shop={shop} />;
+  if (page === "knowledge") return <KnowledgeTab shop={shop} lang={lang} />;
   if (page === "faq") return <FaqPage shop={shop} />;
   if (page === "policies") return <PoliciesPage shop={shop} />;
   if (page === "memory") return <MemoryPage shop={shop} />;
-  if (page === "addons") return <AddonsTab shop={shop} />;
+  if (page === "addons") return <AddonsTab shop={shop} lang={lang} />;
   if (page === "workspace") return <WorkspaceSettingsPage shop={shop} overview={overview} reloadOverview={reloadOverview} />;
-  if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} />;
+  if (page === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} />;
   if (page === "approvals") return <ApprovalsPage shop={shop} />;
   if (page === "security") return <SecurityPage shop={shop} />;
   return <AgentHome shop={shop} overview={overview} role={role} goto={goto} openAgent={openAgent} />;

@@ -69,6 +69,12 @@ def install_shop(app: FastAPI) -> None:
     async def _guard(_: Request, exc: GuardrailViolation) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc), "code": "guardrail"})
 
+    from .security import ShopSecretMissing
+
+    @app.exception_handler(ShopSecretMissing)
+    async def _shop_secret(_: Request, exc: ShopSecretMissing) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc), "code": exc.code})
+
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router
     from .commerce.router import install_commerce
@@ -93,7 +99,13 @@ def install_shop(app: FastAPI) -> None:
     from .workspace.spec_router import router as spec_router
 
     app.include_router(spec_router)
+    from .video.router import install_video
+
+    install_video(app)
     install_commerce(app)
+    from .affiliate.router import install_affiliate
+
+    install_affiliate(app)
 
 
 # --------------------------------------------------------------------------- helpers

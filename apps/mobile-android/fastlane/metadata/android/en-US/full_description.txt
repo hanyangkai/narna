@@ -1,17 +1,12 @@
-Control powerful AI agents from your phone.
+Nana Shop is the companion app for online shop owners on NARNA. Nana is an AI staff member that answers customer messages, records orders, and hands you the questions that need a person.
 
-FEATURES:
-• Connect to desktop or cloud agents
-• Chat with Claude, ChatGPT, Gemini
-• Approve shell commands & file edits
-• Real-time WebSocket updates
-• QR code pairing
-• Secure encryption
+The app has five tabs, the same as the web workspace:
+• Chat: ask Nana about today's orders, waiting customers, or have it draft a post.
+• Work: approve what the AI proposes before it acts, manage tasks and assign them to AI staff.
+• AI team: see and switch your shop's AI staff on or off.
+• Sales: customer inbox, orders, products, stock, customers and sales numbers.
+• Settings: shop knowledge (opening hours, delivery, returns), members, connections, AI message quota.
 
-BRING YOUR OWN AI:
-• Claude Pro / API key
-• ChatGPT Plus / API key
-• Gemini / API key
+Live channels today: Facebook Messenger and Facebook comments. Instagram, Zalo OA, TikTok Shop and marketplaces are waiting for platform approval and will be switched on once approved.
 
-FREE & OPEN SOURCE (MIT)
-Visit narna.org
+You need a NARNA account (create one free inside the app). Shop staff sign in with the email and password the owner gives them. You can delete your account inside the app under Settings.

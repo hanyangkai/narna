@@ -18,7 +18,7 @@ type Proposal = {
 };
 type Draft = { id: number; name: string; status: string; daily_budget: number; objective: string; fb_campaign_id: string; created_at: string };
 
-export default function AdsTab({ shop, overview, reloadOverview, goto, lang = "vi" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; goto: (t: string) => void; lang?: Lang }) {
+export default function AdsTab({ shop, overview, reloadOverview, goto, lang = "en" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; goto: (t: string) => void; lang?: Lang }) {
   const en = lang === "en";
   const allowed = overview.plan.features.ads;
   const connected = !!overview.ad_account;

@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 _LOCKS: dict[str, threading.Lock] = {}
 _GUARD = threading.Lock()
 _LIMIT = 40
@@ -66,15 +68,28 @@ def list_lessons(workspace: str | Path) -> list[dict[str, Any]]:
     return [row for row in rows or [] if isinstance(row, dict)]
 
 
-def lessons_for(workspace: str | Path, message: str, *, limit: int = 3) -> list[dict[str, Any]]:
+def lessons_for(
+    workspace: str | Path,
+    message: str,
+    *,
+    limit: int = 3,
+    employee_id: str | None = None,
+) -> list[dict[str, Any]]:
     domain = domain_of(message)
-    rows = [row for row in list_lessons(workspace) if row.get("domain") == domain]
+    rows = []
+    for row in list_lessons(workspace):
+        if row.get("domain") != domain:
+            continue
+        owner = str(row.get("employeeId") or "")
+        if owner and owner != str(employee_id or ""):
+            continue
+        rows.append(row)
     return rows[-limit:]
 
 
-def lesson_lines(workspace: str | Path, message: str) -> list[str]:
+def lesson_lines(workspace: str | Path, message: str, *, employee_id: str | None = None) -> list[str]:
     lines = []
-    for row in lessons_for(workspace, message):
+    for row in lessons_for(workspace, message, employee_id=employee_id):
         lesson = str(row.get("lesson") or "").strip()
         evidence = str(row.get("evidence") or "").strip()
         if lesson and evidence:
@@ -126,7 +141,13 @@ def lesson_from_result(message: str, result: dict[str, Any]) -> dict[str, str] |
     }
 
 
-def record_lesson(workspace: str | Path, message: str, result: dict[str, Any]) -> dict[str, Any] | None:
+def record_lesson(
+    workspace: str | Path,
+    message: str,
+    result: dict[str, Any],
+    *,
+    employee_id: str | None = None,
+) -> dict[str, Any] | None:
     built = lesson_from_result(message, result)
     if not built:
         return None
@@ -136,6 +157,9 @@ def record_lesson(workspace: str | Path, message: str, result: dict[str, Any]) -
         if rows and rows[-1].get("cue") == built["cue"] and rows[-1].get("evidence") == built["evidence"]:
             return rows[-1]
         row = {**built, "recordedAt": _now()}
+        owner = employee_id or result.get("employeeId")
+        if owner:
+            row["employeeId"] = str(owner)
         rows.append(row)
-        path.write_text(json.dumps({"lessons": rows[-_LIMIT:]}, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps({"lessons": rows[-_LIMIT:]}, indent=2) + "\n", encoding="utf-8")
         return row

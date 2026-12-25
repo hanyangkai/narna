@@ -1908,6 +1908,21 @@ def cmd_reputation_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_employees_migrate(args: argparse.Namespace) -> int:
+    from .employees import migrate_employees
+
+    workspace = Path(args.workspace or Path.cwd())
+    result = migrate_employees(workspace, dry_run=bool(args.dry_run))
+    print(f"before: {result['before']}")
+    print(f"after: {result['after']}")
+    print(f"created: {result['created']}")
+    if result.get("backup"):
+        print(f"backup: {result['backup']}")
+    if result.get("dryRun"):
+        print("dry-run: no files written")
+    return 0
+
+
 def cmd_reputation_import(args: argparse.Namespace) -> int:
     import json
 
@@ -2212,7 +2227,7 @@ def build_parser() -> argparse.ArgumentParser:
     reason = sub.add_parser("reason", help="Model Router complete (NGS-0028)")
     reason.add_argument("--message", required=True)
     reason.add_argument("--task", default="reason", choices=["cheap", "reason", "challenge", "analyze", "plan", "decide"])
-    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|ollama")
+    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|gemini|ollama")
     reason.set_defaults(func=cmd_reason)
 
     ask = sub.add_parser("ask", help="Ask NARNA Agent (NGS-0029)")
@@ -2692,6 +2707,13 @@ def build_parser() -> argparse.ArgumentParser:
     ct_d.add_argument("--network", default="none")
     ct_d.add_argument("--execute", action="store_true", help="Actually run docker (default dry-run)")
     ct_d.set_defaults(func=cmd_container_docker)
+
+    employees = sub.add_parser("employees", help="AI employee store and migration")
+    employees_sub = employees.add_subparsers(dest="employees_cmd", required=True)
+    employees_migrate = employees_sub.add_parser("migrate", help="Convert existing agents into employees")
+    employees_migrate.add_argument("--workspace", default=None, help="Workspace directory (default: current)")
+    employees_migrate.add_argument("--dry-run", action="store_true", help="Print counts without writing")
+    employees_migrate.set_defaults(func=cmd_employees_migrate)
 
     return p
 

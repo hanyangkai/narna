@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .decision_memory import DecisionMemory
 
 
@@ -30,7 +31,7 @@ class OutcomeLearningEngine:
 
     def _write(self, data: dict[str, Any]) -> None:
         data["updatedAt"] = _now()
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def evaluate(
         self,

@@ -45,6 +45,17 @@ def test_code_verifier_has_zalo_required_shape():
         assert len(v) == 43 and any(c.islower() for c in v) and any(c.isupper() for c in v) and any(c.isdigit() for c in v)
 
 
+def test_live_zalo_connect_reports_missing_shop_secret(client, make_shop, monkeypatch):
+    shop = make_shop("bebe")
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_ZALO_APP_ID", "123456")
+    monkeypatch.delenv("NANA_SHOP_SECRET_KEY", raising=False)
+    started = shop.post("/channels/zalo/oauth/connect-url")
+    assert started.status_code == 503
+    assert started.json()["code"] == "not_configured"
+    assert "NANA_SHOP_SECRET_KEY" in started.json()["detail"]
+
+
 def test_oauth_flow_uses_pkce_and_stores_encrypted_tokens(client, make_shop, zl, db):
     shop = make_shop("bebe")
     out = shop.post("/channels/zalo/oauth/connect-url").json()

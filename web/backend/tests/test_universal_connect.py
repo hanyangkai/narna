@@ -179,6 +179,41 @@ def test_catalog_requires_key_and_does_not_fake_connection(client, owner, monkey
     assert "NARNA_GOOGLE_CLIENT_ID" in blocked.json()["detail"]["missing"]
 
 
+def test_google_connect_uses_registered_signin_callback(client, owner, monkeypatch):
+    server = _serve()
+    try:
+        _configure(monkeypatch, server)
+        monkeypatch.delenv("NARNA_CONNECT_REDIRECT", raising=False)
+        monkeypatch.delenv("UAP_OAUTH_REDIRECT", raising=False)
+        monkeypatch.delenv("NARNA_AUTH_OAUTH_REDIRECT", raising=False)
+        monkeypatch.setenv("UAP_SITE_URL", "https://narna.org")
+        started = client.post("/v1/connect/gmail/authorize", headers=owner["headers"], json={"access": "read"})
+        assert started.status_code == 200
+        query = parse_qs(urlparse(started.json()["authorizeUrl"]).query)
+        assert query["redirect_uri"] == ["http://testserver/v1/auth/oauth/google/callback"]
+        catalog = client.get("/v1/connect/catalog", headers=owner["headers"]).json()
+        assert catalog["googleCallbackUrl"] == "http://testserver/v1/auth/oauth/google/callback"
+        assert catalog["callbackUrl"].endswith("/v1/connect/oauth/callback")
+        state = query["state"][0]
+        done = client.get(
+            f"/v1/auth/oauth/google/callback?code=abc&state={state}",
+            follow_redirects=False,
+        )
+        assert done.status_code == 302
+        assert done.headers["location"] == "https://narna.org/connections?oauth=ok&connector=gmail"
+        catalog = client.get("/v1/connect/catalog", headers=owner["headers"]).json()
+        gmail = next(row for row in catalog["connectors"] if row["id"] == "gmail")
+        assert gmail["status"] == "connected"
+        again = client.get(
+            f"/v1/auth/oauth/google/callback?code=abc&state={state}",
+            follow_redirects=False,
+        )
+        assert again.status_code == 302
+        assert "oauth=error" in again.headers["location"]
+    finally:
+        server.shutdown()
+
+
 def test_google_connect_read_and_tenant_isolation(client, owner, other_owner, monkeypatch):
     server = _serve()
     try:
@@ -315,13 +350,16 @@ def test_catalog_lists_external_apps_without_faking_them(client, owner, other_ow
     assert by_id["whatsapp"]["implemented"] is False
     assert by_id["whatsapp"]["status"] == "not_available"
     assert by_id["whatsapp"]["actions"] == []
-    assert by_id["stripe"]["status"] == "not_available"
+    assert by_id["stripe"]["implemented"] is True
+    assert by_id["stripe"]["status"] == "disconnected"
+    assert by_id["telegram"]["implemented"] is True
+    assert by_id["discord"]["implemented"] is True
     assert "accessToken" not in json.dumps(catalog)
     assert catalog["callbackUrl"].endswith("/v1/connect/oauth/callback")
     blocked = client.post("/v1/connect/whatsapp/authorize", headers=owner["headers"], json={"access": "read"})
     assert blocked.status_code == 409
-    creds = client.post("/v1/connect/telegram/credentials", headers=owner["headers"], json={"token": "not-a-real-token"})
-    assert creds.status_code == 400
+    missing = client.post("/v1/connect/telegram/credentials", headers=owner["headers"], json={})
+    assert missing.status_code == 400
     tested = client.post("/v1/connect/instagram/test", headers=owner["headers"])
     assert tested.status_code == 409
     other = client.get("/v1/connect/catalog", headers=other_owner["headers"]).json()

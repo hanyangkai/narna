@@ -14,9 +14,9 @@ logger = logging.getLogger("uap-cloud.jobs")
 
 def _interval_sec() -> int:
     try:
-        return max(60, int(os.environ.get("UAP_AGENT_JOBS_TICK_SEC", "300")))
+        return max(60, int(os.environ.get("UAP_AGENT_JOBS_TICK_SEC", "60")))
     except Exception:
-        return 300
+        return 60
 
 
 def _enabled() -> bool:
@@ -74,20 +74,25 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
                     files = []
 
             def _run_company(**kwargs: Any) -> None:
-                run_workspace_job(
+                from .social_outbox import run_with_outbox
+
+                run_with_outbox(
                     path,
-                    str(kwargs["delegation_id"]),
-                    {
-                        "kind": "company",
-                        "companyId": kwargs["company_id"],
-                        "delegationId": kwargs["delegation_id"],
-                        "objective": kwargs["objective"],
-                        "taskIds": kwargs["task_ids"],
-                        "tenantId": path.name if path.parent.name != "guest" else f"guest:{path.name}",
-                        "files": files,
-                    },
-                    router=router,
-                    llm=llm,
+                    lambda: run_workspace_job(
+                        path,
+                        str(kwargs["delegation_id"]),
+                        {
+                            "kind": "company",
+                            "companyId": kwargs["company_id"],
+                            "delegationId": kwargs["delegation_id"],
+                            "objective": kwargs["objective"],
+                            "taskIds": kwargs["task_ids"],
+                            "tenantId": path.name if path.parent.name != "guest" else f"guest:{path.name}",
+                            "files": files,
+                        },
+                        router=router,
+                        llm=llm,
+                    ),
                 )
 
             resumed = resume_company_jobs(path, lambda *_args, **_kwargs: {}, runner=_run_company)
@@ -96,16 +101,21 @@ def tick_all_tenants(*, limit_per_tenant: int = 3) -> dict[str, Any]:
             due = agent.jobs.due_jobs()
             if not due:
                 continue
-            ran = run_workspace_job(
+            from .social_outbox import run_with_outbox
+
+            ran = run_with_outbox(
                 path,
-                f"ask-{int(time.time())}",
-                {
-                    "kind": "ask-jobs",
-                    "tenantId": path.name,
-                    "limit": limit_per_tenant,
-                },
-                router=router,
-                llm=llm,
+                lambda: run_workspace_job(
+                    path,
+                    f"ask-{int(time.time())}",
+                    {
+                        "kind": "ask-jobs",
+                        "tenantId": path.name,
+                        "limit": limit_per_tenant,
+                    },
+                    router=router,
+                    llm=llm,
+                ),
             )
             summary["ran"] += int(ran.get("ran") or 0)
         except Exception as e:

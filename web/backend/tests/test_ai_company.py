@@ -66,6 +66,29 @@ def test_ceo_delegate_creates_department_tasks(client):
     assert len(snap["tasks"]) == 5
     assert snap["delegations"][0]["objectiveId"] == objective.json()["objective"]["objectiveId"]
     assert all("90-day growth plan" in task["title"] for task in snap["tasks"])
+    research = next(row for row in snap["kpis"] if row["kpiId"] == "research-briefs")
+    assert research["measuredDone"] == 0
+    assert research["measuredCited"] == 0
+    assert research["measuredTotal"] == 1
+    task = next(row for row in snap["tasks"] if row["title"].startswith("Market Research:"))
+    updated = client.patch(
+        f"/v1/agent/tasks/{task['taskId']}",
+        headers=headers,
+        json={"status": "done", "detail": "Cited brief https://example.com/market"},
+    )
+    assert updated.status_code == 200, updated.text
+    measured = client.get(f"/v1/companies/{company['companyId']}", headers=headers)
+    assert measured.status_code == 200, measured.text
+    body = measured.json()["company"]
+    research_after = next(row for row in body["kpis"] if row["kpiId"] == "research-briefs")
+    assert research_after["measuredDone"] == 1
+    assert research_after["measuredCited"] == 1
+    assert research_after["measuredValue"] == 1
+    drafts = next(row for row in body["kpis"] if row["kpiId"] == "approved-drafts")
+    assert drafts["measuredDone"] == 0
+    assert body["sales"]["available"] in {True, False}
+    if not body["sales"]["available"]:
+        assert body["sales"]["revenue"] is None
 
 
 def test_custom_company_builder(client):

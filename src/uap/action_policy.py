@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .adqa import ADQAEngine
 from .approval_store import ApprovalStore
 from .audit_chain import AuditChain
@@ -13,6 +14,8 @@ from .audit_chain import AuditChain
 # 0 observe · 1 local write · 2 network read · 3 consequential · 4 high risk
 TOOL_LEVELS: dict[str, int] = {
     "calculator": 0,
+    "find_tools": 0,
+    "workflow_manage": 1,
     "datetime_now": 0,
     "uuid": 0,
     "hash": 0,
@@ -42,8 +45,14 @@ TOOL_LEVELS: dict[str, int] = {
     "project_create": 1,
     "knowledge_ingest": 1,
     "artifact_save": 1,
+    "file_create": 1,
     "web_search": 2,
     "web_fetch": 2,
+    "social_channels_list": 2,
+    "social_inbox_read": 2,
+    "social_draft_create": 2,
+    "social_schedule": 3,
+    "social_reply": 3,
     "read_url_head": 2,
     "browser_navigate": 2,
     "browser_snapshot": 2,
@@ -197,7 +206,7 @@ class ActionPolicy:
         if isinstance(patch.get("limitedAutonomy"), dict):
             data["limitedAutonomy"] = _clean_autonomy(patch.get("limitedAutonomy"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return data
 
     def level_for(self, tool: str) -> int:
@@ -226,9 +235,11 @@ def evaluate_tool_action(
     policy = ActionPolicy(workspace)
     level = policy.level_for(tool)
     cfg = policy.load()
-    require_from = int(cfg.get("requireApprovalFrom") or 3)
+    raw_require = cfg.get("requireApprovalFrom")
+    require_from = 3 if raw_require is None or raw_require == "" else int(raw_require)
     if require_approval_from is not None:
-        require_from = max(0, min(4, int(require_approval_from)))
+        agent_from = max(0, min(4, int(require_approval_from)))
+        require_from = min(require_from, agent_from)
     adqa_from = int(cfg.get("preActionAdqaFrom") or 3)
     store = ApprovalStore(workspace)
     audit = AuditChain(workspace)
