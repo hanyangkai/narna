@@ -96,16 +96,20 @@ def split_plan(
     )
     if not match:
         return text.strip(), {}, {}
-    try:
-        block = json.loads(match.group(1))
-    except ValueError:
-        block = {}
+    # The block is for the program, so the owner never sees it, not even a broken one.
+    plan = (text[: match.start()] + text[match.end() :]).strip()
+    block: dict[str, Any] = {}
+    for ending in ("", "}", "}}"):  # Small models sometimes forget the last braces.
+        try:
+            block = json.loads(match.group(1) + ending)
+            break
+        except ValueError:
+            continue
     rows, left_out = block.get("criteria"), block.get("skip")
     if not isinstance(rows, dict) and not isinstance(left_out, dict):
-        return text.strip(), {}, {}
+        return plan, {}, {}
     rows = rows if isinstance(rows, dict) else {}
     left_out = left_out if isinstance(left_out, dict) else {}
-    plan = (text[: match.start()] + text[match.end() :]).strip()
     wanted = {fold(name): items for name, items in rows.items() if isinstance(items, list)}
     reasons = {fold(name): " ".join(str(reason or "").split())[:300] for name, reason in left_out.items()}
     found: dict[str, list[str]] = {}
@@ -131,6 +135,7 @@ def _check_department(
     result: dict[str, Any],
     criteria: list[Any],
     scorer: Callable[..., list[dict[str, Any]]] | None,
+    facts: str | None = None,
 ) -> dict[str, Any]:
     from .run_checker import check_run, criteria_list
 
@@ -140,6 +145,8 @@ def _check_department(
         "toolTrace": result.get("toolsUsed") or [],
         "postIds": result.get("postIds") or [],
     }
+    if facts is not None:
+        run["facts"] = facts
     scores = None
     if scorer is not None:
         scores = scorer(run, criteria_list(criteria))
@@ -163,6 +170,7 @@ def execute_company_objective(
     ask_fn: AskFn,
     scorer: Callable[..., list[dict[str, Any]]] | None = None,
     router: Any | None = None,
+    facts: str = "",
 ) -> dict[str, Any]:
     from .company_jobs import touch_lease
 
@@ -250,7 +258,8 @@ def execute_company_objective(
         working_for(name)
         tasks.update(task_id, status="active")
         if not criteria:
-            criteria = plan_criteria.get(name) or []
+            checks = [str(item) for item in dept.get("checks") or []]
+            criteria = [*(plan_criteria.get(name) or [])[: 3 - len(checks)], *checks]
             if criteria:
                 tasks.update(task_id, done_criteria=criteria)
         child = runs.create(
@@ -268,6 +277,7 @@ def execute_company_objective(
             f"Objective: {objective.get('title')}\n{objective.get('detail') or ''}\n"
             + (f"Your department's work: {_duties(dept)}\n" if _duties(dept) else "")
             + f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
+            "Do only your own department's work. The other departments do theirs, so do not repeat or continue it. "
             "Return a concrete work product. Do not publish, message customers, or spend money. "
             "Those actions stay blocked until a human approves them and a connected channel accepts them. "
             + _HONEST_RULE
@@ -286,6 +296,7 @@ def execute_company_objective(
             result=result,
             criteria=criteria,
             scorer=scorer,
+            facts=facts if dept.get("checks") else None,
         )
         attempts = 0
         # Without a grade there is nothing to fix, so a person looks at it instead of paying for a rerun.
@@ -309,6 +320,7 @@ def execute_company_objective(
                 result=result,
                 criteria=criteria,
                 scorer=scorer,
+                facts=facts if dept.get("checks") else None,
             )
         answer = str(result.get("answer") or "")
         if not checked["passed"]:

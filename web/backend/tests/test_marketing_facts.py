@@ -42,7 +42,7 @@ def test_shop_figures_compare_two_periods_and_hide_customers(client, db):
     save_knowledge(db, shop.id, {"products": [
         {"name": "Áo thun", "price": 100_000, "cost": 60_000, "stock": 5},
         {"name": "Quần jean", "price": 300_000, "stock": 0},
-        {"name": "Nón", "price": 50_000, "stock": 9},
+        {"name": "Nón", "price": 50_000, "cost": 20_000, "stock": 9, "note": "Vải dù"},
     ]})
     _order(db, shop, 1, "Áo thun", 3, 100_000)
     _order(db, shop, 2, "Quần jean", 1, 300_000, source="zalo")
@@ -51,11 +51,11 @@ def test_shop_figures_compare_two_periods_and_hide_customers(client, db):
     text = marketing_files(db, shop.org_id)[0]["text"]
     assert "Đơn: 2 (tăng 100%, kỳ trước 1). Đơn hủy: 1." in text
     assert "Doanh thu: 600.000đ (tăng 200%, kỳ trước 200.000đ)" in text
-    assert "- Áo thun: bán 3 (tăng 50%), doanh thu 300.000đ, lãi gộp 120.000đ, còn 5" in text
+    assert "- Áo thun: bán 3 (tăng 50%), doanh thu 300.000đ, lãi gộp 120.000đ, còn 5, chủ chưa ghi đặc điểm" in text
     assert "- Quần jean: bán 1 (kỳ trước không có), doanh thu 300.000đ, chưa có giá vốn, HẾT HÀNG" in text
-    assert "- Nón: 50.000đ, còn 9" in text
+    assert "- Nón: giá 50.000đ, giá vốn 20.000đ, lãi gộp 30.000đ một món, còn 9, đặc điểm chủ ghi: Vải dù" in text
     assert "Zalo: 1 đơn, 300.000đ" in text
-    assert "giá vốn của 2 món (Quần jean, Nón)" in text and "chi phí quảng cáo" in text
+    assert "giá vốn của 1 món (Quần jean)" in text and "chi phí quảng cáo" in text
     assert "Hoa" not in text and "0909" not in text
     assert "Tiếp thị liên kết" not in text
 
@@ -83,7 +83,7 @@ def test_no_orders_is_missing_data_not_zero(client, db):
 def test_affiliate_figures_keep_waiting_money_apart(client, db):
     shop, _ = _shop(client, db, "facts-affiliate")
     item = AffiliateItem(shop_id=shop.id, url="https://shopee.vn/x", marketplace="shopee", name="Tai nghe X1",
-                         price=200_000, commission_rate=10)
+                         price=200_000, commission_rate=10, notes="Pin 6 giờ")
     db.add(item)
     db.commit()
     post = AffiliatePost(shop_id=shop.id, item_id=item.id, channel="facebook", code="facts1", status="published")
@@ -97,7 +97,7 @@ def test_affiliate_figures_keep_waiting_money_apart(client, db):
     assert "đã duyệt 20.000đ, đang chờ 30.000đ (chưa phải tiền đã có), bị hủy 10.000đ. 2 đơn, kỳ trước 1 đơn." in text
     assert "- Tai nghe X1 trên Facebook: 2 đơn, đã duyệt 20.000đ, đang chờ 30.000đ, bị hủy 0đ" in text
     assert "- Đơn không gắn được với bài nào: 0 đơn" in text
-    assert "hoa hồng 10%, khoảng 20.000đ một đơn, 1 bài, 1 đã đăng" in text
+    assert "hoa hồng 10%, khoảng 20.000đ một đơn, 1 bài, 1 đã đăng, đặc điểm chủ ghi: Pin 6 giờ" in text
 
 
 def test_a_company_run_reads_the_figures(client, db, monkeypatch):

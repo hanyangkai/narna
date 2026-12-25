@@ -89,6 +89,11 @@ def _run_company(root: Path, payload: dict[str, Any], *, router: Any, tenant_id:
         delegation_id=str(payload.get("delegationId") or ""),
         ask_fn=ask_fn,
         router=router,
+        facts="\n\n".join(
+            str(row.get("text") or "")
+            for row in files or []
+            if str(row.get("name") or "").startswith(("marketing-facts:", "social-business:"))
+        ),
     )
     return {"ok": True, "kind": "company", "delegation": finished}
 

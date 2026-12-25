@@ -54,6 +54,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "name": "Nội dung",
                 "headRoleTemplateId": "shop-content-writer",
                 "roleTemplateIds": ["shop-content-writer"],
+                "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
                 "responsibilities": [
                     "Viết bài đăng và kịch bản video ngắn",
                     "Chỉ là bản nháp cho đến khi chủ duyệt",
@@ -139,6 +140,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "name": "Nội dung",
                 "headRoleTemplateId": "affiliate-content-writer",
                 "roleTemplateIds": ["affiliate-content-writer"],
+                "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
                 "responsibilities": [
                     "Viết bài và kịch bản video có ghi rõ link tiếp thị",
                     "Chỉ là bản nháp cho đến khi chủ duyệt",
