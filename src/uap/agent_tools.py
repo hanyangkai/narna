@@ -156,7 +156,8 @@ def openai_tools_schema(specs: list[dict[str, Any]] | None = None) -> list[dict[
                 properties[key] = {"type": "boolean"}
             else:
                 properties[key] = {"type": "string"}
-            required.append(str(key))
+            if key not in (spec.get("optional") or ()):
+                required.append(str(key))
         out.append(
             {
                 "type": "function",
@@ -1185,6 +1186,21 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {"title": "string", "text": "string"},
     },
     {
+        "name": "file_create",
+        "description": (
+            "Make a real file the person can download: xlsx, docx, pptx, html, csv, or md. "
+            "Use it whenever they ask for an Excel, Word, or PowerPoint file. "
+            "text is the complete content in Markdown. "
+            "xlsx: one Markdown table per sheet, with a ## heading as the sheet name. The header is row 1 and the first data row is row 2. "
+            "Write live formulas in cells, such as =C2-D2, and a last row that starts with Tổng for totals, such as =SUM(C2:C6). "
+            "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
+            "extra_rows adds empty rows with the same formulas to the first sheet, for a tracker the person fills in. "
+            "summary is one or two sentences, in the person's language, on what the file holds and what they must fill in."
+        ),
+        "parameters": {"title": "string", "format": "string", "text": "string", "summary": "string", "extra_rows": "int"},
+        "optional": ["summary", "extra_rows"],
+    },
+    {
         "name": "artifact_list",
         "description": "List saved artifacts.",
         "parameters": {},
@@ -1298,6 +1314,7 @@ class AgentToolbelt:
             "knowledge_ingest": self._knowledge_ingest,
             "knowledge_search": self._knowledge_search,
             "artifact_save": self._artifact_save,
+            "file_create": self._file_create,
             "artifact_list": self._artifact_list,
             "social_channels_list": self._social_tool("social_channels_list"),
             "social_inbox_read": self._social_tool("social_inbox_read"),
@@ -2017,6 +2034,39 @@ class AgentToolbelt:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "artifact": row}
+
+    def _file_create(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .agent_artifacts import ArtifactStore
+        from .artifact_export import export_artifact
+        from .file_maker import FORMATS
+
+        fmt = str(args.get("format") or "").lower().strip(" .")
+        fmt = {"excel": "xlsx", "xls": "xlsx", "word": "docx", "doc": "docx", "powerpoint": "pptx", "ppt": "pptx", "slides": "pptx"}.get(fmt, fmt)
+        if fmt not in FORMATS:
+            return {"ok": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}
+        title = re.sub(r"\.(xlsx|docx|pptx|html|csv|md)$", "", str(args.get("title") or "").strip())
+        try:
+            extra = int(float(args.get("extra_rows") or 0))
+        except (TypeError, ValueError):
+            extra = 0
+        text = str(args.get("text") or "")
+        try:
+            # Build it once now, so that a file that cannot be made is reported here and not at the download.
+            _payload, _media, filename = export_artifact({"title": title, "text": text, "extraRows": extra}, fmt)
+            row = ArtifactStore(self.workspace).save(
+                title=title, text=text, kind=fmt, session_id=getattr(self, "session_id", None), extra_rows=extra
+            )
+        except Exception as e:  # noqa: BLE001 - the model can correct the content and call again
+            return {"ok": False, "error": f"could not make the file: {e}"[:300]}
+        return {
+            "ok": True,
+            "file": {"artifactId": row["artifactId"], "title": row["title"], "format": fmt, "filename": filename},
+            "summary": str(args.get("summary") or "").strip()[:600],
+            "note": (
+                "The file is ready and a download button is shown under your answer. Do not write a link, a path, or the content again. "
+                "Say in one or two sentences what is in it and what the person has to fill in."
+            ),
+        }
 
     def _artifact_list(self, _args: dict[str, Any]) -> dict[str, Any]:
         from .agent_artifacts import ArtifactStore

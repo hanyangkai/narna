@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .adqa import ADQAEngine
 from .approval_store import ApprovalStore
 from .audit_chain import AuditChain
@@ -44,6 +45,7 @@ TOOL_LEVELS: dict[str, int] = {
     "project_create": 1,
     "knowledge_ingest": 1,
     "artifact_save": 1,
+    "file_create": 1,
     "web_search": 2,
     "web_fetch": 2,
     "social_channels_list": 2,
@@ -204,7 +206,7 @@ class ActionPolicy:
         if isinstance(patch.get("limitedAutonomy"), dict):
             data["limitedAutonomy"] = _clean_autonomy(patch.get("limitedAutonomy"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
         return data
 
     def level_for(self, tool: str) -> int:

@@ -40,6 +40,7 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
+import { FileDownloads } from "../../components/FileDownloads";
 import { usePolling } from "../../hooks/usePolling";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
 import { MobileNav } from "./MobileNav";
@@ -1078,6 +1079,7 @@ export default function AppWorkspace() {
             logRef={logRef}
             starters={STARTERS}
             guestLocked={!apiKey && guestRemaining === 0}
+            apiKey={apiKey}
           />
         ) : null}
 
@@ -1311,6 +1313,7 @@ function ChatPane(props: {
   logRef: RefObject<HTMLDivElement>;
   starters: readonly string[];
   guestLocked?: boolean;
+  apiKey?: string;
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -1366,6 +1369,7 @@ function ChatPane(props: {
           <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
             <p className="app-msg-role">{item.role === "user" ? t("chat.you") : "NARNA"}</p>
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
+            <FileDownloads files={item.meta?.files} apiKey={props.apiKey} />
             {item.role === "assistant" && item.meta?.workflowId ? (
               <p className="app-muted"><Link to="/workflows">{t("chat.openWorkflow")}</Link></p>
             ) : null}

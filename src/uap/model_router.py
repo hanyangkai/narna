@@ -465,6 +465,9 @@ class ModelRouter:
             response_format=response_format,
             thinking=thinking,
         )
+        if a.tool_calls:
+            # A tool has to run first. A second draft without its result would be guesswork.
+            return a
         b = self.complete(
             messages=messages,
             task="challenge" if m == "critical" else "reason",
@@ -492,12 +495,13 @@ class ModelRouter:
         if marker in user_question:
             user_question = user_question.split(marker, 1)[1]
         merge_prompt = (
-            "You are a decision synthesizer. Merge the following draft answers into one "
-            "careful recommendation. Note agreements, disagreements, and missing evidence.\n\n"
+            "Write the one best answer to the person's question, using the drafts below as material. "
+            "Keep the language, form of address, and formatting of the drafts. Correct a mistake when another draft shows it. "
+            "The person never sees the drafts: do not mention them, compare them, or describe your process.\n\n"
         )
         for i, d in enumerate(drafts, 1):
             merge_prompt += f"--- Draft {i} ({d.model}) ---\n{d.content}\n\n"
-        merge_prompt += "Produce the final recommendation now.\n\nUser question:\n" + user_question.strip()
+        merge_prompt += "Write the final answer now.\n\nUser question:\n" + user_question.strip()
         merged = self.complete(
             messages=[{"role": "user", "content": merge_prompt}],
             task="decide" if m == "critical" else "reason",

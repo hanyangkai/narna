@@ -1,0 +1,123 @@
+"""How to do the jobs shop owners and founders ask for most.
+
+Each guide is a short working method. Only the ones that fit the message go to the model, so any model
+gets the method without paying for all of them on every turn.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .text_fold import fold
+
+MAX_GUIDES = 2
+
+# Words are compared without tone marks. The first match that fits best comes first.
+_GUIDES: tuple[tuple[str, str], ...] = (
+    (
+        r"phan tich|so lieu|doanh thu|bao cao ban hang|du lieu ban|analy[sz]e|dataset",
+        "Data analysis: use the computed totals as they are. Lead with the one finding that matters for the money. "
+        "Give a small table with the ranking. Say what drives the result (volume, price, or margin). "
+        "End with two or three actions, each tied to a number. Say what the data cannot show.",
+    ),
+    (
+        r"hoa von|loi nhuan|gia ban|dinh gia|gia von|lai bao nhieu|break.?even|pricing",
+        "Pricing and profit: list the numbers given, show the formula once, compute, then give the answer in the first line. "
+        "Round up when counting units to sell. Add one line on what happens if sales are 20 percent lower. "
+        "Name any cost the person did not mention (platform fee, shipping, returns, spoilage) without making up its size.",
+    ),
+    (
+        r"hop dong|bao gia|thoa thuan|bien ban|quyet dinh|noi quy|contract|quotation|proposal",
+        "Business document: write the whole document now, ready to sign or send. Put [......] where a detail is missing "
+        "instead of asking first. For a contract in Vietnam include: the parties, scope, price or commission and how it is paid, "
+        "each side's duties, term, ending it early, confidentiality, disputes, signatures. "
+        "After it, list the blanks to fill in and one or two clauses worth having a lawyer check.",
+    ),
+    (
+        r"slides?|powerpoint|thuyet trinh|pitch|goi von",
+        "Slides: one idea per slide, a title that states the point, three to five short lines, a number where one exists. "
+        "For raising money cover: the problem, the product, proof of sales, the market, how the money is spent, the ask and what the investor gets. "
+        "Leave [số liệu của shop] where the person must add a real number. Never make up sales or market figures.",
+    ),
+    (
+        r"nghien cuu|(?<!theo )doi thu|so sanh|thi truong|research|competitor|compare",
+        "Research: search the web with short queries, one for each thing compared. Read the best page before quoting a number. "
+        "Answer first, then a table with a source link in each row and the date of the source when it is known. "
+        "Prefer the official page over blogs. Say plainly what could not be confirmed.",
+    ),
+    (
+        r"ke hoach|lo trinh|bat dau tu dau|khoi nghiep|chien luoc|roadmap|business plan",
+        "Plan: start with the goal and the number that shows it worked. Split the money so that the parts add up exactly to the budget. "
+        "Give weeks with concrete tasks and what should be finished at the end of each. Test demand before spending on stock or branding. "
+        "Name the permits or registrations the business needs, the biggest risk, a stop rule, and the first task for today.",
+    ),
+    (
+        r"khieu nai|phan nan|khach (?:nhan|mang|chui|chê|che)|tra loi khach|hoan tien|doi tra|complaint",
+        "Reply to a customer: give one message ready to send, under 80 words, in the shop's voice. Name the customer's exact problem, "
+        "apologise once, say the next step and when. Ask only for what is needed to act. "
+        "Do not promise a refund or exchange as certain unless the person's policy is known. Offer that choice to the person outside the message.",
+    ),
+    (
+        r"kich ban|tiktok|reels?|video|shorts",
+        "Short video script: a table with time, picture, spoken words, and text on screen. The first three seconds show the problem or the result. "
+        "The spoken words must fit the time (about three Vietnamese words a second). Use only facts given about the product. End with one action.",
+    ),
+    (
+        r"bai dang|bai viet|caption|facebook|content|quang cao|slogan|dang bai",
+        "Social post: the first line stops the scroll with a real benefit or situation, then the offer, the price, and one call to action. "
+        "Keep to the word limit. No unproven claims such as best, number one, or running out. Do not make up material, sizes, or stock. "
+        "Offer a second version only when asked.",
+    ),
+    (
+        r"tuyen|phong van|mo ta cong viec|hiring|job description",
+        "Hiring: pay, hours, place, and tasks come first in the post. Interview questions ask for past behaviour or a short real test, "
+        "each with what a good answer sounds like. Do not ask about age, marriage, or pregnancy.",
+    ),
+    (
+        r"gom nhom|phan loai|phan hoi|danh gia cua khach|tom tat|summari[sz]e|feedback",
+        "Summary and feedback: count every item exactly once and make the counts add up to the total. Keep praise apart from complaints. "
+        "Rank problems by how many people report them and how much each costs. Say what to fix first and why, in one line.",
+    ),
+    (
+        r"dich|translate|tieng anh|english version",
+        "Translation: give only the finished text, natural for the place it will be used, keeping every fact, number, and promise. "
+        "For a shop listing add a title and tags on request. Point out a phrase that could mislead a foreign buyer.",
+    ),
+    (
+        r"trang web|website|landing|trang ban hang",
+        "Web page: return one complete HTML file in a single html code block, made for phones first, with plain CSS inside the file. "
+        "Use clear placeholders for the photo, price, and phone number, and list them after the code.",
+    ),
+)
+
+
+def guide_lines(message: str) -> list[str]:
+    """The working methods that fit this message, best match first."""
+    text = fold(message)[:600]
+    ranked = []
+    for order, (words, guide) in enumerate(_GUIDES):
+        hits = {match.group(0) for match in re.finditer(rf"\b(?:{words})\b", text)}
+        if hits:
+            ranked.append((-len(hits), order, guide))
+    ranked.sort()
+    return [f"- {guide}" for _hits, _order, guide in ranked[:MAX_GUIDES]]
+
+
+_CHANGING = (
+    r"dong thue|nop thue|thue (?:gtgt|tncn|tndn|mon bai|khoan|thu nhap|gia tri)|le phi|nghi dinh|thong tu|"
+    r"luat (?:moi|thue|doanh nghiep|lao dong|quang cao)|phap luat|quy dinh|muc phat|giay phep|"
+    r"phi (?:ban hang|san|co dinh|thanh toan|dich vu|ship|van chuyen)|ty gia|gia vang|lai suat|luong toi thieu|"
+    r"tax rate|exchange rate|minimum wage"
+)
+
+
+def needs_live_facts(message: str) -> bool:
+    """True for questions about rules, fees, and rates, which change after a model was trained."""
+    raw = str(message or "").lower()
+    text = fold(raw)
+    if len(text) > 500:
+        return False
+    if re.search(r"\b(?:viet|soan|dich|lam bai)\b", text) and "?" not in raw:
+        return False
+    # "thuê" (rent) and "thuế" (tax) are the same word without tone marks.
+    return "thuế" in raw or re.search(rf"\b(?:{_CHANGING})\b", text) is not None

@@ -229,7 +229,10 @@ def execute_company_objective(
             fix = checked.get("reason") or "The result is not done yet."
             result = _ask_patiently(
                 ask_fn,
-                prompt + f"\nThe previous result is not done. Fix this and finish:\n{fix}",
+                prompt
+                + f"\nYour previous result:\n{str(result.get('answer') or '')[:6000]}\n"
+                + f"\nThe previous result is not done. Fix this:\n{fix}\n"
+                + "Give the complete result again with the fix in it, not only the part you changed.",
                 skill_id=skill_id,
             )
             _stamp_company(workspace, result, company_id)

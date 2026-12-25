@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import secrets
 import threading
@@ -18,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 from .secret_scrub import scrub_text
 from .text_fold import fold
@@ -83,9 +83,7 @@ class AgentNetwork:
 
     def _write(self, data: dict[str, Any]) -> None:
         # Replace in one step so a crash cannot leave a half-written network file.
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(temp, self.path)
+        write_text_atomic(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def create_invite(self, *, workspace_id: str, label: str) -> dict[str, Any]:
         token = secrets.token_urlsafe(24)
