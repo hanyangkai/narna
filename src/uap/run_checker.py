@@ -73,6 +73,10 @@ def is_non_answer(answer: str) -> bool:
     return len(text) < 240 and bool(_NO_ANSWER_RE.search(text))
 
 
+def _words(text: str) -> str:
+    return " " + " ".join(re.findall(r"\w+", fold(text))) + " "
+
+
 def evidence_exists(workspace: Path, run: dict[str, Any], evidence: str) -> bool:
     text = str(evidence or "").strip()
     if not text:
@@ -104,8 +108,11 @@ def evidence_exists(workspace: Path, run: dict[str, Any], evidence: str) -> bool
             return False
         return True
     if text.startswith("answer:"):
-        excerpt = fold(text.split(":", 1)[1].strip().strip("\"'“”"))
-        return len(excerpt) >= 8 and excerpt in fold(str(run.get("answer") or ""))
+        # Graders copy the words but not the Markdown marks, and join two places with "...".
+        answer = _words(str(run.get("answer") or ""))
+        parts = [_words(part) for part in re.split(r"\.{3}|…|\[\.+\]", text.split(":", 1)[1])]
+        parts = [part for part in parts if part.strip()]
+        return sum(len(part) for part in parts) >= 8 and all(f" {part.strip()} " in answer for part in parts)
     if text.startswith("post:"):
         post_id = text.split(":", 1)[1].strip()
         known = {str(item) for item in (run.get("postIds") or []) if str(item).strip()}

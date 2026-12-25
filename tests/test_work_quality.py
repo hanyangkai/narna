@@ -13,8 +13,9 @@ from uap.answer_check import math_errors
 from uap.artifact_export import export_artifact
 from uap.atomic_file import write_text_atomic
 from uap.file_maker import claims_file, slides, wanted_format
-from uap.model_router import ModelRouter, RouterResult
+from uap.model_router import FallbackRouter, ModelRouter, RouterResult
 from uap.narna_agent import NarnaAgent
+from uap.run_checker import evidence_exists
 from uap.table_facts import table_facts
 from uap.tool_select import select_tools
 from uap.agent_tools import TOOL_SPECS, openai_tools_schema
@@ -202,6 +203,51 @@ class LiveFactsTest(unittest.TestCase):
         self.assertIn("Business document", guide_lines("Soạn hợp đồng cộng tác viên")[0])
         self.assertEqual(guide_lines("Xin chào"), [])
         self.assertLessEqual(len(guide_lines("phân tích doanh thu, viết bài facebook, kế hoạch, slide, dịch")), 2)
+
+
+class ThirdTrialTest(unittest.TestCase):
+    def test_a_quote_counts_without_its_markdown(self):
+        run = {"answer": "- **Khách hàng mục tiêu:** Nữ từ **18 đến 25 tuổi**\n- **Giá bán lẻ dự kiến:** Từ **120.000đ đến 150.000đ/áo**"}
+        for quote in ("Khách hàng mục tiêu: Nữ từ 18 đến 25 tuổi", "Nữ từ 18 đến 25 tuổi ... Giá bán lẻ dự kiến: Từ 120.000đ"):
+            self.assertTrue(evidence_exists(Path("."), run, f"answer:{quote}"), quote)
+        for quote in ("Nữ từ 18 đến 35 tuổi", "Nữ từ 18 đến 25 tuổi ... giá 90.000đ", "...", "Nữ"):
+            self.assertFalse(evidence_exists(Path("."), run, f"answer:{quote}"), quote)
+
+    def test_a_web_page_becomes_a_file(self):
+        page = "<!DOCTYPE html>\n<html><head><title>Shop Mây</title></head><body>Áo</body></html>"
+        out, _router = ask("Làm cho anh 1 trang web bán áo", (f"Đây ạ:\n```html\n{page}\n```\nThay số Zalo.", None))
+        self.assertEqual(out["files"][0]["filename"], "Shop Mây.html")
+        self.assertIn(page, out["answer"])
+
+    def test_a_blank_inside_a_blank_becomes_one(self):
+        pptx = __import__("pptx")
+        payload, _media, _name = export_artifact({"title": "D", "text": "## Bán hàng\n- Đã có [số khách: [số liệu của shop]] khách"}, "pptx")
+        slides_made = pptx.Presentation(io.BytesIO(payload)).slides
+        texts = [shape.text_frame.text for slide in slides_made for shape in slide.shapes if shape.has_text_frame]
+        self.assertIn("Đã có [số khách] khách", texts)
+
+    def test_an_empty_answer_after_a_busy_one_is_asked_again(self):
+        class Router:
+            provider = "x"
+
+            def __init__(self, *replies):
+                self.replies = list(replies)
+
+            def complete(self, **_kwargs):
+                reply = self.replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return RouterResult(content=reply, model="m", provider="x", task="reason", usage={}, tool_calls=None)
+
+        busy = RuntimeError("router http 429: quota")
+        with patch("uap.model_router.time.sleep"):
+            self.assertEqual(FallbackRouter([Router(busy, "ok"), Router("")]).complete().content, "ok")
+
+    def test_newer_rules_win(self):
+        found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "x"}]}
+        with patch("uap.web_search.search", return_value=found):
+            _out, router = ask("Bán hàng online có phải đóng thuế không?")
+        self.assertIn("the newest rule wins", router.sent[0]["messages"][-1]["content"])
 
 
 class QualityModeTest(unittest.TestCase):
