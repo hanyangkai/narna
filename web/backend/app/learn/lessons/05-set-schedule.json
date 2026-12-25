@@ -1,0 +1,28 @@
+{
+  "order": 5,
+  "id": "set-schedule",
+  "version": 1,
+  "title": "Đặt lịch làm việc",
+  "titleEn": "Set a work schedule",
+  "minutes": 8,
+  "level": "beginner",
+  "steps": {
+    "example": "Lịch nằm trên nhân viên, ví dụ mỗi sáng tóm tắt việc.",
+    "practice": "Mở Tùy chỉnh, nhập lịch, xuất bản.",
+    "check": "Hệ thống xem lịch đã xuất bản.",
+    "keep": "Giữ lịch trên nhân viên."
+  },
+  "practice": {
+    "screen": "/agents/{employeeId}/customize",
+    "sampleLabel": "mẫu",
+    "sample": "Lịch mẫu: mỗi ngày lúc 9 giờ."
+  },
+  "check": {
+    "kind": "schedule"
+  },
+  "sources": [
+    "Employee work schedule"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

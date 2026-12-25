@@ -67,6 +67,10 @@ class FacebookGraph(ABC):
     @abstractmethod
     def subscribe_page(self, token: str, page_id: str, fields: list[str]) -> dict[str, Any]: ...
 
+    def list_conversations(self, token: str, page_id: str, platform: str = "messenger") -> list[dict[str, Any]]:
+        """Official Page conversations. Default empty so a partial test double stays usable."""
+        return []
+
     # ---- Marketing API (read) ---------------------------------------------
     @abstractmethod
     def ads_account_info(self, token: str, ad_account_id: str) -> dict[str, Any]: ...
@@ -104,6 +108,7 @@ class MockGraph(FacebookGraph):
         self.fail_next: str | None = None
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
+        self.conversations: list[dict[str, Any]] = []
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -150,6 +155,10 @@ class MockGraph(FacebookGraph):
     def subscribe_page(self, token, page_id, fields):
         self._rec("subscribe_page", page_id=page_id, fields=fields)
         return {"success": True}
+
+    def list_conversations(self, token, page_id, platform="messenger"):
+        self._rec("list_conversations", page_id=page_id, platform=platform)
+        return list(self.conversations)
 
     def ads_account_info(self, token, ad_account_id):
         self._rec("ads_account_info", ad_account_id=ad_account_id)
@@ -218,6 +227,14 @@ class LiveGraph(FacebookGraph):
 
     def subscribe_page(self, token, page_id, fields):
         return self._call("POST", f"{page_id}/subscribed_apps", token, {"subscribed_fields": ",".join(fields)})
+
+    def list_conversations(self, token, page_id, platform="messenger"):
+        out = self._call("GET", f"{page_id}/conversations", token, query={
+            "platform": platform,
+            "limit": 25,
+            "fields": "participants,messages.limit(10){id,message,from,created_time}",
+        })
+        return list(out.get("data") or [])
 
     def ads_account_info(self, token, ad_account_id):
         return self._call("GET", _norm_act(ad_account_id), token, query={"fields": "id,name,currency"})

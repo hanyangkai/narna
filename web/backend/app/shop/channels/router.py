@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse,
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ...auth import get_org_from_api_key
+from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from .. import config, security
@@ -143,7 +143,7 @@ def admin_refresh_tokens(request: Request, db: Session = Depends(get_db)) -> dic
 
 # --------------------------------------------------------------------------- per shop
 @channels_router.get("/shops/{shop_id}/channels")
-def shop_channels(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def shop_channels(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"mode": config.shop_mode(), "channels": registry.manifest(db, shop)}
@@ -155,7 +155,7 @@ class InstagramConnect(BaseModel):
 
 
 @channels_router.post("/shops/{shop_id}/channels/instagram/connect")
-def instagram_connect(shop_id: int, body: InstagramConnect, org: Organization = Depends(get_org_from_api_key),
+def instagram_connect(shop_id: int, body: InstagramConnect, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     from .store import account_dict
 
@@ -165,7 +165,7 @@ def instagram_connect(shop_id: int, body: InstagramConnect, org: Organization = 
 
 
 @channels_router.post("/shops/{shop_id}/channels/{channel}/oauth/connect-url")
-def oauth_start(shop_id: int, channel: str, org: Organization = Depends(get_org_from_api_key),
+def oauth_start(shop_id: int, channel: str, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if channel == "zalo":
@@ -176,7 +176,7 @@ def oauth_start(shop_id: int, channel: str, org: Organization = Depends(get_org_
 
 
 @channels_router.delete("/shops/{shop_id}/channels/{channel}")
-def channel_disconnect(shop_id: int, channel: str, org: Organization = Depends(get_org_from_api_key),
+def channel_disconnect(shop_id: int, channel: str, org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if channel == "facebook":
@@ -192,7 +192,7 @@ class ZnsBody(BaseModel):
 
 
 @channels_router.put("/shops/{shop_id}/channels/zalo/zns")
-def zalo_zns(shop_id: int, body: ZnsBody, org: Organization = Depends(get_org_from_api_key),
+def zalo_zns(shop_id: int, body: ZnsBody, org: Organization = Depends(get_shop_org),
              db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"zns": zns.configure_zns(db, shop, body.enabled, body.template_id, body.param_map)}
@@ -208,7 +208,7 @@ class PublishBody(BaseModel):
 
 
 @channels_router.post("/shops/{shop_id}/channels/{channel}/publish")
-def channel_publish(shop_id: int, channel: str, body: PublishBody, org: Organization = Depends(get_org_from_api_key),
+def channel_publish(shop_id: int, channel: str, body: PublishBody, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _adapter(channel)
@@ -218,7 +218,7 @@ def channel_publish(shop_id: int, channel: str, body: PublishBody, org: Organiza
 
 
 @channels_router.get("/shops/{shop_id}/channels/posts")
-def channel_posts(shop_id: int, channel: str | None = None, org: Organization = Depends(get_org_from_api_key),
+def channel_posts(shop_id: int, channel: str | None = None, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     q = db.query(ShopChannelPost).filter(ShopChannelPost.shop_id == shop.id)
@@ -228,7 +228,7 @@ def channel_posts(shop_id: int, channel: str | None = None, org: Organization = 
 
 
 @channels_router.post("/shops/{shop_id}/channels/posts/{post_id}/refresh")
-def channel_post_refresh(shop_id: int, post_id: int, org: Organization = Depends(get_org_from_api_key),
+def channel_post_refresh(shop_id: int, post_id: int, org: Organization = Depends(get_shop_org),
                          db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     post = db.get(ShopChannelPost, post_id)
@@ -238,7 +238,7 @@ def channel_post_refresh(shop_id: int, post_id: int, org: Organization = Depends
 
 
 @channels_router.post("/shops/{shop_id}/channels/threads/sync")
-def threads_sync(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def threads_sync(shop_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     """Polling fallback while the `replies` webhook is not approved: pull replies under the latest posts."""
     shop = _shop(db, org, shop_id)
@@ -246,7 +246,7 @@ def threads_sync(shop_id: int, org: Organization = Depends(get_org_from_api_key)
 
 
 @channels_router.get("/shops/{shop_id}/channels/threads/insights")
-def threads_insights(shop_id: int, org: Organization = Depends(get_org_from_api_key),
+def threads_insights(shop_id: int, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     adapter = threads.get_adapter()
@@ -263,7 +263,7 @@ class SimulateBody(BaseModel):
 
 
 @channels_router.post("/shops/{shop_id}/channels/{channel}/simulate")
-def channel_simulate(shop_id: int, channel: str, body: SimulateBody, org: Organization = Depends(get_org_from_api_key),
+def channel_simulate(shop_id: int, channel: str, body: SimulateBody, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _adapter(channel)

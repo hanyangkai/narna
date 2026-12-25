@@ -12,11 +12,13 @@ from pathlib import Path
 
 _TMP = tempfile.mkdtemp(prefix="nana-shop-test-")
 os.environ["UAP_DATABASE_URL"] = f"sqlite:///{_TMP}/shop_test.db"
+os.environ["NARNA_DISABLE_JOB_WORKER"] = "1"
 os.environ["UAP_RATE_LIMIT_PER_MIN"] = "1000000"
 os.environ["UAP_TENANT_ROOT"] = _TMP
 for _hosted_key in (
     "NANA_GEMINI_API_KEY",
     "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
     "UAP_GEMINI_API_KEY",
     "NANA_OPENROUTER_API_KEY",
 ):
@@ -79,6 +81,12 @@ def fresh_state():
     telegram.OUTBOX.clear()
     telegram.set_transport(None)
     yield
+    try:
+        from uap.browser_session import close_all_browser_sessions
+
+        close_all_browser_sessions()
+    except Exception:
+        pass
     set_graph(None)
     set_provider(None)
 

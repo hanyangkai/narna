@@ -45,37 +45,9 @@ def tool_web_fetch(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
-    """DuckDuckGo Instant Answer API (no key). Fallback: empty hits."""
-    q = str(args.get("query") or "").strip()
-    if not q:
-        return {"ok": False, "error": "query required"}
-    url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode(
-        {"q": q, "format": "json", "no_html": 1, "skip_disambig": 1}
-    )
-    try:
-        data = json.loads(_http_get(url, timeout=15))
-    except Exception as e:
-        return {"ok": False, "error": str(e), "query": q, "hits": []}
-    hits: list[dict[str, str]] = []
-    abstract = str(data.get("AbstractText") or "").strip()
-    if abstract:
-        hits.append(
-            {
-                "title": str(data.get("Heading") or q),
-                "url": str(data.get("AbstractURL") or ""),
-                "snippet": abstract[:500],
-            }
-        )
-    for topic in (data.get("RelatedTopics") or [])[:5]:
-        if isinstance(topic, dict) and topic.get("Text"):
-            hits.append(
-                {
-                    "title": str(topic.get("Text") or "")[:80],
-                    "url": str(topic.get("FirstURL") or ""),
-                    "snippet": str(topic.get("Text") or "")[:400],
-                }
-            )
-    return {"ok": True, "query": q, "hits": hits}
+    from .web_search import search
+
+    return search(str(args.get("query") or ""))
 
 
 def tool_calculator(args: dict[str, Any]) -> dict[str, Any]:
@@ -249,6 +221,13 @@ def tool_shell_exec(args: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return {"ok": False, "error": f"binary not allowlisted: {bin_name}"}
     cwd.mkdir(parents=True, exist_ok=True)
     timeout = int(args.get("timeout") or 15)
+    from .tenant_sandbox import SandboxError, run_shell_in_sandbox, sandbox_mode
+
+    if sandbox_mode() == "docker":
+        try:
+            return run_shell_in_sandbox(parts, cwd=cwd, timeout=timeout)
+        except SandboxError as exc:
+            return {"ok": False, "error": str(exc), "backend": "sandbox"}
     backend = (os.environ.get("UAP_SHELL_BACKEND") or "local").strip().lower()
     fallback_local = str(os.environ.get("UAP_SHELL_FALLBACK_LOCAL") or "").strip().lower() in {
         "1",
@@ -936,7 +915,7 @@ def tool_text_to_speech(args: dict[str, Any], *, workspace: Path) -> dict[str, A
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "web_search",
-        "description": "Search the public web (DuckDuckGo). Use for current facts.",
+        "description": "Search the public web. Use for current facts and prices. Give the links you used.",
         "parameters": {"query": "string"},
     },
     {
@@ -1106,6 +1085,11 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {},
     },
     {
+        "name": "workflow_manage",
+        "description": "Create, edit, pause, delete, or list workspace routines from a sentence. Include the clock time and timezone when the user names them.",
+        "parameters": {"message": "string"},
+    },
+    {
         "name": "profile_get",
         "description": "Read user profile notes learned from conversation.",
         "parameters": {},
@@ -1205,6 +1189,31 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "description": "List saved artifacts.",
         "parameters": {},
     },
+    {
+        "name": "social_channels_list",
+        "description": "List sales channels connected for this account. Does not return tokens.",
+        "parameters": {"shopId": "int"},
+    },
+    {
+        "name": "social_inbox_read",
+        "description": "Read the sales inbox for this account.",
+        "parameters": {"shopId": "int"},
+    },
+    {
+        "name": "social_draft_create",
+        "description": "Create a sales post draft. Does not publish.",
+        "parameters": {"shopId": "int", "text": "string", "platform": "string"},
+    },
+    {
+        "name": "social_schedule",
+        "description": "Publish or schedule an approved sales draft. Needs approval.",
+        "parameters": {"shopId": "int", "draftId": "int", "when": "string"},
+    },
+    {
+        "name": "social_reply",
+        "description": "Reply to a customer on a connected sales channel. Needs approval. Shopee buyer chat is not automated.",
+        "parameters": {"shopId": "int", "platform": "string", "conversationId": "int", "text": "string"},
+    },
 ]
 
 
@@ -1269,6 +1278,7 @@ class AgentToolbelt:
             "vision_describe": self._vision_describe,
             "schedule_job": self._schedule_job,
             "jobs_list": self._jobs_list,
+            "workflow_manage": self._workflow_manage,
             "profile_get": self._profile_get,
             "profile_set": self._profile_set,
             "grep_workspace": self._grep_workspace,
@@ -1289,13 +1299,56 @@ class AgentToolbelt:
             "knowledge_search": self._knowledge_search,
             "artifact_save": self._artifact_save,
             "artifact_list": self._artifact_list,
+            "social_channels_list": self._social_tool("social_channels_list"),
+            "social_inbox_read": self._social_tool("social_inbox_read"),
+            "social_draft_create": self._social_tool("social_draft_create"),
+            "social_schedule": self._social_tool("social_schedule"),
+            "social_reply": self._social_tool("social_reply"),
         }
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        for tool_name in TOOL_ACTIONS:
+            self._handlers[tool_name] = self._connect_tool(tool_name)
 
     def specs(self) -> list[dict[str, Any]]:
-        return list(TOOL_SPECS)
+        from .universal_connect.mcp_servers import tool_specs
+        from .universal_connect.runtime import TOOL_SPECS as CONNECT_TOOL_SPECS
+
+        return list(TOOL_SPECS) + list(CONNECT_TOOL_SPECS) + tool_specs(self.workspace)
+
+    def _connect_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .universal_connect.runtime import TOOL_ACTIONS, WRITE_ACTIONS, execute_action
+
+            action = TOOL_ACTIONS[tool_name]
+            # Write tools reach here only after the Ask approval gate allows them.
+            return execute_action(
+                self.workspace,
+                action,
+                args,
+                approved=action in WRITE_ACTIONS,
+                actor="agent",
+            )
+
+        return _run
+
+    def _social_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .social_outbox import write_request
+
+            return write_request(self.workspace, tool_name, args)
+
+        return _run
 
     def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         fn = self._handlers.get(name)
+        if not fn and name.startswith("mcp_"):
+            def _mcp(args: dict[str, Any], tool_name: str = name) -> dict[str, Any]:
+                from .universal_connect.mcp_servers import call_tool
+
+                return call_tool(self.workspace, tool_name, args)
+
+            fn = _mcp
         if not fn:
             return {"ok": False, "error": f"unknown tool: {name}"}
         timeout = 25
@@ -1321,6 +1374,10 @@ class AgentToolbelt:
             timeout = 90
         if name == "http_request":
             timeout = 30
+        from .universal_connect.runtime import TOOL_ACTIONS
+
+        if name in TOOL_ACTIONS or name.startswith("mcp_"):
+            timeout = 40
         if name in {"grep_workspace", "read_url_head"}:
             timeout = 20
         if name == "parallel_delegate":
@@ -1328,11 +1385,15 @@ class AgentToolbelt:
         try:
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 fut = pool.submit(fn, dict(args or {}))
-                return fut.result(timeout=timeout)
+                result = fut.result(timeout=timeout)
         except concurrent.futures.TimeoutError:
             return {"ok": False, "error": f"tool timeout after {timeout}s", "tool": name}
         except Exception as e:
             return {"ok": False, "error": str(e), "tool": name}
+        from .secret_scrub import scrub
+
+        cleaned = scrub(result)
+        return cleaned if isinstance(cleaned, dict) else {"ok": True, "result": cleaned}
 
     def _shell_exec(self, args: dict[str, Any]) -> dict[str, Any]:
         cwd = (self.workspace / ".uap" / "agent-workspace").resolve()
@@ -1451,13 +1512,55 @@ class AgentToolbelt:
                 base = ""
         return key, provider, base
 
+    def _hosted_image(self, prompt: str) -> dict[str, Any] | None:
+        from .hosted_free import gemini_api_key
+
+        key = gemini_api_key()
+        if not key:
+            return None
+        model = "gemini-2.0-flash-preview-image-generation"
+        body = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+        }
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "x-goog-api-key": key},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)[:300]}
+        images: list[str] = []
+        text = ""
+        for candidate in data.get("candidates") or []:
+            content = candidate.get("content") if isinstance(candidate, dict) else {}
+            for part in (content or {}).get("parts") or []:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("text"):
+                    text = str(part.get("text") or "")[:2000]
+                inline = part.get("inlineData") or part.get("inline_data") or {}
+                if isinstance(inline, dict) and inline.get("data"):
+                    mime = str(inline.get("mimeType") or inline.get("mime_type") or "image/png")
+                    images.append(f"data:{mime};base64,{inline['data']}")
+        if not images:
+            return {"ok": False, "error": "The hosted model did not return an image."}
+        return {"ok": True, "provider": "gemini", "model": model, "text": text, "images": images[:4]}
+
     def _image_gen(self, args: dict[str, Any]) -> dict[str, Any]:
         prompt = str(args.get("prompt") or "").strip()
         if not prompt:
             return {"ok": False, "error": "prompt required"}
         key, provider, base = self._llm_creds()
         if not key or not base:
-            return {"ok": False, "error": "BYOK API key required for image_gen"}
+            hosted = self._hosted_image(prompt)
+            if hosted is not None:
+                return hosted
+            return {"ok": False, "error": "Image generation needs a model key on this server or a saved provider key."}
         model = str(args.get("model") or "google/gemini-2.5-flash-image-preview")
         # OpenRouter image via chat completions with modalities
         body = {
@@ -1558,10 +1661,44 @@ class AgentToolbelt:
                 run_at=parsed.get("runAt"),
                 channel=str(parsed.get("channel") or "job"),
                 deliver_to=str(parsed.get("deliverTo") or "") or None,
+                skill_id=str(args.get("skillId") or "") or None,
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "job": row, "parsed": parsed}
+
+    def _workflow_manage(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .workflow_chat import handle_workflow_chat
+
+        message = str(args.get("message") or args.get("query") or "").strip()
+        if not message:
+            return {"ok": False, "error": "message required"}
+        def _run_routine(workflow_id: str) -> dict[str, Any]:
+            from .agent_workflows import WorkflowStore
+            from .model_router import ModelRouter
+            from .narna_agent import NarnaAgent
+
+            router = ModelRouter(provider=self.llm_provider, api_key=self.llm_api_key, base_url=self.llm_base_url)
+            agent = NarnaAgent(workspace=self.workspace, router=router)
+            return WorkflowStore(self.workspace).run(
+                workflow_id,
+                ask_fn=lambda text: agent.ask(text, channel="workflow", capture_skill=False, use_tools=True),
+                deliver=False,
+            )
+
+        handled = handle_workflow_chat(
+            self.workspace,
+            message,
+            session_id=getattr(self, "session_id", None),
+            runner=_run_routine,
+            user_zone=getattr(self, "user_zone", None),
+            confirmed_intent=True,
+        )
+        if not handled:
+            return {"ok": False, "error": "not a routine command"}
+        if handled.get("pendingApprovalId"):
+            return {"ok": False, "needsApproval": True, "approvalId": handled["pendingApprovalId"], "preview": handled["answer"]}
+        return {"ok": True, **handled}
 
     def _jobs_list(self, _args: dict[str, Any]) -> dict[str, Any]:
         if self.jobs is None:

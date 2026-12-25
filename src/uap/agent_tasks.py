@@ -18,6 +18,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _clean_criteria(items: list[str] | None) -> list[str]:
+    """Keep up to three short checks that say when the task is done."""
+    rows = [" ".join(str(item).split())[:240] for item in (items or [])]
+    return [item for item in rows if item][:3]
+
+
 class TaskStore:
     def __init__(self, workspace: str | Path | None = None) -> None:
         self.workspace = Path(workspace) if workspace else Path.cwd()
@@ -75,6 +81,7 @@ class TaskStore:
         session_id: str | None = None,
         assignee: str | None = None,
         depends_on: list[str] | None = None,
+        done_criteria: list[str] | None = None,
     ) -> dict[str, Any]:
         cleaned = " ".join(str(title or "").split())[:160]
         if not cleaned:
@@ -90,6 +97,7 @@ class TaskStore:
             "priority": "normal",
             "dueAt": None,
             "dependsOn": [str(item) for item in (depends_on or []) if str(item).strip()][:12],
+            "doneCriteria": _clean_criteria(done_criteria),
             "comments": [],
             "attachments": [],
             "createdAt": _now(),
@@ -111,6 +119,7 @@ class TaskStore:
         priority: str | None = None,
         due_at: str | None = None,
         depends_on: list[str] | None = None,
+        done_criteria: list[str] | None = None,
     ) -> dict[str, Any] | None:
         row = self.get(task_id)
         if not row:
@@ -140,6 +149,8 @@ class TaskStore:
             row["dueAt"] = str(due_at).strip()[:40] or None
         if depends_on is not None:
             row["dependsOn"] = [str(item) for item in depends_on if str(item).strip()][:12]
+        if done_criteria is not None:
+            row["doneCriteria"] = _clean_criteria(done_criteria)
         self._write(row)
         return row
 

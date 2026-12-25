@@ -87,10 +87,16 @@ export default function Download() {
           </a>
           <a
             className="btn btn-primary"
+            href="https://github.com/hanyangkai/narna/releases/latest/download/NARNA-Desktop-Setup.exe"
+          >
+            Windows installer
+          </a>
+          <a
+            className="btn btn-secondary"
             href="/dl/NARNA-Desktop-windows.zip"
             download
           >
-            Download for Windows
+            Windows zip (portable)
           </a>
           <a className="btn btn-secondary" href={BRAND.github} target="_blank" rel="noreferrer">
             Source on GitHub
@@ -106,8 +112,9 @@ export default function Download() {
             <strong>Open Anyway</strong>.
           </p>
           <p className="section-desc">
-            <strong>Windows:</strong> giải nén cả thư mục, bấm đúp <code>NARNA.exe</code>. Nếu SmartScreen
-            báo “Windows protected your PC”: <strong>More info → Run anyway</strong>.
+            <strong>Windows:</strong> nên dùng <strong>Windows installer</strong> (Setup.exe). Hoặc giải
+            nén zip rồi bấm đúp <code>NARNA.exe</code>. Nếu SmartScreen báo “Windows protected your PC”:{" "}
+            <strong>More info → Run anyway</strong>.
           </p>
           <p className="section-desc">
             NARNA mở trong cửa sổ riêng, không cần Terminal. Dân kỹ thuật vẫn có thể dùng pip:

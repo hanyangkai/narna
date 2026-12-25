@@ -1,0 +1,35 @@
+{
+  "agent": {
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "enabled": true,
+    "id": 1,
+    "instructions": "",
+    "name": "Kịch bản sáng",
+    "purpose": "Trả lời giá",
+    "skill_key": "consult_close",
+    "skill_name": "Tư vấn và chốt đơn"
+  },
+  "result": {
+    "agent": "sales",
+    "connectors": [],
+    "matched": true,
+    "name": "Tư vấn và chốt đơn",
+    "reason": "ok",
+    "replies": [
+      "Dạ mình cho em xin tên sản phẩm để em tư vấn và chốt đơn ạ."
+    ],
+    "reply": "Dạ mình cho em xin tên sản phẩm để em tư vấn và chốt đơn ạ.",
+    "skill": "consult_close",
+    "steps": [
+      "Khớp sản phẩm trong kiến thức shop",
+      "Hỏi nốt tên, số điện thoại, địa chỉ nếu còn thiếu",
+      "Tạo đơn khi đã đủ thông tin và gửi VietQR nếu có số tiền"
+    ],
+    "tools": [],
+    "tools_allowed": [
+      "orders",
+      "vietqr"
+    ]
+  },
+  "task_id": 1
+}

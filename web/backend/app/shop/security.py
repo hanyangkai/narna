@@ -17,11 +17,17 @@ _PREFIX = "enc:v1:"
 _DEV_KEY = "nana-shop-dev-only-key-do-not-use-in-production"
 
 
+class ShopSecretMissing(RuntimeError):
+    """Live mode refuses to encrypt tokens until the operator sets the shop secret."""
+
+    code = "not_configured"
+
+
 def _fernet() -> Fernet:
     secret = config.env("NANA_SHOP_SECRET_KEY")
     if not secret:
         if config.is_live():
-            raise RuntimeError("NANA_SHOP_SECRET_KEY must be set when NANA_SHOP_MODE=live")
+            raise ShopSecretMissing("NANA_SHOP_SECRET_KEY must be set when NANA_SHOP_MODE=live")
         secret = _DEV_KEY
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
     return Fernet(key)

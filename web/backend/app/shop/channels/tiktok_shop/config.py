@@ -2,6 +2,9 @@
 
 Only `NANA_SHOP_MODE` is shared with the rest of the shop module; every other variable is
 `NANA_TIKTOK_*` so this channel never collides with other channels' settings.
+
+Aliases `TIKTOK_SHOP_APP_KEY` / `TIKTOK_SHOP_APP_SECRET` / `TIKTOK_SHOP_SERVICE_ID` are also
+accepted so operators can use either naming convention on `api.narna.org`.
 """
 
 from __future__ import annotations
@@ -21,17 +24,49 @@ DEFAULT_WEBHOOK_URL = "https://api.narna.org/v1/shop/tiktok-shop/webhook"
 
 CS_SCOPE = "seller.customer_service"
 
+# Canonical names first; aliases accepted for ops convenience.
+_APP_KEY_NAMES = ("NANA_TIKTOK_APP_KEY", "TIKTOK_SHOP_APP_KEY")
+_APP_SECRET_NAMES = ("NANA_TIKTOK_APP_SECRET", "TIKTOK_SHOP_APP_SECRET")
+_SERVICE_ID_NAMES = ("NANA_TIKTOK_SERVICE_ID", "TIKTOK_SHOP_SERVICE_ID")
+
+
+def _first_env(*names: str, default: str = "") -> str:
+    for name in names:
+        value = env(name)
+        if value:
+            return value
+    return default
+
 
 def app_key() -> str:
-    return env("NANA_TIKTOK_APP_KEY")
+    return _first_env(*_APP_KEY_NAMES)
 
 
 def app_secret() -> str:
-    return env("NANA_TIKTOK_APP_SECRET")
+    return _first_env(*_APP_SECRET_NAMES)
 
 
 def service_id() -> str:
-    return env("NANA_TIKTOK_SERVICE_ID")
+    return _first_env(*_SERVICE_ID_NAMES)
+
+
+def missing_config() -> list[str]:
+    """Env var names still required for live seller OAuth (canonical names only)."""
+    missing: list[str] = []
+    if not app_key():
+        missing.append("NANA_TIKTOK_APP_KEY")
+    if not app_secret():
+        missing.append("NANA_TIKTOK_APP_SECRET")
+    if not service_id():
+        missing.append("NANA_TIKTOK_SERVICE_ID")
+    return missing
+
+
+def is_configured() -> bool:
+    """True when the channel can run: mock always; live needs key + secret + service_id."""
+    if not is_live():
+        return True
+    return not missing_config()
 
 
 def api_base() -> str:

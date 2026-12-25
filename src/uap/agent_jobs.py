@@ -55,6 +55,7 @@ class AgentJobStore:
         enabled: bool = True,
         timezone: str | None = None,
         schedule: str | None = None,
+        skill_id: str | None = None,
     ) -> dict[str, Any]:
         prompt = (prompt or "").strip()
         if not prompt:
@@ -76,8 +77,9 @@ class AgentJobStore:
             "prompt": prompt[:4000],
             "everyMinutes": int(every_minutes) if every_minutes else None,
             "timezone": (timezone or "UTC")[:64],
-            "schedule": (schedule or "")[:80] or None,
+            "schedule": (schedule or "")[:160] or None,
             "channel": channel,
+            "skillId": (str(skill_id).strip() or None) if skill_id else None,
             "deliverTo": (deliver_to or "").strip() or None,
             "enabled": bool(enabled),
             "nextRunAt": next_run,
@@ -139,9 +141,16 @@ class AgentJobStore:
         row["runCount"] = int(row.get("runCount") or 0) + 1
         every = row.get("everyMinutes")
         if row.get("schedule"):
-            from .workspace_ops import next_schedule_run
+            from .workspace_ops import next_schedule_run, parse_schedule
 
-            row["nextRunAt"] = next_schedule_run(str(row.get("schedule")), str(row.get("timezone") or "UTC"), now=now)
+            if parse_schedule(str(row.get("schedule"))).get("kind") == "once":
+                row["nextRunAt"] = None
+                row["enabled"] = False
+            else:
+                nxt = next_schedule_run(str(row.get("schedule")), str(row.get("timezone") or "UTC"), now=now)
+                row["nextRunAt"] = nxt
+                if not nxt:
+                    row["enabled"] = False
         elif every and int(every) > 0:
             row["nextRunAt"] = _iso(now + timedelta(minutes=int(every)))
         else:

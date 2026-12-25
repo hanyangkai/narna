@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import PaymentQr from "../components/PaymentQr";
 import {
   checkoutCrypto,
   fetchAuthConfig,
+  fetchBillingEntitlements,
   fetchBillingStatus,
   fetchCryptoNetworks,
   requestRecovery,
@@ -26,7 +27,20 @@ function networkLabel(networks: BillingCryptoNetwork[], id: string): string {
   return networks.find((n) => n.id === id)?.name ?? id;
 }
 
+function payablePlan(raw: string | null): "cloud" | "team" | "business" {
+  if (raw === "team" || raw === "business") return raw;
+  return "cloud";
+}
+
+function planLabel(plan: string): string {
+  if (plan === "team") return "Team";
+  if (plan === "business") return "Business";
+  return "Pro";
+}
+
 export default function Checkout() {
+  const [params] = useSearchParams();
+  const targetPlan = payablePlan(params.get("plan"));
   const [phase, setPhase] = useState<Phase>("email");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -37,6 +51,9 @@ export default function Checkout() {
   const [checkout, setCheckout] = useState<BillingCryptoCheckoutResponse | null>(null);
   const [plan, setPlan] = useState("free");
   const [proUsd, setProUsd] = useState(20);
+  const [teamUsd, setTeamUsd] = useState(99);
+  const [businessUsd, setBusinessUsd] = useState(199);
+  const [seats, setSeats] = useState(3);
   const [networks, setNetworks] = useState<BillingCryptoNetwork[]>(FALLBACK_NETWORKS);
   const [network, setNetwork] = useState("base");
   const [asset, setAsset] = useState<"usdc" | "usdt">("usdc");
@@ -45,6 +62,16 @@ export default function Checkout() {
   useEffect(() => {
     fetchAuthConfig()
       .then((c) => setProUsd(c.proUsd))
+      .catch(() => undefined);
+    fetchBillingEntitlements()
+      .then((body) => {
+        const cloud = body.plans.find((row) => row.plan === "cloud");
+        const team = body.plans.find((row) => row.plan === "team");
+        const business = body.plans.find((row) => row.plan === "business");
+        if (cloud) setProUsd(cloud.usd);
+        if (team) setTeamUsd(team.usd);
+        if (business) setBusinessUsd(business.usd);
+      })
       .catch(() => undefined);
     fetchCryptoNetworks()
       .then((rows) => {
@@ -75,7 +102,7 @@ export default function Checkout() {
   const startPay = async (key: string, net = network, tok = asset) => {
     setApiKey(key);
     localStorage.setItem("uap_api_key", key);
-    const out = await checkoutCrypto(key, "cloud", tok, net);
+    const out = await checkoutCrypto(key, targetPlan, tok, net, targetPlan === "team" ? seats : undefined);
     setCheckout(out);
     setNetwork(out.network);
     setAsset(out.asset as "usdc" | "usdt");
@@ -149,7 +176,8 @@ export default function Checkout() {
       try {
         const st = await fetchBillingStatus(apiKey);
         setPlan(st.plan);
-        if (st.plan !== "free") setPhase("done");
+        const active = st.plan === "pro" ? "cloud" : st.plan;
+        if (active === targetPlan) setPhase("done");
       } catch {
         /* ignore */
       }
@@ -157,7 +185,9 @@ export default function Checkout() {
     poll();
     const t = window.setInterval(poll, 4000);
     return () => window.clearInterval(t);
-  }, [phase, apiKey]);
+  }, [phase, apiKey, targetPlan]);
+
+  const amountUsd = targetPlan === "team" ? teamUsd * seats : targetPlan === "business" ? businessUsd : proUsd;
 
   const copyAmount = async () => {
     if (!checkout) return;
@@ -182,11 +212,13 @@ export default function Checkout() {
     <div className="layout-wide checkout-page">
       <header className="page-header how-hero">
         <p className="pill-label">Checkout</p>
-        <h1>Nana AI Pro — ${proUsd}/mo</h1>
+        <h1>NARNA {planLabel(targetPlan)} — ${amountUsd}/mo</h1>
         <p className="how-hero-lead">
           Pay with <strong>USDC or USDT</strong> on any supported EVM chain — same treasury wallet on
           Ethereum, Base, Polygon, Arbitrum, BNB Chain. Base recommended (lowest fees).
+          Card checkout is not available on this deployment.
         </p>
+        <p><Link to="/upgrade">Change plan</Link></p>
       </header>
 
       {error && <div className="error signup-error">{error}</div>}
@@ -194,22 +226,32 @@ export default function Checkout() {
 
       {phase === "email" && (
         <div className="card signup-card checkout-card">
-          <h2>1. Your email &amp; chain</h2>
-          <p className="muted">Creates a free account + API key, then opens payment.</p>
-          <label>
-            Email
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Name <span className="muted">(optional)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Team name" />
-          </label>
+          <h2>{apiKey.startsWith("uap_live_") ? "Upgrade this account" : "1. Your email & chain"}</h2>
+          <p className="muted">{apiKey.startsWith("uap_live_") ? "Payment upgrades the signed-in workspace." : "Creates a free account, then opens payment."}</p>
+          {!apiKey.startsWith("uap_live_") && (
+            <>
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@company.com"
+                  autoComplete="email"
+                />
+              </label>
+              <label>
+                Name <span className="muted">(optional)</span>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Team name" />
+              </label>
+            </>
+          )}
+          {targetPlan === "team" && (
+            <label>
+              Seats
+              <input type="number" min={3} max={50} value={seats} onChange={(e) => setSeats(Math.max(3, Math.min(50, Number(e.target.value) || 3)))} />
+            </label>
+          )}
           <div className="checkout-chain-row">
             <label>
               Network
@@ -233,41 +275,54 @@ export default function Checkout() {
               </select>
             </label>
           </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            disabled={loading || !email.trim()}
-            onClick={onContinue}
-          >
-            {loading
-              ? "…"
-              : `Continue — pay $${proUsd} ${asset.toUpperCase()} on ${selectedNetwork?.name ?? network}`}
-          </button>
-
-          <details className="checkout-existing" style={{ marginTop: "1.25rem" }}>
-            <summary>Already have an API key?</summary>
-            <label style={{ marginTop: "0.75rem" }}>
-              API key
-              <input
-                type="password"
-                className="mono"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="uap_live_…"
-              />
-            </label>
+          {apiKey.startsWith("uap_live_") ? (
             <button
               type="button"
-              className="btn btn-secondary"
-              disabled={loading || !apiKey.startsWith("uap_live_")}
+              className="btn btn-primary btn-block"
+              disabled={loading}
               onClick={onPayWithExistingKey}
             >
-              Pay with this key
+              {loading ? "…" : `Upgrade this account — pay $${amountUsd} ${asset.toUpperCase()}`}
             </button>
-            <p className="signup-foot">
-              Lost key? <Link to="/account">Email recovery</Link>
-            </p>
-          </details>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              disabled={loading || !email.trim()}
+              onClick={onContinue}
+            >
+              {loading
+                ? "…"
+                : `Continue — pay $${amountUsd} ${asset.toUpperCase()} on ${selectedNetwork?.name ?? network}`}
+            </button>
+          )}
+
+          {!apiKey.startsWith("uap_live_") && (
+            <details className="checkout-existing" style={{ marginTop: "1.25rem" }}>
+              <summary>Already have an API key?</summary>
+              <label style={{ marginTop: "0.75rem" }}>
+                API key
+                <input
+                  type="password"
+                  className="mono"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="uap_live_…"
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={loading || !apiKey.startsWith("uap_live_")}
+                onClick={onPayWithExistingKey}
+              >
+                Pay with this key
+              </button>
+              <p className="signup-foot">
+                Lost key? <Link to="/account">Email recovery</Link>
+              </p>
+            </details>
+          )}
         </div>
       )}
 
@@ -341,25 +396,21 @@ export default function Checkout() {
 
       {phase === "done" && (
         <div className="card signup-card checkout-card checkout-done">
-          <h2>Pro active</h2>
+          <h2>{planLabel(targetPlan)} active</h2>
           <p>Payment confirmed. Your plan is live for 30 days.</p>
           <div className="land-cta">
-            <Link to="/ask" className="btn btn-primary">
-              Open Ask
+            <Link to="/" className="btn btn-primary">
+              Open NARNA
             </Link>
-            <Link to="/billing" className="btn btn-secondary">
-              Billing
-            </Link>
-            <Link to="/download" className="btn btn-secondary">
-              Desktop free
+            <Link to="/settings" className="btn btn-secondary">
+              Settings
             </Link>
           </div>
         </div>
       )}
 
       <p className="signup-foot" style={{ textAlign: "center", marginTop: "2rem" }}>
-        Desktop agent is always free · <Link to="/download">Download</Link> ·{" "}
-        <Link to="/pricing">Pricing</Link>
+        <Link to="/">Back to NARNA</Link> · <Link to="/upgrade">Plans</Link>
       </p>
     </div>
   );

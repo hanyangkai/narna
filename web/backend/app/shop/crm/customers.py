@@ -235,16 +235,26 @@ def customer_detail(db: Session, shop_id: int, cid: int, *, vip_min: int = DEFAU
     return d
 
 
-def _fmt_items(o: OrderRec) -> str:
-    return "; ".join(f"{i.get('qty') or 1} × {i.get('name')}" for i in o.items) or "(không có sản phẩm)"
+def _fmt_items(o: OrderRec, en: bool = False) -> str:
+    empty = "(no products)" if en else "(không có sản phẩm)"
+    return "; ".join(f"{i.get('qty') or 1} × {i.get('name')}" for i in o.items) or empty
 
 
-def timeline(db: Session, shop_id: int, cid: int, *, limit: int = 50, before: datetime | None = None) -> dict[str, Any] | None:
+def _money_text(amount: int, currency: str) -> str:
+    if (currency or "VND") == "VND":
+        return f"{amount:,}đ".replace(",", ".")
+    return f"{amount} {currency}"
+
+
+def timeline(db: Session, shop_id: int, cid: int, *, limit: int = 50, before: datetime | None = None,
+             lang: str = "vi", currency: str = "VND") -> dict[str, Any] | None:
     """Newest-first events across messages, orders, payments, shipments, notes and reminders."""
     ctx = load_ctx(db, shop_id)
     if cid not in ctx.customers:
         return None
     before = aware(before).astimezone(timezone.utc) if before else None
+    en = (lang or "vi").lower() == "en"
+    roles = {"customer": "Customer", "bot": "Nana bot", "owner": "Shop owner"} if en else ROLE_LABEL
     ev: list[dict[str, Any]] = []
 
     def add(kind: str, at: datetime | None, title: str, detail: str = "", **extra: Any) -> None:
@@ -260,21 +270,23 @@ def timeline(db: Session, shop_id: int, cid: int, *, limit: int = 50, before: da
         if before:
             q = q.filter(ShopMessage.created_at < before)
         for m in q.order_by(ShopMessage.created_at.desc(), ShopMessage.id.desc()).limit(limit):
-            add("message", m.created_at, ROLE_LABEL.get(m.role, m.role), (m.text or "")[:300], role=m.role,
+            add("message", m.created_at, roles.get(m.role, m.role), (m.text or "")[:300], role=m.role,
                 channel=conv_by_id[m.conversation_id].channel, conversation_id=m.conversation_id)
     for o in (o for o in ctx.orders if o.customer_id == cid):
-        add("order", o.created_at, f"Đơn #{o.id}", f"{_fmt_items(o)} — {o.total:,}đ".replace(",", "."),
+        add("order", o.created_at, f"Order #{o.id}" if en else f"Đơn #{o.id}",
+            f"{_fmt_items(o, en)} — {_money_text(o.total, currency)}",
             order_id=o.id, amount=o.total, status=o.status, channel=o.channel)
         if o.paid_amount > 0 and o.paid_at:
-            add("payment", o.paid_at, f"Đã nhận thanh toán đơn #{o.id}", o.payment_method or "", order_id=o.id,
-                amount=o.paid_amount, method=o.payment_method or None)
+            add("payment", o.paid_at, f"Payment received for order #{o.id}" if en else f"Đã nhận thanh toán đơn #{o.id}",
+                o.payment_method or "", order_id=o.id, amount=o.paid_amount, method=o.payment_method or None)
         if o.shipping_status and not o.shipping_inferred:
-            add("shipment", o.shipped_at or o.created_at, f"Vận chuyển đơn #{o.id}", o.tracking_code or "", order_id=o.id,
+            add("shipment", o.shipped_at or o.created_at, f"Shipment for order #{o.id}" if en else f"Vận chuyển đơn #{o.id}",
+                o.tracking_code or "", order_id=o.id,
                 status=o.shipping_status, carrier=o.carrier or None, tracking_code=o.tracking_code or None)
     for n in db.query(CrmNote).filter(CrmNote.customer_id == cid):
-        add("note", n.created_at, "Ghi chú", n.text, note_id=n.id)
+        add("note", n.created_at, "Note" if en else "Ghi chú", n.text, note_id=n.id)
     for r in db.query(CrmReminder).filter(CrmReminder.customer_id == cid):
-        add("reminder", r.created_at, "Nhắc việc", r.text, reminder_id=r.id, due_at=_iso(r.due_at), done_at=_iso(r.done_at))
+        add("reminder", r.created_at, "Reminder" if en else "Nhắc việc", r.text, reminder_id=r.id, due_at=_iso(r.due_at), done_at=_iso(r.done_at))
     ev.sort(key=lambda e: e["at"], reverse=True)
     page = ev[:limit]
     return {"events": page, "next_before": page[-1]["at"] if len(ev) > limit else None}

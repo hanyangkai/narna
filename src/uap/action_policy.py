@@ -13,6 +13,8 @@ from .audit_chain import AuditChain
 # 0 observe · 1 local write · 2 network read · 3 consequential · 4 high risk
 TOOL_LEVELS: dict[str, int] = {
     "calculator": 0,
+    "find_tools": 0,
+    "workflow_manage": 1,
     "datetime_now": 0,
     "uuid": 0,
     "hash": 0,
@@ -44,6 +46,11 @@ TOOL_LEVELS: dict[str, int] = {
     "artifact_save": 1,
     "web_search": 2,
     "web_fetch": 2,
+    "social_channels_list": 2,
+    "social_inbox_read": 2,
+    "social_draft_create": 2,
+    "social_schedule": 3,
+    "social_reply": 3,
     "read_url_head": 2,
     "browser_navigate": 2,
     "browser_snapshot": 2,
@@ -59,6 +66,43 @@ TOOL_LEVELS: dict[str, int] = {
     "skill_hub_sync": 2,
     "image_gen": 2,
     "text_to_speech": 2,
+    "gmail_search": 2,
+    "gmail_read": 2,
+    "drive_search": 2,
+    "drive_read": 2,
+    "calendar_list": 2,
+    "gmail_send": 3,
+    "calendar_create": 3,
+    "docs_search": 2,
+    "docs_read": 2,
+    "sheets_search": 2,
+    "sheets_read": 2,
+    "outlook_search": 2,
+    "outlook_read": 2,
+    "outlook_send": 3,
+    "onedrive_search": 2,
+    "onedrive_read": 2,
+    "ms_calendar_list": 2,
+    "ms_calendar_create": 3,
+    "teams_list": 2,
+    "excel_search": 2,
+    "excel_read": 2,
+    "sharepoint_search": 2,
+    "slack_channels": 2,
+    "slack_history": 2,
+    "slack_send": 3,
+    "notion_search": 2,
+    "notion_read": 2,
+    "linear_issues": 2,
+    "asana_tasks": 2,
+    "hubspot_contacts": 2,
+    "hubspot_update": 3,
+    "salesforce_contacts": 2,
+    "trello_boards": 2,
+    "trello_cards": 2,
+    "shopify_products": 2,
+    "shopify_orders": 2,
+    "woocommerce_orders": 2,
     "http_request": 3,
     "browser_click": 3,
     "browser_type": 3,
@@ -168,6 +212,10 @@ class ActionPolicy:
         overrides = data.get("toolOverrides") or {}
         if tool in overrides:
             return int(overrides[tool])
+        if tool.startswith("mcp_"):
+            from .universal_connect.mcp_servers import tool_is_read_only
+
+            return 2 if tool_is_read_only(self.workspace, tool) else 3
         return int(TOOL_LEVELS.get(tool, 2))
 
 
@@ -185,9 +233,11 @@ def evaluate_tool_action(
     policy = ActionPolicy(workspace)
     level = policy.level_for(tool)
     cfg = policy.load()
-    require_from = int(cfg.get("requireApprovalFrom") or 3)
+    raw_require = cfg.get("requireApprovalFrom")
+    require_from = 3 if raw_require is None or raw_require == "" else int(raw_require)
     if require_approval_from is not None:
-        require_from = max(0, min(4, int(require_approval_from)))
+        agent_from = max(0, min(4, int(require_approval_from)))
+        require_from = min(require_from, agent_from)
     adqa_from = int(cfg.get("preActionAdqaFrom") or 3)
     store = ApprovalStore(workspace)
     audit = AuditChain(workspace)

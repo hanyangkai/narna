@@ -9,7 +9,7 @@ from unittest import mock
 
 from uap.agent_memory_fts import AgentMemoryFTS
 from uap.agent_memory_md import AgentMemoryMd
-from uap.desktop_update import _parse_version, check_update
+from uap.desktop_update import _parse_version, check_update, download_update
 from uap.knowledge import KnowledgeGraph
 from uap.model_router import ModelRouter
 from uap.narna_agent import NarnaAgent
@@ -75,6 +75,40 @@ class UpdateCheckTests(unittest.TestCase):
             out = check_update(current="0.2.6")
         self.assertTrue(out.get("ok"))
         self.assertTrue(out.get("updateAvailable"))
+
+    def test_download_update_saves_package_without_installing(self):
+        class Resp:
+            def __init__(self, body: bytes):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return self.body
+
+        release = (
+            b'{"tag_name":"v9.9.9","html_url":"https://example.test/release",'
+            b'"assets":[{"name":"NARNA-Desktop-linux.zip","browser_download_url":"https://example.test/pkg.zip","size":4}]}'
+        )
+        calls = {"n": 0}
+
+        def fake_urlopen(req, timeout=12):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return Resp(release)
+            return Resp(b"PK\x03\x04")
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                out = download_update(td, current="0.2.6", platform="linux")
+            self.assertTrue(out.get("ok"))
+            self.assertTrue(out.get("downloaded"))
+            self.assertFalse(out.get("installed"))
+            self.assertTrue(Path(out["path"]).is_file())
 
 
 if __name__ == "__main__":

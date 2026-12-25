@@ -50,16 +50,32 @@ class ProjectStore:
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def create(self, *, name: str, goal: str = "") -> dict[str, Any]:
+    def create(
+        self,
+        *,
+        name: str,
+        goal: str = "",
+        instructions: str = "",
+        company_id: str | None = None,
+    ) -> dict[str, Any]:
         cleaned = " ".join(str(name or "").split())[:80]
         if not cleaned:
             raise ValueError("name is required")
         row = {
             "projectId": new_id("proj"),
+            "companyId": company_id,
             "name": cleaned,
             "goal": str(goal or "").strip()[:2000],
+            "instructions": str(instructions or "").strip()[:4000],
             "status": "open",
+            "ownerEmployeeId": None,
+            "employeeIds": [],
+            "knowledgeDocIds": [],
+            "memory": [],
+            "doneCriteria": [],
             "sessionId": None,
+            "sessionIds": [],
+            "scheduleJobIds": [],
             "createdAt": _now(),
             "updatedAt": _now(),
         }
@@ -74,6 +90,9 @@ class ProjectStore:
         goal: str | None = None,
         status: str | None = None,
         session_id: str | None = None,
+        instructions: str | None = None,
+        memory: list[Any] | None = None,
+        knowledge_doc_ids: list[str] | None = None,
     ) -> dict[str, Any] | None:
         row = self.get(project_id)
         if not row:
@@ -91,6 +110,16 @@ class ProjectStore:
             row["status"] = status
         if session_id is not None:
             row["sessionId"] = session_id or None
+            sessions = [str(item) for item in (row.get("sessionIds") or []) if str(item).strip()]
+            if session_id and session_id not in sessions:
+                sessions.append(session_id)
+            row["sessionIds"] = sessions
+        if instructions is not None:
+            row["instructions"] = str(instructions).strip()[:4000]
+        if memory is not None:
+            row["memory"] = memory
+        if knowledge_doc_ids is not None:
+            row["knowledgeDocIds"] = [str(item) for item in knowledge_doc_ids if str(item).strip()]
         row["updatedAt"] = _now()
         self._write(row)
         return row

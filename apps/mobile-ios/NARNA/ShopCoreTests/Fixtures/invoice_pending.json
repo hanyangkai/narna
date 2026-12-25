@@ -15,12 +15,15 @@
     "transfer_content": "NANA234567"
   },
   "shop": {
+    "currency": "VND",
     "effective_plan": "free",
     "id": 1,
+    "language": "vi",
     "name": "BEBE STORE",
     "plan": "free",
     "plan_expires_at": null,
     "plan_name": "Free",
-    "preset": "bebe"
+    "preset": "bebe",
+    "timezone": "Asia/Ho_Chi_Minh"
   }
 }

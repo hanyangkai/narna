@@ -948,6 +948,10 @@ def cmd_desktop(args: argparse.Namespace) -> int:
 
     ws = getattr(args, "workspace", None) or str(default_home())
     apply_config_to_env(ws)
+    if getattr(args, "business", False):
+        import os
+
+        os.environ["NARNA_DESKTOP_MODE"] = "workspace"
 
     return run_desktop(
         host=getattr(args, "host", None) or "127.0.0.1",
@@ -959,6 +963,7 @@ def cmd_desktop(args: argparse.Namespace) -> int:
         gateway=bool(getattr(args, "gateway", False)),
         daemon=bool(getattr(args, "daemon", False)),
         setup_browser=bool(getattr(args, "setup_browser", False)),
+        window=bool(getattr(args, "window", False)),
     )
 
 
@@ -1037,9 +1042,18 @@ def cmd_browser(args: argparse.Namespace) -> int:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    from .desktop_update import check_update
+    from .desktop_update import check_update, download_update, install_update
+    from .narna_config import default_home
 
-    out = check_update()
+    home = getattr(args, "home", None) or str(default_home())
+    updates = str(__import__("pathlib").Path(home) / "updates")
+    cmd = getattr(args, "update_cmd", "check")
+    if cmd == "download":
+        out = download_update(updates)
+    elif cmd == "install":
+        out = install_update(updates, relaunch=False)
+    else:
+        out = check_update()
     _print_json(out)
     return 0 if out.get("ok") else 1
 
@@ -1894,6 +1908,21 @@ def cmd_reputation_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_employees_migrate(args: argparse.Namespace) -> int:
+    from .employees import migrate_employees
+
+    workspace = Path(args.workspace or Path.cwd())
+    result = migrate_employees(workspace, dry_run=bool(args.dry_run))
+    print(f"before: {result['before']}")
+    print(f"after: {result['after']}")
+    print(f"created: {result['created']}")
+    if result.get("backup"):
+        print(f"backup: {result['backup']}")
+    if result.get("dryRun"):
+        print("dry-run: no files written")
+    return 0
+
+
 def cmd_reputation_import(args: argparse.Namespace) -> int:
     import json
 
@@ -2198,7 +2227,7 @@ def build_parser() -> argparse.ArgumentParser:
     reason = sub.add_parser("reason", help="Model Router complete (NGS-0028)")
     reason.add_argument("--message", required=True)
     reason.add_argument("--task", default="reason", choices=["cheap", "reason", "challenge", "analyze", "plan", "decide"])
-    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|ollama")
+    reason.add_argument("--provider", default=None, help="mock|openrouter|openai|gemini|ollama")
     reason.set_defaults(func=cmd_reason)
 
     ask = sub.add_parser("ask", help="Ask NARNA Agent (NGS-0029)")
@@ -2247,6 +2276,8 @@ def build_parser() -> argparse.ArgumentParser:
     desk.add_argument("--gateway", action="store_true", help="Enable social gateway thread")
     desk.add_argument("--daemon", action="store_true", help="Background mode (no browser)")
     desk.add_argument("--setup-browser", action="store_true", dest="setup_browser", help="Install Playwright + Chromium")
+    desk.add_argument("--business", action="store_true", help="Open the shared business workspace")
+    desk.add_argument("--window", action="store_true", help="Show the UI in its own app window")
     desk.set_defaults(func=cmd_desktop)
 
     daemon_p = sub.add_parser("daemon", help="Background agent install/status (macOS launchd / Linux systemd)")
@@ -2270,6 +2301,12 @@ def build_parser() -> argparse.ArgumentParser:
     upd_sub = upd.add_subparsers(dest="update_cmd", required=True)
     upd_chk = upd_sub.add_parser("check", help="Compare local version to latest release")
     upd_chk.set_defaults(func=cmd_update)
+    upd_dl = upd_sub.add_parser("download", help="Download the release package without installing it")
+    upd_dl.add_argument("--home", default=None, help="Default: ~/.narna")
+    upd_dl.set_defaults(func=cmd_update)
+    upd_in = upd_sub.add_parser("install", help="Install a downloaded package when this is a packaged app")
+    upd_in.add_argument("--home", default=None, help="Default: ~/.narna")
+    upd_in.set_defaults(func=cmd_update)
 
     amem = sub.add_parser("agent-memory", help="Honcho-lite MEMORY/USER/PROJECT + FTS status")
     amem.add_argument("--home", default=None, help="Default: ~/.narna")
@@ -2670,6 +2707,13 @@ def build_parser() -> argparse.ArgumentParser:
     ct_d.add_argument("--network", default="none")
     ct_d.add_argument("--execute", action="store_true", help="Actually run docker (default dry-run)")
     ct_d.set_defaults(func=cmd_container_docker)
+
+    employees = sub.add_parser("employees", help="AI employee store and migration")
+    employees_sub = employees.add_subparsers(dest="employees_cmd", required=True)
+    employees_migrate = employees_sub.add_parser("migrate", help="Convert existing agents into employees")
+    employees_migrate.add_argument("--workspace", default=None, help="Workspace directory (default: current)")
+    employees_migrate.add_argument("--dry-run", action="store_true", help="Print counts without writing")
+    employees_migrate.set_defaults(func=cmd_employees_migrate)
 
     return p
 

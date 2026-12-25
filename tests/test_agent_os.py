@@ -155,8 +155,9 @@ class AgentOsTests(unittest.TestCase):
                     workspace=td, router=ModelRouter(provider="mock")
                 ).ask(prompt, capture_skill=False),
             )
-            self.assertEqual(ran["status"], "done")
-            self.assertEqual(len(ran["runs"][-1]["outputs"]), 2)
+            self.assertEqual(ran["status"], "failed")
+            self.assertTrue(ran.get("blockedReason"))
+            self.assertEqual(len(ran["runs"][-1]["outputs"]), 1)
 
             artifact = ArtifactStore(td).save(title="Ghi chú", text="Nội dung artifact")
             self.assertEqual(ArtifactStore(td).get(artifact["artifactId"])["text"], "Nội dung artifact")
