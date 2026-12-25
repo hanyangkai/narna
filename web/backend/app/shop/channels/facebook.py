@@ -75,6 +75,7 @@ class FacebookAdapter(ChannelAdapter):
     webhook_fields = ("messages", "messaging_postbacks", "feed")
     webhook_path = "/v1/shop/facebook/webhook"
     env_vars = (
+        EnvVar("NANA_FB_APP_ID", "App ID của Meta app NARNA (Facebook Login)"),
         EnvVar("NANA_FB_APP_SECRET", "App secret của Meta app (ký webhook + data-deletion)", secret=True),
         EnvVar("NANA_FB_VERIFY_TOKEN", "Chuỗi verify webhook (tự đặt)"),
         EnvVar("NANA_FB_GRAPH_VERSION", "Phiên bản Graph API (mặc định v21.0)", required_live=False),
@@ -84,9 +85,9 @@ class FacebookAdapter(ChannelAdapter):
         "Business Verification khi phục vụ Page của khách hàng khác",
     )
     connect_steps = (
-        "Tạo Meta app (Business) và thêm sản phẩm Messenger + Webhooks.",
-        "Messenger → Settings → Add or remove Pages → tạo Page access token.",
-        "Mở «Page & Nội dung», dán Page ID + token rồi bấm «Kết nối Page».",
+        "Bấm «Kết nối bằng Facebook» và đăng nhập tài khoản đang quản lý Page.",
+        "Chọn Page của shop. Nana lưu kết nối và đăng ký nhận tin.",
+        "Cách dán Page ID và token chỉ dành cho nhà phát triển.",
     )
 
     def verify_subscription(self, query: Mapping[str, str]) -> str | None:

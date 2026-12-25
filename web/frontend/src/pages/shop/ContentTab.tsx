@@ -56,17 +56,36 @@ function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; over
         </p>
       ))}
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
-      <div className="shop-form-row">
-        <Field label="Page ID">
-          <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
-        </Field>
-        <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
-          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
-        </Field>
-        <button type="button" className="btn btn-primary" disabled={busy || !pageId || !token} onClick={submit}>
-          {connected.length ? (en ? "Update or add Page" : "Cập nhật / thêm Page") : en ? "Connect Page" : "Kết nối Page"}
+      <div className="shop-post-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void api<{ authorize_url: string }>(`/shops/${shop.id}/facebook/oauth/login`, { method: "POST", json: {} })
+              .then((out) => window.location.assign(out.authorize_url))
+              .catch((e) => { setError(errMsg(e)); setBusy(false); });
+          }}
+        >
+          {connected.length ? (en ? "Reconnect with Facebook" : "Kết nối lại bằng Facebook") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
         </button>
       </div>
+      <details className="shop-details">
+        <summary>{en ? "For developers" : "Cho nhà phát triển"}</summary>
+        <div className="shop-form-row">
+          <Field label="Page ID">
+            <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
+          </Field>
+          <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
+            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
+          </Field>
+          <button type="button" className="btn btn-secondary" disabled={busy || !pageId || !token} onClick={submit}>
+            {connected.length ? (en ? "Update or add Page" : "Cập nhật / thêm Page") : en ? "Connect Page" : "Kết nối Page"}
+          </button>
+        </div>
+      </details>
     </Card>
   );
 }

@@ -93,6 +93,9 @@ def test_manifest_flags_missing_env_in_live_mode(client, make_shop, monkeypatch)
     m = manifest(shop)
     assert m["zalo"]["live_ready"] is False and "NANA_ZALO_OA_SECRET_KEY" in m["zalo"]["missing_env"]
     assert "NANA_THREADS_VERIFY_TOKEN" in m["threads"]["missing_env"]
+    assert m["facebook"]["live_ready"] is False and "NANA_FB_APP_ID" in m["facebook"]["missing_env"]
+    monkeypatch.setenv("NANA_FB_APP_ID", "1234567890")
+    m = manifest(shop)
     assert m["facebook"]["live_ready"] is True and m["instagram"]["live_ready"] is True
 
 

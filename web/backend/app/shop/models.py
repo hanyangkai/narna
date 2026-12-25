@@ -292,6 +292,20 @@ class ShopChannelAccount(Base):
     created_at: Mapped[datetime] = _dt()
 
 
+class ShopFacebookOAuthPending(Base):
+    """Pages returned by Facebook Login, held until the owner picks one."""
+
+    __tablename__ = "shop_facebook_oauth_pending"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pick_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    pages_enc: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
 class ShopChannelOAuthState(Base):
     """Pending OAuth handshake (state -> PKCE verifier). Single use, short lived."""
 

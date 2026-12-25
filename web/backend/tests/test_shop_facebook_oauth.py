@@ -1,0 +1,83 @@
+"""Mock Facebook Login: code → token → Page list → choose → connect_page."""
+
+from urllib.parse import parse_qs, urlparse
+
+from app.shop.models import ShopPage
+from app.shop.security import decrypt
+
+
+def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
+    created = client.post("/v1/shop/shops", json={"name": "Shop OAuth"}, headers=owner["headers"])
+    shop_id = created.json()["shop"]["id"]
+    headers = owner["headers"]
+
+    started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=headers)
+    assert started.status_code == 200, started.text
+    authorize = started.json()["authorize_url"]
+    assert authorize.startswith("/v1/shop/facebook/oauth/callback?")
+
+    callback = client.get(authorize, follow_redirects=False)
+    assert callback.status_code == 302, callback.text
+    location = callback.headers["location"]
+    pick = parse_qs(urlparse(location).query)["fb_pick"][0]
+
+    listed = client.get(f"/v1/shop/shops/{shop_id}/facebook/oauth/pages", params={"pick": pick}, headers=headers)
+    assert listed.status_code == 200, listed.text
+    pages = listed.json()["pages"]
+    assert [page["name"] for page in pages] == ["Page Cửa hàng Một", "Page Cửa hàng Hai"]
+    assert all("access_token" not in page for page in pages)
+
+    chosen = client.post(
+        f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
+        params={"pick": pick},
+        json={"page_id": "222222222222222"},
+        headers=headers,
+    )
+    assert chosen.status_code == 200, chosen.text
+    body = chosen.json()["page"]
+    assert body["page_id"] == "222222222222222"
+    assert body["status"] == "connected"
+    assert body["token_last4"] == "2222"
+    assert "access_token" not in body
+
+    row = db.query(ShopPage).filter(ShopPage.shop_id == shop_id).one()
+    assert decrypt(row.token_enc) == "mock-page-token-2222"
+    assert graph.of("get_page")[-1]["page_id"] == "222222222222222"
+    assert graph.of("subscribe_page")[-1]["page_id"] == "222222222222222"
+
+    again = client.post(
+        f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
+        params={"pick": pick},
+        json={"page_id": "111111111111111"},
+        headers=headers,
+    )
+    assert again.status_code == 400
+
+
+def test_live_facebook_login_asks_only_for_the_existing_permissions(client, owner, monkeypatch):
+    from app.shop.channels.facebook import FacebookAdapter
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_FB_APP_ID", "1234567890")
+    monkeypatch.setenv("NANA_FB_APP_SECRET", "test-app-secret")
+    monkeypatch.setenv("NANA_SHOP_SECRET_KEY", "unit-test-secret-key")
+    monkeypatch.setenv("NANA_SHOP_API_URL", "https://api.example.test")
+    created = client.post("/v1/shop/shops", json={"name": "Shop live"}, headers=owner["headers"])
+    shop_id = created.json()["shop"]["id"]
+    started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
+    assert started.status_code == 200, started.text
+    url = started.json()["authorize_url"]
+    assert url.startswith("https://www.facebook.com/")
+    assert "/dialog/oauth?" in url
+    query = parse_qs(urlparse(url).query)
+    assert query["client_id"] == ["1234567890"]
+    assert query["scope"] == [",".join(FacebookAdapter.permissions)]
+    assert "email" not in query["scope"][0]
+
+
+def test_facebook_login_scope_matches_the_existing_page_permissions():
+    from app.shop.channels.facebook import FacebookAdapter
+    from app.shop.services.facebook.oauth import PERMISSIONS
+
+    assert PERMISSIONS == FacebookAdapter.permissions
+    assert "pages_messaging" in PERMISSIONS
