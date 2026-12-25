@@ -39,6 +39,8 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
+import { usePolling } from "../../hooks/usePolling";
+import { approvalText, blockedWords, statusWord, stepKey, summarizeSteps } from "../../lib/steps";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
 import { PlanPane } from "./PlanPane";
@@ -166,8 +168,12 @@ function skillSummary(markdown: string, name = ""): string {
   return `${(stop > 80 ? cut.slice(0, stop) : cut).trim()}…`;
 }
 
+/** Put a heading that a model wrote mid-line on its own line. Code blocks stay as they are. */
 function presentReply(text: string): string {
-  return text.replace(/([^\n#])[ \t]*#{1,3}[ \t]+/g, "$1\n\n");
+  return text
+    .split(/(```[\s\S]*?(?:```|$))/)
+    .map((part) => (part.startsWith("```") ? part : part.replace(/([.!?:])[ \t]+(#{1,3}[ \t]+)/g, "$1\n\n$2")))
+    .join("");
 }
 
 const TRIAL_NOTE = "Chưa kết nối mô hình trực tiếp, nên đây là câu trả lời thử.";
@@ -178,7 +184,14 @@ function historyPreview(preview?: string): string {
   if (ended) return `Company run ${ended[1]}`;
   if (/^Workforce run wfrun_/i.test(text)) return "Company run";
   if (text.startsWith("The company accepted the objective")) return "Company accepted the objective";
-  return text;
+  // One plain line: the list has no room for Markdown.
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/(^|\s)(#{1,6}|>|[-*+])\s+/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|__|`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function TrialReply({ text }: { text: string }) {
@@ -189,7 +202,7 @@ function TrialReply({ text }: { text: string }) {
   return (
     <div className="app-trial">
       {lead.trim() ? <AskMarkdown source={lead.trim()} /> : null}
-      <p className="app-trial-note">Trial reply. {TRIAL_NOTE}</p>
+      <p className="app-trial-note">{TRIAL_NOTE}</p>
       {body ? <AskMarkdown source={body} /> : null}
     </div>
   );
@@ -478,7 +491,7 @@ export default function AppWorkspace() {
     const last = items[items.length - 1];
     const companyKey = last?.meta?.companyId;
     if (!apiKey || !sessionId || busy || loadingSession || last?.role !== "assistant" || !companyKey || last.meta?.status) return;
-    if (recoveredRuns.current.has(sessionId) || items.some((item) => item.text.includes("Company execution ended with status"))) return;
+    if (recoveredRuns.current.has(sessionId) || items.some((item) => item.text.includes("Company execution ended with status") || (item.role === "assistant" && item.meta?.status))) return;
     recoveredRuns.current.add(sessionId);
     let cancelled = false;
     void (async () => {
@@ -563,18 +576,18 @@ export default function AppWorkspace() {
     if (!list?.length) return;
     const incoming = [...list];
     if (files.length + incoming.length > MAX_FILES) {
-      setError(`Attach up to ${MAX_FILES} files.`);
+      setError(`${t("chat.errorFileCount")} ${MAX_FILES}.`);
       return;
     }
     try {
       const next: Array<{ name: string; text: string }> = [];
       for (const file of incoming) {
         if (!TEXT_EXT.test(file.name)) {
-          setError("Only .txt, .md, .csv, .json, .yaml, and .yml files can be attached.");
+          setError(t("chat.errorFileType"));
           return;
         }
         if (file.size > MAX_FILE_BYTES) {
-          setError(`${file.name} is larger than 200 KB.`);
+          setError(`${file.name}: ${t("chat.errorFileSize")}`);
           return;
         }
         const text = (await file.text()).slice(0, 12000);
@@ -589,14 +602,14 @@ export default function AppWorkspace() {
   };
 
   const runAsk = async (message: string, skill?: string) => {
-    if (catalogStatus === "loading") return;
-    if (catalogStatus === "error") return;
+    // A signed-in message goes out even when the model list did not load: the server picks the model.
+    if (!apiKey && catalogStatus === "loading") return;
     if (!apiKey && (!liveAvailable || !selectedModel)) {
-      setError("No live model is configured for guest chat.");
+      setError(t("chat.errorGuestModel"));
       return;
     }
     if (!apiKey && guestRemaining === 0) {
-      setError("Free guest limit reached. Sign in to keep using the agent.");
+      setError(t("chat.errorGuestLimit"));
       setLoginOpen(true);
       return;
     }
@@ -606,7 +619,7 @@ export default function AppWorkspace() {
     setItems((prev) => [...prev, { role: "user", text: message }]);
     setInput("");
     setStreamText("");
-    setStatus("Reading the task");
+    setStatus(t("step.reading"));
     const controller = new AbortController();
     abortRef.current = controller;
     turnRef.current = "";
@@ -622,7 +635,12 @@ export default function AppWorkspace() {
         llmProvider: selectedModel?.provider,
         llmModel: selectedModel?.model || undefined,
         signal: controller.signal,
-        onStatus: (phase) => setStatus(phase === "reason" ? "Working with tools and workspace context" : "Reading the task"),
+        onStatus: (phase) => setStatus(phase === "reason" ? t("step.thinking") : t("step.reading")),
+        onStep: (tool) => {
+          const key = stepKey(tool);
+          if (key) setStatus(t(key));
+        },
+        onReset: () => setStreamText(""),
         onTurn: (turnId) => {
           turnRef.current = turnId;
         },
@@ -652,6 +670,7 @@ export default function AppWorkspace() {
     } finally {
       setBusy(false);
       setStatus("");
+      setStreamText("");
     }
   };
 
@@ -661,29 +680,41 @@ export default function AppWorkspace() {
       const delegation = company.delegations?.[0];
       const status = delegation?.status || "delegated";
       setRunStatus(status);
-      setRunProgress((company.tasks || []).map((task) => `${task.title}: ${task.status}`));
+      const taskIds = (delegation as { taskIds?: string[] } | undefined)?.taskIds || [];
+      setRunProgress((company.tasks || [])
+        .filter((task) => taskIds.length === 0 || taskIds.includes(task.taskId))
+        .map((task) => `${task.title.split(":")[0]}: ${taskWord(task.status)}`));
       if (status === "completed" || status === "blocked" || status === "failed") return company;
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
     return fetchCompany(companyId, apiKey);
   };
 
+  const taskWord = (status: string) => {
+    const key = `task.${status}`;
+    return ["task.open", "task.active", "task.done", "task.blocked"].includes(key) ? t(key as "task.open") : status;
+  };
+
   const companySummary = (company: CompanySnapshot) => {
     const delegation = company.delegations?.[0];
-    const lines = (delegation?.outputs || []).map((row) => `${row.title || row.role || "Agent"}: ${row.answer || ""}`.trim());
-    const blocked = delegation?.status === "blocked" || delegation?.status === "failed";
+    const status = delegation?.status || "";
+    if (status === "running" || status === "delegated") return t("company.stillRunning");
+    const blocked = status !== "completed";
+    const parts = (delegation?.outputs || [])
+      .filter((row) => row.role !== "ceo" && (row.answer || "").trim())
+      .map((row) => {
+        const why = row.blockedReason ? `*${blockedWords(t, row.blockedReason)}*\n\n` : "";
+        return `### ${row.title || row.role || "Agent"}\n\n${why}${(row.answer || "").trim()}`;
+      });
     return [
-      delegation?.status === "running" || delegation?.status === "delegated"
-        ? "Company execution is still running. It continues if this page is closed."
-        : `Company execution ended with status ${delegation?.status || "unknown"}.`,
-      blocked ? (delegation?.blockedReason || "A department result was blocked and was not stored as completed work.") : "",
-      ...(blocked ? [] : lines),
-    ].filter(Boolean).join("\n\n");
+      blocked ? `**${t("company.needsReview")}** ${blockedWords(t, delegation?.blockedReason)}`.trim() : `**${t("company.completed")}**`,
+      ...parts,
+    ].join("\n\n");
   };
 
   const runCompany = async (message: string) => {
-    if (!liveAvailable) {
-      setError("No live model is configured, so the AI CEO cannot execute this request.");
+    if (catalogStatus === "ready" && !liveAvailable) {
+      setError(t("company.ceoNoModel"));
       return;
     }
     let company = selectedCompany || companies.find((row) => row.companyId === companyChoice) || companies.find((row) => row.default) || companies[0];
@@ -693,7 +724,7 @@ export default function AppWorkspace() {
       setCompanyChoice(company.companyId);
     }
     if (!company) {
-      setError("Sign in to run work in the default company.");
+      setError(t("chat.errorCompanySignIn"));
       return;
     }
     setBusy(true);
@@ -711,13 +742,13 @@ export default function AppWorkspace() {
       }
       await appendAgentSessionMessage(sessionId, { role: "user", content: message, meta: { mode: "company", companyId: company.companyId } }, apiKey);
       const objective = await createCompanyObjective(company.companyId, { title: message.slice(0, 160), detail: message }, apiKey);
-      setRunStatus("objective created");
+      setRunStatus("delegated");
       const delegated = await delegateCompanyObjective(company.companyId, { objectiveId: objective.objectiveId, runWorkforce: true }, apiKey);
       const delegationId = delegated.delegation?.delegationId || delegated.company.delegations?.[0]?.delegationId;
-      setRunStatus(delegationId ? "delegated" : "delegation recorded");
+      setRunStatus(delegationId ? "running" : "");
       const accepted = delegationId
-        ? "The AI CEO accepted the objective and started department execution."
-        : "The company recorded the objective. No delegation id was returned.";
+        ? t("company.accepted")
+        : t("company.recorded");
       setItems((prev) => [...prev, { role: "assistant", text: accepted }]);
       await appendAgentSessionMessage(sessionId, { role: "assistant", content: accepted, meta: { mode: "company", companyId: company.companyId } }, apiKey);
       if (delegationId) {
@@ -729,13 +760,11 @@ export default function AppWorkspace() {
       }
       refreshSessions();
       setActiveSessionId(sessionId);
-      if (!location.pathname.startsWith(`/companies/${company.companyId}`)) {
-        navigate(`/companies/${company.companyId}/ceo`);
-      }
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
+      listRuns(apiKey).then(setRunBoard).catch(() => undefined);
     }
   };
 
@@ -757,22 +786,17 @@ export default function AppWorkspace() {
     void runAsk(message);
   };
 
+  const loadBoard = useCallback(() => listRuns(apiKey).then(setRunBoard), [apiKey]);
+
   useEffect(() => {
     if (!apiKey) {
       setRunBoard(null);
       return;
     }
-    let cancelled = false;
-    const load = () => {
-      listRuns(apiKey).then((board) => { if (!cancelled) setRunBoard(board); }).catch(() => undefined);
-    };
-    load();
-    const timer = window.setInterval(load, 5000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [apiKey]);
+    loadBoard().catch(() => undefined);
+  }, [apiKey, loadBoard]);
+
+  usePolling(loadBoard, 12000, Boolean(apiKey) && page === "chat");
 
   const decideChat = async (approvalId: string, decision: "approve" | "deny") => {
     if (!apiKey) return;
@@ -985,6 +1009,7 @@ export default function AppWorkspace() {
             items={items}
             streamText={streamText}
             status={status}
+            progress={busy ? runProgress : []}
             busy={busy}
             input={input}
             setInput={setInput}
@@ -1090,7 +1115,7 @@ export default function AppWorkspace() {
           <p><strong>{t("chat.modeLabel")}</strong> {mode === "company" ? t("page.company") : t("page.agent")}</p>
           {selectedSkill && <p><strong>{t("page.agent")}</strong> {selectedSkill.name}</p>}
           {selectedCompany && <p><strong>{t("chat.company")}</strong> {selectedCompany.name}</p>}
-          {runStatus && <p><strong>{t("chat.runStatus")}</strong> {runStatus}</p>}
+          {runStatus && <p><strong>{t("chat.runStatus")}</strong> {statusWord(t, runStatus)}</p>}
           {runProgress.length > 0 && <ul>{runProgress.map((line) => <li key={line}>{line}</li>)}</ul>}
           {items[items.length - 1]?.meta?.decisionId && <p><strong>{t("chat.decision")}</strong> {items[items.length - 1]?.meta?.decisionId}</p>}
           <h3>{t("chat.artifacts")}</h3>
@@ -1209,6 +1234,7 @@ function ChatPane(props: {
   loading: boolean;
   items: ChatItem[];
   streamText: string;
+  progress?: string[];
   status: string;
   busy: boolean;
   input: string;
@@ -1249,15 +1275,26 @@ function ChatPane(props: {
     : props.mode === "agent"
       ? (props.selectedSkill?.name || t("chat.narnaAgent"))
       : (props.liveAvailable ? t("chat.usesTools") : props.catalogStatus === "loading" ? t("chat.loadingModels") : props.signedIn ? t("chat.noLiveNote") : t("chat.noLiveModel"));
+  const decide = props.board?.groups.decide || [];
+  // A run that waits for an answer is already shown with its buttons.
+  const working = (props.board?.groups.working || []).filter((row) => row.status !== "waiting_approval");
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`}>
       <div className="app-log" ref={props.logRef}>
-        {props.board && ((props.board.groups.decide || []).length > 0 || (props.board.groups.working || []).length > 0) ? (
+        {decide.length > 0 || working.length > 0 ? (
           <div className="app-chat-work">
-            {(props.board.groups.working || []).length > 0 ? <p><strong>{t("chat.workingNow")}</strong> {(props.board.groups.working || []).map((row) => row.goal || row.runId).join(" · ")}</p> : null}
-            {(props.board.groups.decide || []).map((item) => (
+            {working.length > 0 ? (
+              <div>
+                <p><strong>{t("chat.workingNow")}</strong></p>
+                <ul>
+                  {working.slice(0, 3).map((row) => <li key={row.runId}>{row.title || row.goal}</li>)}
+                </ul>
+                {working.length > 3 ? <p className="app-muted"><Link to="/runs">+{working.length - 3} {t("runs.more")}</Link></p> : null}
+              </div>
+            ) : null}
+            {decide.map((item) => (
               <div key={item.approvalId} className="app-approval">
-                <span>{item.content || item.action || item.approvalId}</span>
+                <span>{approvalText(t, item)}{item.detail ? <small className="app-approval-detail">{item.detail}</small> : null}</span>
                 <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t("runs.approve")}</button>
                 <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
               </div>
@@ -1288,22 +1325,19 @@ function ChatPane(props: {
             ) : null}
             {item.role === "assistant" && item.meta?.toolsUsed?.length ? (
               <div className="app-tool-results">
-                {item.meta.toolsUsed.map((tool, toolIndex) => {
-                  const result = tool.result && typeof tool.result === "object" ? tool.result as { ok?: boolean; error?: string; code?: string; connectPath?: string; accountLabel?: string } : null;
-                  return (
-                    <p key={`${tool.tool}-${toolIndex}`} className="app-muted">
-                      {tool.tool}
-                      {result?.accountLabel ? ` · ${result.accountLabel}` : ""}
-                      {result?.ok === false ? ` · ${result.error || "failed"}` : " · done"}
-                      {result?.code === "not_connected" ? <> · <Link to={connectHref(result.connectPath)}>Connect</Link></> : null}
-                    </p>
-                  );
-                })}
+                {summarizeSteps(item.meta.toolsUsed).map((step) => (
+                  <p key={step.key} className="app-muted">
+                    {step.failed ? "" : "✓ "}{t(step.key)}
+                    {step.account ? ` · ${step.account}` : ""}
+                    {step.failed ? ` · ${t("step.failed")}` : ""}
+                    {step.connectPath ? <> · <Link to={connectHref(step.connectPath)}>{t("step.connect")}</Link></> : null}
+                  </p>
+                ))}
               </div>
             ) : null}
             {(item.meta?.pendingApprovals || []).map((approval) => (
               <div key={approval.approvalId} className="app-approval">
-                <span>{t("chat.needsApproval")} {approval.error || approval.approvalId}</span>
+                <span>{t("chat.needsApproval")}{approval.detail ? <small className="app-approval-detail">{approval.detail}</small> : null}</span>
                 <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "approve")}>{t("runs.approve")}</button>
                 <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "deny")}>{t("runs.deny")}</button>
               </div>
@@ -1318,6 +1352,7 @@ function ChatPane(props: {
         ))}
         {props.streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(props.streamText)} /></div></article>}
         {props.status && <p className="app-status">{props.status}</p>}
+        {(props.progress || []).length > 0 && <ul className="app-progress">{(props.progress || []).map((line) => <li key={line}>{line}</li>)}</ul>}
       </div>
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
         <div className={`app-composer-box ${toolsOpen ? "tools-open" : ""}`}>

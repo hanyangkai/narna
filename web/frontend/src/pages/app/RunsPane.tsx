@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, loadOwnerChannels, loadRunNotifyPrefs, saveRunNotifyPrefs, type OwnerChannels, type RunsBoard } from "../../api";
+import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
+import { approvalText, statusWord } from "../../lib/steps";
 
 function when(value?: string | null): string {
   if (!value) return "";
@@ -23,14 +25,14 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 8000);
     loadRunNotifyPrefs(apiKey).then((prefs) => {
       setChannel(prefs.channel || "");
       setDeliverTo(prefs.deliverTo || "");
     }).catch(() => undefined);
     loadOwnerChannels(apiKey).then(setChannels).catch(() => undefined);
-    return () => window.clearInterval(timer);
   }, [apiKey]);
+
+  usePolling(() => listRuns(apiKey).then(setBoard), 10000);
 
   const sourceLabel = (source: string) => {
     if (source === "company") return t("runs.sourceCompany");
@@ -38,11 +40,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
     return t("runs.sourceChat");
   };
 
-  const statusLabel = (status?: string) => {
-    const key = `runs.status.${status || ""}`;
-    const known = ["runs.status.failed", "runs.status.error", "runs.status.done", "runs.status.running", "runs.status.waiting_approval", "runs.status.delegated", "runs.status.cancelled", "runs.status.canceled"];
-    return known.includes(key) ? t(key as "runs.status.failed") : (status || t("runs.unknown"));
-  };
+  const statusLabel = (status?: string) => statusWord(t, status);
 
   const savePrefs = (event: FormEvent) => {
     event.preventDefault();
@@ -76,9 +74,8 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
           <ul>
             {(board?.groups.decide || []).map((item) => (
               <li key={`${item.source}-${item.approvalId}`}>
-                <p><strong>{sourceLabel(String(item.source))}</strong> · {item.requestedBy || t("runs.unknown")} · {item.action}</p>
-                <p>{item.content || item.target}</p>
-                <p className="app-muted">{t("runs.destination")}: {item.destination || item.target || "—"} · {t("runs.risk")}: {item.risk ?? "—"}</p>
+                <p><strong>{sourceLabel(String(item.source))}</strong> · {approvalText(t, item)}</p>
+                {item.detail ? <p className="app-approval-detail">{item.detail}</p> : null}
                 <button type="button" className="app-card-action" onClick={() => {
                   void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined, "approve")
                     .then(load)
@@ -98,7 +95,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
           {(board?.groups.working || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
           <ul>{(board?.groups.working || []).map((run) => (
             <li key={run.runId}>
-              <p>{run.goal || run.runId} · {statusLabel(run.status)}</p>
+              <p>{run.title || run.goal} · {statusLabel(run.status)}</p>
               <button type="button" className="app-card-action" onClick={() => {
                 void cancelWorkRun(run.runId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
               }}>{t("runs.cancel")}</button>
@@ -120,7 +117,7 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("runs.finished")}</h3>
           {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.goal || run.runId} · {statusLabel(run.status)}</li>)}</ul>
+          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.title || run.goal} · {statusLabel(run.status)}</li>)}</ul>
         </section>
       </div>
     </div>

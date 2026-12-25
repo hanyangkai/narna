@@ -201,6 +201,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],
 )
 
 RATE_LIMIT_PER_MIN = int(os.environ.get("UAP_RATE_LIMIT_PER_MIN", "120"))
@@ -3873,6 +3874,8 @@ def agent_ask_stream(
                     project_id=body.projectId,
                     response_format=body.responseFormat,
                     thinking=bool(body.thinking),
+                    on_event=lambda kind, data: events.put((kind, data)),
+                    user_zone=body.timezone,
                 )
                 events.put(("result", out))
             except Exception as e:
@@ -3884,6 +3887,9 @@ def agent_ask_stream(
             kind, payload = events.get()
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"
@@ -4073,7 +4079,9 @@ def _guest_message(body: AgentAskRequest) -> str:
     return message
 
 
-def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None) -> dict[str, Any]:
+def _run_guest_ask(
+    body: AgentAskRequest, request: Request, on_token: Any = None, on_event: Any = None
+) -> dict[str, Any]:
     from uap.narna_agent import NarnaAgent
 
     from .guest_chat import client_ip, consume_guest_turn, guest_id_from, guest_router, guest_workspace
@@ -4093,6 +4101,8 @@ def _run_guest_ask(body: AgentAskRequest, request: Request, on_token: Any = None
         mode="cheap",
         principal=f"guest:{workspace.name}",
         on_token=on_token,
+        on_event=on_event,
+        user_zone=body.timezone,
         skill_id=None,
     )
     out["plan"] = "guest"
@@ -4144,7 +4154,9 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
 
         def _run() -> None:
             try:
-                events.put(("result", _run_guest_ask(body, request, on_token=_on_token)))
+                events.put(("result", _run_guest_ask(
+                    body, request, on_token=_on_token, on_event=lambda kind, data: events.put((kind, data))
+                )))
             except HTTPException as exc:
                 detail = exc.detail
                 if isinstance(detail, dict):
@@ -4158,6 +4170,9 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
             kind, payload = events.get()
             if kind == "token":
                 yield f"event: token\ndata: {_json.dumps({'text': payload})}\n\n"
+                continue
+            if kind in {"reset", "step"}:
+                yield f"event: {kind}\ndata: {_json.dumps(payload)}\n\n"
                 continue
             if kind == "error":
                 yield f"event: error\ndata: {_json.dumps({'error': payload})}\n\n"

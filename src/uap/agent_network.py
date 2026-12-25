@@ -1,15 +1,17 @@
 """Workspace agent network: invite, sharing rules, and a review before delivery.
 
-Each workspace keeps its own agent and memory. A message leaves only after the
-reviewer allows it under that connection's sharing rules, or the owner approves
-a held message. The NARNA server stores the connection record. It does not give
-one workspace direct access to another workspace's files.
+Each workspace keeps its own agent and memory. A message waits for the owner
+unless the owner turned on its kind for that connection. Phone numbers,
+addresses, customers, and money always wait. The NARNA server stores the
+connection record. It does not give one workspace direct access to another workspace's files.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import secrets
 import threading
 from datetime import datetime, timedelta, timezone
@@ -18,24 +20,32 @@ from typing import Any
 
 from .ids import new_id
 from .secret_scrub import scrub_text
+from .text_fold import fold
 
 _LOCK = threading.Lock()
+# Compared after tone marks are removed, on whole words.
 _PRIVATE = (
-    "password",
-    "api key",
-    "token",
-    "salary",
-    "bank",
-    "secret",
-    "mật khẩu",
-    "lương",
-    "cccd",
-    "số điện thoại",
-    "phone number",
-    "số tài khoản",
-    "account number",
-    "otp",
+    "password", "api key", "token", "salary", "bank", "secret", "otp",
+    "phone number", "account number", "address", "customer", "customers",
+    "revenue", "profit", "cost price", "order", "orders",
+    "mat khau", "luong", "cccd", "cmnd", "so dien thoai", "sdt", "so tai khoan",
+    "dia chi", "so nha", "khach", "khach hang", "don hang", "doanh thu", "doanh so",
+    "loi nhuan", "gia nhap", "gia von", "cong no", "ngan hang", "ma don",
 )
+# These words mean something else without tone marks, so the marked spelling counts.
+_PRIVATE_MARKED = ("đường", "phường", "quận", "ngõ", "hẻm", "lãi", "lỗ")
+_PRIVATE_RE = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(word) for word in _PRIVATE) + r")(?!\w)")
+_PRIVATE_MARKED_RE = re.compile(r"(?<!\w)(?:" + "|".join(_PRIVATE_MARKED) + r")(?!\w)")
+_CLOCK_OR_DATE_RE = re.compile(
+    r"(?<!\d)(?:20\d{2}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}(?:/20\d{2})?|\d{1,2}(?::|h)[0-5]\d|\d{1,2}h|\d{1,2} ?(?:giờ|am|pm))(?!\w)"
+)
+_SCHEDULE_RE = re.compile(
+    r"(?<!\w)(?:lịch|hẹn|rảnh|họp|giờ|sáng|chiều|tối|trưa|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|chủ nhật|"
+    r"plan|schedule|meeting|available|availability|evening|morning|afternoon|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?!\w)"
+)
+AUTO_SHARE_KINDS = ("schedule", "question")
+_DEFAULT_RULE = "Ask the owner before anything is sent."
 
 
 def _now() -> datetime:
@@ -72,7 +82,10 @@ class AgentNetwork:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        # Replace in one step so a crash cannot leave a half-written network file.
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(temp, self.path)
 
     def create_invite(self, *, workspace_id: str, label: str) -> dict[str, Any]:
         token = secrets.token_urlsafe(24)
@@ -111,8 +124,8 @@ class AgentNetwork:
                     workspace_id: " ".join(str(label or "Workspace").split())[:80],
                 },
                 "rules": {
-                    invite["fromWorkspace"]: "Share plans and availability. Ask before private details.",
-                    workspace_id: "Share plans and availability. Ask before private details.",
+                    invite["fromWorkspace"]: _DEFAULT_RULE,
+                    workspace_id: _DEFAULT_RULE,
                 },
                 "status": "active",
                 "createdAt": _iso(),
@@ -137,6 +150,7 @@ class AgentNetwork:
             "connectionId": row.get("connectionId"),
             "peerLabel": labels.get(other) or "Workspace",
             "rule": rules.get(workspace_id) or "",
+            "autoShare": self._auto_share(row, workspace_id),
             "status": row.get("status"),
             "createdAt": row.get("createdAt"),
         }
@@ -146,6 +160,23 @@ class AgentNetwork:
         if row is None or workspace_id not in (row.get("workspaces") or []) or row.get("status") != "active":
             raise ValueError("connection not found")
         return row
+
+    @staticmethod
+    def _auto_share(row: dict[str, Any], workspace_id: str) -> list[str]:
+        saved = (row.get("autoShare") or {}).get(workspace_id) or []
+        return [kind for kind in AUTO_SHARE_KINDS if kind in saved]
+
+    def set_auto_share(self, *, connection_id: str, workspace_id: str, kinds: list[str]) -> dict[str, Any]:
+        """Choose which harmless message kinds may leave without a click. Empty means ask every time."""
+        unknown = [str(kind) for kind in kinds if str(kind) not in AUTO_SHARE_KINDS]
+        if unknown:
+            raise ValueError("unknown auto share kind")
+        with _LOCK:
+            data = self._read()
+            row = self._connection(data, connection_id, workspace_id)
+            row.setdefault("autoShare", {})[workspace_id] = [kind for kind in AUTO_SHARE_KINDS if kind in kinds]
+            self._write(data)
+        return self.public_connection(row, workspace_id)
 
     def set_rule(self, *, connection_id: str, workspace_id: str, rule: str) -> dict[str, Any]:
         cleaned = " ".join(str(rule or "").split())[:400]
@@ -166,19 +197,31 @@ class AgentNetwork:
             self._write(data)
         return {"connectionId": connection_id, "status": "ended"}
 
-    def review(self, text: str, rule: str) -> dict[str, str]:
+    def review(self, text: str, auto_share: list[str] | None = None) -> dict[str, str]:
+        """Hold a message unless the owner turned on its kind and it carries nothing private."""
         body = scrub_text(" ".join(str(text or "").split()))
         if not body:
-            return {"decision": "hold", "reason": "The message is empty."}
+            return {"decision": "hold", "code": "empty", "reason": "The message is empty."}
         lowered = body.lower()
-        if any(word in lowered for word in _PRIVATE):
-            return {"decision": "hold", "reason": "The message mentions private details and needs the owner."}
-        rule_text = (rule or "").lower()
-        asks_only = body.endswith("?") or lowered.startswith(("which ", "when ", "can ", "could "))
-        plan_rule = "plan" in rule_text or "availability" in rule_text or "kế hoạch" in rule_text
-        if asks_only or plan_rule:
-            return {"decision": "allow", "reason": "The message stays within shared planning."}
-        return {"decision": "hold", "reason": "The sharing rule does not cover this message yet."}
+        # Any number that is not a clock or a date may be a phone, a price, or a house number.
+        numbers = _CLOCK_OR_DATE_RE.sub(" ", lowered)
+        if (
+            _PRIVATE_RE.search(fold(body))
+            or _PRIVATE_MARKED_RE.search(lowered)
+            or "@" in lowered
+            or re.search(r"\d", numbers)
+        ):
+            return {
+                "decision": "hold",
+                "code": "private",
+                "reason": "The message mentions private details or a number and needs the owner.",
+            }
+        allowed = set(auto_share or [])
+        if "question" in allowed and body.endswith("?"):
+            return {"decision": "allow", "code": "question", "reason": "The owner allows general questions."}
+        if "schedule" in allowed and _SCHEDULE_RE.search(lowered):
+            return {"decision": "allow", "code": "schedule", "reason": "The owner allows schedule messages."}
+        return {"decision": "hold", "code": "owner", "reason": "The owner approves each message before it is sent."}
 
     def propose(self, *, connection_id: str, workspace_id: str, text: str) -> dict[str, Any]:
         body = scrub_text(" ".join(str(text or "").split()))[:2000]
@@ -186,7 +229,7 @@ class AgentNetwork:
             data = self._read()
             row = self._connection(data, connection_id, workspace_id)
             other = next(item for item in row["workspaces"] if item != workspace_id)
-            verdict = self.review(body, str((row.get("rules") or {}).get(workspace_id) or ""))
+            verdict = self.review(body, self._auto_share(row, workspace_id))
             message = {
                 "messageId": new_id("nmsg"),
                 "connectionId": connection_id,
@@ -195,6 +238,7 @@ class AgentNetwork:
                 "text": body,
                 "status": "delivered" if verdict["decision"] == "allow" else "held",
                 "reason": verdict["reason"],
+                "reasonCode": verdict["code"],
                 "createdAt": _iso(),
             }
             data["messages"].append(message)
@@ -242,20 +286,14 @@ class AgentNetwork:
         body = scrub_text(" ".join(str(request or "").split()))[:500]
         if not body:
             raise ValueError("request is required")
-        if body.endswith("?"):
-            return body
-        return f"Can we coordinate on this plan: {body}?"
+        return body
 
-    def draft_reply(self, *, inbound: str, availability: str, rule: str) -> str:
+    def draft_reply(self, *, inbound: str, availability: str) -> str:
         question = " ".join(str(inbound or "").split())[:300]
         note = scrub_text(" ".join(str(availability or "").split()))[:240]
-        rule_text = (rule or "").lower()
-        plan_rule = "plan" in rule_text or "availability" in rule_text or "kế hoạch" in rule_text
-        if note and plan_rule:
-            return f"Regarding “{question}”: our availability is {note}."
         if note:
-            return f"Regarding “{question}”: I can share this planning note: {note}."
-        return f"Regarding “{question}”: we can continue planning after the owner adds availability."
+            return f"“{question}”: {note}"
+        raise ValueError("add what the agent may share before it replies")
 
     def coordinate(self, *, connection_id: str, workspace_id: str, request: str) -> dict[str, Any]:
         draft = self.draft_coordination(request)
@@ -273,9 +311,8 @@ class AgentNetwork:
                 raise ValueError("only a delivered message to this workspace can be answered")
             if inbound.get("repliedBy") == workspace_id:
                 raise ValueError("this message already has a reply")
-            rule = str((self._connection(data, connection_id, workspace_id).get("rules") or {}).get(workspace_id) or "")
             availability = str((data.get("availability") or {}).get(workspace_id) or "")
-            draft = self.draft_reply(inbound=str(inbound.get("text") or ""), availability=availability, rule=rule)
+            draft = self.draft_reply(inbound=str(inbound.get("text") or ""), availability=availability)
         message = self.propose(connection_id=connection_id, workspace_id=workspace_id, text=draft)
         with _LOCK:
             data = self._read()
