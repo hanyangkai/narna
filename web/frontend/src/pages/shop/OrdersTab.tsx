@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, downloadOrdersCsv, fmtTime, vnd, type ShopSummary } from "./shopApi";
+import { api, downloadOrdersCsv, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import OrderShipping, { useShipments } from "./shipping/OrderShipping";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Notice, useAsync } from "./ui";
 
@@ -25,7 +25,14 @@ export const ORDER_STATUS: Record<string, { label: string; tone: "info" | "warn"
   canceled: { label: "Đã hủy", tone: "bad" },
 };
 
-export default function OrdersTab({ shop }: { shop: ShopSummary }) {
+export default function OrdersTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
+  const en = lang === "en";
+  const statusLabel = (key: string) => {
+    const labels: Record<string, string> = en
+      ? { new: "New", confirmed: "Confirmed", shipping: "Shipping", completed: "Completed", canceled: "Canceled" }
+      : { new: "Mới", confirmed: "Đã xác nhận", shipping: "Đang giao", completed: "Hoàn thành", canceled: "Đã hủy" };
+    return labels[key] || key;
+  };
   const [filter, setFilter] = useState("");
   const [channel, setChannel] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -48,40 +55,40 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
 
   return (
     <Card
-      title="Đơn hàng"
+      title={en ? "Orders" : "Đơn hàng"}
       actions={
         <>
-          <ChannelFilter value={channel} onChange={setChannel} label="Lọc đơn theo kênh" only={["facebook", "instagram", "zalo"]} />
-          <select aria-label="Lọc trạng thái" value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="">Tất cả</option>
-            {Object.entries(ORDER_STATUS).map(([k, v]) => (
+          <ChannelFilter value={channel} onChange={setChannel} label={en ? "Filter orders by channel" : "Lọc đơn theo kênh"} allLabel={en ? "All channels" : "Tất cả kênh"} only={["facebook", "instagram", "zalo"]} />
+          <select aria-label={en ? "Filter by status" : "Lọc trạng thái"} value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">{en ? "All" : "Tất cả"}</option>
+            {Object.keys(ORDER_STATUS).map((k) => (
               <option key={k} value={k}>
-                {v.label}
+                {statusLabel(k)}
               </option>
             ))}
           </select>
           <button type="button" className="btn btn-secondary" onClick={() => downloadOrdersCsv(shop.id).catch((e) => setError(errMsg(e)))}>
-            Xuất CSV
+            {en ? "Export CSV" : "Xuất CSV"}
           </button>
         </>
       }
     >
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {orders.error && <Notice kind="error">{orders.error}</Notice>}
-      {orders.data && orders.data.orders.length === 0 && <p className="shop-muted">Chưa có đơn hàng nào. Khi khách chốt đơn qua Messenger, Instagram hoặc Zalo, đơn sẽ hiện ở đây.</p>}
+      {orders.data && orders.data.orders.length === 0 && <p className="shop-muted">{en ? "No orders yet. Orders appear here after a customer confirms on Messenger, Instagram, or Zalo." : "Chưa có đơn hàng nào. Khi khách chốt đơn qua Messenger, Instagram hoặc Zalo, đơn sẽ hiện ở đây."}</p>}
       <div className="shop-table-wrap">
         {orders.data && orders.data.orders.length > 0 && (
           <table className="shop-table">
             <thead>
               <tr>
                 <th>#</th>
-                <th>Kênh</th>
-                <th>Khách hàng</th>
-                <th>Sản phẩm</th>
-                <th>Tổng</th>
-                <th>Thời gian</th>
-                <th>Trạng thái</th>
-                <th>Vận chuyển</th>
+                <th>{en ? "Channel" : "Kênh"}</th>
+                <th>{en ? "Customer" : "Khách hàng"}</th>
+                <th>{en ? "Items" : "Sản phẩm"}</th>
+                <th>{en ? "Total" : "Tổng"}</th>
+                <th>{en ? "Time" : "Thời gian"}</th>
+                <th>{en ? "Status" : "Trạng thái"}</th>
+                <th>{en ? "Shipping" : "Vận chuyển"}</th>
               </tr>
             </thead>
             <tbody>
@@ -90,9 +97,9 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                   <td>{o.id}</td>
                   <td><ChannelBadge platform={o.channel} /></td>
                   <td>
-                    <strong>{o.customer_name || "(chưa có tên)"}</strong> {o.source === "playground" && <Badge tone="muted">Thử bot</Badge>}
+                    <strong>{o.customer_name || (en ? "(no name)" : "(chưa có tên)")}</strong> {o.source === "playground" && <Badge tone="muted">{en ? "Bot test" : "Thử bot"}</Badge>}
                     <div className="shop-muted">{o.phone}</div>
-                    <div className="shop-muted">{o.address || "(chưa có địa chỉ)"}</div>
+                    <div className="shop-muted">{o.address || (en ? "(no address)" : "(chưa có địa chỉ)")}</div>
                   </td>
                   <td>
                     {o.items.map((i, k) => (
@@ -102,14 +109,14 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                     ))}
                     {o.notes && <div className="shop-muted">{o.notes}</div>}
                   </td>
-                  <td>{vnd(o.total_amount)}</td>
-                  <td>{fmtTime(o.created_at)}</td>
+                  <td>{formatMoney(o.total_amount, shop.currency || "VND", lang)}</td>
+                  <td>{fmtTime(o.created_at, lang)}</td>
                   <td>
-                    <Badge tone={ORDER_STATUS[o.status]?.tone ?? "muted"}>{ORDER_STATUS[o.status]?.label ?? o.status}</Badge>
-                    <select aria-label={`Trạng thái đơn ${o.id}`} value={o.status} onChange={(e) => setStatus(o.id, e.target.value)}>
-                      {Object.entries(ORDER_STATUS).map(([k, v]) => (
+                    <Badge tone={ORDER_STATUS[o.status]?.tone ?? "muted"}>{statusLabel(o.status)}</Badge>
+                    <select aria-label={en ? `Order ${o.id} status` : `Trạng thái đơn ${o.id}`} value={o.status} onChange={(e) => setStatus(o.id, e.target.value)}>
+                      {Object.keys(ORDER_STATUS).map((k) => (
                         <option key={k} value={k}>
-                          {v.label}
+                          {statusLabel(k)}
                         </option>
                       ))}
                     </select>
@@ -119,6 +126,7 @@ export default function OrdersTab({ shop }: { shop: ShopSummary }) {
                       shop={shop}
                       order={o}
                       shipment={shipments.byOrder.get(o.id)}
+                      lang={lang}
                       onChanged={() => {
                         shipments.reload();
                         orders.reload();

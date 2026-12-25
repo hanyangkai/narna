@@ -24,6 +24,40 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(s.current?.name, "BEBE STORE")
     }
 
+    func testMemberKeySignInOpensTheShop() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.signIn(apiKey: "nana_m_staffkey")
+        XCTAssertEqual(s.phase, .ready)
+        XCTAssertEqual(h.credentials.apiKey, "nana_m_staffkey")
+        XCTAssertEqual(h.transport.recorded.first?.auth, "Bearer nana_m_staffkey")
+    }
+
+    func testPasswordLoginStoresTheReturnedKey() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("POST", "/v1/auth/login", json: #"{"ok":true,"apiKey":"uap_live_from_password","email":"chu@example.com","plan":"free","message":"ok"}"#)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.signInWithPassword(email: "chu@example.com", password: "secret-pass")
+        XCTAssertEqual(s.phase, .ready)
+        XCTAssertEqual(h.credentials.apiKey, "uap_live_from_password")
+        XCTAssertEqual(h.transport.bodyJSON(h.transport.requests("POST", "/v1/auth/login")[0])["email"] as? String, "chu@example.com")
+    }
+
+    func testMemberLoginStoresTheMemberKey() async {
+        let h = Harness(signedIn: false)
+        h.transport.route("POST", "/v1/shop/member-login", json: #"{"apiKey":"nana_m_member","shopId":1}"#)
+        h.transport.route("GET", "/v1/shop/shops", fixture: "shops_list")
+        h.transport.route("GET", shopPrefix, fixture: "overview")
+        let s = h.session()
+        await s.signInMember(email: "nv@example.com", password: "member-pass")
+        XCTAssertEqual(s.phase, .ready)
+        XCTAssertEqual(h.credentials.apiKey, "nana_m_member")
+    }
+
     func testSignInRejectsKeysWithoutThePrefixLocally() async {
         let h = Harness(signedIn: false)
         let s = h.session()
@@ -31,6 +65,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(s.phase, .signedOut)
         XCTAssertNil(h.credentials.apiKey)
         XCTAssertTrue(s.errorMessage?.contains("uap_live_") == true)
+        XCTAssertTrue(s.errorMessage?.contains("nana_m_") == true)
         XCTAssertTrue(h.transport.recorded.isEmpty)
     }
 

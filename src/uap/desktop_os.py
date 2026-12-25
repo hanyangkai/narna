@@ -19,51 +19,35 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
 
     @app.post("/v1/agent/approvals/{approval_id}/approve")
     def approval_approve(approval_id: str) -> dict[str, Any]:
-        from uap.approval_store import ApprovalStore
         from uap.narna_config import make_agent
+        from uap.run_engine import resume_approval
 
-        store = ApprovalStore(ws)
         try:
-            row = store.decide(approval_id, status="approved")
+            resumed = resume_approval(ws, approval_id, agent=make_agent(ws))
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="approval not found") from e
         except ValueError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
-        if not row:
-            raise HTTPException(status_code=404, detail="approval not found")
-        agent = make_agent(ws)
-        args = dict(row.get("args") or {})
-        args["approved"] = True
-        if str(row.get("tool") or "") == "workflow_approval":
-            from uap.agent_workflows import WorkflowStore
-
-            workflow_id = str((row.get("args") or {}).get("workflowId") or "")
-
-            def _ask(prompt: str) -> dict[str, Any]:
-                return agent.ask(prompt, channel="workflow", capture_skill=False, principal="desktop")
-
-            result = {"resumed": WorkflowStore(ws).resume(workflow_id, ask_fn=_ask)}
-        else:
-            result = agent.tools.call(str(row.get("tool") or ""), args)
-        executed = store.mark_executed(approval_id, result)
-        if row.get("sessionId"):
-            agent.sessions.append(
-                str(row["sessionId"]),
-                role="assistant",
-                content="Đã duyệt và chạy công cụ.\n" + json.dumps(result, ensure_ascii=False)[:4000],
-                meta={"approvalId": approval_id},
-            )
-        return {"ok": True, "approval": executed, "result": result}
+        return {
+            "ok": True,
+            "approval": resumed.get("approval"),
+            "result": resumed.get("result"),
+            "run": resumed.get("run"),
+            "ask": resumed.get("ask"),
+        }
 
     @app.post("/v1/agent/approvals/{approval_id}/deny")
     def approval_deny(approval_id: str) -> dict[str, Any]:
-        from uap.approval_store import ApprovalStore
+        from uap.narna_config import make_agent
+        from uap.run_engine import resume_approval
 
         try:
-            row = ApprovalStore(ws).decide(approval_id, status="denied")
+            resumed = resume_approval(ws, approval_id, agent=make_agent(ws), deny=True)
+        except KeyError as e:
+            raise HTTPException(status_code=404, detail="approval not found") from e
         except ValueError as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
-        if not row:
-            raise HTTPException(status_code=404, detail="approval not found")
-        return {"ok": True, "approval": row}
+        return {"ok": True, "approval": resumed.get("approval"), "run": resumed.get("run"), "ask": resumed.get("ask")}
 
     @app.get("/v1/agent/audit")
     def audit_list(limit: int = 50) -> dict[str, Any]:

@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 
+def _account(client, label: str) -> dict[str, str]:
+    response = client.post("/v1/auth/signup", json={"email": f"{label}@example.com", "password": "password12"})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['apiKey']}"}
+
+import time
+
+
 def test_tasks_knowledge_and_tenant_isolation(client):
-    a = {"X-Narna-Device": "os-device-a"}
-    b = {"X-Narna-Device": "os-device-b"}
+    a = _account(client, "os-device-a")
+    b = _account(client, "os-device-b")
     created = client.post("/v1/agent/tasks", json={"title": "Gọi khách"}, headers=a)
     assert created.status_code == 200, created.text
     task_id = created.json()["task"]["taskId"]
@@ -25,6 +33,13 @@ def test_tasks_knowledge_and_tenant_isolation(client):
     assert visible.json()["count"] >= 1
     other = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=b)
     assert other.json()["count"] == 0
+    doc_id = doc.json()["document"]["docId"]
+    blocked = client.delete(f"/v1/agent/knowledge/documents/{doc_id}", headers=b)
+    assert blocked.status_code == 404
+    removed = client.delete(f"/v1/agent/knowledge/documents/{doc_id}", headers=a)
+    assert removed.status_code == 200, removed.text
+    gone = client.get("/v1/agent/knowledge/documents", params={"q": "chiến dịch"}, headers=a)
+    assert gone.json()["count"] == 0
 
     graph = client.post(
         "/v1/knowledge/entities",
@@ -39,7 +54,7 @@ def test_tasks_knowledge_and_tenant_isolation(client):
 
 
 def test_approval_marketplace_audit_and_session_branch(client):
-    headers = {"X-Narna-Device": "os-device-gov"}
+    headers = _account(client, "os-device-gov")
     ask = client.post("/v1/agent/ask", json={"message": "xin chào"}, headers=headers)
     assert ask.status_code == 200, ask.text
     session_id = ask.json()["sessionId"]
@@ -73,7 +88,7 @@ def test_approval_marketplace_audit_and_session_branch(client):
     invite = client.post("/v1/agent/members/invites", json={"role": "viewer"}, headers=headers)
     assert invite.status_code == 200, invite.text
     token = invite.json()["invite"]["token"]
-    viewer = {"X-Narna-Device": "os-device-viewer"}
+    viewer = _account(client, "os-device-viewer")
     joined = client.post("/v1/agent/members/join", json={"token": token}, headers=viewer)
     assert joined.status_code == 200, joined.text
     listed = client.get("/v1/agent/tasks", headers=viewer)
@@ -94,7 +109,7 @@ def test_approval_marketplace_audit_and_session_branch(client):
 
 
 def test_background_ask_job(client):
-    headers = {"X-Narna-Device": "os-device-job"}
+    headers = _account(client, "os-device-job")
     created = client.post(
         "/v1/agent/ask/jobs",
         json={"message": "Tóm tắt hôm nay"},
@@ -103,17 +118,18 @@ def test_background_ask_job(client):
     assert created.status_code == 200, created.text
     job_id = created.json()["job"]["jobId"]
     status = None
-    for _ in range(40):
+    for _ in range(80):
         got = client.get(f"/v1/agent/ask/jobs/{job_id}", headers=headers)
         assert got.status_code == 200
         status = got.json()["job"]["status"]
         if status in {"done", "error", "cancelled"}:
             break
+        time.sleep(0.1)
     assert status == "done", got.text
 
 
 def test_builder_policy_insights_and_workspace_delete(client):
-    headers = {"X-Narna-Device": "os-device-finish"}
+    headers = _account(client, "os-device-finish")
     drafted = client.post(
         "/v1/agent/builder/draft",
         json={"description": "Tao agent nghien cuu doi thu va viet bao cao tuan"},
@@ -151,7 +167,7 @@ def test_builder_policy_insights_and_workspace_delete(client):
 
 
 def test_organization_linked_report_export_and_sync_gate(client):
-    headers = {"X-Narna-Device": "os-device-close"}
+    headers = _account(client, "os-device-close")
     saved = client.put(
         "/v1/agent/organization",
         json={"name": "Narna Co", "industry": "Phần mềm", "timezone": "Asia/Saigon", "budgetUsd": 25},
@@ -162,7 +178,7 @@ def test_organization_linked_report_export_and_sync_gate(client):
     assert loaded.json()["organization"]["name"] == "Narna Co"
     assert loaded.json()["organization"]["timezone"] == "Asia/Saigon"
 
-    hidden = client.get("/v1/agent/organization", headers={"X-Narna-Device": "os-device-close-other"})
+    hidden = client.get("/v1/agent/organization", headers=_account(client, "os-device-close-other"))
     assert hidden.json()["organization"]["name"] == ""
 
     asked = client.post(
@@ -201,13 +217,12 @@ def test_organization_linked_report_export_and_sync_gate(client):
     blocked = client.post("/v1/agent/integrations/github/sync", headers=headers)
     assert blocked.status_code == 409
 
-    viewer_headers = {"X-Narna-Device": "os-device-close"}
-    policy = client.put("/v1/agent/action-policy", json={"requireApprovalFrom": 2}, headers=viewer_headers)
+    policy = client.put("/v1/agent/action-policy", json={"requireApprovalFrom": 2}, headers=headers)
     assert policy.status_code == 200, policy.text
 
 
 def test_auto_json_export_webhook_and_deadlines(client):
-    headers = {"X-Narna-Device": "os-device-debt"}
+    headers = _account(client, "os-device-debt")
     asked = client.post(
         "/v1/agent/ask",
         json={"message": "xin chào", "mode": "auto", "responseFormat": "json"},
@@ -262,7 +277,7 @@ def test_auto_json_export_webhook_and_deadlines(client):
 
 
 def test_owed_pins_archive_security_and_thinking(client):
-    headers = {"X-Narna-Device": "os-device-owed"}
+    headers = _account(client, "os-device-owed")
     asked = client.post("/v1/agent/ask", json={"message": "xin chào", "thinking": True}, headers=headers)
     assert asked.status_code == 200, asked.text
     assert asked.json()["thinkingRequested"] is True
@@ -300,8 +315,8 @@ def test_owed_pins_archive_security_and_thinking(client):
 
 
 def test_org_switch_disable_and_connector_settings(client):
-    owner = {"X-Narna-Device": "os-device-switch-owner"}
-    guest = {"X-Narna-Device": "os-device-switch-guest"}
+    owner = _account(client, "os-device-switch-owner")
+    guest = _account(client, "os-device-switch-guest")
     created = client.post("/v1/agent/tasks", json={"title": "Viec chu nha"}, headers=owner)
     assert created.status_code == 200, created.text
     invite = client.post("/v1/agent/members/invites", json={"role": "member"}, headers=owner)

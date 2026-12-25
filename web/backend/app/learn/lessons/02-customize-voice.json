@@ -1,0 +1,29 @@
+{
+  "order": 2,
+  "id": "customize-voice",
+  "version": 1,
+  "title": "Đổi giọng nhân viên",
+  "titleEn": "Change an employee voice",
+  "minutes": 10,
+  "level": "beginner",
+  "steps": {
+    "example": "Giọng nằm trên hồ sơ nhân viên. Bản nháp chưa đổi việc đang chạy.",
+    "practice": "Mở Tùy chỉnh, nhập giọng, lưu nháp rồi xuất bản.",
+    "check": "Hệ thống xem nhân viên đã xuất bản và có giọng.",
+    "keep": "Giữ nhân viên đã Tùy chỉnh."
+  },
+  "practice": {
+    "screen": "/agents/{employeeId}/customize",
+    "sampleLabel": "mẫu",
+    "sample": "Giọng mẫu: ngắn, rõ, xưng shop."
+  },
+  "check": {
+    "kind": "voice"
+  },
+  "sources": [
+    "Employee customize",
+    "NARNA architecture section 4"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

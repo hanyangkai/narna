@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   askNarna,
@@ -7,6 +7,7 @@ import {
   decideApproval,
   deleteAgentSession,
   editAgentMessage,
+  exportArtifactFile,
   getAgentSession,
   listAgentSessions,
   listAgentSkills,
@@ -14,11 +15,26 @@ import {
   regenerateAgentSession,
   organizeAgentSession,
   renameAgentSession,
+  saveArtifact,
   type AgentAskResponse,
   type AgentSessionSummary,
 } from "../api";
+import { extractAskArtifacts, type AskArtifact } from "../askArtifacts";
+import AskArtifactPanel from "../components/AskArtifactPanel";
+import AskDisclosure from "../components/AskDisclosure";
 import { AskMarkdown } from "../components/AskMarkdown";
+import { FileDownloads } from "../components/FileDownloads";
 import ExperienceNav from "../components/ExperienceNav";
+import { BRAND } from "../brand";
+
+const QUICK_STARTS = [
+  "Draft a one-page project brief",
+  "Compare two options and recommend one",
+  "Turn this idea into a checklist",
+  "Explain a risk and how to reduce it",
+];
+
+const PIN_KEY = "narna_ask_pins";
 
 type ChatItem = {
   role: "user" | "assistant";
@@ -88,10 +104,63 @@ export default function Ask() {
   const [timeline, setTimeline] = useState<string[]>([]);
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [skillId, setSkillId] = useState("");
+  const [activeArtifact, setActiveArtifact] = useState<AskArtifact | null>(null);
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactWidth, setArtifactWidth] = useState(420);
+  const [pinnedIds, setPinnedIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(PIN_KEY) || "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const deferredPrompt = useRef<{ prompt: () => Promise<void> } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  const sortedSessions = useMemo(() => {
+    const pinned = new Set(pinnedIds);
+    return [...sessions].sort((a, b) => {
+      const ap = pinned.has(a.sessionId) ? 1 : 0;
+      const bp = pinned.has(b.sessionId) ? 1 : 0;
+      if (ap !== bp) return bp - ap;
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    });
+  }, [sessions, pinnedIds]);
+
+  const openArtifact = (artifact: AskArtifact) => {
+    setActiveArtifact(artifact);
+    setArtifactOpen(true);
+  };
+
+  const togglePin = (sessionIdValue: string) => {
+    setPinnedIds((prev) => {
+      const next = prev.includes(sessionIdValue)
+        ? prev.filter((id) => id !== sessionIdValue)
+        : [...prev, sessionIdValue];
+      localStorage.setItem(PIN_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const exportArtifactPptx = async (artifact: AskArtifact) => {
+    const saved = await saveArtifact(
+      {
+        title: artifact.title,
+        text: artifact.content,
+        kind: artifact.kind === "code" ? "code" : artifact.kind === "table" ? "table" : "note",
+      },
+      apiKey()
+    );
+    const { blob, filename } = await exportArtifactFile(saved.artifactId, "pptx", apiKey());
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename.endsWith(".pptx") ? filename : `${artifact.title}.pptx`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const refreshSessions = (query = sessionQuery) => {
     listAgentSessions(apiKey(), query, showArchived)
@@ -251,6 +320,11 @@ export default function Ask() {
       });
       setStreamText("");
       setItems((prev) => [...prev, { role: "assistant", text: resp.answer, meta: resp }]);
+      const found = extractAskArtifacts(resp.answer || "");
+      if (found.length) {
+        setActiveArtifact(found[0]);
+        setArtifactOpen(true);
+      }
       refreshSessions();
     } catch (e) {
       if (controller.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
@@ -392,28 +466,28 @@ export default function Ask() {
   };
 
   return (
-    <div className="ask-page">
+    <div className={`ask-page ${artifactOpen ? "ask-has-artifact" : ""}`}>
       <ExperienceNav />
-      <div className={`ask-layout ${historyOpen ? "ask-history-open" : ""}`}>
+      <div className={`ask-layout ${historyOpen ? "ask-history-open" : ""} ${artifactOpen ? "ask-artifact-open" : ""}`}>
         <aside className="ask-history" aria-label="Conversations">
           <div className="ask-history-head">
-            <strong>Lịch sử</strong>
+            <strong>Chats</strong>
             <button type="button" className="btn btn-secondary" onClick={startNewChat}>
-              Mới
+              New chat
             </button>
           </div>
           <label className="ask-history-search">
-            <span className="sr-only">Tìm cuộc trò chuyện</span>
+            <span className="sr-only">Search conversations</span>
             <input
               value={sessionQuery}
               onChange={(e) => {
                 setSessionQuery(e.target.value);
                 refreshSessions(e.target.value);
               }}
-              placeholder="Tìm"
+              placeholder="Search"
             />
           </label>
-          <label>
+          <label className="ask-history-archived">
             <input
               type="checkbox"
               checked={showArchived}
@@ -424,36 +498,33 @@ export default function Ask() {
                   .catch(() => setSessions([]));
               }}
             />
-            Hiện đã lưu trữ
+            Show archived
           </label>
           <ul className="ask-history-list">
-            {sessions.length === 0 && <li className="ask-history-empty">Chưa có cuộc trò chuyện.</li>}
-            {sessions.map((session) => (
+            {sortedSessions.length === 0 && <li className="ask-history-empty">No conversations yet.</li>}
+            {sortedSessions.map((session) => (
               <li key={session.sessionId}>
                 <button
                   type="button"
                   className={session.sessionId === sessionId ? "active" : ""}
                   onClick={() => void openSession(session.sessionId)}
                 >
-                  <span>{session.title}{session.folder ? ` · ${session.folder}` : ""}</span>
+                  <span>
+                    {pinnedIds.includes(session.sessionId) ? "Pinned · " : ""}
+                    {session.title}
+                    {session.folder ? ` · ${session.folder}` : ""}
+                  </span>
                   <small>{session.preview}</small>
                 </button>
                 <div className="ask-history-actions">
+                  <button type="button" onClick={() => togglePin(session.sessionId)}>
+                    {pinnedIds.includes(session.sessionId) ? "Unpin" : "Pin"}
+                  </button>
                   <button type="button" onClick={() => void onRename(session)}>
-                    Đổi tên
+                    Rename
                   </button>
                   <button type="button" onClick={() => void onDelete(session)}>
-                    Xóa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const folder = window.prompt("Thư mục", session.folder || "");
-                      if (folder == null) return;
-                      void organizeAgentSession(session.sessionId, { folder }, apiKey()).then(() => refreshSessions());
-                    }}
-                  >
-                    Thư mục
+                    Delete
                   </button>
                   <button
                     type="button"
@@ -461,7 +532,7 @@ export default function Ask() {
                       void organizeAgentSession(session.sessionId, { archived: !session.archived }, apiKey()).then(() => refreshSessions());
                     }}
                   >
-                    {session.archived ? "Bỏ lưu trữ" : "Lưu trữ"}
+                    {session.archived ? "Unarchive" : "Archive"}
                   </button>
                 </div>
               </li>
@@ -471,38 +542,76 @@ export default function Ask() {
 
         <div className="ask-shell">
           <header className="ask-header ask-header-simple">
-            <h1>Giao việc</h1>
-            <p>Viết việc cần làm. NARNA nhận việc và trả lời tại đây.</p>
             <div className="ask-header-actions">
               <button
                 type="button"
                 className="btn btn-secondary ask-history-toggle"
                 onClick={() => setHistoryOpen((v) => !v)}
               >
-                {historyOpen ? "Ẩn lịch sử" : "Lịch sử"}
+                {historyOpen ? "Hide sidebar" : "Chats"}
               </button>
               {installHint && (
                 <button type="button" className="btn btn-secondary ask-install" onClick={onInstall}>
-                  Cài trên điện thoại
+                  Install
                 </button>
               )}
               <button type="button" className="btn btn-secondary" onClick={startNewChat}>
-                Việc mới
+                New chat
               </button>
+              {artifactOpen && (
+                <button type="button" className="btn btn-secondary" onClick={() => setArtifactOpen(false)}>
+                  Hide artifact
+                </button>
+              )}
             </div>
           </header>
 
           <div className="ask-thread">
-            {items.length === 0 && (
-              <div className="ask-empty">
-                <p>Chỉ cần một ô chat. Gõ việc, rồi bấm Giao việc.</p>
+            {items.length === 0 && !loading && (
+              <div className="ask-empty ask-empty-hero">
+                <p className="ask-empty-brand">{BRAND.name}</p>
+                <h1>What should we work on?</h1>
+                <p className="ask-empty-lead">One clean chat box. Assign a task — NARNA answers with ADQA-checked recommendations.</p>
+                <div className="ask-quick-chips" role="list">
+                  {QUICK_STARTS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className="ask-quick-chip"
+                      onClick={() => {
+                        setInput(chip);
+                        composerRef.current?.focus();
+                      }}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
-            {items.map((item, idx) => (
+            {items.map((item, idx) => {
+              const artifacts = item.role === "assistant" ? extractAskArtifacts(item.text) : [];
+              return (
               <div key={idx} className={`ask-bubble ask-${item.role}`}>
                 <div className="ask-bubble-body">
                   {item.role === "assistant" ? <AskMarkdown source={item.text} /> : item.text}
                 </div>
+                <FileDownloads files={item.meta?.files} apiKey={apiKey()} />
+                {artifacts.length > 0 && (
+                  <div className="ask-artifact-cards">
+                    {artifacts.map((artifact) => (
+                      <button
+                        key={artifact.id}
+                        type="button"
+                        className="ask-artifact-card"
+                        onClick={() => openArtifact(artifact)}
+                      >
+                        <strong>{artifact.title}</strong>
+                        <span>{artifact.kind}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="ask-msg-actions">
                   {item.role === "user" && sessionId && (
                     <button
@@ -557,51 +666,55 @@ export default function Ask() {
                 {item.meta && (
                   <div className="ask-meta">
                     {item.meta.mockMode && (
-                      <span className="ask-mock-badge">
-                        Chưa kết nối mô hình trực tiếp. Đây là câu trả lời thử.
-                      </span>
+                      <span className="ask-mock-badge">Mock answer — add a model key for live replies.</span>
                     )}
                     {item.meta.hostedFree && !item.meta.mockMode && (
-                      <span className="ask-mock-badge">Đang dùng mô hình miễn phí trên máy chủ.</span>
+                      <span className="ask-mock-badge">Hosted free model</span>
                     )}
                     <span className="ask-dqs">
-                      Verified by ADQA · DQS {item.meta.dqs ?? "—"} · {item.meta.guardian}
+                      ADQA · DQS {item.meta.dqs ?? "—"} · {item.meta.guardian}
                       {item.meta.verdict ? ` · ${item.meta.verdict}` : ""}
                     </span>
-                    {item.meta.traceId && (
-                      <span className="ask-tools mono">Trace: {item.meta.traceId}</span>
-                    )}
-                    {!!item.meta.sources?.length && (
-                      <span className="ask-tools">
-                        Nguồn: {item.meta.sources.map((source) => source.name).filter(Boolean).join(", ")}
-                      </span>
-                    )}
-                    {item.meta.usage && (
-                      <span className="ask-tools">
-                        Token: {item.meta.usage.promptTokens ?? 0} vào · {item.meta.usage.completionTokens ?? 0} ra
-                        {item.meta.latencyMs != null ? ` · ${item.meta.latencyMs} ms` : ""}
-                      </span>
-                    )}
-                    {item.meta.contextTrimmed && (
-                      <span className="ask-tools">Ngữ cảnh dài đã được rút gọn trước khi gửi mô hình.</span>
-                    )}
                     {item.meta.thinkingRequested && (
-                      <span className="ask-tools">
-                        {item.meta.thinkingApplied
-                          ? "Đã gửi yêu cầu suy nghĩ tới nhà cung cấp."
-                          : "Đã yêu cầu suy nghĩ. Mô hình hiện tại không chạy chế độ suy luận của nhà cung cấp."}
-                      </span>
-                    )}
-                    {item.meta.structuredValid === false && (
-                      <span className="ask-tools">Câu trả lời JSON chưa hợp lệ, đã giữ nguyên văn bản.</span>
-                    )}
-                    {item.meta.recommendedReason && (
-                      <span className="ask-tools">{item.meta.recommendedReason}</span>
+                      <AskDisclosure
+                        label="Thought process"
+                        summary={item.meta.thinkingApplied ? "Provider thinking on" : "Requested"}
+                      >
+                        <p>
+                          {item.meta.thinkingApplied
+                            ? "Thinking mode was sent to the provider for this turn."
+                            : "Thinking was requested, but this model did not apply a provider thinking mode."}
+                        </p>
+                        {item.meta.recommendedReason && <p>{item.meta.recommendedReason}</p>}
+                      </AskDisclosure>
                     )}
                     {!!item.meta.toolsUsed?.length && (
-                      <span className="ask-tools">
-                        Tools: {[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
-                      </span>
+                      <AskDisclosure
+                        label="Used tools"
+                        summary={[...new Set(item.meta.toolsUsed.map((t) => t.tool))].join(", ")}
+                      >
+                        <ul>
+                          {item.meta.toolsUsed.map((tool, toolIdx) => (
+                            <li key={`${tool.tool}-${toolIdx}`}>
+                              <code>{tool.tool}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </AskDisclosure>
+                    )}
+                    {!!item.meta.sources?.length && (
+                      <AskDisclosure
+                        label="Sources"
+                        summary={`${item.meta.sources.length} source${item.meta.sources.length === 1 ? "" : "s"}`}
+                      >
+                        <ul>
+                          {item.meta.sources.map((source, sourceIdx) => (
+                            <li key={`${source.name}-${sourceIdx}`}>
+                              {source.type}: {source.name}
+                            </li>
+                          ))}
+                        </ul>
+                      </AskDisclosure>
                     )}
                     {(item.meta.pendingApprovals || []).map((pending) => (
                       <span key={pending.approvalId} className="ask-tools">
@@ -615,7 +728,7 @@ export default function Ask() {
                               .catch((e) => setError(e instanceof Error ? e.message : String(e)));
                           }}
                         >
-                          Duyệt {pending.approvalId}
+                          Approve {pending.approvalId}
                         </button>
                         <button
                           type="button"
@@ -627,13 +740,10 @@ export default function Ask() {
                             );
                           }}
                         >
-                          Từ chối
+                          Deny
                         </button>
                       </span>
                     ))}
-                    {item.meta.skillSaved?.name && (
-                      <span className="ask-skill">Saved skill: {item.meta.skillSaved.name}</span>
-                    )}
                     <div className="ask-feedback">
                       <button
                         type="button"
@@ -655,7 +765,8 @@ export default function Ask() {
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
             {loading && (
               <div className="ask-bubble ask-assistant ask-pending" aria-live="polite">
                 {streamText ? <AskMarkdown source={streamText} /> : `${status}…`}
@@ -719,9 +830,9 @@ export default function Ask() {
               ref={composerRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Việc cần làm…"
-              rows={3}
-              aria-label="Việc cần làm"
+              placeholder="Message Nana AI…"
+              rows={items.length === 0 ? 2 : 3}
+              aria-label="Message"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                   e.preventDefault();
@@ -730,55 +841,8 @@ export default function Ask() {
               }}
             />
             <div className="ask-actions">
-              <select value={skillId} onChange={(e) => setSkillId(e.target.value)} aria-label="Agent">
-                <option value="">Agent mặc định</option>
-                {skills.map((skill) => (
-                  <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>
-                ))}
-              </select>
-              <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Chế độ">
-                <option value="auto">Tự chọn</option>
-                <option value="cheap">Nhanh</option>
-                <option value="quality">Chất lượng</option>
-                <option value="critical">Kiểm tra kỹ</option>
-              </select>
-              <label>
-                <input type="checkbox" checked={jsonMode} onChange={(e) => setJsonMode(e.target.checked)} />
-                JSON
-              </label>
-              <label>
-                <input type="checkbox" checked={thinkingMode} onChange={(e) => setThinkingMode(e.target.checked)} />
-                Suy nghĩ
-              </label>
-              <input
-                value={llmModel}
-                onChange={(e) => setLlmModel(e.target.value)}
-                placeholder="Model"
-                aria-label="Model"
-              />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  const Speech = (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).webkitSpeechRecognition
-                    || (window as unknown as { SpeechRecognition?: new () => { lang: string; start: () => void; onresult: ((event: { results: Array<Array<{ transcript: string }>> }) => void) | null } }).SpeechRecognition;
-                  if (!Speech) {
-                    setError("Trình duyệt này chưa hỗ trợ nhập bằng giọng nói.");
-                    return;
-                  }
-                  const recognition = new Speech();
-                  recognition.lang = "vi-VN";
-                  recognition.onresult = (event) => {
-                    const said = event.results[0]?.[0]?.transcript || "";
-                    if (said) setInput((prev) => `${prev} ${said}`.trim());
-                  };
-                  recognition.start();
-                }}
-              >
-                Nói
-              </button>
               <label className="btn btn-secondary ask-attach">
-                Đính kèm
+                Attach
                 <input
                   type="file"
                   accept=".txt,.md,.csv,.json,.yaml,.yml,image/png,image/jpeg,image/webp,image/gif"
@@ -787,6 +851,29 @@ export default function Ask() {
                   onChange={(e) => onFile(e.target.files)}
                 />
               </label>
+              <label className="ask-toggle">
+                <input type="checkbox" checked={thinkingMode} onChange={(e) => setThinkingMode(e.target.checked)} />
+                Thinking
+              </label>
+              <select value={skillId} onChange={(e) => setSkillId(e.target.value)} aria-label="Agent">
+                <option value="">Default agent</option>
+                {skills.map((skill) => (
+                  <option key={skill.skillId} value={skill.skillId}>{skill.name}</option>
+                ))}
+              </select>
+              <select value={askMode} onChange={(e) => setAskMode(e.target.value)} aria-label="Mode">
+                <option value="auto">Auto</option>
+                <option value="cheap">Fast</option>
+                <option value="quality">Quality</option>
+                <option value="critical">Critical</option>
+              </select>
+              <input
+                value={llmModel}
+                onChange={(e) => setLlmModel(e.target.value)}
+                placeholder="Model"
+                aria-label="Model"
+                className="ask-model-input"
+              />
               {loading ? (
                 <button
                   type="button"
@@ -797,33 +884,24 @@ export default function Ask() {
                     abortRef.current?.abort();
                   }}
                 >
-                  Dừng
+                  Stop generating
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary" onClick={() => void onSend()}>
-                  Giao việc
+                  Send
                 </button>
               )}
             </div>
           </div>
-          <aside className="ask-context" aria-label="Ngữ cảnh">
-            <strong>Ngữ cảnh lượt gần nhất</strong>
-            {(() => {
-              const last = items.filter((item) => item.role === "assistant").slice(-1)[0]?.meta;
-              const sources = (last?.sources || []).map((source) => `${source.type}: ${source.name}`).filter(Boolean);
-              const tools = [...new Set((last?.toolsUsed || []).map((tool) => tool.tool))];
-              const approvals = (last?.pendingApprovals || []).map((item) => item.approvalId).filter(Boolean);
-              return (
-                <>
-                  <p>{sources.join(", ") || "Chưa có nguồn."}</p>
-                  <p>Công cụ: {tools.join(", ") || "không"}</p>
-                  <p>Duyệt: {approvals.join(", ") || "không"}</p>
-                  {last?.latencyMs != null && <p>{last.latencyMs} ms</p>}
-                </>
-              );
-            })()}
-          </aside>
         </div>
+        <AskArtifactPanel
+          artifact={activeArtifact}
+          open={artifactOpen}
+          width={artifactWidth}
+          onWidthChange={setArtifactWidth}
+          onClose={() => setArtifactOpen(false)}
+          onExportPptx={exportArtifactPptx}
+        />
       </div>
     </div>
   );

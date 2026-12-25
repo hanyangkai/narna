@@ -59,6 +59,25 @@ def scenario(client, make_shop, db, graph):
     rec("plans", client.get("/v1/shop/plans"))
     rec("signup", client.post("/v1/auth/signup", json={"email": "mobile@example.com", "name": "Chủ shop"}))
 
+    # Agent workspace shapes decoded by the iPhone home, before inbox traffic fills activity.
+    rec("workspace_session", shop.get("/session"))
+    created_agent = rec("workspace_agent_created", shop.post("/agents", {
+        "name": "Kịch bản sáng", "purpose": "Trả lời giá", "skill_key": "consult_close",
+    }))
+    created_task = rec("workspace_task_created", shop.post("/tasks", {
+        "title": "Soạn câu trả lời giá",
+        "detail": "Khách hỏi giá áo",
+        "due_at": "2020-01-01T08:00:00+00:00",
+        "assignee_agent_id": created_agent["agent"]["id"],
+    }))
+    rec("workspace_run_agent", shop.post(f"/tasks/{created_task['task']['id']}/run-agent"))
+    rec("workspace_agents", shop.get("/agents"))
+    rec("workspace_tasks", shop.get("/tasks"))
+    rec("workspace_activity", shop.get("/activity"))
+    rec("workspace_skills", shop.get("/skills"))
+    rec("workspace_approvals", shop.get("/approvals"))
+    rec("workspace_workforce", shop.get("/workforce"))
+
     rec("page_connect", shop.post("/pages", {"page_id": PAGE, "access_token": "EAAB-secret-token-1234"}))
     rec("pages", shop.get("/pages"))
     graph.commenters["c1"] = "psid-comment"

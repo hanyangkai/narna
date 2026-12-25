@@ -1,6 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CHANNELS, type PlatformKey } from "./shopApi";
 
+export type Lang = "vi" | "en";
+
+export function t(lang: Lang, vi: string, en: string) {
+  return lang === "en" ? en : vi;
+}
+
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`shop-card ${className}`}>
@@ -76,11 +82,11 @@ export function ChannelBadge({ platform }: { platform: string | null | undefined
   );
 }
 
-export function ChannelFilter({ value, onChange, label = "Lọc theo kênh", only }: { value: string; onChange: (v: string) => void; label?: string; only?: PlatformKey[] }) {
+export function ChannelFilter({ value, onChange, label = "Lọc theo kênh", only, allLabel = "Tất cả kênh" }: { value: string; onChange: (v: string) => void; label?: string; only?: PlatformKey[]; allLabel?: string }) {
   const keys = (only ?? (Object.keys(CHANNELS) as PlatformKey[]));
   return (
     <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Tất cả kênh</option>
+      <option value="">{allLabel}</option>
       {keys.map((k) => (
         <option key={k} value={k}>
           {CHANNELS[k].icon} {CHANNELS[k].label}

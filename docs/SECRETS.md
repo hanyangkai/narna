@@ -1,6 +1,6 @@
 # Secrets & keys — Hermes-aligned (BYOK)
 
-NARNA does **not** require a company OpenRouter key. Users bring their own LLM keys (Hermes/OpenClaw model).
+NARNA does **not** require a company OpenRouter key. Users may bring their own LLM keys. Hosted Ask/agent uses the free Gemini key already used by Nana Shop when the user has no key.
 
 ## User keys (not GitHub secrets)
 
@@ -31,10 +31,20 @@ Optional channel bot tokens (only if you run NARNA’s shared Telegram/Discord b
 | `FB_PAGE_ACCESS_TOKEN` / `FB_VERIFY_TOKEN` | Facebook Messenger |
 | `IG_PAGE_ACCESS_TOKEN` | Instagram Messaging (Meta) |
 | `YOUTUBE_API_KEY` / `YOUTUBE_OAUTH_TOKEN` | YouTube comment replies |
+| `NARNA_GOOGLE_CLIENT_ID` / `NARNA_GOOGLE_CLIENT_SECRET` | Google OAuth — Universal Connect **and** “Sign in with Google” (add auth callback URI) |
+| `NARNA_CLIENT_ID` / `NARNA_CLIENT_SECRET` | “Sign in with GitHub” (Actions forbids secret names `GITHUB_*`) |
+| `NARNA_AUTH_GOOGLE_CLIENT_ID` / `NARNA_AUTH_GOOGLE_CLIENT_SECRET` | Optional Google client dedicated to account login |
+| `NARNA_AUTH_OAUTH_REDIRECT` | Optional; use `https://api.narna.org/v1/auth/oauth/{provider}/callback` |
+
+Auth callback URIs to register at Google/GitHub:
+
+- `https://api.narna.org/v1/auth/oauth/google/callback` (Google sign-in and Google connectors)
+- `https://api.narna.org/v1/auth/oauth/github/callback`
+- `https://api.narna.org/v1/connect/oauth/callback` (Microsoft, Slack, Notion, and the other non-Google OAuth apps)
 
 Webhook URLs: `./scripts/vps_social_webhooks.sh`
 
-**Do not set `OPENROUTER_API_KEY` on the server** unless you explicitly want a company-paid demo model (not Hermes-default).
+Hosted Ask/agent reads `NANA_GEMINI_API_KEY` and, as fallback, `NANA_OPENROUTER_API_KEY` from the VPS `.env`. **Do not set `OPENROUTER_API_KEY` on the server** unless you explicitly want a company-paid demo model.
 
 ## Optional agent runtime (self-host / local)
 
@@ -43,6 +53,9 @@ Webhook URLs: `./scripts/vps_social_webhooks.sh`
 | `UAP_SHELL_BACKEND` | `local` (desktop default) · `docker` (VPS default) · `ssh` · `modal` · `daytona` |
 | `UAP_SHELL_FALLBACK_LOCAL` | `1` — if docker daemon missing, fall back to local (off by default) |
 | `UAP_SHELL_DOCKER` | Operator flag: mount `/var/run/docker.sock` for docker shell (security risk — documented) |
+| `UAP_TENANT_SANDBOX` | `docker` on the VPS — company jobs, scheduled jobs, and shell run in a per-tenant container |
+| `UAP_SANDBOX_MAX` | How many tenant containers may run at once (default `2`) |
+| `UAP_SANDBOX_MEMORY` / `UAP_SANDBOX_CPUS` | Per-container limit (default `512m` and `0.5`) |
 | `UAP_SHELL_REQUIRE_APPROVAL` | `1` to require `approved=true` on `shell_exec` |
 | `UAP_SHELL_SSH_HOST` / `UAP_SHELL_SSH_USER` | SSH backend |
 | `UAP_MODAL_TOKEN` / `UAP_MODAL_APP` | Modal sandbox exec stub (opt-in BYOK URL) |

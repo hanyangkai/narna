@@ -114,6 +114,32 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE registry_governance_packages {clause}"))
 
+    if "shop_members" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_members")}
+        alterations = []
+        if "password_hash" not in cols:
+            alterations.append("ADD COLUMN password_hash VARCHAR(255)")
+        if "access_key_hash" not in cols:
+            alterations.append("ADD COLUMN access_key_hash VARCHAR(64)")
+        if "access_key_prefix" not in cols:
+            alterations.append("ADD COLUMN access_key_prefix VARCHAR(16) DEFAULT ''")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shop_members {clause}"))
+
+    if "shop_tasks" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_tasks")}
+        alterations = []
+        if "project_id" not in cols:
+            alterations.append("ADD COLUMN project_id INTEGER")
+        if "assignee_agent_id" not in cols:
+            alterations.append("ADD COLUMN assignee_agent_id INTEGER")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shop_tasks {clause}"))
+
     if "marketplace_purchases" in tables:
         cols = {c["name"] for c in insp.get_columns("marketplace_purchases")}
         alterations = []
@@ -126,10 +152,55 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE marketplace_purchases {clause}"))
 
+    if "shops" in tables:
+        cols = {c["name"] for c in insp.get_columns("shops")}
+        alterations = []
+        if "language" not in cols:
+            alterations.append("ADD COLUMN language VARCHAR(8) DEFAULT 'vi'")
+        if "currency" not in cols:
+            alterations.append("ADD COLUMN currency VARCHAR(8) DEFAULT 'VND'")
+        if "timezone" not in cols:
+            alterations.append("ADD COLUMN timezone VARCHAR(64) DEFAULT 'Asia/Ho_Chi_Minh'")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE shops {clause}"))
+
+    if "api_keys" in tables:
+        cols = {c["name"] for c in insp.get_columns("api_keys")}
+        alterations = []
+        if "member_id" not in cols:
+            alterations.append("ADD COLUMN member_id INTEGER")
+        if "role" not in cols:
+            alterations.append("ADD COLUMN role VARCHAR(16) DEFAULT 'owner'")
+        if alterations:
+            with engine.begin() as conn:
+                for clause in alterations:
+                    conn.execute(text(f"ALTER TABLE api_keys {clause}"))
+
 
 def init_db() -> None:
     from . import models  # noqa: F401
     from .shop import models as shop_models  # noqa: F401
+    from .shop.commerce import models as commerce_models  # noqa: F401
+    from .shop.workspace import models as workspace_models  # noqa: F401
+    from .shop.video import models as video_models  # noqa: F401
+    from . import workspace_records  # noqa: F401
+    from . import loan_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
+    _record_schema_revision("2026-12-20-canonical-content-inbox")
+
+
+def _record_schema_revision(revision: str) -> None:
+    from .models import SchemaRevision
+
+    db = SessionLocal()
+    try:
+        exists = db.query(SchemaRevision).filter(SchemaRevision.revision == revision).first()
+        if exists is None:
+            db.add(SchemaRevision(revision=revision))
+            db.commit()
+    finally:
+        db.close()

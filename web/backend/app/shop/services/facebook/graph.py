@@ -58,6 +58,13 @@ class FacebookGraph(ABC):
         self, token: str, page_id: str, message: str, scheduled_unix: int | None = None
     ) -> dict[str, Any]: ...
 
+    def publish_video(self, token: str, page_id: str, file_url: str, description: str) -> dict[str, Any]:
+        raise GraphError("publish_video is not supported")
+
+    def video_status(self, token: str, video_id: str) -> str:
+        """`processing` | `ready` | `error`."""
+        raise GraphError("video_status is not supported")
+
     @abstractmethod
     def is_post_published(self, token: str, post_id: str) -> bool: ...
 
@@ -66,6 +73,10 @@ class FacebookGraph(ABC):
 
     @abstractmethod
     def subscribe_page(self, token: str, page_id: str, fields: list[str]) -> dict[str, Any]: ...
+
+    def list_conversations(self, token: str, page_id: str, platform: str = "messenger") -> list[dict[str, Any]]:
+        """Official Page conversations. Default empty so a partial test double stays usable."""
+        return []
 
     # ---- Marketing API (read) ---------------------------------------------
     @abstractmethod
@@ -104,6 +115,7 @@ class MockGraph(FacebookGraph):
         self.fail_next: str | None = None
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
+        self.conversations: list[dict[str, Any]] = []
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -139,6 +151,14 @@ class MockGraph(FacebookGraph):
         self._rec("publish_post", page_id=page_id, message=message, scheduled_unix=scheduled_unix)
         return {"id": f"{page_id}_{self._id('p')}"}
 
+    def publish_video(self, token, page_id, file_url, description):
+        self._rec("publish_video", page_id=page_id, file_url=file_url, description=description)
+        return {"id": self._id("v")}
+
+    def video_status(self, token, video_id):
+        self._rec("video_status", video_id=video_id)
+        return "ready"
+
     def is_post_published(self, token, post_id):
         self._rec("is_post_published", post_id=post_id)
         return True
@@ -150,6 +170,10 @@ class MockGraph(FacebookGraph):
     def subscribe_page(self, token, page_id, fields):
         self._rec("subscribe_page", page_id=page_id, fields=fields)
         return {"success": True}
+
+    def list_conversations(self, token, page_id, platform="messenger"):
+        self._rec("list_conversations", page_id=page_id, platform=platform)
+        return list(self.conversations)
 
     def ads_account_info(self, token, ad_account_id):
         self._rec("ads_account_info", ad_account_id=ad_account_id)
@@ -209,6 +233,14 @@ class LiveGraph(FacebookGraph):
             payload.update({"published": False, "scheduled_publish_time": int(scheduled_unix)})
         return self._call("POST", f"{page_id}/feed", token, payload)
 
+    def publish_video(self, token, page_id, file_url, description):
+        # Facebook downloads the file itself, so nothing large passes through this request.
+        return self._call("POST", f"{page_id}/videos", token, {"file_url": file_url, "description": description[:5000]})
+
+    def video_status(self, token, video_id):
+        out = self._call("GET", video_id, token, query={"fields": "status"})
+        return str((out.get("status") or {}).get("video_status") or "processing")
+
     def is_post_published(self, token, post_id):
         out = self._call("GET", post_id, token, query={"fields": "is_published"})
         return bool(out.get("is_published"))
@@ -218,6 +250,14 @@ class LiveGraph(FacebookGraph):
 
     def subscribe_page(self, token, page_id, fields):
         return self._call("POST", f"{page_id}/subscribed_apps", token, {"subscribed_fields": ",".join(fields)})
+
+    def list_conversations(self, token, page_id, platform="messenger"):
+        out = self._call("GET", f"{page_id}/conversations", token, query={
+            "platform": platform,
+            "limit": 25,
+            "fields": "participants,messages.limit(10){id,message,from,created_time}",
+        })
+        return list(out.get("data") or [])
 
     def ads_account_info(self, token, ad_account_id):
         return self._call("GET", _norm_act(ad_account_id), token, query={"fields": "id,name,currency"})

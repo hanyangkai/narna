@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { fmtTime, vnd, type ShopSummary } from "../shopApi";
-import { Badge, errMsg, Field, Notice, useAsync } from "../ui";
+import { fmtTime, formatMoney, type ShopSummary } from "../shopApi";
+import { Badge, errMsg, Field, Notice, useAsync, type Lang } from "../ui";
 import "./shipping.css";
 import {
   NOTIFY_BLOCK, sapi, ShipApiError, SHIPMENT_TONE,
@@ -52,13 +52,15 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 /** Cell content for the "Vận chuyển" column of the orders table. */
 export default function OrderShipping({
-  shop, order, shipment, onChanged,
+  shop, order, shipment, onChanged, lang = "en",
 }: {
   shop: ShopSummary;
   order: OrderLite;
   shipment: Shipment | undefined;
   onChanged: () => void;
+  lang?: Lang;
 }) {
+  const en = lang === "en";
   const [open, setOpen] = useState<"create" | "detail" | null>(null);
   const live = shipment && shipment.status !== "failed";
   const closed = order.status === "canceled" || order.status === "completed";
@@ -76,26 +78,28 @@ export default function OrderShipping({
             {shipment.provider.toUpperCase()} · {shipment.tracking_code}
           </span>
           <button type="button" className="shop-link" onClick={() => setOpen("detail")}>
-            Chi tiết vận đơn
+            {en ? "Shipment details" : "Chi tiết vận đơn"}
           </button>
         </>
       ) : (
         <>
-          {shipment?.status === "failed" && <span className="shop-err-text">Lần tạo trước lỗi: {shipment.error}</span>}
+          {shipment?.status === "failed" && <span className="shop-err-text">{en ? "Previous create failed: " : "Lần tạo trước lỗi: "}{shipment.error}</span>}
           {!closed && (
             <button type="button" className="btn btn-secondary" onClick={() => setOpen("create")}>
-              Tạo vận đơn
+              {en ? "Create shipment" : "Tạo vận đơn"}
             </button>
           )}
         </>
       )}
-      {open === "create" && <CreateWaybill shop={shop} order={order} onClose={close} onCreated={() => { changed(); setOpen("detail"); }} />}
-      {open === "detail" && shipment && live && <ShipmentDetail shop={shop} shipment={shipment} onClose={close} onChanged={changed} />}
+      {open === "create" && <CreateWaybill shop={shop} order={order} lang={lang} onClose={close} onCreated={() => { changed(); setOpen("detail"); }} />}
+      {open === "detail" && shipment && live && <ShipmentDetail shop={shop} shipment={shipment} lang={lang} onClose={close} onChanged={changed} />}
     </div>
   );
 }
 
-function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary; order: OrderLite; onClose: () => void; onCreated: () => void }) {
+function CreateWaybill({ shop, order, onClose, onCreated, lang }: { shop: ShopSummary; order: OrderLite; onClose: () => void; onCreated: () => void; lang: Lang }) {
+  const en = lang === "en";
+  const money = (n: number | null | undefined) => formatMoney(n, shop.currency || "VND", lang);
   const conns = useAsync(() => sapi<{ connections: Connection[] }>(`/shops/${shop.id}/shipping/connections`), [shop.id]);
   const [, setParams] = useSearchParams();
   const ready = (conns.data?.connections ?? []).filter((c) => c.status === "connected");
@@ -208,13 +212,13 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
   const wardMissing = res ? (textOnly ? !wardText.trim() : wardId == null) : true;
 
   return (
-    <Modal title={`Tạo vận đơn cho đơn #${order.id}`} onClose={onClose}>
-      {conns.loading && <p className="shop-muted">Đang tải…</p>}
+    <Modal title={en ? `Create shipment for order #${order.id}` : `Tạo vận đơn cho đơn #${order.id}`} onClose={onClose}>
+      {conns.loading && <p className="shop-muted">{en ? "Loading…" : "Đang tải…"}</p>}
       {conns.data && ready.length === 0 && (
         <Notice kind="info">
-          Shop chưa kết nối nhà vận chuyển nào.{" "}
+          {en ? "This shop has not connected a carrier. " : "Shop chưa kết nối nhà vận chuyển nào. "}
           <button type="button" className="shop-link" onClick={() => { setParams({ tab: "shipping" }); onClose(); }}>
-            Mở cài đặt Vận chuyển
+            {en ? "Open shipping settings" : "Mở cài đặt Vận chuyển"}
           </button>
         </Notice>
       )}
@@ -222,14 +226,14 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
       {ready.length > 0 && (
         <>
           <p>
-            <strong>{order.customer_name || "(chưa có tên)"}</strong> · {order.phone}
+            <strong>{order.customer_name || (en ? "(no name)" : "(chưa có tên)")}</strong> · {order.phone}
             <br />
-            <span className="shop-muted">{order.address || "(chưa có địa chỉ)"}</span>
+            <span className="shop-muted">{order.address || (en ? "(no address)" : "(chưa có địa chỉ)")}</span>
           </p>
           {ready.length > 1 && (
-            <Field label="Nhà vận chuyển">
+            <Field label={en ? "Carrier" : "Nhà vận chuyển"}>
               <select value={active} onChange={(e) => setProvider(e.target.value)}>
-                <option value="">— Chọn —</option>
+                <option value="">{en ? "— Choose —" : "— Chọn —"}</option>
                 {ready.map((c) => (
                   <option key={c.provider} value={c.provider}>
                     {c.title}
@@ -242,33 +246,33 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
           {active && (
             <div className="ship-section">
               <h4>
-                Địa chỉ nhận hàng{" "}
-                {res && <Badge tone={res.status === "resolved" ? "ok" : "warn"}>{res.status === "resolved" ? "Đã chuẩn hóa" : "Cần xác nhận"}</Badge>}
+                {en ? "Delivery address" : "Địa chỉ nhận hàng"}{" "}
+                {res && <Badge tone={res.status === "resolved" ? "ok" : "warn"}>{res.status === "resolved" ? (en ? "Normalized" : "Đã chuẩn hóa") : en ? "Needs confirmation" : "Cần xác nhận"}</Badge>}
               </h4>
-              {res && res.legacy_district && <p className="shop-muted">Bỏ qua cấp quận/huyện cũ “{res.legacy_district}” (địa giới 2 cấp từ 01/07/2025).</p>}
+              {res && res.legacy_district && <p className="shop-muted">{en ? `Ignored the old district “${res.legacy_district}” (two-level addresses from 01/07/2025).` : `Bỏ qua cấp quận/huyện cũ “${res.legacy_district}” (địa giới 2 cấp từ 01/07/2025).`}</p>}
               {res && (
                 <div className="ship-grid">
-                  <Field label="Tỉnh/Thành phố">
+                  <Field label={en ? "Province / city" : "Tỉnh/Thành phố"}>
                     {textOnly ? (
                       <select value={provName} onChange={(e) => setProvName(e.target.value)} className={provName ? "" : "shop-missing"}>
-                        <option value="">— Chọn —</option>
+                        <option value="">{en ? "— Choose —" : "— Chọn —"}</option>
                         {provinces.map((p) => (
                           <option key={p.name} value={p.name}>{p.name}</option>
                         ))}
                       </select>
                     ) : (
                       <select value={provId ?? ""} onChange={(e) => { setProvId(Number(e.target.value) || null); setWardId(null); }} className={provId ? "" : "shop-missing"}>
-                        <option value="">— Chọn —</option>
+                        <option value="">{en ? "— Choose —" : "— Chọn —"}</option>
                         {provinces.map((p) => (
                           <option key={p.id} value={p.id ?? ""}>{p.name}</option>
                         ))}
                       </select>
                     )}
                   </Field>
-                  <Field label="Phường/Xã" hint={textOnly ? "Hãng này nhận tên phường/xã dạng chữ" : undefined}>
+                  <Field label={en ? "Ward" : "Phường/Xã"} hint={textOnly ? (en ? "This carrier takes the ward name as text" : "Hãng này nhận tên phường/xã dạng chữ") : undefined}>
                     {textOnly ? (
                       <>
-                        <input list="ship-ward-suggest" value={wardText} onChange={(e) => setWardText(e.target.value)} className={wardText.trim() ? "" : "shop-missing"} placeholder="Ví dụ: Phường Ba Đình" />
+                        <input list="ship-ward-suggest" value={wardText} onChange={(e) => setWardText(e.target.value)} className={wardText.trim() ? "" : "shop-missing"} placeholder={en ? "Example: Ba Dinh ward" : "Ví dụ: Phường Ba Đình"} />
                         <datalist id="ship-ward-suggest">
                           {res.candidates.wards.map((w) => (
                             <option key={w.name} value={w.name} />
@@ -277,7 +281,7 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
                       </>
                     ) : (
                       <select value={wardId ?? ""} onChange={(e) => setWardId(Number(e.target.value) || null)} className={wardId ? "" : "shop-missing"}>
-                        <option value="">— Chọn —</option>
+                        <option value="">{en ? "— Choose —" : "— Chọn —"}</option>
                         {wards.map((w) => (
                           <option key={w.id} value={w.id ?? ""}>{w.name}</option>
                         ))}
@@ -286,26 +290,26 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
                   </Field>
                 </div>
               )}
-              {res && <p className="shop-muted">Số nhà, đường: {res.street || "—"}</p>}
+              {res && <p className="shop-muted">{en ? "Street: " : "Số nhà, đường: "}{res.street || "—"}</p>}
             </div>
           )}
 
           <div className="ship-section">
-            <h4>Thông tin gửi hàng</h4>
+            <h4>{en ? "Parcel details" : "Thông tin gửi hàng"}</h4>
             <div className="ship-grid">
-              <Field label="Tiền thu hộ COD (đ)" hint="0 nếu khách đã chuyển khoản">
+              <Field label={en ? "COD amount" : "Tiền thu hộ COD (đ)"} hint={en ? "0 if the customer already paid" : "0 nếu khách đã chuyển khoản"}>
                 <input type="number" min={0} value={cod} onChange={(e) => setCod(e.target.value)} />
               </Field>
-              <Field label="Khối lượng (gram)" hint={conn ? `Để trống: ${conn.settings.default_item_weight_g}g × số lượng` : undefined}>
+              <Field label={en ? "Weight (grams)" : "Khối lượng (gram)"} hint={conn ? (en ? `Leave blank: ${conn.settings.default_item_weight_g}g × quantity` : `Để trống: ${conn.settings.default_item_weight_g}g × số lượng`) : undefined}>
                 <input type="number" min={1} max={50000} value={weight} onChange={(e) => setWeight(e.target.value)} />
               </Field>
-              <Field label="Ai trả phí ship?">
+              <Field label={en ? "Who pays shipping?" : "Ai trả phí ship?"}>
                 <select value={payer || conn?.settings.payer || "buyer"} onChange={(e) => setPayer(e.target.value)}>
-                  <option value="buyer">Người nhận trả</option>
-                  <option value="shop">Shop trả (freeship)</option>
+                  <option value="buyer">{en ? "Buyer pays" : "Người nhận trả"}</option>
+                  <option value="shop">{en ? "Shop pays (free shipping)" : "Shop trả (freeship)"}</option>
                 </select>
               </Field>
-              <Field label="Ghi chú cho shipper">
+              <Field label={en ? "Note for the courier" : "Ghi chú cho shipper"}>
                 <input value={note} maxLength={120} onChange={(e) => setNote(e.target.value)} />
               </Field>
             </div>
@@ -315,8 +319,8 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
             <table className="ship-quotes">
               <thead>
                 <tr>
-                  <th>Hãng</th>
-                  <th>Phí ship</th>
+                  <th>{en ? "Carrier" : "Hãng"}</th>
+                  <th>{en ? "Fee" : "Phí ship"}</th>
                   <th>COD</th>
                 </tr>
               </thead>
@@ -329,11 +333,11 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
                     ) : (
                       <>
                         <td>
-                          <strong>{vnd(q.total_fee)}</strong>
-                          {q.insurance_fee ? <span className="shop-muted"> (+ khai giá {vnd(q.insurance_fee)})</span> : null}
-                          {q.deliverable === false && <div className="shop-err-text">Chưa hỗ trợ giao đến khu vực này</div>}
+                          <strong>{money(q.total_fee)}</strong>
+                          {q.insurance_fee ? <span className="shop-muted"> {en ? `(+ declared value ${money(q.insurance_fee)})` : `(+ khai giá ${money(q.insurance_fee)})`}</span> : null}
+                          {q.deliverable === false && <div className="shop-err-text">{en ? "Delivery to this area is not supported" : "Chưa hỗ trợ giao đến khu vực này"}</div>}
                         </td>
-                        <td>{vnd(q.cod_amount)}</td>
+                        <td>{money(q.cod_amount)}</td>
                       </>
                     )}
                   </tr>
@@ -344,13 +348,13 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
 
           <div className="shop-post-actions">
             <button type="button" className="btn btn-secondary" disabled={busy || !active || wardMissing} onClick={getQuotes}>
-              Tính phí ship
+              {en ? "Quote shipping" : "Tính phí ship"}
             </button>
             <button type="button" className="btn btn-primary" disabled={busy || !active || wardMissing} onClick={create}>
-              Tạo vận đơn
+              {en ? "Create shipment" : "Tạo vận đơn"}
             </button>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Đóng
+              {en ? "Close" : "Đóng"}
             </button>
           </div>
         </>
@@ -359,7 +363,9 @@ function CreateWaybill({ shop, order, onClose, onCreated }: { shop: ShopSummary;
   );
 }
 
-function ShipmentDetail({ shop, shipment: initial, onClose, onChanged }: { shop: ShopSummary; shipment: Shipment; onClose: () => void; onChanged: () => void }) {
+function ShipmentDetail({ shop, shipment: initial, onClose, onChanged, lang }: { shop: ShopSummary; shipment: Shipment; onClose: () => void; onChanged: () => void; lang: Lang }) {
+  const en = lang === "en";
+  const money = (n: number | null | undefined) => formatMoney(n, shop.currency || "VND", lang);
   const [s, setS] = useState<Shipment>(initial);
   const [text, setText] = useState(initial.notify.draft);
   const [busy, setBusy] = useState(false);
@@ -391,22 +397,22 @@ function ShipmentDetail({ shop, shipment: initial, onClose, onChanged }: { shop:
   const blocked = s.notify.blocked_reason ? NOTIFY_BLOCK[s.notify.blocked_reason] ?? s.notify.blocked_reason : "";
 
   return (
-    <Modal title={`Vận đơn đơn #${s.order_id}`} onClose={onClose}>
+    <Modal title={en ? `Shipment for order #${s.order_id}` : `Vận đơn đơn #${s.order_id}`} onClose={onClose}>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       <ul className="shop-list">
-        <li><span>Trạng thái</span><Badge tone={SHIPMENT_TONE[s.status] ?? "muted"}>{s.status_label}</Badge></li>
-        <li><span>Hãng</span><span>{s.title}</span></li>
-        <li><span>Mã vận đơn</span><span className="ship-code">{s.tracking_code}</span></li>
-        <li><span>Phí ship</span><span>{vnd(s.fee)} ({s.payer === "shop" ? "shop trả" : "người nhận trả"})</span></li>
-        <li><span>Thu hộ COD</span><span>{vnd(s.cod_amount)}</span></li>
-        {s.expected_delivery && <li><span>Dự kiến giao</span><span>{/^\d{4}-\d\d-\d\dT/.test(s.expected_delivery) ? fmtTime(s.expected_delivery) : s.expected_delivery}</span></li>}
-        {s.reason && <li><span>Lý do</span><span>{s.reason}</span></li>}
-        <li><span>Cập nhật lần cuối</span><span>{fmtTime(s.status_time)}</span></li>
+        <li><span>{en ? "Status" : "Trạng thái"}</span><Badge tone={SHIPMENT_TONE[s.status] ?? "muted"}>{s.status_label}</Badge></li>
+        <li><span>{en ? "Carrier" : "Hãng"}</span><span>{s.title}</span></li>
+        <li><span>{en ? "Tracking" : "Mã vận đơn"}</span><span className="ship-code">{s.tracking_code}</span></li>
+        <li><span>{en ? "Fee" : "Phí ship"}</span><span>{money(s.fee)} ({s.payer === "shop" ? (en ? "shop pays" : "shop trả") : en ? "buyer pays" : "người nhận trả"})</span></li>
+        <li><span>COD</span><span>{money(s.cod_amount)}</span></li>
+        {s.expected_delivery && <li><span>{en ? "Expected delivery" : "Dự kiến giao"}</span><span>{/^\d{4}-\d\d-\d\dT/.test(s.expected_delivery) ? fmtTime(s.expected_delivery, lang) : s.expected_delivery}</span></li>}
+        {s.reason && <li><span>{en ? "Reason" : "Lý do"}</span><span>{s.reason}</span></li>}
+        <li><span>{en ? "Last updated" : "Cập nhật lần cuối"}</span><span>{fmtTime(s.status_time, lang)}</span></li>
       </ul>
 
       <div className="shop-post-actions">
-        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act(async () => (await sapi<{ shipment: Shipment }>(`${base}/refresh`, { method: "POST" })), "Đã cập nhật trạng thái từ hãng")}>
-          Làm mới trạng thái
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => act(async () => (await sapi<{ shipment: Shipment }>(`${base}/refresh`, { method: "POST" })), en ? "Status updated from the carrier" : "Đã cập nhật trạng thái từ hãng")}>
+          {en ? "Refresh status" : "Làm mới trạng thái"}
         </button>
         {s.cancellable && (
           <button
@@ -414,21 +420,21 @@ function ShipmentDetail({ shop, shipment: initial, onClose, onChanged }: { shop:
             className="btn btn-ghost"
             disabled={busy}
             onClick={() => {
-              if (window.confirm("Hủy vận đơn này? Chỉ hủy được khi hãng chưa lấy hàng.")) act(() => sapi(`${base}/cancel`, { method: "POST" }), "Đã hủy vận đơn");
+              if (window.confirm(en ? "Cancel this shipment? Cancellation works only before the carrier picks it up." : "Hủy vận đơn này? Chỉ hủy được khi hãng chưa lấy hàng.")) act(() => sapi(`${base}/cancel`, { method: "POST" }), en ? "Shipment canceled" : "Đã hủy vận đơn");
             }}
           >
-            Hủy vận đơn
+            {en ? "Cancel shipment" : "Hủy vận đơn"}
           </button>
         )}
       </div>
 
       {s.events.length > 0 && (
         <div className="ship-section">
-          <h4>Hành trình</h4>
+          <h4>{en ? "Journey" : "Hành trình"}</h4>
           <ul className="ship-timeline">
             {[...s.events].reverse().map((e, i) => (
               <li key={i}>
-                <time>{fmtTime(e.time)}</time>
+                <time>{fmtTime(e.time, lang)}</time>
                 <span>{e.label || e.status}</span>
                 {e.reason && <span className="shop-muted">— {e.reason}</span>}
               </li>
@@ -440,21 +446,21 @@ function ShipmentDetail({ shop, shipment: initial, onClose, onChanged }: { shop:
       {s.notify.state && (
         <div className="ship-section">
           <h4>
-            Tin nhắn Messenger cho khách{" "}
-            {s.notify.state === "sent" ? <Badge tone="ok">Đã gửi</Badge> : <Badge tone="info">Bản nháp</Badge>}
+            {en ? "Messenger note for the customer" : "Tin nhắn Messenger cho khách"}{" "}
+            {s.notify.state === "sent" ? <Badge tone="ok">{en ? "Sent" : "Đã gửi"}</Badge> : <Badge tone="info">{en ? "Draft" : "Bản nháp"}</Badge>}
           </h4>
           {s.notify.state === "draft" && blocked && <Notice kind="info">{blocked}</Notice>}
-          <textarea className="ship-draft" aria-label="Nội dung tin nhắn" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="ship-draft" aria-label={en ? "Message text" : "Nội dung tin nhắn"} value={text} onChange={(e) => setText(e.target.value)} />
           <div className="shop-post-actions">
             <button
               type="button"
               className="btn btn-primary"
               disabled={busy || !text.trim() || !s.notify.can_send}
-              onClick={() => act(() => sapi(`${base}/notify`, { method: "POST", json: { text } }), "Đã gửi tin nhắn cho khách")}
+              onClick={() => act(() => sapi(`${base}/notify`, { method: "POST", json: { text } }), en ? "Message sent to the customer" : "Đã gửi tin nhắn cho khách")}
             >
-              Gửi cho khách
+              {en ? "Send to customer" : "Gửi cho khách"}
             </button>
-            <span className="shop-muted">Soạn sẵn để chủ shop duyệt; chỉ gửi được trong 24 giờ kể từ tin nhắn cuối của khách.</span>
+            <span className="shop-muted">{en ? "Drafted for the owner to approve. Sending works only within 24 hours of the customer’s last message." : "Soạn sẵn để chủ shop duyệt; chỉ gửi được trong 24 giờ kể từ tin nhắn cuối của khách."}</span>
           </div>
         </div>
       )}

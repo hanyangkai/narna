@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .atomic_file import write_text_atomic
+
 _DEFAULT = {
     "name": "",
     "industry": "",
@@ -89,5 +91,5 @@ class OrgProfileStore:
             "budgetUsd": budget,
             "updatedAt": _now(),
         }
-        self.path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row

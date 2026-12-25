@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PaymentQr from "../components/PaymentQr";
+import SocialLoginButtons from "../components/SocialLoginButtons";
 import {
   checkoutCrypto,
   fetchBillingStatus,
@@ -13,16 +14,16 @@ import {
   type SignupResponse,
 } from "../api";
 
-type Step = "signup" | "key" | "pay" | "done";
+type Step = "signup" | "pay" | "done";
 
 export default function Signup() {
   const [step, setStep] = useState<Step>("signup");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [signup, setSignup] = useState<SignupResponse | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const [networks, setNetworks] = useState<BillingCryptoNetwork[]>([]);
   const [cryptoConfig, setCryptoConfig] = useState<BillingCryptoConfig | null>(null);
@@ -45,26 +46,20 @@ export default function Signup() {
 
   const onSignup = async () => {
     setError(null);
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
     setLoading(true);
     try {
-      const out = await signupAccount(email.trim(), name.trim() || undefined);
+      const out = await signupAccount(email.trim(), name.trim() || undefined, undefined, password);
       setSignup(out);
       localStorage.setItem("uap_api_key", out.apiKey);
-      setStep("key");
+      setStep("pay");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
-    }
-  };
-
-  const copyKey = async () => {
-    if (!signup?.apiKey) return;
-    try {
-      await navigator.clipboard.writeText(signup.apiKey);
-      setCopied(true);
-    } catch {
-      setError("Could not copy — select and copy manually");
     }
   };
 
@@ -106,17 +101,17 @@ export default function Signup() {
         <p className="pill-label">Sign up</p>
         <h1>Create your NARNA Cloud account</h1>
         <p>
-          Free account with an API key. Upgrade to Pro with <strong>USDC / USDT</strong> — no Stripe, no
+          Create a free account with email. Upgrade to Pro with <strong>USDC / USDT</strong> — no Stripe, no
           card.
         </p>
       </header>
 
       <div className="signup-steps" aria-label="Progress">
-        {(["signup", "key", "pay"] as const).map((s, i) => (
+        {(["signup", "pay"] as const).map((s, i) => (
           <span
             key={s}
             className={`signup-step-dot${step === s || (step === "done" && s === "pay") ? " active" : ""}${
-              ["key", "pay", "done"].indexOf(step) > i ? " done" : ""
+              ["pay", "done"].indexOf(step) > i ? " done" : ""
             }`}
           >
             {i + 1}
@@ -128,6 +123,8 @@ export default function Signup() {
 
       {step === "signup" && (
         <div className="card signup-card">
+          <SocialLoginButtons next="/app" labelPrefix="Sign up with" />
+          <p className="muted" style={{ margin: "0.75rem 0" }}>or create with email</p>
           <label>
             Email
             <input
@@ -136,6 +133,16 @@ export default function Signup() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
               autoComplete="email"
+            />
+          </label>
+          <label>
+            Password
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              minLength={8}
             />
           </label>
           <label>
@@ -149,33 +156,14 @@ export default function Signup() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={loading || !email.trim()}
+            disabled={loading || !email.trim() || password.length < 8}
             onClick={onSignup}
           >
             {loading ? "Creating…" : "Create free account"}
           </button>
           <p className="signup-foot">
-            Already have a key? <Link to="/account">Sign in</Link>
+            Already have an account? <Link to="/account">Sign in</Link>
           </p>
-        </div>
-      )}
-
-      {step === "key" && signup && (
-        <div className="card signup-card">
-          <h2>Save your API key</h2>
-          <p className="signup-warn">Shown once. We cannot recover it if you lose it.</p>
-          <pre className="code-block mono signup-key">{signup.apiKey}</pre>
-          <div className="land-cta">
-            <button type="button" className="btn btn-primary" onClick={copyKey}>
-              {copied ? "Copied ✓" : "Copy key"}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => setStep("pay")}>
-              Upgrade Pro ($20/mo)
-            </button>
-            <Link to="/ask" className="btn btn-secondary">
-              Continue free → Ask
-            </Link>
-          </div>
         </div>
       )}
 
@@ -254,7 +242,7 @@ export default function Signup() {
             {plan === "cloud" ? " — active for 30 days" : " — free tier"}
           </p>
           <div className="land-cta">
-            <Link to="/ask" className="btn btn-primary">
+            <Link to="/" className="btn btn-primary">
               Open Ask
             </Link>
             <Link to="/billing" className="btn btn-secondary">
