@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
 from uap.agent_tasks import TaskStore
 from uap.company_execution import execute_company_objective
 from uap.company_store import CompanyStore
-from uap.run_checker import check_run, code_check, unsourced_research
+from uap.run_checker import check_run, code_check, score_with_model, unsourced_research
 from uap.workspace_ops import NotificationStore
 
 
@@ -143,6 +144,20 @@ class RunCheckerTests(unittest.TestCase):
             "Chưa khảo sát đối thủ. Đây là ước tính.",
         ):
             self.assertFalse(unsourced_research({"answer": honest}))
+
+    def test_a_busy_grader_is_asked_again(self):
+        good = SimpleNamespace(content='{"results":[{"n":1,"passed":true,"evidence":"answer:tuần 1 đăng 5 bài"}]}')
+        run = {"goal": "g", "answer": "Kế hoạch: tuần 1 đăng 5 bài."}
+        for first in (RuntimeError("router HTTP 429: busy"), SimpleNamespace(content="Looks good.")):
+            router = mock.Mock()
+            router.complete.side_effect = [first, good]
+            with mock.patch("uap.run_checker.time.sleep") as sleep:
+                self.assertEqual(len(score_with_model(router, run, ["c"])), 1)
+            self.assertEqual(sleep.call_count, int(isinstance(first, Exception)))
+        router = mock.Mock()
+        router.complete.side_effect = RuntimeError("router HTTP 401: key")
+        self.assertEqual(score_with_model(router, run, ["c"]), [])
+        self.assertEqual(router.complete.call_count, 1)
 
     def test_an_empty_search_does_not_fail_the_run(self):
         run = {"answer": "Không có nguồn, đây là ước tính.", "toolTrace": [{"tool": "web_search", "result": {"ok": False, "code": "no_results"}}]}

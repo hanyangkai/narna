@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +125,10 @@ def _json_object(text: str) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+# A finished result should not wait for a person only because the grader was busy or replied in prose.
+_GRADE_WAITS = (20.0,)
+
+
 def score_with_model(router: Any, run: dict[str, Any], criteria: list[str]) -> list[dict[str, Any]]:
     """Ask the router to score each criterion. A bad reply scores nothing."""
     numbered = [{"n": index + 1, "criterion": item} for index, item in enumerate(criteria)]
@@ -140,11 +145,24 @@ def score_with_model(router: Any, run: dict[str, Any], criteria: list[str]) -> l
         f"Answer: {str(run.get('answer') or '')[:6000]}\n"
         f"Tools: {json.dumps(_trace(run), ensure_ascii=False)[:4000]}"
     )
-    try:
-        result = router.complete(messages=[{"role": "user", "content": prompt}], task="reason")
-    except Exception:
-        return []
-    rows = _json_object(str(getattr(result, "content", "") or "")).get("results")
+    rows: Any = None
+    for wait in (*_GRADE_WAITS, None):
+        busy = False
+        try:
+            result = router.complete(messages=[{"role": "user", "content": prompt}], task="reason")
+            rows = _json_object(str(getattr(result, "content", "") or "")).get("results")
+        except Exception as exc:  # noqa: BLE001 - no grade means a person reviews the result
+            from .model_router import is_busy_error
+
+            busy = is_busy_error(exc)
+            if not busy:
+                return []
+        if isinstance(rows, list) and rows:
+            break
+        if wait is None:
+            return []
+        if busy:
+            time.sleep(wait)
     scored: list[dict[str, Any]] = []
     for item in rows if isinstance(rows, list) else []:
         if not isinstance(item, dict):
