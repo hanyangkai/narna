@@ -28,6 +28,8 @@ describe("AskMarkdown", () => {
   });
 
   it("never renders raw HTML and always finishes", () => {
+    expect(html("[Duyệt](/social-business?tab=approvals)")).toContain("href=\"/social-business?tab=approvals\"");
+    expect(html("[x](/logout)")).not.toContain("<a");
     expect(html("<img src=x onerror=alert(1)>\n#khongphaitieude\n> ")).toContain("&lt;img");
     expect(html("- a\n    - b\n  - c\n1) d\n```js\nx")).toContain("<code>");
   });

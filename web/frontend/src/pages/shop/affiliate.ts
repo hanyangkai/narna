@@ -95,3 +95,9 @@ export const isDue = (post: AfPost, now: Date): boolean =>
 /** What the user pastes when posting by hand. TikTok captions have no clickable link, so it stays separate. */
 export const copyText = (post: AfPost): string =>
   post.channel === "tiktok" || post.body.includes(post.tracking_url) ? post.body : `${post.body}\n\n${post.tracking_url}`;
+
+/** "Facebook" when the product has one post there, "Facebook 2" for the second one. */
+export const postLabel = (posts: AfPost[], post: AfPost): string => {
+  const same = posts.filter((p) => p.channel === post.channel);
+  return same.length > 1 ? `${CHANNEL_NAME[post.channel]} ${same.findIndex((p) => p.id === post.id) + 1}` : CHANNEL_NAME[post.channel];
+};

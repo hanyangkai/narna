@@ -301,6 +301,8 @@ def approve(db: Session, shop: Shop, item_id: int, post_ids: list[int], when: da
     texts = {p.id: drafting.final_text(p.body, p.tracking_url, lang) for p in chosen}
     if any(len(texts[p.id]) > drafting.MAX_CHARS[p.channel] for p in chosen):
         raise AffiliateError("too_long", "Có bài quá dài sau khi thêm link và dòng ghi chú tiếp thị")
+    if any(pages.has_blank(texts[p.id]) for p in chosen):
+        raise AffiliateError("has_blank", "Bài còn chỗ trống trong ngoặc vuông. Điền hoặc xóa chỗ đó trước khi duyệt.")
     has_page = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").count() > 0
     # Claim the rows in one statement, so a double click cannot post twice.
     claimed = (db.query(AffiliatePost)

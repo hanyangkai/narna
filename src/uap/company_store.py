@@ -533,6 +533,15 @@ class CompanyStore:
         self._write(row)
         return delegation
 
+    def note_queued_drafts(self, company_id: str, delegation_id: str, queued: dict[str, Any]) -> None:
+        """Remember how many posts of a run went to the approval lists, so they go there only once."""
+        row = self.get(company_id)
+        for item in (row or {}).get("delegations") or []:
+            if item.get("delegationId") == delegation_id:
+                item["queued"] = queued
+                self._write(row)
+                return
+
     def snapshot(self, company_id: str) -> dict[str, Any] | None:
         row = self.get(company_id)
         if not row:

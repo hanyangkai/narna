@@ -8,6 +8,15 @@ import time
 from typing import Any, Callable
 
 from .agent_tasks import TaskStore
+from .company_drafts import (
+    FORMAT_RULE,
+    draft_list,
+    drafts_problem,
+    plain_math,
+    read_drafts,
+    schedule_problem,
+    unsupported_claims,
+)
 from .company_store import CompanyStore
 from .execution_integrity import execution_block_reason
 from .metered_router import MeteredRouter
@@ -82,6 +91,19 @@ def budget_block(workspace: Any, company_id: str) -> str | None:
     return BUDGET_REASON if CostLedger(workspace).month_spent(company_id=company_id) >= budget else None
 
 
+def _with_template_rules(company: dict[str, Any]) -> list[dict[str, Any]]:
+    """Departments with the draft rules of their template, so a company created before a rule existed follows it too."""
+    from .company_templates import get_company_template
+
+    template = get_company_template(str(company.get("templateId") or "")) or {}
+    specs = {str(item.get("key")): item for item in template.get("departments") or []}
+    rows = []
+    for dept in company.get("departments") or []:
+        spec = specs.get(str(dept.get("key"))) or {}
+        rows.append({**dept, **{key: spec[key] for key in ("checks", "drafts", "schedules") if spec.get(key)}})
+    return rows
+
+
 def _duties(dept: dict[str, Any]) -> str:
     return "; ".join(str(item) for item in dept.get("responsibilities") or [] if str(item).strip())
 
@@ -136,6 +158,7 @@ def _check_department(
     criteria: list[Any],
     scorer: Callable[..., list[dict[str, Any]]] | None,
     facts: str | None = None,
+    issue: str | None = None,
 ) -> dict[str, Any]:
     from .run_checker import check_run, criteria_list
 
@@ -147,6 +170,8 @@ def _check_department(
     }
     if facts is not None:
         run["facts"] = facts
+    if issue:
+        run["codeIssue"] = issue
     scores = None
     if scorer is not None:
         scores = scorer(run, criteria_list(criteria))
@@ -180,7 +205,7 @@ def execute_company_objective(
         raise KeyError(company_id)
     store.mark_delegation_running(company_id, delegation_id)
     touch_lease(workspace, delegation_id)
-    from .run_checker import notify_run
+    from .run_checker import made_up_experience, notify_run
     from .run_store import RunStore
 
     runs = RunStore(workspace)
@@ -191,7 +216,8 @@ def execute_company_objective(
     tasks = TaskStore(workspace)
     outputs: list[dict[str, Any]] = []
     grader = router if router is not None else _router_from(ask_fn)
-    departments = list(company.get("departments") or [])
+    departments = _with_template_rules(company)
+    written: list[dict[str, Any]] = []
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
 
     def ask(prompt: str, skill_id: str | None) -> dict[str, Any]:
@@ -207,6 +233,8 @@ def execute_company_objective(
             f"You are the AI CEO of {company.get('name')}. "
             f"Create a short plan for this objective. Do not claim the work is finished.\n"
             f"{objective.get('title')}\n{objective.get('detail') or ''}\n"
+            "Give each department its task in one or two sentences. Do not write posts, messages, scripts, or a department's "
+            "result yourself, and do not promise a discount or gift that the owner's data does not have.\n"
             "Write in the language of the objective. End with one JSON code block that gives each department "
             "1 to 3 checks a reader can confirm from its written result alone: "
             '{"criteria":{"Department name":["check"]}}. '
@@ -229,7 +257,7 @@ def execute_company_objective(
             "title": "AI CEO",
             "skillId": ceo_skill,
             "sessionId": plan.get("sessionId"),
-            "answer": plan_text[:4000],
+            "answer": plain_math(plan_text)[:4000],
             "blockedReason": plan_block,
         }
     )
@@ -281,9 +309,23 @@ def execute_company_objective(
             "Return a concrete work product. Do not publish, message customers, or spend money. "
             "Those actions stay blocked until a human approves them and a connected channel accepts them. "
             + _HONEST_RULE
-            + "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
+            + "Write in the language of the objective. Do not mention tool names, IDs, or JSON. Write sums as plain text, not LaTeX."
+            + (f"\n{FORMAT_RULE}" if dept.get("drafts") else "")
+            + (
+                "\nThese posts are written, and no others exist. Call each one by its number:\n" + draft_list(written)
+                if written
+                else ""
+            )
             + ("\nThe result is done when:\n" + "\n".join(f"- {item}" for item in criteria) if criteria else "")
         )
+        def issue(answer: dict[str, Any]) -> str | None:
+            text = str(answer.get("answer") or "")
+            if not text.strip():
+                return None
+            if dept.get("drafts"):
+                return drafts_problem(text)
+            return schedule_problem(text, written) if dept.get("schedules") else None
+
         result = ask(prompt, skill_id)
         _stamp_company(workspace, result, company_id)
         touch_lease(workspace, delegation_id)
@@ -297,6 +339,7 @@ def execute_company_objective(
             criteria=criteria,
             scorer=scorer,
             facts=facts if dept.get("checks") else None,
+            issue=issue(result),
         )
         attempts = 0
         # Without a grade there is nothing to fix, so a person looks at it instead of paying for a rerun.
@@ -321,8 +364,20 @@ def execute_company_objective(
                 criteria=criteria,
                 scorer=scorer,
                 facts=facts if dept.get("checks") else None,
+                issue=issue(result),
             )
-        answer = str(result.get("answer") or "")
+        answer = plain_math(str(result.get("answer") or ""))
+        drafts: list[dict[str, Any]] = []
+        if dept.get("drafts"):
+            written = read_drafts(answer)
+            title = str(objective.get("title") or "")
+            # Only a post without made-up claims may go to the approval list. The others stay in the report.
+            drafts = [
+                item
+                for item in written
+                if not unsupported_claims(item["text"], f"{title} {facts}")
+                and not made_up_experience({"goal": title, "facts": facts, "answer": item["text"]})
+            ]
         if not checked["passed"]:
             unproven = checked.get("reason") if checked.get("graded") else "The result could not be checked. Please review it."
             blocked = blocked or unproven or "A done criterion is missing."
@@ -349,8 +404,9 @@ def execute_company_objective(
                 "skillId": skill_id,
                 "taskId": task_id,
                 "sessionId": result.get("sessionId"),
-                "answer": answer[:4000],
+                "answer": answer[:8000 if dept.get("drafts") else 4000],
                 "blockedReason": blocked,
+                **({"drafts": drafts, "draftsFor": dept["drafts"]} if drafts else {}),
             }
         )
         if answer:
@@ -379,7 +435,7 @@ def execute_company_objective(
             "title": "AI CEO review",
             "skillId": ceo_skill,
             "sessionId": review.get("sessionId"),
-            "answer": str(review.get("answer") or "")[:4000],
+            "answer": plain_math(str(review.get("answer") or ""))[:4000],
             "blockedReason": review_block,
         }
     )

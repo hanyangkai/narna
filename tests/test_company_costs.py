@@ -27,6 +27,8 @@ class FakeRouter:
 
     provider = "gemini"
     models = {"reason": "gemini-3.5-flash-lite"}
+    posts = "### Bài 1 | Facebook | Áo thun\nĐây là kết quả hoàn chỉnh của phòng [chủ điền đặc điểm]\n---\nXin phép chờ anh duyệt."
+    calendar = "Ngày 1: Bài 1. Đây là kết quả hoàn chỉnh của phòng."
 
     def __init__(self, skip: dict[str, str] | None = None) -> None:
         self.skip = skip or {}
@@ -49,6 +51,10 @@ class FakeRouter:
             ]})
         elif "Create a short plan" in prompt:
             text = "Kế hoạch.\n```json\n" + json.dumps({"criteria": {}, "skip": self.skip}, ensure_ascii=False) + "\n```"
+        elif "### Bài 1 | Facebook" in prompt:
+            text = self.posts
+        elif "These posts are written" in prompt and "xếp" in prompt.lower():
+            text = self.calendar
         else:
             text = "Đây là kết quả hoàn chỉnh của phòng, dùng được ngay sau khi chủ đọc lại."
         return RouterResult(content=text, model="gemini-3.5-flash-lite", provider="gemini", task="reason",

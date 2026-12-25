@@ -55,6 +55,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "headRoleTemplateId": "shop-content-writer",
                 "roleTemplateIds": ["shop-content-writer"],
                 "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
+                "drafts": "shop",
                 "responsibilities": [
                     "Viết bài đăng và kịch bản video ngắn",
                     "Chỉ là bản nháp cho đến khi chủ duyệt",
@@ -75,6 +76,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "name": "Chốt đơn",
                 "headRoleTemplateId": "shop-closing",
                 "roleTemplateIds": ["shop-closing"],
+                "checks": ["Không nêu ưu điểm, ưu đãi hay chính sách nào ngoài dữ liệu chủ đưa"],
                 "responsibilities": [
                     "Viết câu trả lời cho khách đang hỏi và khách im lặng",
                     "Không tự gửi tin",
@@ -85,6 +87,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "name": "Khách cũ",
                 "headRoleTemplateId": "shop-repeat-buyers",
                 "roleTemplateIds": ["shop-repeat-buyers"],
+                "checks": ["Không nêu ưu điểm, ưu đãi hay chính sách nào ngoài dữ liệu chủ đưa"],
                 "responsibilities": [
                     "Viết tin mời khách đã mua quay lại",
                     "Không tự gửi tin",
@@ -141,6 +144,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "headRoleTemplateId": "affiliate-content-writer",
                 "roleTemplateIds": ["affiliate-content-writer"],
                 "checks": ["Tính năng và trải nghiệm trong bài đều có trong dữ liệu chủ đưa, chỗ thiếu để [chủ điền]"],
+                "drafts": "affiliate",
                 "responsibilities": [
                     "Viết bài và kịch bản video có ghi rõ link tiếp thị",
                     "Chỉ là bản nháp cho đến khi chủ duyệt",
@@ -151,6 +155,7 @@ TEMPLATES: list[dict[str, Any]] = [
                 "name": "Lịch đăng",
                 "headRoleTemplateId": "affiliate-scheduler",
                 "roleTemplateIds": ["affiliate-scheduler"],
+                "schedules": True,
                 "responsibilities": [
                     "Xếp lịch đăng 7 ngày vừa sức một người",
                 ],
