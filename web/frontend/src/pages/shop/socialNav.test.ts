@@ -3,7 +3,8 @@ import { canonicalSocialTab, SOCIAL_GROUPS, socialGroupFor } from "./socialNav";
 
 describe("embedded social navigation", () => {
   it("exposes the social groups", () => {
-    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["overview", "teach", "inbox", "content", "commerce", "channels"]);
+    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["start", "overview", "teach", "inbox", "content", "commerce", "channels"]);
+    expect(canonicalSocialTab("start")).toBe("start");
   });
 
   it("keeps shop knowledge and the bot try screen available", () => {

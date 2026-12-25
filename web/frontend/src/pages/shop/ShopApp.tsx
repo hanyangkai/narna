@@ -480,8 +480,8 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   const creating = useRef(false);
 
   useEffect(() => {
-    document.title = "NARNA — Social business";
-  }, []);
+    document.title = lang === "en" ? "NARNA — Social business" : "NARNA — Bán hàng";
+  }, [lang]);
 
   useEffect(() => {
     if (key) return;
@@ -509,9 +509,8 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
     || (marketplaces.data?.marketplaces ?? []).some((market) => market.accounts.some((account) => account.status === "connected"))
     || (tiktok.data?.connections ?? []).some((connection) => connection.status === "connected");
   const activationKnown = Boolean(channels.data || channels.error);
-  const catalogEmpty = Boolean(catalog.data && catalog.data.knowledge.products.length === 0);
-  const tab = embedded && !rawTab && current && catalog.data && catalogEmpty
-    ? "knowledge"
+  const tab = embedded && !rawTab
+    ? "start"
     : !embedded && !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
   const teachTab = tabIsTeach(tab);
 
@@ -526,9 +525,8 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
     if (!embedded) return;
     const raw = params.get("tab");
     if (!raw) {
-      if (!current || catalog.loading || !catalog.data || catalog.data.knowledge.products.length > 0) return;
       const next = new URLSearchParams(params);
-      next.set("tab", "knowledge");
+      next.set("tab", "start");
       setParams(next, { replace: true });
       return;
     }
@@ -722,7 +720,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
         <div className="shop-brand">
           <span className="shop-logo" aria-hidden>N</span>
           <div>
-            <strong>Social business</strong>
+            <strong>{lang === "en" ? "Social business" : "Bán hàng"}</strong>
             <small>{channelActive ? (lang === "en" ? "Active" : "Đang hoạt động") : (lang === "en" ? "Connect a channel to activate" : "Kết nối một kênh để kích hoạt")}</small>
           </div>
         </div>
@@ -971,6 +969,7 @@ function EmbeddedSocialPage({
   lang: "vi" | "en";
   canAdmin: boolean;
 }) {
+  if (tab === "start") return <ShopStart goto={goto} lang={lang} />;
   if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
   if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
   if (tab === "comments") return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} section="comments" />;
@@ -983,6 +982,30 @@ function EmbeddedSocialPage({
   if (tab === "knowledge") return <KnowledgeTab shop={shop} lang={lang} />;
   if (tab === "playground") return <PlaygroundCard shop={shop} lang={lang} />;
   return <SocialHome shop={shop} overview={overview} goto={goto} />;
+}
+
+function ShopStart({ goto, lang }: { goto: (tab: string) => void; lang: "vi" | "en" }) {
+  const en = lang === "en";
+  const steps = [
+    { tab: "knowledge", title: en ? "Teach Nana" : "Dạy Nana", lead: en ? "Add products, prices, policies, and answers." : "Nhập sản phẩm, giá, chính sách và câu trả lời." },
+    { tab: "playground", title: en ? "Try the bot" : "Thử bot", lead: en ? "Ask as a customer and check the reply." : "Hỏi như một khách hàng và xem Nana trả lời." },
+    { tab: "channels", title: en ? "Connect Facebook" : "Kết nối Facebook", lead: en ? "Choose the shop Page. You can do this after teaching Nana." : "Chọn Page của shop. Làm bước này sau khi đã dạy Nana." },
+  ];
+  return (
+    <div className="shop-stack">
+      <h2>{en ? "Start" : "Bắt đầu"}</h2>
+      <p className="shop-muted">{en ? "Three steps before Nana talks to customers." : "Ba bước trước khi Nana trả lời khách."}</p>
+      <ol className="shop-start-steps">
+        {steps.map((step, index) => (
+          <li key={step.tab}>
+            <strong>{index + 1}. {step.title}</strong>
+            <p className="shop-muted">{step.lead}</p>
+            <button type="button" className="btn btn-primary" onClick={() => goto(step.tab)}>{en ? "Open" : "Mở"}</button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 function ShopPage({

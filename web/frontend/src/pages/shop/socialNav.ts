@@ -1,6 +1,6 @@
 import type { TranslationKey } from "../../i18n";
 
-export type SocialGroupId = "overview" | "teach" | "inbox" | "content" | "commerce" | "channels";
+export type SocialGroupId = "start" | "overview" | "teach" | "inbox" | "content" | "commerce" | "channels";
 
 export type SocialView = {
   tab: string;
@@ -15,6 +15,12 @@ export type SocialGroup = {
 };
 
 export const SOCIAL_GROUPS: SocialGroup[] = [
+  {
+    id: "start",
+    label: "social.start",
+    home: "start",
+    views: [{ tab: "start", label: "social.start" }],
+  },
   {
     id: "overview",
     label: "social.overview",

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { markShopEntry } from "../../shopAccount";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { CONTENT } from "./content";
@@ -305,6 +306,7 @@ function Page({ lang }: { lang: Lang }) {
 
 export function FacebookShopVi() {
   const [params] = useSearchParams();
+  markShopEntry();
   if (params.get("lang") === "en") return <Navigate to={FB_SHOP_PATH.en} replace />;
   return <Page lang="vi" />;
 }

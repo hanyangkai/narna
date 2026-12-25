@@ -55,6 +55,7 @@ import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import { useLang } from "../../i18n";
+import { isShopAccount, rememberShopAccount, setShopMenusEnabled, shopEntry, shopHomePath, shopMenusEnabled } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
@@ -291,6 +292,15 @@ export default function AppWorkspace() {
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [shopMenus, setShopMenus] = useState(() => shopMenusEnabled());
+  const shopAccount = Boolean(apiKey) && (isShopAccount() || page === "social");
+  const hideCompanyAgent = shopAccount && !shopMenus;
+
+  useEffect(() => {
+    if (page === "social") {
+      if (apiKey) rememberShopAccount();
+    }
+  }, [apiKey, page]);
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
   const [skillId, setSkillId] = useState("");
@@ -827,10 +837,11 @@ export default function AppWorkspace() {
       <aside className="app-sidebar">
         <div className="app-brand">
           <button type="button" className="app-icon" onClick={() => { setCollapsed((value) => { localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1"); return !value; }); }} aria-label={t("nav.toggleSidebar")}>☰</button>
-          <Link to="/" className="app-wordmark">NARNA</Link>
+          <Link to={shopAccount ? shopHomePath() : "/"} className="app-wordmark">NARNA</Link>
         </div>
-        <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
+        {!hideCompanyAgent && <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>}
         <nav className="app-links" aria-label={t("nav.workspace")}>
+          {!hideCompanyAgent && <>
           <p className="app-nav-group app-nav-label">{t("nav.doWork")}</p>
           <NavLink to="/" end onClick={() => setDrawer(false)} aria-label={t("nav.chat")}><NavGlyph name="chat" /><span className="app-nav-label">{t("nav.chat")}</span></NavLink>
           <NavLink to="/workflows" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workflows")}><NavGlyph name="workflows" /><span className="app-nav-label">{t("nav.workflows")}</span></NavLink>
@@ -840,18 +851,24 @@ export default function AppWorkspace() {
           <NavLink to="/companies" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.companies")}><NavGlyph name="companies" /><span className="app-nav-label">{t("nav.companies")}</span></NavLink>
           <NavLink to="/agents" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.workforce")}><NavGlyph name="agents" /><span className="app-nav-label">{t("nav.workforce")}</span></NavLink>
           <NavLink to="/projects" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.projects")}><NavGlyph name="projects" /><span className="app-nav-label">{t("nav.projects")}</span></NavLink>
+          </>}
           <NavLink to="/social-business" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.social")}><NavGlyph name="shop" /><span className="app-nav-label">{t("nav.social")}</span></NavLink>
+          {shopAccount && (
+            <button type="button" className="app-nav-label" onClick={() => { const next = !shopMenus; setShopMenusEnabled(next); setShopMenus(next); }}>
+              {shopMenus ? t("nav.hideCompanyAgent") : t("nav.showCompanyAgent")}
+            </button>
+          )}
           <p className="app-nav-group app-nav-label">{t("nav.adminGroup")}</p>
           <NavLink to="/connections" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.connections")}><NavGlyph name="integrations" /><span className="app-nav-label">{t("nav.connections")}</span></NavLink>
-          <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>
-          <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>
+          {!hideCompanyAgent && <NavLink to="/network" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.network")}><NavGlyph name="network" /><span className="app-nav-label">{t("nav.network")}</span></NavLink>}
+          {!hideCompanyAgent && <NavLink to="/learn" onClick={(event) => { if (!apiKey) { event.preventDefault(); openAccount(); } setDrawer(false); }} aria-label={t("nav.learn")}><NavGlyph name="learn" /><span className="app-nav-label">{t("nav.learn")}</span></NavLink>}
           <NavLink to="/settings" onClick={() => setDrawer(false)} aria-label={t("nav.settings")}><NavGlyph name="settings" /><span className="app-nav-label">{t("nav.settings")}</span></NavLink>
         </nav>
-        <label className="app-search">
+        {!hideCompanyAgent && <label className="app-search">
           <span className="sr-only">{t("nav.searchConversations")}</span>
           <input value={query} onChange={(event) => { setQuery(event.target.value); refreshSessions(event.target.value); }} placeholder={t("nav.searchConversations")} />
-        </label>
-        <nav className="app-history" aria-label={t("nav.recent")}>
+        </label>}
+        {!hideCompanyAgent && <nav className="app-history" aria-label={t("nav.recent")}>
           {filteredSessions.length === 0 && <p className="app-muted">{t("nav.noConversations")}</p>}
           {filteredSessions.map((session) => (
             <div key={session.sessionId} className={`app-history-row ${conversationId === session.sessionId ? "active" : ""}`}>
@@ -889,7 +906,7 @@ export default function AppWorkspace() {
               )}
             </div>
           ))}
-        </nav>
+        </nav>}
         <div className="app-account">
           {apiKey ? (
             <>
@@ -1106,7 +1123,21 @@ export default function AppWorkspace() {
           <LoginScreen
             theme={theme}
             onCancel={() => setLoginOpen(false)}
-            onReady={(key) => { localStorage.setItem(KEY, key); setApiKey(key); setLoginOpen(false); setGuestRemaining(null); setItems([]); setActiveSessionId(""); navigate("/"); }}
+            shop={page === "social" || shopEntry()}
+            onReady={(key) => {
+              localStorage.setItem(KEY, key);
+              setApiKey(key);
+              setLoginOpen(false);
+              setGuestRemaining(null);
+              setItems([]);
+              setActiveSessionId("");
+              if (page === "social" || shopEntry()) {
+                rememberShopAccount();
+                navigate(shopHomePath());
+                return;
+              }
+              navigate("/");
+            }}
           />
         </div>
       )}
@@ -1142,7 +1173,7 @@ export default function AppWorkspace() {
   );
 }
 
-function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => void; onCancel?: () => void; theme: string }) {
+function LoginScreen({ onReady, onCancel, theme, shop = false }: { onReady: (key: string) => void; onCancel?: () => void; theme: string; shop?: boolean }) {
   const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -1156,7 +1187,7 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
     setError(null);
     try {
       const result = kind === "signup"
-        ? await signupAccount(email, undefined, undefined, password)
+        ? await signupAccount(email, undefined, shop ? "shop" : undefined, password)
         : await loginWithPassword(email, password);
       onReady(result.apiKey);
     } catch (err) {
@@ -1189,8 +1220,8 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
       }}>
         <p className="app-kicker">NARNA</p>
         <h1>{t("auth.title")}</h1>
-        <p className="app-muted">{t("auth.lead")}</p>
-        <SocialLoginButtons next="/app" className="app-social-login" />
+        <p className="app-muted">{shop ? t("auth.shopLead") : t("auth.lead")}</p>
+        <SocialLoginButtons next={shop ? shopHomePath() : "/app"} product={shop ? "shop" : undefined} labelPrefix={t("auth.continueWith")} className="app-social-login" />
         <label>{t("auth.email")}<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>{t("auth.password")}<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}

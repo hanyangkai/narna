@@ -558,20 +558,20 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>{t("knowledge.add")}</h2>
-      <p className="app-muted">Documents stay in this workspace. Chat can retrieve them later, including long results saved from finished company work. Memory in the context panel is separate from these files.</p>
+      <p className="app-muted">{t("knowledge.lead")}</p>
       <form className="app-form" onSubmit={(event) => void saveText(event)}>
-        <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
-        <label>Text<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
-        <button type="submit" className="app-card-action" disabled={busy}>Save document</button>
+        <label>{t("knowledge.title")}<input value={title} onChange={(event) => setTitle(event.target.value)} required /></label>
+        <label>{t("knowledge.text")}<textarea value={text} onChange={(event) => setText(event.target.value)} rows={4} required /></label>
+        <button type="submit" className="app-card-action" disabled={busy}>{t("knowledge.save")}</button>
       </form>
       <label className="app-file-pick">
-        Upload PDF, DOCX, XLSX, CSV, TXT, Markdown, or HTML
+        {t("knowledge.upload")}
         <input type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.markdown,.html,.htm,.json" onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
           if (file.size > 2_000_000) {
-            setError("Files larger than 2 MB are not accepted.");
+            setError(t("knowledge.tooLarge"));
             return;
           }
           setBusy(true);
@@ -588,14 +588,14 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
         setError(null);
         void reload(query.trim() || undefined).catch((err) => setError(paneError(err)));
       }}>
-        <label>Search<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <button type="submit" className="app-card-action">Search</button>
+        <label>{t("knowledge.search")}<input value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <button type="submit" className="app-card-action">{t("knowledge.search")}</button>
       </form>
       {error && <p className="app-error-inline" role="alert">{error}</p>}
       {rows.length === 0 && !error && (
         <div className="app-empty-panel">
           <h2>{t("knowledge.empty")}</h2>
-          <p className="app-muted">Saved documents and successful uploads appear here.</p>
+          <p className="app-muted">{t("knowledge.emptyLead")}</p>
         </div>
       )}
       {rows.length > 0 && <h2>{t("knowledge.documents")}</h2>}
@@ -608,7 +608,7 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
               void deleteKnowledgeDoc(row.docId, apiKey)
                 .then(() => reload(query.trim() || undefined))
                 .catch((err) => setError(paneError(err)));
-            }}>Delete</button>
+            }}>{t("knowledge.delete")}</button>
           </li>
         ))}
       </ul>
