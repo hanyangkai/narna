@@ -57,3 +57,15 @@ When the tray backend is installed, closing the window hides NARNA and leaves th
 ## Data
 
 Config + memory: `~/.narna` (override `NARNA_HOME` / `--workspace`).
+
+## Folders on this computer
+
+The agent sees only the folders chosen under **Quyền trên máy**. Each one is read only until the person switches it to
+"Xem và sửa", and every change waits for approval unless they turn that off. Hidden files, key files, app data, and links
+that lead out of a folder stay out of reach. Nothing is deleted, and the last 50 changes can be undone from the same page.
+
+- Rules and tools: `src/uap/computer_access.py`. Choices: `~/.narna/computer-access.json`.
+- Only `desktop_server.create_app` turns the tools on. The hosted service, chat bots, delegated agents, scheduled jobs,
+  and other machines on the network never get them.
+- Permissions change only through `DesktopBridge`, from the app's own page. There is no HTTP route for it.
+- The local API refuses calls from other web pages (Origin and Host checks).
