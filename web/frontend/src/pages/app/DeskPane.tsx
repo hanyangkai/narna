@@ -28,7 +28,9 @@ import {
   type RunsBoard,
   type WorkspaceGoal,
 } from "../../api";
+import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
+import { approvalText, statusWord } from "../../lib/steps";
 
 function when(value?: string | null): string {
   if (!value) return "";
@@ -97,9 +99,11 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, browser?.open ? 2500 : 8000);
-    return () => window.clearInterval(timer);
-  }, [apiKey, browser?.open]);
+  }, [apiKey]);
+
+  // Only what changes on its own is polled. The rest reloads after an action or on Refresh.
+  usePolling(() => listRuns(apiKey).then(setBoard), 10000);
+  usePolling(() => watchBrowser(apiKey).then(setBrowser), 3000, Boolean(browser?.open));
 
   const run = (work: Promise<unknown>) => {
     setBusy(true);
@@ -149,7 +153,8 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
           <ul>
             {(board?.groups.decide || []).map((item) => (
               <li key={`${item.source}-${item.approvalId}`}>
-                <p>{item.content || item.action}</p>
+                <p>{approvalText(t, item)}</p>
+                {item.detail ? <p className="app-approval-detail">{item.detail}</p> : null}
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => decide(item, "approve")}>{t("runs.approve")}</button>
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => decide(item, "deny")}>{t("runs.deny")}</button>
               </li>
@@ -163,7 +168,7 @@ export function DeskPane({ apiKey }: { apiKey: string }) {
           <ul>
             {(board?.groups.working || []).map((runRow) => (
               <li key={runRow.runId}>
-                <p>{runRow.goal || runRow.runId} · {runRow.status}</p>
+                <p>{runRow.title || runRow.goal} · {statusWord(t, runRow.status)}</p>
                 <button type="button" className="app-card-action" disabled={busy} onClick={() => run(cancelWorkRun(runRow.runId, apiKey))}>{t("desk.cancel")}</button>
               </li>
             ))}

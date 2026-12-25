@@ -255,6 +255,7 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
                         task_ids=task_ids,
                         delegation_id=str(delegation["delegationId"]),
                         ask_fn=_ask,
+                        router=make_agent(ws).router,
                     )
                 except Exception:
                     return

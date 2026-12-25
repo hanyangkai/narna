@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
+import { AskMarkdown } from "../../components/AskMarkdown";
+import { blockedWords } from "../../lib/steps";
 import { CompanySocialConnect } from "./CompanySocialConnect";
 import {
   createAgentTask,
@@ -101,6 +103,12 @@ function modelName(company: CompanySnapshot, templates: CompanyTemplate[], t: (k
   const name = templates.find((row) => row.templateId === company.templateId)?.name || company.templateId || "";
   if (!name || name === "AI Growth Company") return t("company.growthName");
   return name;
+}
+
+function agentName(company: CompanySnapshot, skillId?: string | null): string {
+  if (!skillId) return "";
+  if (company.ceo?.skillId === skillId) return company.ceo.name || "";
+  return (company.departments || []).flatMap((row) => row.agents || []).find((row) => row.skillId === skillId)?.name || "";
 }
 
 function agentCount(company: CompanySnapshot): number {
@@ -486,12 +494,13 @@ function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAva
       {latest && (
         <>
           <p>{t("company.runStatus")}: {statusWords(latest.status || "delegated", t)}</p>
-          {latest.blockedReason && <p className="app-error-inline">{latest.blockedReason.startsWith("No live model answered") ? t("workflow.noLiveResult") : latest.blockedReason}</p>}
+          {latest.blockedReason && <p className="app-error-inline">{blockedWords(t, latest.blockedReason)}</p>}
           <ul className="app-plain-list">
             {(latest.outputs || []).map((output, index) => (
               <li key={`${output.role || "output"}-${index}`}>
                 <strong>{output.title || output.role || t("company.agents")}</strong>
-                <span>{output.blockedReason || (latest.status === "blocked" || latest.status === "failed" ? t("company.noResult") : output.answer || t("company.noResult"))}</span>
+                {output.blockedReason ? <span>{blockedWords(t, output.blockedReason)}</span> : null}
+                {(output.answer || "").trim() ? <AskMarkdown source={(output.answer || "").trim()} /> : output.blockedReason ? null : <span>{t("company.noResult")}</span>}
               </li>
             ))}
           </ul>
@@ -501,7 +510,7 @@ function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAva
       {(company.tasks || []).length === 0 && <p className="app-muted">{t("company.noTasks")}</p>}
       <ul className="app-plain-list">
         {(company.tasks || []).slice(0, 12).map((task) => (
-          <li key={task.taskId}><strong>{task.title}</strong><span>{statusWords(task.status, t)}{task.assignee ? ` · ${task.assignee}` : ""}</span></li>
+          <li key={task.taskId}><strong>{task.title}</strong><span>{statusWords(task.status, t)}{agentName(company, task.assignee) ? ` · ${agentName(company, task.assignee)}` : ""}</span></li>
         ))}
       </ul>
     </div>

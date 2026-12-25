@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Callable
 
 from .agent_tasks import TaskStore
 from .company_store import CompanyStore
 from .execution_integrity import execution_block_reason
+from .text_fold import fold
 
 
 AskFn = Callable[..., dict[str, Any]]
@@ -38,17 +41,44 @@ def _stamp_company(workspace: Any, result: dict[str, Any], company_id: str) -> N
     store.save(row)
 
 
+def split_plan(answer: str, departments: list[dict[str, Any]]) -> tuple[str, dict[str, list[str]]]:
+    """Separate the CEO's readable plan from the done criteria it lists per department."""
+    text = str(answer or "")
+    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S) or re.search(
+        r"(\{\s*\"criteria\".*\})\s*$", text, re.S
+    )
+    if not match:
+        return text.strip(), {}
+    try:
+        rows = json.loads(match.group(1)).get("criteria")
+    except ValueError:
+        rows = None
+    if not isinstance(rows, dict):
+        return text.strip(), {}
+    plan = (text[: match.start()] + text[match.end() :]).strip()
+    wanted = {fold(name): items for name, items in rows.items() if isinstance(items, list)}
+    found: dict[str, list[str]] = {}
+    for dept in departments:
+        name = str(dept.get("name") or "")
+        items = wanted.get(fold(name)) or wanted.get(fold(str(dept.get("key") or ""))) or []
+        if name and items:
+            found[name] = [str(item) for item in items if str(item).strip()][:3]
+    return plan, found
+
+
 def _check_department(
     workspace: Any,
     *,
+    goal: str,
+    router: Any | None,
     result: dict[str, Any],
     criteria: list[Any],
-    ask_fn: AskFn,
     scorer: Callable[..., list[dict[str, Any]]] | None,
 ) -> dict[str, Any]:
     from .run_checker import check_run, criteria_list
 
     run = {
+        "goal": goal,
         "answer": str(result.get("answer") or ""),
         "toolTrace": result.get("toolsUsed") or [],
         "postIds": result.get("postIds") or [],
@@ -61,7 +91,8 @@ def _check_department(
         run,
         criteria=criteria,
         scores=scores,
-        router=None if scores is not None else _router_from(ask_fn),
+        router=None if scores is not None else router,
+        must_score=True,
     )
 
 
@@ -74,6 +105,7 @@ def execute_company_objective(
     delegation_id: str,
     ask_fn: AskFn,
     scorer: Callable[..., list[dict[str, Any]]] | None = None,
+    router: Any | None = None,
 ) -> dict[str, Any]:
     from .company_jobs import touch_lease
 
@@ -93,34 +125,45 @@ def execute_company_objective(
     runs.save(parent)
     tasks = TaskStore(workspace)
     outputs: list[dict[str, Any]] = []
+    grader = router if router is not None else _router_from(ask_fn)
+    departments = list(company.get("departments") or [])
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
     plan = call_ask(
         ask_fn,
         (
             f"You are the AI CEO of {company.get('name')}. "
             f"Create a short plan for this objective. Do not claim the work is finished.\n"
-            f"{objective.get('title')}\n{objective.get('detail') or ''}"
+            f"{objective.get('title')}\n{objective.get('detail') or ''}\n"
+            "Write in the language of the objective. End with one JSON code block that gives each department "
+            "1 to 3 checks a reader can confirm from its written result alone: "
+            '{"criteria":{"Department name":["check"]}}. '
+            f"Departments: {', '.join(str(item.get('name') or '') for item in departments)}"
         ),
         skill_id=ceo_skill,
     )
     _stamp_company(workspace, plan, company_id)
     plan_block = execution_block_reason(plan)
+    plan_text, plan_criteria = split_plan(str(plan.get("answer") or ""), departments)
     outputs.append(
         {
             "role": "ceo",
             "title": "AI CEO",
             "skillId": ceo_skill,
             "sessionId": plan.get("sessionId"),
-            "answer": str(plan.get("answer") or "")[:4000],
+            "answer": plan_text[:4000],
             "blockedReason": plan_block,
         }
     )
-    prior = str(plan.get("answer") or "")
-    departments = list(company.get("departments") or [])
+    prior = plan_text
     for index, task_id in enumerate(task_ids):
         dept = departments[index] if index < len(departments) else {}
         skill_id = str(dept.get("headSkillId") or "") or None
         tasks.update(task_id, status="active")
+        criteria = list((tasks.get(task_id) or {}).get("doneCriteria") or [])
+        if not criteria:
+            criteria = plan_criteria.get(str(dept.get("name") or "")) or []
+            if criteria:
+                tasks.update(task_id, done_criteria=criteria)
         child = runs.create(
             goal=str(objective.get("title") or ""),
             parentRunId=parent["runId"],
@@ -136,23 +179,25 @@ def execute_company_objective(
             f"Objective: {objective.get('title')}\n{objective.get('detail') or ''}\n"
             f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
             "Return a concrete work product. Do not publish, message customers, or spend money. "
-            "Those actions stay blocked until a human approves them and a connected channel accepts them."
+            "Those actions stay blocked until a human approves them and a connected channel accepts them. "
+            "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
+            + ("\nThe result is done when:\n" + "\n".join(f"- {item}" for item in criteria) if criteria else "")
         )
         result = call_ask(ask_fn, prompt, skill_id=skill_id)
         _stamp_company(workspace, result, company_id)
         touch_lease(workspace, delegation_id)
         blocked = execution_block_reason(result) or plan_block
-        current_task = tasks.get(task_id) or {}
-        criteria = list(current_task.get("doneCriteria") or [])
         checked = _check_department(
             workspace,
+            goal=str(objective.get("title") or ""),
+            router=grader,
             result=result,
             criteria=criteria,
-            ask_fn=ask_fn,
             scorer=scorer,
         )
         attempts = 0
-        while not blocked and not checked["passed"] and attempts < 2:
+        # Without a grade there is nothing to fix, so a person looks at it instead of paying for a rerun.
+        while not blocked and not checked["passed"] and checked.get("graded") and attempts < 2:
             attempts += 1
             fix = checked.get("reason") or "The result is not done yet."
             result = call_ask(
@@ -164,14 +209,16 @@ def execute_company_objective(
             blocked = execution_block_reason(result) or plan_block
             checked = _check_department(
                 workspace,
+                goal=str(objective.get("title") or ""),
+                router=grader,
                 result=result,
                 criteria=criteria,
-                ask_fn=ask_fn,
                 scorer=scorer,
             )
         answer = str(result.get("answer") or "")
         if not checked["passed"]:
-            blocked = blocked or checked.get("reason") or "A done criterion is missing."
+            unproven = checked.get("reason") if checked.get("graded") else "The result could not be checked. Please review it."
+            blocked = blocked or unproven or "A done criterion is missing."
         child["status"] = "needs_human" if blocked else "done"
         child["answer"] = answer
         child["check"] = {"status": "passed" if checked["passed"] else "failed", "attempts": attempts, "items": checked.get("items") or []}

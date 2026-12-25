@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
+
+from .text_fold import fold
 
 DEFAULT_CRITERION = "The result answers the request."
 
@@ -29,6 +32,19 @@ def code_check(run: dict[str, Any]) -> str | None:
         if isinstance(result, dict) and result.get("ok") is False and not result.get("needsApproval"):
             return f"Tool {item.get('tool') or 'call'} did not succeed."
     return None
+
+
+_NO_ANSWER_RE = re.compile(
+    r"(?:chua co|khong co|khong tim thay)(?: \w+){0,4} (?:thong tin|du lieu|cau tra loi)|"
+    r"(?:don't|do not) have (?:the |any |enough )?(?:information|data)|"
+    r"(?:unable to|cannot|can't) (?:help|answer|complete)"
+)
+
+
+def is_non_answer(answer: str) -> bool:
+    """A short reply that only says there is no information is not finished work."""
+    text = fold(answer)
+    return len(text) < 240 and bool(_NO_ANSWER_RE.search(text))
 
 
 def evidence_exists(workspace: Path, run: dict[str, Any], evidence: str) -> bool:
@@ -61,6 +77,9 @@ def evidence_exists(workspace: Path, run: dict[str, Any], evidence: str) -> bool
         except Exception:
             return False
         return True
+    if text.startswith("answer:"):
+        excerpt = fold(text.split(":", 1)[1].strip().strip("\"'“”"))
+        return len(excerpt) >= 8 and excerpt in fold(str(run.get("answer") or ""))
     if text.startswith("post:"):
         post_id = text.split(":", 1)[1].strip()
         known = {str(item) for item in (run.get("postIds") or []) if str(item).strip()}
@@ -68,23 +87,48 @@ def evidence_exists(workspace: Path, run: dict[str, Any], evidence: str) -> bool
     return False
 
 
+def _json_object(text: str) -> dict[str, Any]:
+    """Read one JSON object, also when the model wraps it in a code fence or a sentence."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        return {}
+    try:
+        payload = json.loads(text[start : end + 1])
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def score_with_model(router: Any, run: dict[str, Any], criteria: list[str]) -> list[dict[str, Any]]:
     """Ask the router to score each criterion. A bad reply scores nothing."""
+    numbered = [{"n": index + 1, "criterion": item} for index, item in enumerate(criteria)]
     prompt = (
-        "Score each criterion. Reply with JSON only: "
-        '{"results":[{"criterion":"","passed":true,"evidence":"step:0","fix":""}]}. '
-        "Evidence must be step:N, tool:NAME, file:PATH, path:PATH, or post:ID from this run.\n"
-        f"Criteria: {json.dumps(criteria, ensure_ascii=False)}\n"
-        f"Answer: {str(run.get('answer') or '')[:2000]}\n"
+        "You check another agent's work. Score each criterion strictly. "
+        "An apology, a plan to do it later, or a reply without the requested content fails. "
+        "Reply with JSON only: "
+        '{"results":[{"n":1,"passed":true,"evidence":"answer:exact words from the answer","fix":""}]}. '
+        "Evidence must be answer:EXACT WORDS copied from the answer, step:N, tool:NAME, file:PATH, path:PATH, "
+        "or post:ID from this run. When passed is false, fix says in one sentence what is missing, "
+        "in the language of the answer.\n"
+        f"Request: {str(run.get('goal') or '')[:800]}\n"
+        f"Criteria: {json.dumps(numbered, ensure_ascii=False)}\n"
+        f"Answer: {str(run.get('answer') or '')[:6000]}\n"
         f"Tools: {json.dumps(_trace(run), ensure_ascii=False)[:4000]}"
     )
     try:
         result = router.complete(messages=[{"role": "user", "content": prompt}], task="reason")
-        payload = json.loads(str(getattr(result, "content", "") or ""))
     except Exception:
         return []
-    rows = payload.get("results") if isinstance(payload, dict) else None
-    return [item for item in (rows or []) if isinstance(item, dict)]
+    rows = _json_object(str(getattr(result, "content", "") or "")).get("results")
+    scored: list[dict[str, Any]] = []
+    for item in rows if isinstance(rows, list) else []:
+        if not isinstance(item, dict):
+            continue
+        number = item.get("n")
+        if isinstance(number, int) and 1 <= number <= len(criteria):
+            item = {**item, "criterion": criteria[number - 1]}
+        scored.append(item)
+    return scored
 
 
 def check_run(
@@ -94,14 +138,20 @@ def check_run(
     criteria: list[Any] | None = None,
     scores: list[dict[str, Any]] | None = None,
     router: Any | None = None,
+    must_score: bool = False,
 ) -> dict[str, Any]:
-    """Return per-criterion results. Missing criteria or bad evidence fail the check."""
+    """Return per-criterion results. Missing criteria or bad evidence fail the check.
+
+    With must_score, the default criterion is scored too instead of passing on any text.
+    """
     root = Path(workspace)
     declared = [str(item).strip() for item in (criteria or []) if str(item).strip()]
     wanted = criteria_list(declared)
     code_reason = code_check(run)
+    if code_reason is None and must_score and is_non_answer(str(run.get("answer") or "")):
+        code_reason = "The result says there is no information instead of doing the work."
     scored = list(scores) if scores is not None else None
-    if scored is None and declared and router is not None and code_reason is None:
+    if scored is None and (declared or must_score) and router is not None and code_reason is None:
         scored = score_with_model(router, run, wanted)
     by_name = {str(item.get("criterion") or ""): item for item in (scored or []) if isinstance(item, dict)}
     results: list[dict[str, Any]] = []
@@ -116,7 +166,7 @@ def check_run(
                 }
             )
             continue
-        if not declared and scored is None:
+        if not declared and scored is None and not must_score:
             results.append(
                 {
                     "criterion": criterion,
@@ -149,11 +199,12 @@ def check_run(
         )
     missing = [item["criterion"] for item in results if not item["passed"]]
     return {
+        "graded": bool(code_reason or scored or (not declared and not must_score)),
         "passed": not missing,
         "status": "passed" if not missing else "failed",
         "results": results,
         "items": results,
-        "reason": "" if not missing else "Missing or unproven: " + "; ".join(missing),
+        "reason": "" if not missing else code_reason or "Missing or unproven: " + "; ".join(missing),
     }
 
 

@@ -49,6 +49,7 @@ def resume_company_jobs(
     *,
     stale_sec: int = STALE_SEC,
     runner: Callable[..., Any] | None = None,
+    router: Any | None = None,
 ) -> list[str]:
     from .company_execution import execute_company_objective
 
@@ -86,6 +87,7 @@ def resume_company_jobs(
                     task_ids=task_ids,
                     delegation_id=delegation_id,
                     ask_fn=ask_fn,
+                    router=router,
                 )
             clear_lease(root, delegation_id)
             resumed.append(delegation_id)

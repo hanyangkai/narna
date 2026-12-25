@@ -13,6 +13,8 @@ from .audit_chain import AuditChain
 # 0 observe · 1 local write · 2 network read · 3 consequential · 4 high risk
 TOOL_LEVELS: dict[str, int] = {
     "calculator": 0,
+    "find_tools": 0,
+    "workflow_manage": 1,
     "datetime_now": 0,
     "uuid": 0,
     "hash": 0,

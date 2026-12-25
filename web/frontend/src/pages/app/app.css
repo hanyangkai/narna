@@ -42,7 +42,7 @@
   background: var(--app-bg);
   color: var(--app-text);
   color-scheme: light;
-  font-family: "Sora Variable", "Sora", system-ui, sans-serif;
+  font-family: "Be Vietnam Pro", system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -537,6 +537,7 @@
   padding: 10px;
   box-shadow: var(--app-shadow);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .app-composer textarea {
@@ -570,7 +571,10 @@
 .app-browser-shot { display: block; max-width: 100%; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); margin: 8px 0 16px; }
 .app-browser-shot.is-live { cursor: crosshair; }
 .app-approval { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.app-chat-work { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
+.app-approval > span { flex: 1 1 240px; min-width: 0; }
+.app-approval button { min-height: 36px; padding: 6px 14px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; cursor: pointer; }
+.app-approval button:first-of-type { background: var(--app-text); border-color: var(--app-text); color: var(--app-bg); }
+.app-chat-work { width: 100%; max-width: var(--app-content); margin: 0 auto 12px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
 .app-panel section { margin: 0 0 22px; }
 .app-dash-head {
   display: flex;
@@ -1018,6 +1022,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font: inherit;
 }
 .app-tool-results { margin-top: 8px; }
+.app-tool-results p { margin: 0 0 2px; font-size: 13px; }
+.app-approval-detail { display: block; margin: 4px 0 0; color: var(--app-muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-progress { width: 100%; max-width: var(--app-content); margin: 4px auto 12px; padding-left: 18px; color: var(--app-muted); font-size: 14px; }
+.app-chat-work ul { margin: 4px 0; padding-left: 18px; }
+.app-chat-work p { margin: 0; }
 @media (max-width: 720px) {
   .app-connect-head, .app-connect-facts div { grid-template-columns: 1fr; display: grid; }
   .app-connect-filters { flex-direction: column; }

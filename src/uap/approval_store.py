@@ -19,6 +19,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+# Arguments that tell the owner what the step will do, in reading order.
+_DETAIL_KEYS = (
+    "to", "recipient", "channel", "chat_id", "customer", "subject", "title", "text", "message", "body", "content",
+    "caption", "when", "start", "command", "cmd", "code", "url", "selector", "path",
+)
+
+
+def approval_detail(row: dict[str, Any]) -> str:
+    """What exactly will run or be sent, so that the owner can decide. Tool names stay out."""
+    from .secret_scrub import scrub_text
+
+    args = row.get("args") if isinstance(row.get("args"), dict) else {}
+    if row.get("tool") in {"workflow_save", "workflow_delete", "workflow_approval"}:
+        return ""
+    parts = [str(args[key]).strip() for key in _DETAIL_KEYS if isinstance(args.get(key), (str, int, float)) and str(args[key]).strip()]
+    return scrub_text("\n".join(parts))[:600]
+
+
 class ApprovalStore:
     def __init__(self, workspace: str | Path | None = None) -> None:
         self.workspace = Path(workspace) if workspace else Path.cwd()
