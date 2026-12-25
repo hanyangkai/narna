@@ -502,6 +502,9 @@ function CeoDesk({ company, liveAvailable }: { company: CompanySnapshot; liveAva
         <>
           <p>{t("company.runStatus")}: {statusWords(latest.status || "delegated", t)}</p>
           {latest.blockedReason && <p className="app-error-inline">{blockedWords(t, latest.blockedReason)}</p>}
+          {!!latest.queued?.shop && <p>{latest.queued.shop} {t("company.queuedShop")} <Link to="/social-business?tab=approvals">{t("company.queuedShopLink")}</Link></p>}
+          {!!latest.queued?.affiliate && <p>{latest.queued.affiliate} {t("company.queuedAffiliate")} <Link to="/social-business?tab=af-today">{t("company.queuedAffiliateLink")}</Link></p>}
+          {!!latest.queued?.report && <p className="app-muted">{latest.queued.report} {t("company.queuedReport")}</p>}
           <ul className="app-plain-list">
             {(latest.outputs || []).map((output, index) => (
               <li key={`${output.role || "output"}-${index}`}>

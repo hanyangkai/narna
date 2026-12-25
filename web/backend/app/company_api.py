@@ -389,6 +389,7 @@ def company_delegate(
         files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
         files.extend(marketing_files(db, resolved.id))
         router = _router_for_org(resolved)
+        resolved_id = int(resolved.id)  # The request's session is closed when the run ends.
 
         def _run() -> None:
             try:
@@ -417,11 +418,13 @@ def company_delegate(
                     ),
                 )
                 from .database import SessionLocal
+                from .draft_queue import queue_run_drafts
                 from .workspace_records import sync_workspace
 
+                queue_run_drafts(ws, resolved_id, company_id, str(delegation["delegationId"]))
                 sync_db = SessionLocal()
                 try:
-                    sync_workspace(sync_db, resolved.id, ws)
+                    sync_workspace(sync_db, resolved_id, ws)
                 finally:
                     sync_db.close()
             except SandboxError as exc:

@@ -2193,7 +2193,9 @@ export type CompanySnapshot = {
     workforceRunId?: string | null;
     status?: string;
     blockedReason?: string | null;
-    outputs?: Array<{ title?: string; role?: string; answer?: string; blockedReason?: string | null; skipped?: boolean }>;
+    /** Where the posts of the run went: a shop's approval list, the affiliate drafts, or only this report. */
+    queued?: { shop: number; affiliate: number; report: number } | null;
+    outputs?: Array<{ title?: string; role?: string; answer?: string; blockedReason?: string | null; skipped?: boolean; drafts?: unknown[] }>;
   }>;
   documents?: Array<{ docId?: string; title?: string; source?: string; updatedAt?: string }>;
   business?: {

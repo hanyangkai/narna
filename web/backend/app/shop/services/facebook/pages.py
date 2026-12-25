@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -114,13 +116,38 @@ def create_draft(db: Session, shop: Shop, message: str, page_pk: int | None = No
     return post
 
 
+_BLANK = re.compile(r"\[\s*(?:chờ )?chủ\b[^\]\n]*\]|\[link của bài\]", re.I)
+
+
+def has_blank(text: str) -> bool:
+    """The text still has a place such as "[chủ điền trải nghiệm thật]" for the owner to fill in."""
+    return bool(_BLANK.search(unicodedata.normalize("NFC", text or "")))
+
+
+def check_blanks(text: str) -> None:
+    if has_blank(text):
+        raise PageError("has_blank", "Bài còn chỗ trống trong ngoặc vuông. Điền hoặc xóa chỗ đó trước khi duyệt.")
+
+
 def _editable(post: ShopPost) -> None:
     if post.status in ("published",):
         raise PageError("already_published", "Bài đã được đăng")
 
 
+def edit_draft(db: Session, post: ShopPost, message: str) -> ShopPost:
+    if post.status not in ("draft", "failed"):
+        raise PageError("locked", "Bài đã lên lịch hoặc đã đăng, không sửa ở đây được")
+    if not message.strip():
+        raise PageError("empty", "Nội dung bài viết trống")
+    if message.strip() != post.message:
+        post.message = message.strip()
+        db.commit()
+    return post
+
+
 def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -> ShopPost:
     _editable(post)
+    check_blanks(post.message)
     page = _page_for(db, shop, post.page_pk)
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message)
@@ -138,6 +165,7 @@ def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -
 def schedule(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost, when: datetime,
              now: datetime | None = None) -> ShopPost:
     _editable(post)
+    check_blanks(post.message)
     now = now or datetime.now(timezone.utc)
     when = aware(when)
     assert when is not None

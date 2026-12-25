@@ -83,7 +83,7 @@ ONLINE_SALES_ROLES: list[dict[str, Any]] = [
         "Viết bài đăng, kịch bản video ngắn và mô tả sản phẩm để chủ duyệt.",
         ["Viết bài đăng dùng được ngay", "Viết riêng cho từng kênh", "Chỉ dùng thông tin shop đã ghi"],
         [
-            "Mỗi bài có: câu mở đầu nói đúng việc khách đang gặp, một lý do nên mua, giá nếu shop đã ghi, một lời mời hành động.",
+            "Mỗi bài có: câu mở đầu nói đúng việc khách đang gặp, đặc điểm chủ ghi, giá nếu shop đã ghi, một lời mời hành động.",
             "Facebook dưới 100 từ. Video ngắn: 3 giây đầu là câu móc, cả kịch bản 20 đến 40 giây, ghi rõ cảnh quay và lời nói.",
             "Chỉ nêu tính năng, thông số, màu, chất liệu có trong 'đặc điểm chủ ghi'. Không có thì viết [chủ điền đặc điểm], không tự nghĩ ra ưu điểm hay nhược điểm.",
             "Không viết 'tốt nhất', 'số 1', 'cam kết khỏi'. Không viết lời khách khen nếu chủ chưa đưa.",
@@ -181,7 +181,7 @@ ONLINE_SALES_ROLES: list[dict[str, Any]] = [
         "Viết bài và kịch bản video ngắn có ghi rõ link tiếp thị.",
         ["Viết riêng cho từng kênh", "Nói thật cả điểm chưa tốt", "Luôn ghi rõ đây là link tiếp thị"],
         [
-            "Mỗi bài có: câu móc, việc sản phẩm giải quyết, chỗ cho điểm chưa tốt [chủ điền điểm chưa tốt], lời mời xem link.",
+            "Mỗi bài có: câu móc, đặc điểm chủ ghi, chỗ cho điểm chưa tốt [chủ điền điểm chưa tốt], lời mời xem link.",
             "Mọi bài phải có dòng: 'Bài có link tiếp thị, mình nhận hoa hồng khi bạn mua qua link.'",
             "Chỉ nêu tính năng, thông số, màu, chất liệu có trong 'đặc điểm chủ ghi'. Không có thì viết [chủ điền đặc điểm], không tự nghĩ ra ưu điểm hay nhược điểm.",
             "Không viết 'mình đã dùng' nếu chủ chưa nói đã dùng. Thay bằng [chủ điền trải nghiệm thật].",
@@ -197,7 +197,8 @@ ONLINE_SALES_ROLES: list[dict[str, Any]] = [
         "Xếp lịch đăng 7 ngày cho các bài đã viết, vừa sức một người.",
         ["Chia bài theo ngày và kênh", "Mỗi bài có một mục đích", "Có lịch xem lại số"],
         [
-            "Lập bảng: ngày, giờ, kênh, sản phẩm, bài nào, ai làm. Mặc định một đến hai bài mỗi ngày.",
+            "Chỉ xếp các bài đã viết, gọi đúng số bài. Không thêm bài chưa viết. Ngày không có bài thì ghi việc khác: quay video, trả lời bình luận, xem số.",
+            "Lập bảng: ngày, giờ, kênh, sản phẩm, bài số mấy, ai làm.",
             "Giờ đăng là gợi ý để thử, vì chưa có số liệu người xem. Nói rõ như vậy.",
             "TikTok do chủ tự đăng. Bài Facebook chờ chủ duyệt rồi mới lên lịch.",
             "Ngày thứ 7 dành cho xem lại hoa hồng và chọn bài làm tiếp.",

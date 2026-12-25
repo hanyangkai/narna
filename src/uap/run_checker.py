@@ -219,11 +219,22 @@ def check_run(
             "The result says research was done, but no source was read. Remove made-up competitors and survey claims. "
             "Mark every market figure as an estimate the owner has to check, and say how to check it."
         )
+    if code_reason is None and run.get("codeIssue"):
+        code_reason = str(run["codeIssue"])
     if code_reason is None and "facts" in run and made_up_experience(run):
         code_reason = (
             "The draft says the writer used the product, but the owner did not say so. "
             "Remove it and leave [chủ điền trải nghiệm thật] in its place."
         )
+    if code_reason is None and "facts" in run:
+        from .company_drafts import unsupported_claims
+
+        claims = unsupported_claims(str(run.get("answer") or ""), f"{run.get('goal') or ''} {run.get('facts') or ''}")
+        if claims:
+            code_reason = (
+                f"The draft says things about the product or an offer that the owner did not give: {'; '.join(claims[:8])}. "
+                "Remove them, or leave [chủ điền đặc điểm] in their place. Do not replace them with other praise."
+            )
     scored = list(scores) if scores is not None else None
     if scored is None and (declared or must_score) and router is not None and code_reason is None:
         scored = score_with_model(router, run, wanted)

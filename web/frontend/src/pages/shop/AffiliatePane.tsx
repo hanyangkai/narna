@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import "./affiliate.css";
 import { api, fmtTime, vnd, type ShopSummary } from "./shopApi";
 import {
-  canApprove, CHANNEL_NAME, copyText, defaultSlot, isDue, MARKET_NAME, recentMonths,
+  canApprove, CHANNEL_NAME, copyText, defaultSlot, isDue, MARKET_NAME, postLabel, recentMonths,
   type AfConnections, type AfItem, type AfPost, type AfRow, type AfToday, type AfTotal,
 } from "./affiliate";
 import { Badge, errMsg, Field, Notice, t, useAsync, type Lang } from "./ui";
@@ -121,7 +121,7 @@ function Today({ base, goto, lang }: PaneProps) {
                 <div key={r.item_id} className="af-row">
                   <div>
                     <strong>{r.title}</strong>
-                    <p className="shop-muted">{t(lang, "Chờ duyệt", "To approve")}: {r.channels.map((c) => CHANNEL_NAME[c]).join(", ")}</p>
+                    <p className="shop-muted">{t(lang, "Chờ duyệt", "To approve")}: {[...new Set(r.channels)].map((c) => CHANNEL_NAME[c]).join(", ")}</p>
                   </div>
                   <button type="button" className="btn btn-secondary" onClick={() => goto("af-create", { item: String(r.item_id) })}>{t(lang, "Xem và duyệt", "Review")}</button>
                 </div>
@@ -264,7 +264,7 @@ type Edit = { body?: string; tracking_url?: string };
 
 function Editor({ base, goto, lang, canAdmin, id }: PaneProps & { id: number }) {
   const [item, setItem] = useState<AfItem | null>(null);
-  const [picked, setPicked] = useState<AfPost["channel"]>("facebook");
+  const [picked, setPicked] = useState<number | null>(null);
   const [edits, setEdits] = useState<Record<number, Edit>>({});
   const [later, setLater] = useState(true);
   const [when, setWhen] = useState(() => defaultSlot(new Date()));
@@ -278,7 +278,7 @@ function Editor({ base, goto, lang, canAdmin, id }: PaneProps & { id: number }) 
   if (loaded.error) return <Notice kind="error">{loaded.error}</Notice>;
   if (!item) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
 
-  const post = item.posts.find((p) => p.channel === picked) ?? item.posts[0];
+  const post = item.posts.find((p) => p.id === picked) ?? item.posts.find((p) => p.status === "draft") ?? item.posts[0];
   const edit = edits[post.id] ?? {};
   const editable = post.status === "draft" || post.status === "failed" || post.status === "waiting";
   const autoPosts = post.channel === "facebook" && !!connections.data?.facebook_page;
@@ -286,6 +286,8 @@ function Editor({ base, goto, lang, canAdmin, id }: PaneProps & { id: number }) 
   /** What the post will be once unsaved text is stored. */
   const pending = (p: AfPost): AfPost => ({ ...p, ...edits[p.id] });
   const ready = item.posts.map(pending).filter(canApprove);
+  // Two posts on one channel should not go out in the same minute, so they are approved one at a time.
+  const oneByOne = new Set(ready.map((p) => p.channel)).size < ready.length;
   const undecided = item.posts.some((p) => p.status === "draft" || p.status === "failed");
 
   const save = async () => {
@@ -343,9 +345,9 @@ function Editor({ base, goto, lang, canAdmin, id }: PaneProps & { id: number }) 
       </div>
 
       <section className="af-box">
-        <div className="af-line" role="group" aria-label={t(lang, "Chọn kênh", "Choose a channel")}>
+        <div className="af-line" role="group" aria-label={t(lang, "Chọn bài", "Choose a post")}>
           {item.posts.map((p) => (
-            <button key={p.id} type="button" className="af-pick" aria-pressed={p.id === post.id} onClick={() => setPicked(p.channel)}>{CHANNEL_NAME[p.channel]}</button>
+            <button key={p.id} type="button" className="af-pick" aria-pressed={p.id === post.id} onClick={() => setPicked(p.id)}>{postLabel(item.posts, p)}</button>
           ))}
           <StatusBadge post={post} lang={lang} />
         </div>
@@ -389,12 +391,12 @@ function Editor({ base, goto, lang, canAdmin, id }: PaneProps & { id: number }) 
             <label className="af-check"><input type="radio" name="af-when" checked={!later} onChange={() => setLater(false)} />{t(lang, "Đăng ngay", "Post now")}</label>
           </div>
           <div className="af-line">
-            <button type="button" className="btn btn-primary" disabled={busy || !ready.length || (later && !when)} onClick={() => approve(ready)}>
+            {!oneByOne && <button type="button" className="btn btn-primary" disabled={busy || !ready.length || (later && !when)} onClick={() => approve(ready)}>
               {ready.length > 1 ? t(lang, `Duyệt cả ${ready.length} bản`, `Approve all ${ready.length}`) : t(lang, "Duyệt", "Approve")}
-            </button>
+            </button>}
             {ready.length > 1 && canApprove(pending(post)) && (
               <button type="button" className="btn btn-secondary" disabled={busy || (later && !when)} onClick={() => approve([post])}>
-                {t(lang, `Chỉ duyệt ${CHANNEL_NAME[post.channel]}`, `Approve ${CHANNEL_NAME[post.channel]} only`)}
+                {t(lang, `Chỉ duyệt ${postLabel(item.posts, post)}`, `Approve ${postLabel(item.posts, post)} only`)}
               </button>
             )}
             {item.posts.every((p) => p.status === "draft" || p.status === "failed") && (

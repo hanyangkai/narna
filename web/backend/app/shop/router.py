@@ -47,7 +47,7 @@ router = APIRouter(prefix="/v1/shop", tags=["shop"])
 
 _STATUS = {
     "plan_required": 402, "plan_limit": 402, "page_taken": 409, "no_page": 409, "no_ad_account": 409,
-    "already_published": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
+    "already_published": 409, "has_blank": 422, "locked": 409, "budget_cap": 422, "bad_schedule_time": 422, "graph_error": 502,
     "subscribe_failed": 502, "vietqr_not_configured": 503,
 }
 
@@ -379,6 +379,10 @@ class PostCreate(BaseModel):
     page_pk: int | None = None
 
 
+class PostEdit(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+
+
 class PostSchedule(BaseModel):
     scheduled_at: datetime
 
@@ -404,6 +408,21 @@ def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"post": pages_service.post_dict(pages_service.create_draft(db, shop, body.message, body.page_pk))}
+
+
+@router.patch("/shops/{shop_id}/posts/{post_id}")
+def edit_post(shop_id: int, post_id: int, body: PostEdit, org: Organization = Depends(get_shop_org),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    from .workspace.models import ShopApproval
+
+    shop = _shop(db, org, shop_id)
+    post = pages_service.edit_draft(db, _post(db, shop, post_id), body.message)
+    # The new words were not approved yet.
+    (db.query(ShopApproval)
+     .filter(ShopApproval.shop_id == shop.id, ShopApproval.subject_type == "post", ShopApproval.subject_id == post.id,
+             ShopApproval.status == "approved").update({"status": "pending", "decided_at": None}))
+    db.commit()
+    return {"post": pages_service.post_dict(post)}
 
 
 @router.post("/shops/{shop_id}/posts/{post_id}/publish")

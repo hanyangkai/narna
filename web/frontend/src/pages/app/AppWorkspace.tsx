@@ -713,7 +713,13 @@ export default function AppWorkspace() {
       setRunProgress((company.tasks || [])
         .filter((task) => taskIds.length === 0 || taskIds.includes(task.taskId))
         .map((task) => ({ name: displayDepartment(task.title.split(":")[0], t), status: task.status })));
-      if (status === "completed" || status === "blocked" || status === "failed") return company;
+      if (status === "completed" || status === "blocked" || status === "failed") {
+        // The posts reach the approval list a moment after the run ends.
+        const waiting = !delegation?.queued && (delegation?.outputs || []).some((row) => row.drafts?.length);
+        if (!waiting) return company;
+        await new Promise((resolve) => window.setTimeout(resolve, 2500));
+        return fetchCompany(companyId, apiKey);
+      }
       await new Promise((resolve) => window.setTimeout(resolve, 1500));
     }
     return fetchCompany(companyId, apiKey);
@@ -736,8 +742,12 @@ export default function AppWorkspace() {
         const why = note ? `*${note}*\n\n` : "";
         return `### ${displayDepartment(row.title || row.role || "Agent", t)}\n\n${why}${(row.answer || "").trim()}`;
       });
+    const queued = delegation?.queued;
     return [
       blocked ? `**${t("company.needsReview")}** ${blockedWords(t, delegation?.blockedReason)}`.trim() : `**${t("company.completed")}**`,
+      ...(queued?.shop ? [`${queued.shop} ${t("company.queuedShop")} [${t("company.queuedShopLink")}](/social-business?tab=approvals)`] : []),
+      ...(queued?.affiliate ? [`${queued.affiliate} ${t("company.queuedAffiliate")} [${t("company.queuedAffiliateLink")}](/social-business?tab=af-today)`] : []),
+      ...(queued?.report ? [`${queued.report} ${t("company.queuedReport")}`] : []),
       ...parts,
     ].join("\n\n");
   };
