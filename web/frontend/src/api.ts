@@ -514,7 +514,11 @@ export type AgentAskResponse = {
   artifactId?: string;
   thinkingRequested?: boolean;
   thinkingApplied?: boolean;
+  files?: MadeFile[];
 };
+
+/** A file the answer made. It is built again from the saved text at each download. */
+export type MadeFile = { artifactId: string; title: string; format: string; filename: string };
 
 export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
   const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}`, {
@@ -602,12 +606,18 @@ export async function askNarna(
     // Once the server has taken the message, asking again would run and charge it twice.
     let accepted = false;
     try {
-      const res = await fetch(`${API_BASE}${askPath}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(payload),
-        signal: opts?.signal,
-      });
+      const send = () =>
+        fetch(`${API_BASE}${askPath}`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+          signal: opts?.signal,
+        });
+      let res = await send();
+      for (let tries = 0; tries < RESTART_TRIES && serverIsRestarting(res) && !opts?.signal?.aborted; tries += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, RESTART_WAIT_MS));
+        res = await send();
+      }
       if (!res.ok && res.status !== 404 && res.status !== 405) {
         accepted = true;
         throw new Error(await res.text());
@@ -688,6 +698,14 @@ export async function askNarna(
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+const RESTART_TRIES = 12;
+const RESTART_WAIT_MS = 5000;
+
+/** An update restarts the API for under a minute. The proxy then answers with its own HTML page, and the message has not reached NARNA. */
+export function serverIsRestarting(res: { status: number; headers: { get(name: string): string | null } }): boolean {
+  return [502, 503].includes(res.status) && (res.headers.get("content-type") || "").includes("text/html");
 }
 
 export async function recordAgentOutcome(

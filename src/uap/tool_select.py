@@ -27,6 +27,8 @@ _CORE = (
 )
 # Words are compared without tone marks. A trailing * matches a prefix.
 _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("excel", "xlsx", "bang tinh", "spreadsheet*", "word", "docx", "slide*", "powerpoint", "pptx", "thuyet trinh", "file", "tep",
+      "tai ve", "xuat", "hop dong", "bao gia", "download*"), ("file_create",)),
     (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",
       "customer*", "fanpage", "page"),
      ("social_channels_list", "social_inbox_read", "social_reply", "social_draft_create", "social_schedule")),

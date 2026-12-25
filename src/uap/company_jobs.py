@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic_file import write_text_atomic
 from .company_store import CompanyStore
 
 AskFn = Callable[..., dict[str, Any]]
@@ -22,7 +23,7 @@ def _lease_path(workspace: Path, delegation_id: str) -> Path:
 
 def touch_lease(workspace: str | Path, delegation_id: str) -> None:
     path = _lease_path(Path(workspace), delegation_id)
-    path.write_text(json.dumps({"delegationId": delegation_id, "heartbeat": time.time()}) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps({"delegationId": delegation_id, "heartbeat": time.time()}) + "\n", encoding="utf-8")
 
 
 def clear_lease(workspace: str | Path, delegation_id: str) -> None:

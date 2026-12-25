@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 _LOCKS: dict[str, threading.Lock] = {}
 _GUARD = threading.Lock()
 _LIMIT = 40
@@ -159,5 +161,5 @@ def record_lesson(
         if owner:
             row["employeeId"] = str(owner)
         rows.append(row)
-        path.write_text(json.dumps({"lessons": rows[-_LIMIT:]}, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps({"lessons": rows[-_LIMIT:]}, indent=2) + "\n", encoding="utf-8")
         return row

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .audit_chain import AuditChain
 from .ids import new_id
 
@@ -51,7 +52,7 @@ class ApprovalStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["approvalId"])).write_text(
+        write_text_atomic(self._path(str(row["approvalId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 

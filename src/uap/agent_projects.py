@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _PROJECT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -125,6 +126,6 @@ class ProjectStore:
         return row
 
     def _write(self, row: dict[str, Any]) -> None:
-        self._path(str(row["projectId"])).write_text(
+        write_text_atomic(self._path(str(row["projectId"])),
             json.dumps(row, indent=2) + "\n", encoding="utf-8"
         )

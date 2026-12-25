@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 from .workspace_crypto import open_text, seal_text
 
@@ -149,7 +150,7 @@ class KnowledgeDocStore:
         if provider_vector:
             row["providerVector"] = provider_vector
             row["embeddingMode"] = "provider"
-        self._path(row["docId"]).write_text(
+        write_text_atomic(self._path(row["docId"]),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         opened = self._opened(row)

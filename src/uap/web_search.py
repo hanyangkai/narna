@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 _CACHE_SEC = 6 * 3600
 _CACHE_MAX = 500
-_REST_SEC = 600.0
+_REST_SEC = 120.0
 _LIMIT_CODES = {401, 402, 403, 429, 432, 433}
 
 _lock = threading.Lock()
@@ -110,6 +110,7 @@ def search(query: str) -> dict[str, Any]:
         return {"ok": False, "error": "query required"}
     cache_key = text.lower()
     now = time.time()
+    limited: list[str] = []
     with _lock:
         saved = _cache.get(cache_key)
         if saved and now - saved[0] < _CACHE_SEC:
@@ -117,11 +118,13 @@ def search(query: str) -> dict[str, Any]:
             return saved[1]
     for name, run in _sources():
         if _resting.get(name, 0.0) > now:
+            limited.append(name)
             continue
         try:
             hits = [row for row in run(text) if row["url"]]
         except SearchLimit:
             _resting[name] = now + _REST_SEC
+            limited.append(name)
             continue
         except Exception:  # noqa: BLE001 - the next source may still answer
             continue
@@ -137,6 +140,7 @@ def search(query: str) -> dict[str, Any]:
         "code": "no_results",
         "query": text,
         "hits": [],
+        "limited": limited,
         "error": (
             "The search service has no result for this. Do not search again with other words. "
             "Say that no live source was found, then help with what you know and mark it as not verified today."

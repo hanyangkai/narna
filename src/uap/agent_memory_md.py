@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .atomic_file import write_text_atomic
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -24,17 +26,17 @@ class AgentMemoryMd:
 
     def _ensure(self) -> None:
         if not self.memory_path.exists():
-            self.memory_path.write_text(
+            write_text_atomic(self.memory_path,
                 "# MEMORY\n\nLessons from decisions (auto-appended when DQS is high).\n\n",
                 encoding="utf-8",
             )
         if not self.user_path.exists():
-            self.user_path.write_text(
+            write_text_atomic(self.user_path,
                 "# USER\n\n## Preferences\n\n## Avoid\n\n## Notes\n\n",
                 encoding="utf-8",
             )
         if not self.project_path.exists():
-            self.project_path.write_text(
+            write_text_atomic(self.project_path,
                 "# PROJECT\n\n## Active\n\n## Entities\n\n## Notes\n\n",
                 encoding="utf-8",
             )
@@ -79,7 +81,7 @@ class AgentMemoryMd:
             new_rest = rest_lines[0] + insert + "".join(rest_lines[1:])
         else:
             new_rest = insert + rest
-        self.project_path.write_text(head + marker + new_rest, encoding="utf-8")
+        write_text_atomic(self.project_path, head + marker + new_rest, encoding="utf-8")
 
     def note_preference(self, note: str, *, section: str = "Preferences") -> None:
         note = (note or "").strip().replace("\n", " ")[:300]
@@ -104,7 +106,7 @@ class AgentMemoryMd:
             new_rest = rest_lines[0] + insert + "".join(rest_lines[1:])
         else:
             new_rest = insert + rest
-        self.user_path.write_text(head + marker + new_rest, encoding="utf-8")
+        write_text_atomic(self.user_path, head + marker + new_rest, encoding="utf-8")
 
     def observe_user_message(self, message: str) -> None:
         low = (message or "").lower()

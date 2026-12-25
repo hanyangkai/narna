@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 from .workspace_crypto import open_text, seal_text
 
@@ -52,7 +53,7 @@ class ScopedMemoryStore:
         return rows
 
     def _write(self, rows: list[dict[str, Any]]) -> None:
-        self.path.write_text(json.dumps(rows[-400:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(rows[-400:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def remember(
         self,

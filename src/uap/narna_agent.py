@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .adqa import ADQAEngine
 from .agent_jobs import AgentJobStore
@@ -17,10 +19,12 @@ from .agent_skills import SkillStore
 from .agent_tools import AgentToolbelt, openai_tools_schema
 from .decision_memory import DecisionMemory
 from .decision_trace import DecisionTraceStore
+from .file_maker import claims_file, has_table, wanted_format
 from .model_router import ModelRouter, default_router_from_env, split_for_stream
 from .skill_hub import SkillHub
 from .stream_gate import StreamGate
 from .tool_select import find_tools, select_tools
+from .untrusted import fence_untrusted
 
 _TOOL_RE = re.compile(
     r"```(?:json)?\s*(\{[\s\S]*?\"tool\"[\s\S]*?\})\s*```|"
@@ -88,6 +92,27 @@ def _merge_tool_calls(
     if native:
         return native[:4]
     return parsed
+
+
+_SAVING_TOOLS = {"artifact_save", "workspace_write", "knowledge_ingest", "file_create"}
+
+
+def _file_title(text: str) -> str:
+    first = next((line.strip(" #*-") for line in str(text or "").splitlines() if line.strip(" #*-")), "")
+    return first[:80] or "Tài liệu"
+
+
+def _with_year(query: str) -> str:
+    return query if re.search(r"\b20\d\d\b", query) else f"{query} {datetime.now(timezone.utc).year}"
+
+
+def _today(zone: str | None) -> str:
+    """The date where the person is, because a model does not know it."""
+    try:
+        now = datetime.now(ZoneInfo(zone or "Asia/Ho_Chi_Minh"))
+    except Exception:  # noqa: BLE001 - an unknown zone name must not stop the answer
+        now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m-%d (%A)")
 
 
 class NarnaAgent:
@@ -208,6 +233,72 @@ class NarnaAgent:
                 lines.append(f"Project document {doc.get('title') or doc_id}: {str(doc.get('text') or doc.get('body') or '')[:400]}")
         return lines
 
+    def _finish_file(
+        self,
+        draft: str,
+        *,
+        wanted: str | None,
+        messages: list[dict[str, Any]],
+        tool_trace: list[dict[str, Any]],
+        allowed: set[str] | None,
+        blocked: set[str],
+        models_used: list[str],
+        usage: dict[str, int],
+        notify: Any,
+        machine: bool,
+    ) -> str:
+        """Make sure that a requested file exists, and that the answer never claims one that does not."""
+
+        def _made() -> bool:
+            return any(t.get("tool") == "file_create" and (t.get("result") or {}).get("ok") for t in tool_trace)
+
+        if _made():
+            return draft
+        usable = "file_create" not in blocked and (allowed is None or "file_create" in allowed)
+        if wanted and usable:
+            from .agent_tools import TOOL_SPECS
+
+            spec = [item for item in TOOL_SPECS if item["name"] == "file_create"]
+            args: dict[str, Any] = {}
+            notify("step", tool="file_create")
+            try:
+                result = self.router.complete(
+                    messages=[
+                        *messages,
+                        {"role": "assistant", "content": draft or "..."},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"The file does not exist yet. Call file_create now with format {wanted} and the complete content. "
+                                "Do not ask anything first. Put [......] where a detail is missing."
+                            ),
+                        },
+                    ],
+                    task="reason",
+                    tools=openai_tools_schema(spec),
+                    tool_choice={"type": "function", "function": {"name": "file_create"}},
+                )
+                models_used.append(result.model)
+                for key in usage:
+                    usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+                calls = _merge_tool_calls(result.tool_calls, _parse_tool_calls(result.content))
+                args = next((c.get("args") or {} for c in calls if c.get("tool") == "file_create"), {})
+            except Exception:  # noqa: BLE001 - the draft below may still hold the content
+                args = {}
+            out = self.tools.call("file_create", {**args, "format": wanted}) if args.get("text") else {"ok": False}
+            if not out.get("ok") and (has_table(draft) if wanted in {"xlsx", "csv"} else len(draft) > 600):
+                args = {"title": _file_title(draft), "text": draft}
+                out = self.tools.call("file_create", {**args, "format": wanted})
+            if out.get("ok"):
+                tool_trace.append({"tool": "file_create", "args": {"title": args.get("title"), "format": wanted}, "result": out})
+                name = out["file"]["filename"]
+                return f"{out.get('summary') or 'Em làm xong file rồi ạ.'}\n\nBấm nút bên dưới để tải **{name}**."
+            return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại."
+        saved = any((t.get("result") or {}).get("ok") and t.get("tool") in _SAVING_TOOLS for t in tool_trace)
+        if not machine and not saved and claims_file(draft):
+            return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa lưu file nào. Nội dung nằm ngay trong tin nhắn trên."
+        return draft
+
     def ask(
         self,
         message: str,
@@ -278,8 +369,6 @@ class NarnaAgent:
             name = str(f.get("name") or "file")
             text = str(f.get("text") or "")[:12000]
             if text:
-                from .untrusted import fence_untrusted
-
                 file_bits.append(fence_untrusted(f"file:{name}", text))
                 sources.append({"type": "file", "name": name})
 
@@ -426,6 +515,25 @@ class NarnaAgent:
                     "artifactId": artifact.get("artifactId"),
                     "shopReview": report,
                 }
+        from .table_facts import table_facts
+        from .work_guides import guide_lines, needs_live_facts, web_query
+
+        guides = [] if machine else guide_lines(msg)
+        facts = table_facts(msg, files)
+        live_hits: list[dict[str, Any]] = []
+        web_allowed = use_tools and "web_search" not in blocked_tools and (allowed_tools is None or "web_search" in allowed_tools)
+        if not machine and not resume_run_id and web_allowed and needs_live_facts(msg):
+            # Rules, fees, and rates change. The model would answer these from old training data.
+            if on_event:
+                on_event("step", {"tool": "web_search"})
+            found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
+            live_hits = [hit for hit in (found.get("hits") or [])[:5] if hit.get("url")] if found.get("ok") else []
+            sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
+            live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits) or (
+                "No live source was found. Say that the figures are not verified today and name the official place to check."
+            )
+        else:
+            live_note = ""
         from .workspace_lifecycle import ModelPolicyStore
 
         policy = ModelPolicyStore(self.workspace).get()
@@ -545,7 +653,9 @@ class NarnaAgent:
         system = (
             "You are NARNA, an assistant that gets work done for small businesses and founders. "
             "Reply in the language of the person's message. In Vietnamese, call yourself 'em' and address the person "
-            "as 'anh/chị', or as the word they use for themselves. Never use 'tôi' or 'bạn'. Lead with the answer or the finished work. "
+            "as 'anh/chị'. If they call themselves 'anh', 'chị', or 'mình', use only that word. Never use 'tôi' or 'bạn'. "
+            "Lead with the answer or the finished work, without an opening such as 'Dạ, để em'. "
+            f"Today is {_today(user_zone)}. "
             "Keep it short and concrete, in clean Markdown with a blank line between blocks. "
             "Never show tool names, IDs, JSON, file paths, or your internal steps to the person. "
             "Use tools when you need facts, files, connected apps, math, or saved work. "
@@ -553,6 +663,12 @@ class NarnaAgent:
             "Only when native calling is not available, output ONLY a JSON block like:\n"
             '```json\n{"tool":"web_search","args":{"query":"..."}}\n```\n'
             "If information is missing, say what is missing and ask for it. Never invent prices, stock, or results. "
+            "Laws, taxes, fees, prices, and rates change: use the web results given or search, cite the source, and never state them from memory as current. "
+            "If a detail is missing, still deliver the complete work with a clear [blank] for it, then list the blanks. "
+            "Ask first only when the work cannot start without the answer. "
+            "Facts about the person's shop, products, or results that they did not give must be marked as an example or left blank. "
+            "Never say that you saved, sent, created, or checked something unless a tool result in this turn shows it. "
+            "When they want an Excel, Word, or PowerPoint file, call file_create. "
             "For money, treat price, cost, and shipping as amounts per item unless told otherwise. "
             "Compute profit per item, then multiply by the quantity with the calculator. "
             "For advice that matters, name the main risk. "
@@ -578,7 +694,10 @@ class NarnaAgent:
             f"User profile:\n{chr(10).join(profile_lines) if profile_lines else '(none)'}\n\n"
             f"FTS recall:\n{chr(10).join(fts_lines) if fts_lines else '(none)'}\n\n"
             f"Skills:\n{chr(10).join(skill_lines) if skill_lines else '(none)'}\n\n"
-            f"{tool_note}"
+            + (f"How to do this kind of work well:\n{chr(10).join(guides)}\n\n" if guides else "")
+            + (f"Computed facts (exact, use these numbers as they are and do not add them up again):\n{facts}\n\n" if facts else "")
+            + (f"{fence_untrusted('web results', live_note)}\n\n" if live_note else "")
+            + f"{tool_note}"
             f"Attachments:\n{context_block or '(none)'}\n\n"
             f"User question:\n{msg}"
         )
@@ -625,6 +744,7 @@ class NarnaAgent:
                 on_event(kind, data)
 
         rounds = tool_rounds if use_tools else 0
+        wanted_file = wanted_format(msg) if use_tools and not machine and not want_json else None
         streamed_text = ""
         for _ in range(rounds + 1):
             if cancel_store.cancelled(turn_id):
@@ -899,9 +1019,23 @@ class NarnaAgent:
             draft = result.content
 
         draft = _without_tool_calls(draft)
+        if not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
+            draft = self._finish_file(
+                draft,
+                wanted=wanted_file,
+                messages=messages,
+                tool_trace=tool_trace,
+                allowed=allowed_tools,
+                blocked=blocked_tools,
+                models_used=models_used,
+                usage=usage,
+                notify=_notify,
+                machine=machine,
+            )
         if draft.strip() in {"(empty model response)", "(tool call)"}:
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
+        made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
         pending = [
             (t.get("result") or {})
             for t in tool_trace
@@ -1070,6 +1204,7 @@ class NarnaAgent:
                 "traceId": trace.get("traceId"),
                 "dqs": adqa.get("dqs"),
                 "guardian": adqa.get("guardian"),
+                **({"files": made_files} if made_files else {}),
             },
         )
         if not internal:
@@ -1120,7 +1255,7 @@ class NarnaAgent:
                     run["check"] = checked
                     runs.save(run)
                     return self.ask(
-                        "The result is not done yet. Fix this and finish:\n" + str(checked.get("reason") or ""),
+                        "The result is not done yet. Fix this, then give the complete result again, not only the part you changed:\n" + str(checked.get("reason") or ""),
                         session_id=sid,
                         channel=channel,
                         external_id=external_id,
@@ -1187,6 +1322,7 @@ class NarnaAgent:
             "adqa": adqa,
             "challenge": challenge_note or None,
             "toolsUsed": tool_trace,
+            "files": made_files,
             "runId": run.get("runId"),
             "runStatus": run.get("status"),
             "skillSaved": skill_saved,
