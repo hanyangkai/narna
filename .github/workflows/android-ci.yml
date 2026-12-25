@@ -1,0 +1,44 @@
+name: Android CI
+
+on:
+  push:
+    paths:
+      - "apps/mobile-android/**"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    paths:
+      - "apps/mobile-android/**"
+      - ".github/workflows/android-ci.yml"
+
+jobs:
+  build:
+    name: Nana Shop Android (unit tests, debug + release build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android 36 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Lint
+        run: ./gradlew --no-daemon :app:lintDebug
+      - name: Build debug APK and unsigned release bundle
+        run: ./gradlew --no-daemon :app:assembleDebug :app:bundleRelease
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nana-shop-android
+          path: |
+            apps/mobile-android/app/build/outputs/apk/debug/*.apk
+            apps/mobile-android/app/build/outputs/bundle/release/*.aab
+            apps/mobile-android/app/build/reports/
+          if-no-files-found: ignore
