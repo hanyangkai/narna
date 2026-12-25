@@ -17,7 +17,7 @@ struct ShopInboxView: View {
     }
 
     var body: some View {
-        NavigationView {
+        ShopNavContainer {
             VStack(spacing: 0) {
                 Picker("", selection: $segment) {
                     Text("Tin nhắn").tag(0)
