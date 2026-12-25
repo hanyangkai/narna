@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { handVideosToEditor, isVideoFile } from "../shop/videoApi";
 import {
   appendAgentSessionMessage,
   askNarna,
@@ -588,6 +589,14 @@ export default function AppWorkspace() {
   const onFiles = async (list: FileList | null) => {
     if (!list?.length) return;
     const incoming = [...list];
+    const videos = incoming.filter(isVideoFile);
+    if (videos.length) {
+      // Videos are cut on their own page; what was typed so far goes along as the request.
+      handVideosToEditor(videos, input);
+      setInput("");
+      navigate("/social-business?tab=videos");
+      return;
+    }
     if (files.length + incoming.length > MAX_FILES) {
       setError(`${t("chat.errorFileCount")} ${MAX_FILES}.`);
       return;
@@ -1444,7 +1453,7 @@ function ChatPane(props: {
         <div className="app-composer-actions">
           <label className="app-attach">
             {t("chat.attach")}
-            <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
+            <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,video/*" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
           {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
         </div>

@@ -37,6 +37,7 @@ export const SOCIAL_GROUPS: SocialGroup[] = [
     home: "sc-studio",
     views: [
       { tab: "sc-studio", label: "social.studio" },
+      { tab: "videos", label: "social.videos" },
       { tab: "sc-calendar", label: "social.calendar" },
       { tab: "sc-campaigns", label: "social.campaigns" },
       { tab: "ads", label: "social.ads" },
