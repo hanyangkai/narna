@@ -86,6 +86,18 @@ class MockProvider(LLMProvider):
                 lines = "\n".join(f"• {product_price_line(p)}" for p in products)
                 return ReplyResult(reply_text=f"Dạ shop có các loại sau ạ:\n{lines}\nBạn quan tâm loại nào ạ?", intent="price")
             if first_phrase(text, PRICE_WORDS):
+                catalog = [p for p in (k.get("products") or []) if p.get("price") is not None]
+                if len(catalog) == 1:
+                    return ReplyResult(
+                        reply_text=f"Dạ {product_price_line(catalog[0])}. Bạn muốn lấy size/số lượng bao nhiêu ạ?",
+                        intent="price",
+                    )
+                if catalog:
+                    lines = "\n".join(f"• {product_price_line(p)}" for p in catalog)
+                    return ReplyResult(
+                        reply_text=f"Dạ shop có các loại sau ạ:\n{lines}\nBạn quan tâm loại nào ạ?",
+                        intent="price",
+                    )
                 return ReplyResult(intent="handoff", handoff=True, handoff_reason="unknown_price")
 
         faq = _faq_answer(k, text)

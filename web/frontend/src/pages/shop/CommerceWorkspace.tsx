@@ -108,7 +108,7 @@ export default function CommerceWorkspace({ shop, tab, goto, lang = "en" }: Prop
   if (tab === "sc-inbox") return <InboxPane shop={shop} lang={lang} />;
   if (tab === "sc-listening") return <ListeningPane shop={shop} lang={lang} />;
   if (tab === "sc-campaigns") return <CampaignsPane shop={shop} lang={lang} />;
-  if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} />;
+  if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} goto={goto} />;
   if (tab === "sc-orders") return <OrdersPane shop={shop} lang={lang} />;
   if (tab === "sc-inventory") return <InventoryPane shop={shop} lang={lang} />;
   if (tab === "sc-customers") return <CustomersPane shop={shop} lang={lang} />;
@@ -465,18 +465,27 @@ function CampaignsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-function ProductsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+function ProductsPane({ shop, lang, goto }: { shop: ShopSummary; lang: Lang; goto: (tab: string) => void }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/products`), [shop.id]);
   const pricing = useAsync(() => api<any>(`/shops/${shop.id}/commerce/pricing`), [shop.id]);
+  const products = data.data?.products || [];
   return (
     <div className="shop-stack">
-      <Card title={t(lang, "Danh mục thống nhất", "Unified catalog")}>
+      <Card
+        title={t(lang, "Danh mục thống nhất", "Unified catalog")}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => goto("knowledge")}>
+            {products.length === 0 ? t(lang, "Thêm sản phẩm", "Add product") : t(lang, "Sửa trong Kiến thức", "Edit in knowledge")}
+          </button>
+        }
+      >
         <p className="shop-muted">{t(lang, "Giá và tồn do chủ shop sửa vẫn nằm trong kiến thức. SKU chỉ có trên sàn được đọc từ hồ sơ chung khi đã đồng bộ.", "Owner-edited price and stock stay in shop knowledge. A marketplace-only SKU is read from the canonical record after sync.")}</p>
+        {data.data && products.length === 0 && <p className="shop-muted">{t(lang, "Chưa có sản phẩm. Thêm trong Kiến thức Shop để bot báo giá.", "No products yet. Add them in Shop knowledge so the bot can quote a price.")}</p>}
         <div className="shop-table-wrap">
           <table className="shop-table">
             <thead><tr><th>SKU</th><th>{t(lang, "Tên", "Name")}</th><th>{t(lang, "Giá", "Price")}</th><th>{t(lang, "Tồn", "Stock")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
-              {(data.data?.products || []).map((p: any) => (
+              {products.map((p: any) => (
                 <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{money(shop, lang, p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
               ))}
             </tbody>

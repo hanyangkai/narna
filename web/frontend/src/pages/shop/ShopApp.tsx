@@ -13,6 +13,7 @@ import ContentTab from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
+import PlaygroundCard from "./PlaygroundCard";
 import OrdersTab from "./OrdersTab";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
@@ -64,7 +65,7 @@ import { WorkspaceChat } from "./WorkspaceChat";
 import BillingTab from "./BillingTab";
 import { loginWithPassword, requestRecovery, signupAccount } from "../../api";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
-import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Overview, type Preset, type ShopSummary } from "./shopApi";
+import { api, API_BASE, getKey, KEY_STORAGE, SHOP_STORAGE, type Knowledge, type Overview, type Preset, type ShopSummary } from "./shopApi";
 import { notifyDesktop, rememberDesktopKey, restoreDesktopKey } from "./desktopBridge";
 import { ApprovalsPane, AuditPane, DataPane, JobsPane, MembersPane } from "./TeamTab";
 import { contentSection, resolvePage, type PageId } from "./nav";
@@ -502,12 +503,17 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   const channels = useAsync(() => (current ? api<{ channels: { status: string }[] }>(`/shops/${current.id}/channels`) : Promise.resolve(null)), [current?.id]);
   const marketplaces = useAsync(() => (current ? api<{ marketplaces: { accounts: { status: string }[] }[] }>(`/shops/${current.id}/marketplaces`) : Promise.resolve(null)), [current?.id]);
   const tiktok = useAsync(() => (current ? api<{ connections: { status: string }[] }>(`/tiktok-shop/shops/${current.id}/status`) : Promise.resolve(null)), [current?.id]);
+  const catalog = useAsync(() => (embedded && current ? api<{ knowledge: Knowledge }>(`/shops/${current.id}/knowledge`) : Promise.resolve(null)), [embedded, current?.id]);
   const channelActive = (channels.data?.channels ?? []).some((channel) => channel.status === "connected")
     || (overview.data?.pages ?? []).some((page) => page.status === "connected")
     || (marketplaces.data?.marketplaces ?? []).some((market) => market.accounts.some((account) => account.status === "connected"))
     || (tiktok.data?.connections ?? []).some((connection) => connection.status === "connected");
   const activationKnown = Boolean(channels.data || channels.error);
-  const tab = !embedded && !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
+  const catalogEmpty = Boolean(catalog.data && catalog.data.knowledge.products.length === 0);
+  const tab = embedded && !rawTab && current && catalog.data && catalogEmpty
+    ? "knowledge"
+    : !embedded && !rawTab && current && activationKnown && !channelActive ? "channels" : baseTab;
+  const teachTab = tabIsTeach(tab);
 
   useEffect(() => {
     if (embedded || rawTab || !current || !activationKnown || channelActive) return;
@@ -519,13 +525,19 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   useEffect(() => {
     if (!embedded) return;
     const raw = params.get("tab");
-    if (!raw) return;
+    if (!raw) {
+      if (!current || catalog.loading || !catalog.data || catalog.data.knowledge.products.length > 0) return;
+      const next = new URLSearchParams(params);
+      next.set("tab", "knowledge");
+      setParams(next, { replace: true });
+      return;
+    }
     const nextTab = canonicalSocialTab(raw);
     if (nextTab === raw) return;
     const next = new URLSearchParams(params);
     next.set("tab", nextTab);
     setParams(next, { replace: true });
-  }, [embedded, params, setParams]);
+  }, [embedded, params, setParams, current, catalog.loading, catalog.data]);
   const section = sectionFor(tab);
   const reloadOverview = useCallback(() => overview.reload(), [overview]);
   const refreshActivation = useRef(() => {});
@@ -614,6 +626,9 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   if (adding || list.length === 0) {
     return <div className="shop-center shop-muted">{t("social.opening")}</div>;
   }
+  if (embedded && !rawTab && current && catalog.loading && !catalog.data) {
+    return <div className="shop-center shop-muted">{t("social.loading")}</div>;
+  }
 
   const ov = overview.data;
   const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
@@ -673,7 +688,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
         <main className="shop-main shop-social-main">
           {!channelActive && (
             <p className="shop-activate" role="status">
-              {t("social.inactive")}
+              {teachTab ? t("social.teachBeforeChannel") : t("social.inactive")}
               {tab !== "channels" && (
                 <button type="button" className="shop-link" onClick={() => goto("channels")}>
                   {t("social.connectChannel")}
@@ -808,9 +823,13 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
         <main className={tab === "chat" ? "shop-main shop-main-chat" : "shop-main"}>
           {!channelActive && (
             <p className="shop-activate" role="status">
-              {lang === "en"
-                ? "Social business stays inactive until a channel is connected. No name is required."
-                : "Social business chỉ hoạt động sau khi kết nối một kênh. Không cần đặt tên."}
+              {teachTab
+                ? (lang === "en"
+                  ? "You can teach Nana and try the bot now. Connect a channel when you want customer messages."
+                  : "Bạn dạy Nana và thử bot được ngay. Kết nối kênh khi muốn nhận tin từ khách.")
+                : (lang === "en"
+                  ? "Social business stays inactive until a channel is connected. No name is required."
+                  : "Social business chỉ hoạt động sau khi kết nối một kênh. Không cần đặt tên.")}
               {tab !== "channels" && (
                 <button type="button" className="shop-link" onClick={() => goto("channels")}>
                   {lang === "en" ? "Connect a channel" : "Kết nối kênh"}
@@ -926,6 +945,10 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
+function tabIsTeach(tab: string): boolean {
+  return tab === "knowledge" || tab === "playground";
+}
+
 const EMBEDDED_COMMERCE = new Set([
   "sc-inbox", "sc-studio", "sc-calendar", "sc-campaigns", "sc-stores", "sc-products",
   "sc-inventory", "sc-orders", "sc-customers", "sc-accounts", "sc-integrations", "sc-analytics",
@@ -957,6 +980,8 @@ function EmbeddedSocialPage({
   if (tab === "fulfillment") return <FulfillmentPage shop={shop} goto={goto} />;
   if (tab === "channels") return <ChannelsTab shop={shop} goto={goto} lang={lang} />;
   if (tab === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} lang={lang} />;
+  if (tab === "knowledge") return <KnowledgeTab shop={shop} lang={lang} />;
+  if (tab === "playground") return <PlaygroundCard shop={shop} lang={lang} />;
   return <SocialHome shop={shop} overview={overview} goto={goto} />;
 }
 

@@ -2,8 +2,16 @@ import { describe, expect, it } from "vitest";
 import { canonicalSocialTab, SOCIAL_GROUPS, socialGroupFor } from "./socialNav";
 
 describe("embedded social navigation", () => {
-  it("exposes five groups", () => {
-    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["overview", "inbox", "content", "commerce", "channels"]);
+  it("exposes the social groups", () => {
+    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["overview", "teach", "inbox", "content", "commerce", "channels"]);
+  });
+
+  it("keeps shop knowledge and the bot try screen available", () => {
+    expect(canonicalSocialTab("knowledge")).toBe("knowledge");
+    expect(canonicalSocialTab("playground")).toBe("playground");
+    expect(socialGroupFor("knowledge").id).toBe("teach");
+    expect(socialGroupFor("playground").id).toBe("teach");
+    expect(SOCIAL_GROUPS.find((group) => group.id === "teach")?.views.map((view) => view.tab)).toEqual(["knowledge", "playground"]);
   });
 
   it("maps legacy and duplicate tabs onto the newer canonical views", () => {
