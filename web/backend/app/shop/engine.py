@@ -19,12 +19,14 @@ from .llm.routing import is_hard, reply_cache
 from .models import Shop, ShopConversation, ShopMessage, ShopPage, ShopOrder
 from .orders import (
     compute_total,
+    draft_missing,
     load_draft,
     merge_draft,
     order_dict,
     upsert_order_from_draft,
 )
 from .plans import aware, plan_spec
+from .textutil import format_vnd
 from .usage import consume, get_usage
 
 logger = logging.getLogger("nana-shop")
@@ -157,6 +159,27 @@ def _resolve_items(k: dict[str, Any], items: list[dict[str, Any]]) -> list[dict[
     return out
 
 
+def _order_noted(k: dict[str, Any], order: ShopOrder) -> str:
+    """Tell the customer their order is saved before a person takes over. Every word comes from the record."""
+    d = order_dict(order)
+    items = [i for i in d["items"] if i.get("name")]
+    parts = [f"Dạ shop đã ghi nhận đơn #{order.id}: " + ", ".join(f"{i.get('qty') or 1} x {i['name']}" for i in items) + "."]
+    combos = {p["name"] for p in k.get("products", []) if p.get("combos")}
+    priced = all(i.get("unit_price") for i in items) and not any(
+        i["name"] in combos and int(i.get("qty") or 1) > 1 for i in items)  # a combo price may apply: a person decides
+    fee_known = bool(k.get("shipping_policy"))
+    if priced:
+        parts.append(f"Tạm tính {format_vnd(order.total_amount)}{'' if fee_known else ', chưa gồm phí ship'}.")
+    if order.address:
+        parts.append(f"Giao tới {order.address}, SĐT {order.phone}.")
+    missing = draft_missing(d)
+    if missing:
+        parts.append(f"Mình cho shop xin thêm {', '.join(missing)} nhé.")
+    ask = [x for x, on in (("tổng tiền", not priced), ("phí ship", not fee_known)) if on]
+    parts.append(f"Nhân viên sẽ nhắn mình xác nhận đơn{' và báo ' + ', '.join(ask) if ask else ''} ngay ạ.")
+    return " ".join(parts)
+
+
 def handle_customer_message(
     db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
@@ -257,8 +280,10 @@ def handle_customer_message(
                 extra_allowed.add(int(i["unit_price"]) * int(i.get("qty") or 1))
         extra_allowed.add(compute_total(merged.get("items", [])))
 
+    noted = _order_noted(k, order_obj) if order_obj is not None and any((result.order or {}).values()) else ""
+
     if result.handoff or not result.reply_text.strip():
-        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, meta=trace)
+        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, reply=noted, meta=trace)
         res.order_id = order_obj.id if order_obj else None
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
@@ -275,7 +300,7 @@ def handle_customer_message(
     bad = reply_check.reply_problem(k, result.reply_text, customer_facts=said, extra_allowed=extra_allowed)
     if bad:
         logger.warning("reply check blocked a reply (%s)", bad)
-        res = _handoff(db, shop, conv, k, send, text, bad, now, meta={**trace, "blocked_reply": result.reply_text[:1000]})
+        res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted, meta={**trace, "blocked_reply": result.reply_text[:1000]})
         res.order_id = order_obj.id if order_obj else None
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res

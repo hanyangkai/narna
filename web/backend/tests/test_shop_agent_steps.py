@@ -230,3 +230,48 @@ def test_large_model_only_for_hard_questions_and_small_is_its_backup(monkeypatch
         return RoutedProvider(small, large).generate_reply(req).reply_text
 
     assert ask(big, False) == "small" and ask(big, True) == "big" and ask(Busy(), True) == "small"
+
+
+# ---------------------------------------------------------------- order saved, then a person
+class OrderThenHandoff(LLMProvider):
+    def __init__(self, order, reply="", handoff=True):
+        self.order, self.reply, self.handoff = order, reply, handoff
+
+    def generate_reply(self, req):
+        return ReplyResult(reply_text=self.reply, intent="order", handoff=self.handoff, handoff_reason="no_shipping_info",
+                           order=self.order)
+
+
+LAN = {"customer_name": "Lan", "phone": "0912345678", "address": "12 Lê Lợi Hà Nội", "notes": ""}
+
+
+def test_saved_order_is_confirmed_before_a_person_takes_over(client, bebe, db):
+    set_provider(OrderThenHandoff({**LAN, "items": [{"name": "Băng vệ sinh gói nhỏ", "qty": 2}]}))
+    res = say(client, "lấy 2 gói nhỏ, tên Lan, 0912345678, 12 Lê Lợi Hà Nội")
+    text = last_reply(db).text
+    assert res["status"] == "handoff" and res["reason"] == "no_shipping_info"
+    assert f"#{res['order_id']}" in text and "2 x Băng vệ sinh gói nhỏ" in text and "56.000đ" in text
+    assert "chưa gồm phí ship" in text and "12 Lê Lợi" in text and "báo phí ship" in text
+
+
+def test_total_is_left_to_a_person_when_a_combo_price_may_apply(client, bebe, db):
+    set_provider(OrderThenHandoff({**LAN, "items": [{"name": "Băng vệ sinh Comfy Night", "qty": 2}]}))
+    say(client, "lấy 2 Comfy Night, Lan, 0912345678, 12 Lê Lợi Hà Nội")
+    text = last_reply(db).text
+    assert "130.000" not in text and "báo tổng tiền, phí ship" in text
+
+
+def test_blocked_reply_still_confirms_the_order_and_asks_what_is_missing(client, bebe, db):
+    order = {"customer_name": "", "phone": "0912345678", "address": "", "notes": "",
+             "items": [{"name": "Băng vệ sinh gói nhỏ", "qty": 1}]}
+    set_provider(OrderThenHandoff(order, reply="Dạ ship 77.000đ ạ", handoff=False))
+    res = say(client, "lấy 1 gói nhỏ 0912345678")
+    text = last_reply(db).text
+    assert res["reason"] == "unverified_price" and "77.000" not in text
+    assert "xin thêm họ tên, địa chỉ nhận hàng" in text
+
+
+def test_handoff_without_an_order_keeps_the_usual_message(client, bebe, db):
+    set_provider(OrderThenHandoff(None))
+    say(client, "shop tư vấn giúp")
+    assert "ghi nhận đơn" not in last_reply(db).text
