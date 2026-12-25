@@ -46,8 +46,13 @@ export function ProjectsPane({ apiKey }: { apiKey: string }) {
             <li key={project.projectId}>
               <Link to={`/projects/${project.projectId}`} className="app-agent-row">
                 <strong>{project.name}</strong>
-                <span className="app-badge">{project.goal || t("projects.noGoal")}</span>
+                <span className="app-badge">{project.status === "done" ? t("projects.done") : (project.goal || t("projects.noGoal"))}</span>
               </Link>
+              {project.status !== "done" && (
+                <button type="button" className="app-card-action" onClick={() => {
+                  void updateAgentProject(project.projectId, { status: "done" }, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("projects.saveError")));
+                }}>{t("projects.markDone")}</button>
+              )}
             </li>
           ))}
         </ul>

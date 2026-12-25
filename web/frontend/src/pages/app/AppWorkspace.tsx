@@ -21,6 +21,9 @@ import {
   fetchGuestQuota,
   fetchOrganization,
   saveOrganization,
+  listOrganizations,
+  activateOrganization,
+  createOrganization,
   ensureCompany,
   getAgentSession,
   listAgentSessions,
@@ -68,7 +71,7 @@ import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import { en } from "../../i18n/en";
 import { vi } from "../../i18n/vi";
-import { useLang } from "../../i18n";
+import { useLang, useT } from "../../i18n";
 import { isShopAccount, rememberShopAccount, setShopMenusEnabled, shopEntry, shopHomePath, shopMenusEnabled } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
@@ -215,6 +218,11 @@ function historyPreview(preview?: string): string {
     .trim();
 }
 
+function TrialNote() {
+  const t = useT();
+  return <p className="app-trial-note">{t("chat.trial")} {TRIAL_NOTE}</p>;
+}
+
 function TrialReply({ text }: { text: string }) {
   const source = presentReply(text);
   if (!source.includes(TRIAL_NOTE)) return <AskMarkdown source={source} />;
@@ -223,7 +231,7 @@ function TrialReply({ text }: { text: string }) {
   return (
     <div className="app-trial">
       {lead.trim() ? <AskMarkdown source={lead.trim()} /> : null}
-      <p className="app-trial-note">{TRIAL_NOTE}</p>
+      <TrialNote />
       {body ? <AskMarkdown source={body} /> : null}
     </div>
   );
@@ -313,6 +321,8 @@ export default function AppWorkspace() {
   const { t, lang, setLang } = useLang();
 
   const [apiKey, setApiKey] = useState(storedKey);
+  const [workspaces, setWorkspaces] = useState<Array<{ orgId: number; name: string; active?: boolean }>>([]);
+  const [workspaceName, setWorkspaceName] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">(readStoredTheme);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
   const [drawer, setDrawer] = useState(false);
@@ -439,6 +449,7 @@ export default function AppWorkspace() {
     };
     loadCatalog(0);
     fetchBillingStatus(apiKey).then((status) => setPlanName(status.plan || "free")).catch(() => setPlanName("free"));
+    listOrganizations(apiKey).then((row) => setWorkspaces(row.organizations || [])).catch(() => setWorkspaces([]));
     fetchOrganization(apiKey).then((row) => {
       let browserZone = "";
       try {
@@ -924,6 +935,31 @@ export default function AppWorkspace() {
           <Link to={shopAccount ? shopHomePath() : "/"} className="app-wordmark">NARNA</Link>
         </div>
         {!hideCompanyAgent && <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>}
+        {!hideCompanyAgent && apiKey && workspaces.length > 0 && (
+          <label className="app-workspace-switch app-nav-label">
+            {t("workspace.switch")}
+            <select
+              aria-label={t("workspace.switch")}
+              value={workspaces.find((row) => row.active)?.orgId || workspaces[0]?.orgId || ""}
+              onChange={(event) => {
+                const orgId = Number(event.target.value);
+                void activateOrganization(orgId, apiKey).then(() => window.location.assign("/")).catch((err: unknown) => setError(errorText(err)));
+              }}
+            >
+              {workspaces.map((row) => <option key={row.orgId} value={row.orgId}>{row.name}</option>)}
+            </select>
+          </label>
+        )}
+        {!hideCompanyAgent && apiKey && (
+          <form className="app-workspace-create app-nav-label" onSubmit={(event) => {
+            event.preventDefault();
+            if (!workspaceName.trim()) return;
+            void createOrganization(workspaceName.trim(), apiKey).then(() => window.location.assign("/")).catch((err: unknown) => setError(errorText(err)));
+          }}>
+            <input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder={t("workspace.name")} aria-label={t("workspace.name")} />
+            <button type="submit">{t("workspace.create")}</button>
+          </form>
+        )}
         <nav className="app-links" aria-label={t("nav.workspace")}>
           {NAV.filter((item) => !hideCompanyAgent || item.id === "sales" || item.id === "settings").map((item) => (
             <Link

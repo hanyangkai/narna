@@ -96,7 +96,13 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
         <section>
           <h3>{t("runs.finished")}</h3>
           {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.title || run.goal} · {statusLabel(run.status)}</li>)}</ul>
+          <ul>{(board?.groups.finished || []).map((run) => (
+            <li key={run.runId}>
+              <p>{run.title || run.goal} · {statusLabel(run.status)}</p>
+              {run.answer && <p className="app-muted">{t("runs.result")}: {run.answer.slice(0, 280)}</p>}
+              {run.sessionId && <Link to={`/chat/${run.sessionId}`}>{t("runs.openChat")}</Link>}
+            </li>
+          ))}</ul>
         </section>
       </div>
     </div>

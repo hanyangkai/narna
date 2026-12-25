@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 # Steps inside a company run or a sub-ask. Their parent run already shows the work.
-_INTERNAL_CHANNELS = {"company-ceo", "delegate"}
+_INTERNAL_CHANNELS = {"company-ceo", "company", "employee", "delegate", "network"}
 _INTERNAL_PROMPTS = ("You are the AI CEO of ", "You are the head of ")
 
 

@@ -2090,6 +2090,14 @@ export async function activateOrganization(orgId: number, apiKey?: string): Prom
   await osJson("/v1/agent/organizations/active", apiKey, { method: "POST", body: JSON.stringify({ orgId }) });
 }
 
+export async function createOrganization(name: string, apiKey?: string): Promise<{ orgId: number; name: string }> {
+  const data = await osJson<{ organization: { orgId: number; name: string } }>("/v1/agent/organizations", apiKey, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+  return data.organization;
+}
+
 export async function fetchActionPolicy(apiKey?: string): Promise<{ requireApprovalFrom: number }> {
   const data = await osJson<{ policy: { requireApprovalFrom: number } }>("/v1/agent/action-policy", apiKey);
   return data.policy;
@@ -2597,6 +2605,7 @@ export type WorkRun = {
   title?: string;
   status?: string;
   goal?: string;
+  answer?: string;
   sessionId?: string | null;
   toolTrace?: Array<{ tool?: string }>;
 };

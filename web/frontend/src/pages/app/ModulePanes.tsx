@@ -98,6 +98,7 @@ export function AgentsPane({
   return (
     <div className="app-panel"><div className="app-panel-inner">
       <h2>{t("agents.mine")}</h2>
+      <p className="app-muted">{t("agents.commandHint")}</p>
       {employees.length === 0 && <p className="app-muted">{t("agents.empty")}</p>}
       <ul className="app-cards">
         {employees.map((employee) => (

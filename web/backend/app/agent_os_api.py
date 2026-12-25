@@ -2538,7 +2538,7 @@ def organizations_list(
         rows.append(
             {
                 "orgId": row.id,
-                "name": profile.get("name") or ("Tổ chức của tôi" if row.id == home_id else f"Tổ chức {row.id}"),
+                "name": profile.get("name") or row.name or ("Tổ chức của tôi" if row.id == home_id else f"Tổ chức {row.id}"),
                 "home": row.id == home_id,
                 "active": row.id == active,
             }
@@ -2579,6 +2579,54 @@ def organizations_activate(
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail="organization is not available") from exc
     return {"ok": True, "activeOrgId": target.id}
+
+
+@router.post("/v1/agent/organizations")
+def organizations_create(
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from uap.member_bindings import MemberBindingStore
+    from uap.org_members import MemberStore
+    from uap.org_profile import OrgProfileStore
+
+    from .company_ready import prepare_workspace
+    from .tenants import cloud_data_root
+
+    resolved, _ws_path = _ws(request, org, db)
+    principal = _principal(request, resolved)
+    home_id = int(getattr(request.state, "narna_home_org_id", resolved.id))
+    if principal != f"owner:{home_id}":
+        raise HTTPException(status_code=403, detail="only the account owner can create a workspace")
+    name = " ".join(str(body.get("name") or "").split())[:80]
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="name is required")
+    bindings = MemberBindingStore(cloud_data_root())
+    owned = [org_id for org_id in bindings.memberships_for(principal) if org_id != home_id]
+    if len(owned) >= 7:
+        raise HTTPException(status_code=400, detail="workspace limit reached")
+    home = db.query(Organization).filter(Organization.id == home_id).first()
+    created = Organization(
+        name=name,
+        plan=str(getattr(home, "plan", None) or "free"),
+        llm_config_json=getattr(home, "llm_config_json", None),
+    )
+    db.add(created)
+    db.commit()
+    db.refresh(created)
+    prepare_workspace(db, int(created.id), account_name=name, principal=principal)
+    MemberStore(tenant_workspace(created.id)).add(principal, role="owner", name=name)
+    home_profile = OrgProfileStore(tenant_workspace(home_id)).get()
+    OrgProfileStore(tenant_workspace(created.id)).save(
+        name=name,
+        timezone_name=str(home_profile.get("timezone") or "UTC"),
+    )
+    bindings.remember_home(principal, home_id)
+    bindings.bind(principal, int(created.id), home_org_id=home_id)
+    _audit(tenant_workspace(created.id), "workspace.created", {"principal": principal, "orgId": created.id})
+    return {"ok": True, "organization": {"orgId": created.id, "name": name, "home": False, "active": True}}
 
 
 @router.get("/v1/agent/integrations/{connector_id}/settings")

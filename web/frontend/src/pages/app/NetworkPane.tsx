@@ -47,7 +47,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
   const [error, setError] = useState<string | null>(null);
   const [availability, setAvailability] = useState("");
   const [plan, setPlan] = useState("");
-
+  const [savedNote, setSavedNote] = useState("");
   const load = () => {
     listNetwork(apiKey).then((data) => {
       setConnections(data.connections || []);
@@ -151,10 +151,11 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
             </fieldset>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
-              saveNetworkAvailability(availability, apiKey).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
+              saveNetworkAvailability(availability, apiKey).then(() => setSavedNote(t("network.availabilitySaved"))).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
               <label>{t("network.availability")}<input value={availability} onChange={(event) => setAvailability(event.target.value)} /></label>
               <button type="submit" className="app-card-action">{t("network.saveAvailability")}</button>
+              {savedNote && <p className="app-muted">{savedNote}</p>}
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
@@ -162,7 +163,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
               coordinateNetwork(openId, plan, apiKey).then(() => { setPlan(""); loadMessages(openId); }).catch((err: unknown) => setError(fail(err, t("network.loadError"))));
             }}>
               <label>{t("network.coordinate")}<input value={plan} onChange={(event) => setPlan(event.target.value)} /></label>
-              <button type="submit" className="app-card-action">{t("network.coordinate")}</button>
+              <button type="submit" className="app-card-action">{t("network.coordinateAction")}</button>
             </form>
             <form className="app-form" onSubmit={(event) => {
               event.preventDefault();
