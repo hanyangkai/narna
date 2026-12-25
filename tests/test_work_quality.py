@@ -250,6 +250,14 @@ class ThirdTrialTest(unittest.TestCase):
         self.assertIn("Sổ.md", str(router.sent[1]["messages"]))
         self.assertNotIn(out["files"][0]["artifactId"], str(router.sent[1]["messages"]))
 
+    def test_a_page_on_an_old_rule_is_left_out(self):
+        old = {"title": "Lệ phí", "url": "https://example.vn/old", "snippet": "Theo Thông tư 302/2016/TT-BTC, mức nộp là 300.000 đồng"}
+        new = {"title": "Lệ phí", "url": "https://example.vn/new", "snippet": "Nghị quyết 198/2025/QH15 bỏ lệ phí, thay Thông tư 302/2016/TT-BTC"}
+        for hits, expected in (([old, new], ["new"]), ([old], ["old"])):
+            with patch("uap.web_search.search", return_value={"ok": True, "hits": hits}):
+                out, _router = ask("Bán hàng online có phải đóng thuế không?")
+            self.assertEqual([s["name"].rsplit("/", 1)[1] for s in out["sources"] if s["type"] == "search"], expected)
+
     def test_newer_rules_win(self):
         found = {"ok": True, "hits": [{"title": "Thuế", "url": "https://example.gov.vn/a", "snippet": "x"}]}
         with patch("uap.web_search.search", return_value=found):

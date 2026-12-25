@@ -120,6 +120,18 @@ def _for_model(tool: str, result: Any) -> Any:
     return result
 
 
+def _current(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Leave out pages that rest only on rules several years old, when other pages remain."""
+    oldest = datetime.now(timezone.utc).year - 3
+
+    def _outdated(hit: dict[str, Any]) -> bool:
+        years = [int(year) for year in re.findall(r"\b\d+/(20\d\d)/(?:TT|NĐ|ND|QĐ|QH)", f"{hit.get('title')} {hit.get('snippet')}")]
+        return bool(years) and max(years) < oldest
+
+    kept = [hit for hit in hits if not _outdated(hit)]
+    return kept or hits
+
+
 def _with_year(query: str) -> str:
     return query if re.search(r"\b20\d\d\b", query) else f"{query} {datetime.now(timezone.utc).year}"
 
@@ -583,7 +595,7 @@ class NarnaAgent:
             if on_event:
                 on_event("step", {"tool": "web_search"})
             found = self.tools.call("web_search", {"query": _with_year(web_query(msg))})
-            live_hits = [hit for hit in (found.get("hits") or [])[:5] if hit.get("url")] if found.get("ok") else []
+            live_hits = _current([hit for hit in (found.get("hits") or [])[:8] if hit.get("url")])[:5] if found.get("ok") else []
             sources.extend({"type": "search", "name": str(hit["url"])} for hit in live_hits[:3])
             live_note = "\n".join(f"- {hit.get('title')} ({hit['url']}): {hit.get('snippet')}" for hit in live_hits)
             live_rule = _NEWEST_RULE if live_hits else ""
