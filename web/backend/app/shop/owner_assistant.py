@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from .knowledge import load_knowledge, match_products, save_knowledge
+from .knowledge import load_knowledge, match_products, public_products, save_knowledge
 from .llm import LLMProvider
 from .models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
 from .orders import order_dict
@@ -85,7 +85,7 @@ def _draft_post(db: Session, shop: Shop, text: str, provider: LLMProvider) -> di
     try:
         out = provider.complete_json(
             "Bạn viết bài đăng Facebook tiếng Việt cho shop. Chỉ dùng giá/khuyến mãi có trong dữ liệu. Trả JSON {\"message\": str}.",
-            json.dumps({"shop": name, "topic": topic, "products": k.get("products"), "promos": k.get("promos"),
+            json.dumps({"shop": name, "topic": topic, "products": public_products(k), "promos": k.get("promos"),
                         "website": k.get("website"), "tone": k.get("tone")}, ensure_ascii=False))
         body = (out or {}).get("message") if isinstance(out, dict) else None
     except Exception:  # noqa: BLE001

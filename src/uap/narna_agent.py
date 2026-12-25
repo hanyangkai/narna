@@ -952,7 +952,9 @@ class NarnaAgent:
                 if budget is not None:
                     from .cost_ledger import CostLedger
 
-                    spent = float(CostLedger(self.workspace).summary().get("estimatedUsd") or 0)
+                    spent = CostLedger(self.workspace).month_spent(
+                        company_id=str((resolved_config or {}).get("companyId") or "") or None
+                    )
                     if spent >= float(budget):
                         gate = {"decision": "deny", "level": gate.get("level"), "error": "monthly budget is exhausted"}
                 if permission_scope and not _scope_allows(permission_scope, name, int(gate.get("level") or 0)):

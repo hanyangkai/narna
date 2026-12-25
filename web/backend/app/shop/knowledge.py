@@ -67,6 +67,8 @@ def normalize_knowledge(data: dict[str, Any] | None) -> dict[str, Any]:
             "aliases": [_str(a) for a in (p.get("aliases") or []) if _str(a)],
             "combos": combos,
             "stock": p.get("stock") if isinstance(p.get("stock"), (int, bool)) else None,
+            # What the shop paid. For the owner's profit figures only: never put it in a buyer reply or a public text.
+            "cost": parse_price(p.get("cost")),
         })
     out["products"] = products
 
@@ -90,6 +92,23 @@ def normalize_knowledge(data: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def public_products(k: dict[str, Any]) -> list[dict[str, Any]]:
+    """Products for writing text that others may read: everything except what the shop paid."""
+    return [{key: value for key, value in p.items() if key != "cost"} for p in k.get("products") or []]
+
+
+def _keep_costs(data: dict[str, Any], before: dict[str, Any]) -> dict[str, Any]:
+    """An older app sends products without the cost field. Keep the stored cost instead of erasing it."""
+    known = {p["name"]: p["cost"] for p in before["products"] if p.get("cost") is not None}
+    if not known or not isinstance(data.get("products"), list):
+        return data
+    products = [
+        {**p, "cost": known.get(_str(p.get("name")))} if isinstance(p, dict) and "cost" not in p else p
+        for p in data["products"]
+    ]
+    return {**data, "products": products}
+
+
 def load_knowledge(db: Session, shop_id: int) -> dict[str, Any]:
     row = db.query(ShopKnowledge).filter(ShopKnowledge.shop_id == shop_id).first()
     if row is None:
@@ -102,7 +121,7 @@ def load_knowledge(db: Session, shop_id: int) -> dict[str, Any]:
 
 def save_knowledge(db: Session, shop_id: int, data: dict[str, Any]) -> dict[str, Any]:
     before = load_knowledge(db, shop_id)
-    norm = normalize_knowledge(data)
+    norm = normalize_knowledge(_keep_costs(data or {}, before))
     row = db.query(ShopKnowledge).filter(ShopKnowledge.shop_id == shop_id).first()
     payload = json.dumps(norm, ensure_ascii=False)
     if row is None:

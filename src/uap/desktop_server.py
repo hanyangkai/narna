@@ -236,9 +236,20 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
 
         if body.get("runWorkforce", True):
             from uap.company_execution import execute_company_objective
+            from uap.metered_router import MeteredRouter
+
+            metered = MeteredRouter(
+                make_agent(ws).router,
+                ws,
+                kind="company",
+                company_id=company_id,
+                session_id=str(delegation["delegationId"]),
+            )
 
             def _ask(prompt: str, skill_id: str | None = None) -> dict[str, Any]:
-                return make_agent(ws).ask(
+                agent = make_agent(ws)
+                agent.router = metered
+                return agent.ask(
                     prompt,
                     channel="company-ceo",
                     capture_skill=False,
@@ -255,7 +266,7 @@ def _install_desktop_company(app: FastAPI, ws: Path) -> None:
                         task_ids=task_ids,
                         delegation_id=str(delegation["delegationId"]),
                         ask_fn=_ask,
-                        router=make_agent(ws).router,
+                        router=metered,
                     )
                 except Exception:
                     return

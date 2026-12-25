@@ -24,6 +24,7 @@
           "ta quan m l xl"
         ],
         "combos": [],
+        "cost": null,
         "name": "Tã quần 3 size M, L, XL",
         "note": "Giá thanh lý",
         "old_price": 235000,
@@ -37,6 +38,7 @@
           "ta quan l xl xxl"
         ],
         "combos": [],
+        "cost": null,
         "name": "Tã quần 3 size L, XL, XXL",
         "note": "Giá thanh lý",
         "old_price": 225000,
@@ -50,6 +52,7 @@
           "bang ve sinh goi nho"
         ],
         "combos": [],
+        "cost": null,
         "name": "Băng vệ sinh gói nhỏ",
         "note": "Combo 5+1",
         "old_price": 35000,
@@ -68,6 +71,7 @@
             "price": 145000
           }
         ],
+        "cost": null,
         "name": "Băng vệ sinh Beauty Hip",
         "note": "",
         "old_price": 99000,
@@ -86,6 +90,7 @@
             "price": 110000
           }
         ],
+        "cost": null,
         "name": "Băng vệ sinh Comfy Night",
         "note": "",
         "old_price": 89000,
