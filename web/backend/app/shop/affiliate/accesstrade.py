@@ -59,25 +59,34 @@ class LiveAccesstrade(Accesstrade):
         return out
 
     def campaigns(self, token):
-        out = self._call("GET", "/v1/campaigns?" + urlencode({"approval": "successful", "limit": 200, "page": 1}), token)
-        rows = out.get("data")
-        if not isinstance(rows, list):
-            raise AccesstradeError("upstream", "Accesstrade không trả danh sách chiến dịch")
-        return [
-            {"id": str(r["id"]), "name": str(r.get("name") or ""), "merchant": str(r.get("merchant") or "")}
-            for r in rows
-            if isinstance(r, dict) and r.get("id") and str(r.get("approval") or "successful") == "successful"
-        ]
+        found: list[dict[str, Any]] = []
+        read = 0
+        for page in range(1, 6):
+            out = self._call("GET", "/v1/campaigns?" + urlencode(
+                {"approval": "successful", "limit": 100, "page": page}), token)
+            rows = out.get("data")
+            if not isinstance(rows, list):
+                raise AccesstradeError("upstream", "Accesstrade không trả danh sách chiến dịch")
+            read += len(rows)
+            found += [
+                {"id": str(r["id"]), "name": str(r.get("name") or ""), "merchant": str(r.get("merchant") or "")}
+                for r in rows
+                if isinstance(r, dict) and r.get("id") and str(r.get("approval") or "successful") == "successful"
+                and str(r.get("status", 1)) == "1"  # 1: running
+            ]
+            if not rows or read >= (_money(out.get("total")) or 0):
+                break
+        return found
 
     def create_link(self, token, url, code, channel, campaign_id):
         tags = {"utm_source": "narna", "utm_medium": channel, "utm_content": code, "sub1": code}
         if campaign_id is None:
-            out = self._call("POST", "/v2/tiktokshop_product_feeds/create_link", token, {"product_url": url, **tags})
+            out = self._call("POST", "/v2/tiktokshop_product_feeds/create_link?minify=true", token, {"product_url": url, **tags})
             data = out.get("data") if isinstance(out.get("data"), dict) else out
             link = data.get("aff_short_url") or data.get("aff_url")
         else:
             out = self._call("POST", "/v1/product_link/create", token,
-                             {"campaign_id": campaign_id, "urls": [url], **tags})
+                             {"campaign_id": campaign_id, "urls": [url], "url_enc": True, **tags})
             data = out.get("data") if isinstance(out.get("data"), dict) else {}
             first = next(iter(data.get("success_link") or []), None) or {}
             link = first.get("short_link") or first.get("aff_link")
@@ -167,7 +176,7 @@ def _money(raw: Any) -> int | None:
 
 
 def parse_row(row: dict[str, Any]) -> dict[str, Any] | None:
-    """Normalise a transaction. None when it has no id, time or commission: never count a guess."""
+    """Normalise a transaction. Times carry no zone and are read as UTC. None when it has no id, time or commission: never count a guess."""
     order_id = str(row.get("transaction_id") or row.get("order_id") or "").strip()
     when = parse_time(row.get("transaction_time") or row.get("sales_time") or row.get("click_time"))
     commission = next((m for k in ("commission", "pub_commission") if (m := _money(row.get(k))) is not None), None)

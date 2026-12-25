@@ -231,8 +231,10 @@ def test_live_client_requests():
     def transport(method, url, payload=None, headers=None):
         seen.append((method, url, payload, headers))
         if "/campaigns" in url:
-            return {"data": [{"id": 7, "name": "Shopee VN", "merchant": "shopee", "approval": "successful"},
-                             {"id": 8, "name": "Khác", "approval": "pending"}]}
+            if "page=1" in url:
+                return {"total": 3, "data": [{"id": 8, "name": "Khác", "approval": "pending"},
+                                             {"id": 9, "name": "Đã dừng", "approval": "successful", "status": 0}]}
+            return {"total": 3, "data": [{"id": 7, "merchant": "shopee", "approval": "successful", "status": 1}]}
         if "tiktokshop" in url:
             return {"data": {"aff_short_url": "https://s.vn/tt"}}
         if "create" in url:
@@ -246,8 +248,25 @@ def test_live_client_requests():
     assert c.create_link("k", URL, "nr2", "tiktok", None) == "https://s.vn/tt"
     now = datetime(2026, 12, 25, tzinfo=UTC)
     assert c.transactions("k", now - timedelta(days=90), now) == ([], True)
-    assert len(seen) == 6
+    assert len(seen) == 7
     assert all(h == {"Authorization": "Token k"} and u.startswith("https://api.accesstrade.vn/") for _, u, _, h in seen)
+
+
+def test_documented_transaction_is_read():
+    """Shape from https://developers.accesstrade.vn (list of transactions)."""
+    row = {"merchant": "shopee", "status": 1, "transaction_time": "2023-01-04T09:02:45", "utm_content": "nr1",
+           "product_id": "brand_bonus_1@shopee@bonus", "is_confirmed": 1, "commission": 225.0,
+           "conversion_id": 148916905, "transaction_id": "230104EETP0VN8"}
+    out = accesstrade.parse_row(row)
+    assert out["external_id"] == "230104EETP0VN8:148916905" and out["commission"] == 225
+    assert out["status"] == "approved" and out["codes"][0] == "nr1"
+    assert out["ordered_at"] == datetime(2023, 1, 4, 9, 2, 45, tzinfo=UTC)
+
+
+def test_error_inside_a_200_answer_is_not_zero_commission():
+    c = accesstrade.LiveAccesstrade(lambda *a, **k: {"success": False, "message": "Rate limit exceeded"})
+    with pytest.raises(accesstrade.AccesstradeError):
+        c.transactions("k", datetime.now(UTC) - timedelta(days=1), datetime.now(UTC))
 
 
 def test_live_client_errors_and_call_limit():

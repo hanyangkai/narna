@@ -25,7 +25,11 @@ Backend: `web/backend/app/shop/affiliate/`. Frontend: `web/frontend/src/pages/sh
 
 With `NANA_SHOP_MODE=mock`, links use the `accesstrade.invalid` domain and nothing is sent.
 
-## Not verified yet
+## Checked, and not checked
 
-The Accesstrade client and the Shopee column names have not been checked against a real account or the official docs.
-Do that before announcing the feature.
+- Request and response fields match the official docs at https://developers.accesstrade.vn (read 2026-12-25), and the
+  live API refuses a wrong key the way the client expects.
+- No real Accesstrade account has been used yet: link creation and commission still need one real run.
+- The docs do not give a time zone for transaction times. They are read as UTC, so sales near midnight on the first
+  or last day of a month could land in the wrong month if that is wrong.
+- Shopee's report column names come from community sources. A file with other columns is refused, not misread.
