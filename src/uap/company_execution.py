@@ -10,6 +10,7 @@ from typing import Any, Callable
 from .agent_tasks import TaskStore
 from .company_store import CompanyStore
 from .execution_integrity import execution_block_reason
+from .metered_router import MeteredRouter
 from .text_fold import fold
 
 
@@ -65,29 +66,61 @@ def _stamp_company(workspace: Any, result: dict[str, Any], company_id: str) -> N
     store.save(row)
 
 
-def split_plan(answer: str, departments: list[dict[str, Any]]) -> tuple[str, dict[str, list[str]]]:
-    """Separate the CEO's readable plan from the done criteria it lists per department."""
+BUDGET_REASON = "The monthly AI budget of this company is used up."
+
+
+def budget_block(workspace: Any, company_id: str) -> str | None:
+    """Why the company may not start another model call, or None. The company is read again so a new cap counts at once."""
+    company = CompanyStore(workspace).get(company_id) or {}
+    published = (company.get("customization") or {}).get("published") or {}
+    from .cost_ledger import CostLedger
+    from .employee_config import _budget
+
+    budget = _budget((published.get("rules") or {}).get("monthlyBudgetUsd"))
+    if budget is None:
+        return None
+    return BUDGET_REASON if CostLedger(workspace).month_spent(company_id=company_id) >= budget else None
+
+
+def _duties(dept: dict[str, Any]) -> str:
+    return "; ".join(str(item) for item in dept.get("responsibilities") or [] if str(item).strip())
+
+
+def split_plan(
+    answer: str, departments: list[dict[str, Any]]
+) -> tuple[str, dict[str, list[str]], dict[str, str]]:
+    """Separate the CEO's readable plan from its done criteria and from the departments it leaves out, with the reason."""
     text = str(answer or "")
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.S) or re.search(
-        r"(\{\s*\"criteria\".*\})\s*$", text, re.S
+        r"(\{\s*\"(?:criteria|skip)\".*\})\s*$", text, re.S
     )
     if not match:
-        return text.strip(), {}
+        return text.strip(), {}, {}
     try:
-        rows = json.loads(match.group(1)).get("criteria")
+        block = json.loads(match.group(1))
     except ValueError:
-        rows = None
-    if not isinstance(rows, dict):
-        return text.strip(), {}
+        block = {}
+    rows, left_out = block.get("criteria"), block.get("skip")
+    if not isinstance(rows, dict) and not isinstance(left_out, dict):
+        return text.strip(), {}, {}
+    rows = rows if isinstance(rows, dict) else {}
+    left_out = left_out if isinstance(left_out, dict) else {}
     plan = (text[: match.start()] + text[match.end() :]).strip()
     wanted = {fold(name): items for name, items in rows.items() if isinstance(items, list)}
+    reasons = {fold(name): " ".join(str(reason or "").split())[:300] for name, reason in left_out.items()}
     found: dict[str, list[str]] = {}
+    skipped: dict[str, str] = {}
     for dept in departments:
         name = str(dept.get("name") or "")
         items = wanted.get(fold(name)) or wanted.get(fold(str(dept.get("key") or ""))) or []
         if name and items:
             found[name] = [str(item) for item in items if str(item).strip()][:3]
-    return plan, found
+        elif name and fold(name) in reasons:
+            # Checks for a department mean that it has work, so they win over a skip.
+            skipped[name] = reasons[fold(name)]
+    if len(skipped) >= len(departments):
+        skipped = {}
+    return plan, found, skipped
 
 
 def _check_department(
@@ -152,8 +185,16 @@ def execute_company_objective(
     grader = router if router is not None else _router_from(ask_fn)
     departments = list(company.get("departments") or [])
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
-    plan = _ask_patiently(
-        ask_fn,
+
+    def ask(prompt: str, skill_id: str | None) -> dict[str, Any]:
+        stop = budget_block(workspace, company_id)
+        return {"answer": "", "blockedReason": stop} if stop else _ask_patiently(ask_fn, prompt, skill_id=skill_id)
+
+    def working_for(department: str | None) -> None:
+        if isinstance(grader, MeteredRouter):
+            grader.department = department
+
+    plan = ask(
         (
             f"You are the AI CEO of {company.get('name')}. "
             f"Create a short plan for this objective. Do not claim the work is finished.\n"
@@ -163,13 +204,17 @@ def execute_company_objective(
             '{"criteria":{"Department name":["check"]}}. '
             "Departments may not find live market data, so no check may require competitor prices, surveys, or "
             "statistics. Ask for estimates marked as estimates and a way for the owner to check them. "
-            f"Departments: {', '.join(str(item.get('name') or '') for item in departments)}"
+            "Every department costs the owner money. When the objective clearly does not need a department, give it no "
+            'checks and add it with a short reason: {"criteria":{...},"skip":{"Department name":"reason"}}. '
+            "Keep a department when you are not sure, or when another one needs its result. "
+            "The departments work in this order:\n"
+            + "\n".join(f"- {item.get('name')}" + (f": {_duties(item)}" if _duties(item) else "") for item in departments)
         ),
-        skill_id=ceo_skill,
+        ceo_skill,
     )
     _stamp_company(workspace, plan, company_id)
     plan_block = execution_block_reason(plan)
-    plan_text, plan_criteria = split_plan(str(plan.get("answer") or ""), departments)
+    plan_text, plan_criteria, plan_skips = split_plan(str(plan.get("answer") or ""), departments)
     outputs.append(
         {
             "role": "ceo",
@@ -184,10 +229,28 @@ def execute_company_objective(
     for index, task_id in enumerate(task_ids):
         dept = departments[index] if index < len(departments) else {}
         skill_id = str(dept.get("headSkillId") or "") or None
-        tasks.update(task_id, status="active")
+        name = str(dept.get("name") or "")
         criteria = list((tasks.get(task_id) or {}).get("doneCriteria") or [])
+        if name in plan_skips and not criteria:
+            tasks.delete(task_id)
+            outputs.append(
+                {
+                    "role": dept.get("key") or name,
+                    "title": name,
+                    "skillId": skill_id,
+                    "answer": plan_skips[name],
+                    "blockedReason": None,
+                    "skipped": True,
+                }
+            )
+            continue
+        if tasks.get(task_id) is None:
+            # Skipped before a restart, or deleted by the owner.
+            continue
+        working_for(name)
+        tasks.update(task_id, status="active")
         if not criteria:
-            criteria = plan_criteria.get(str(dept.get("name") or "")) or []
+            criteria = plan_criteria.get(name) or []
             if criteria:
                 tasks.update(task_id, done_criteria=criteria)
         child = runs.create(
@@ -203,28 +266,30 @@ def execute_company_objective(
         prompt = (
             f"You are the head of {dept.get('name') or 'this department'} in {company.get('name')}.\n"
             f"Objective: {objective.get('title')}\n{objective.get('detail') or ''}\n"
-            f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
+            + (f"Your department's work: {_duties(dept)}\n" if _duties(dept) else "")
+            + f"CEO plan:\n{prior or 'No CEO plan was returned.'}\n"
             "Return a concrete work product. Do not publish, message customers, or spend money. "
             "Those actions stay blocked until a human approves them and a connected channel accepts them. "
             + _HONEST_RULE
             + "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
             + ("\nThe result is done when:\n" + "\n".join(f"- {item}" for item in criteria) if criteria else "")
         )
-        result = _ask_patiently(ask_fn, prompt, skill_id=skill_id)
+        result = ask(prompt, skill_id)
         _stamp_company(workspace, result, company_id)
         touch_lease(workspace, delegation_id)
         blocked = execution_block_reason(result) or plan_block
         checked = _check_department(
             workspace,
             goal=str(objective.get("title") or ""),
-            router=grader,
+            # A blocked result goes to a person, so grading it would only cost money.
+            router=None if blocked else grader,
             result=result,
             criteria=criteria,
             scorer=scorer,
         )
         attempts = 0
         # Without a grade there is nothing to fix, so a person looks at it instead of paying for a rerun.
-        while not blocked and not checked["passed"] and checked.get("graded") and attempts < 2:
+        while not blocked and not checked["passed"] and checked.get("graded") and attempts < 2 and not budget_block(workspace, company_id):
             attempts += 1
             fix = checked.get("reason") or "The result is not done yet."
             result = _ask_patiently(
@@ -279,17 +344,20 @@ def execute_company_objective(
         if answer:
             prior = f"{prior}\n\n{dept.get('name')}: {answer[:1200]}"
 
-    review = _ask_patiently(
-        ask_fn,
+    working_for(None)
+    review = ask(
         (
             f"You are the AI CEO of {company.get('name')}. Review the department results. "
             "Say what is done, what is blocked, and what still needs a human approval. "
             "Do not claim a public post or customer message was sent. "
             + _HONEST_RULE
             + "Do not say a survey or research was done when the results only give estimates.\n"
-            + "\n\n".join(f"## {item['title']}\n{item.get('answer') or ''}" for item in outputs)
+            + "\n\n".join(
+                f"## {item['title']}\n{'Not needed for this objective. ' if item.get('skipped') else ''}{item.get('answer') or ''}"
+                for item in outputs
+            )
         ),
-        skill_id=ceo_skill,
+        ceo_skill,
     )
     _stamp_company(workspace, review, company_id)
     review_block = execution_block_reason(review)
@@ -320,7 +388,7 @@ def execute_company_objective(
         from .company_documents import save_company_result
 
         text = "\n\n".join(
-            f"{item.get('title')}\n{item.get('answer') or ''}".strip() for item in outputs
+            f"{item.get('title')}\n{item.get('answer') or ''}".strip() for item in outputs if not item.get("skipped")
         )
         save_company_result(
             workspace,

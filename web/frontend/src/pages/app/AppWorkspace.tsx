@@ -730,9 +730,10 @@ export default function AppWorkspace() {
     if (status === "running" || status === "delegated") return t("company.stillRunning");
     const blocked = status !== "completed";
     const parts = (delegation?.outputs || [])
-      .filter((row) => row.role !== "ceo" && (row.answer || "").trim())
+      .filter((row) => row.role !== "ceo" && (row.skipped || (row.answer || "").trim()))
       .map((row) => {
-        const why = row.blockedReason ? `*${blockedWords(t, row.blockedReason)}*\n\n` : "";
+        const note = row.skipped ? t("company.skipped") : row.blockedReason ? blockedWords(t, row.blockedReason) : "";
+        const why = note ? `*${note}*\n\n` : "";
         return `### ${displayDepartment(row.title || row.role || "Agent", t)}\n\n${why}${(row.answer || "").trim()}`;
       });
     return [

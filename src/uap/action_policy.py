@@ -171,7 +171,7 @@ def _autonomy_allows(
         return False
     from .cost_ledger import CostLedger
 
-    spent = float(CostLedger(workspace).summary().get("estimatedUsd") or 0)
+    spent = CostLedger(workspace).month_spent()
     return spent <= float(autonomy.get("budgetUsd") or 0)
 
 

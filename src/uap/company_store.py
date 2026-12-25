@@ -15,6 +15,7 @@ from .agent_tasks import TaskStore
 from .agent_templates import get_template
 from .company_templates import get_company_template
 from .ids import new_id
+from .online_sales_roles import role_for_department
 from .org_profile import OrgProfileStore
 from .workspace_ops import GoalStore
 
@@ -144,8 +145,8 @@ class CompanyStore:
                 {
                     "key": f"dept-{idx}",
                     "name": dept,
-                    "headRoleTemplateId": "operations-manager",
-                    "roleTemplateIds": ["operations-manager"],
+                    "headRoleTemplateId": role_for_department(dept),
+                    "roleTemplateIds": [role_for_department(dept)],
                     "responsibilities": ["Own this department's assigned work"],
                 }
                 for idx, dept in enumerate(names, 1)
@@ -571,7 +572,7 @@ class CompanyStore:
                 }
             )
         approvals = ApprovalStore(self.workspace).list_approvals(status="pending")
-        costs = CostLedger(self.workspace).summary()
+        costs = CostLedger(self.workspace).summary(company_id=company_id)
         snapshot = {
             **row,
             "departments": live_departments,

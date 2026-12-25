@@ -339,6 +339,7 @@ def company_delegate(
     from .business_context import ask_files_for_org
     from .job_router import llm_override
     from .main import _router_for_org
+    from .marketing_facts import marketing_files
 
     resolved, ws, principal = _require(request, org, db, "workspace.write")
     store = CompanyStore(ws)
@@ -386,6 +387,7 @@ def company_delegate(
 
         touch_lease(ws, str(delegation["delegationId"]))
         files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+        files.extend(marketing_files(db, resolved.id))
         router = _router_for_org(resolved)
 
         def _run() -> None:
