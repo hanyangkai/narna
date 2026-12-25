@@ -20,6 +20,7 @@
     },
     {
       "created_at": "2026-01-01T00:00:00+00:00",
+      "handoff": "human_requested",
       "id": 2,
       "role": "bot",
       "text": "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ."
