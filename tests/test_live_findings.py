@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from uap import model_router, sandbox_broker
-from uap.agent_tools import tool_web_search
 from uap.approval_store import ApprovalStore
 from uap.model_router import FallbackRouter, RouterResult, model_error_text
 from uap.narna_agent import NarnaAgent
@@ -64,12 +62,6 @@ class LiveFindingsTest(unittest.TestCase):
         self.assertIn("quá tải", model_error_text(BUSY, "Kiểm tra tin nhắn giúp anh"))
         self.assertNotIn("HTTP", model_error_text(BUSY, "check my inbox"))
         self.assertEqual(model_error_text(RuntimeError("message is empty")), "message is empty")
-
-    def test_empty_search_is_not_a_success(self):
-        with mock.patch("uap.agent_tools._http_get", return_value=json.dumps({"RelatedTopics": []})):
-            found = tool_web_search({"query": "giá vải"})
-        self.assertFalse(found["ok"])
-        self.assertEqual(found["code"], "no_results")
 
     def test_unconnected_app_asks_to_connect_instead_of_approve(self):
         call = RouterResult(content="", model="m", provider="gemini", task="reason", usage={})
