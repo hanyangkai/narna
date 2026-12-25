@@ -23,7 +23,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     (
         r"hoa von|loi nhuan|gia ban|dinh gia|gia von|lai bao nhieu|break.?even|pricing",
         "Pricing and profit: list the numbers given, show the formula once, compute, then give the answer in the first line. "
-        "Round up when counting units to sell. Add one line on what happens if sales are 20 percent lower. "
+        "Round up when counting units to sell, to the next whole number only (41.2 becomes 42). Add one line on what happens if sales are 20 percent lower. "
         "Name any cost the person did not mention (platform fee, shipping, returns, spoilage) without making up its size.",
     ),
     (

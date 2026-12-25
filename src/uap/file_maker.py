@@ -129,8 +129,20 @@ def _sheet_name(name: str, used: set[str]) -> str:
 
 
 def _is_total(row: list[str]) -> bool:
+    """A closing row: it is named so in any cell, or it adds up the column above it."""
+    if any(re.match(r"(tong|total)( cong)?$|cong$", fold(_plain(cell))) for cell in row):
+        return True
     first = next((cell for cell in row if cell), "")
-    return bool(re.match(r"(tong|total)\b|cong$", fold(_plain(first))))
+    return bool(re.match(r"(tong|total)\b", fold(_plain(first)))) or any(re.match(r"(?i)=\s*(sum|average|subtotal)\(", _plain(cell)) for cell in row)
+
+
+def _over_rows(formula: str, last: int) -> str:
+    """Point the column ranges of a total at rows 2 to last. A range into another sheet stays as written."""
+    return re.sub(
+        r"(?<![!A-Za-z'])(\$?[A-Z]{1,2}\$?)\d+:(\$?[A-Z]{1,2}\$?)\d+",
+        lambda m: f"{m[1]}2:{m[2]}{last}" if m[1].strip("$") == m[2].strip("$") else m[0],
+        formula,
+    )
 
 
 def xlsx(title: str, text: str, *, extra_rows: int = 0) -> bytes:
@@ -150,7 +162,6 @@ def xlsx(title: str, text: str, *, extra_rows: int = 0) -> bytes:
         header, body = rows[0], [row + [""] * (width - len(row)) for row in rows[1:]]
         # The header stays on row 1, so that the formulas the text gives point at the right cells.
         total = [body.pop()] if len(body) > 1 and _is_total(body[-1]) else []
-        first_total_row = len(body) + 2
         sheet.append([_plain(cell) for cell in header])
         for row in body:
             sheet.append([_cell_value(cell) for cell in row])
@@ -168,21 +179,18 @@ def xlsx(title: str, text: str, *, extra_rows: int = 0) -> bytes:
                     ]
                 )
             last += extra
-        shift = last - (first_total_row - 1)
         for row in total:
             values = [_cell_value(cell) for cell in row]
-            if shift:
-                # The total has to cover the added rows too.
+            if body:
+                # The total covers all rows above it, the added ones too, and never itself.
                 values = [
-                    re.sub(
-                        rf"(\$?[A-Z]+\$?\d+):(\$?[A-Z]+\$?){first_total_row - 1}\b",
-                        rf"\g<1>:\g<2>{last}",
-                        value,
-                    )
+                    _over_rows(value, last)
                     if isinstance(value, str) and value.startswith("=")
                     else value
                     for value in values
                 ]
+            if not values[0]:
+                values[0] = "Tổng"
             sheet.append(values)
             for cell in sheet[sheet.max_row]:
                 cell.font = Font(bold=True)
@@ -211,6 +219,10 @@ def xlsx(title: str, text: str, *, extra_rows: int = 0) -> bytes:
 
 
 # --- Word ----------------------------------------------------------------------------------------
+
+
+# The two lines that open every formal Vietnamese document, set in the middle.
+_MOTTO = re.compile(r"cong hoa xa hoi chu nghia viet nam|doc lap\s*-\s*tu do")
 
 
 def _add_runs(paragraph: Any, text: str) -> None:
@@ -255,18 +267,20 @@ def docx(title: str, text: str) -> bytes:
         document.styles[f"Heading {level}"].font.size = Pt(size)
 
     parts = blocks(text)
-    if not (parts and parts[0]["type"] == "heading" and fold(parts[0]["text"]) == fold(title)):
+    if any(part["type"] == "heading" and part["level"] == 1 for part in parts):
+        pass  # The text brings its own title.
+    elif not (parts and parts[0]["type"] == "heading" and fold(parts[0]["text"]) == fold(title)):
         parts.insert(0, {"type": "heading", "level": 0, "text": title})
     else:
         parts[0]["level"] = 0
     for block in parts:
         kind = block["type"]
         if kind == "heading":
-            if block["level"] == 0:
+            if block["level"] <= 1 or _MOTTO.match(fold(block["text"])):
                 paragraph = document.add_paragraph()
                 paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 run = paragraph.add_run(block["text"])
-                run.bold, run.font.size = True, Pt(18)
+                run.bold, run.font.size = True, Pt(13 if _MOTTO.match(fold(block["text"])) else 16)
             else:
                 document.add_heading(block["text"], level=min(4, block["level"]))
         elif kind == "table":
@@ -291,7 +305,10 @@ def docx(title: str, text: str) -> bytes:
             paragraph.paragraph_format.left_indent = Cm(0.6)
             _add_runs(paragraph, f"{block['label']} {block['text']}")
         elif kind == "text":
-            _add_runs(document.add_paragraph(), block["text"])
+            paragraph = document.add_paragraph()
+            if _MOTTO.match(fold(_plain(block["text"]).strip("*"))):
+                paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _add_runs(paragraph, block["text"])
     buffer = io.BytesIO()
     document.core_properties.title = title
     document.core_properties.author = ""
@@ -314,7 +331,7 @@ def slides(title: str, text: str) -> list[dict[str, Any]]:
             if current is None or current["items"] or current["title"]:
                 current = {"title": "", "items": []}
                 out.append(current)
-            current["title"] = re.sub(r"(?i)^(slide|trang)\s*\d+\s*[:.\-–—]\s*", "", block["text"])
+            current["title"] = re.sub(r"(?i)^(?:(?:slide|trang)\s*)?\d+\s*[:.\-–—)]\s*", "", block["text"])
             continue
         if current is None:
             current = {"title": "", "items": []}
@@ -363,7 +380,7 @@ def pptx(title: str, text: str) -> bytes:
                 continue
             strong = part.startswith(("**", "__")) and len(part) > 4
             run = paragraph.add_run()
-            run.text = _plain(part.strip("*") if part.startswith("*") else part)
+            run.text = re.sub(r"\*\*|__|`", "", part[1:-1] if part.startswith("*") and not strong else part)
             run.font.size, run.font.bold, run.font.name = Pt(size), bold or strong, "Arial"
             run.font.color.rgb = RGBColor.from_string(color)
 
