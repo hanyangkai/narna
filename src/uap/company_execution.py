@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Callable
 
 from .agent_tasks import TaskStore
@@ -20,6 +21,23 @@ def call_ask(ask_fn: AskFn, prompt: str, *, skill_id: str | None = None) -> dict
         return ask_fn(prompt, skill_id=skill_id)
     except TypeError:
         return ask_fn(prompt)
+
+
+_ASK_WAITS = (15.0, 45.0)
+
+
+def _ask_patiently(ask_fn: AskFn, prompt: str, *, skill_id: str | None = None) -> dict[str, Any]:
+    """Ask again when the model is busy. One failed department must not end the whole run."""
+    from .model_router import is_busy_error
+
+    for wait in (*_ASK_WAITS, None):
+        try:
+            return call_ask(ask_fn, prompt, skill_id=skill_id)
+        except Exception as exc:  # noqa: BLE001 - the reason is stored on the department
+            if wait is None or not is_busy_error(exc):
+                return {"answer": "", "blockedReason": "The AI model was busy or did not answer. Try again later."}
+            time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 def _router_from(ask_fn: AskFn) -> Any | None:
@@ -128,7 +146,7 @@ def execute_company_objective(
     grader = router if router is not None else _router_from(ask_fn)
     departments = list(company.get("departments") or [])
     ceo_skill = str((company.get("ceo") or {}).get("skillId") or "") or None
-    plan = call_ask(
+    plan = _ask_patiently(
         ask_fn,
         (
             f"You are the AI CEO of {company.get('name')}. "
@@ -183,7 +201,7 @@ def execute_company_objective(
             "Write in the language of the objective. Do not mention tool names, IDs, or JSON."
             + ("\nThe result is done when:\n" + "\n".join(f"- {item}" for item in criteria) if criteria else "")
         )
-        result = call_ask(ask_fn, prompt, skill_id=skill_id)
+        result = _ask_patiently(ask_fn, prompt, skill_id=skill_id)
         _stamp_company(workspace, result, company_id)
         touch_lease(workspace, delegation_id)
         blocked = execution_block_reason(result) or plan_block
@@ -200,7 +218,7 @@ def execute_company_objective(
         while not blocked and not checked["passed"] and checked.get("graded") and attempts < 2:
             attempts += 1
             fix = checked.get("reason") or "The result is not done yet."
-            result = call_ask(
+            result = _ask_patiently(
                 ask_fn,
                 prompt + f"\nThe previous result is not done. Fix this and finish:\n{fix}",
                 skill_id=skill_id,
@@ -249,7 +267,7 @@ def execute_company_objective(
         if answer:
             prior = f"{prior}\n\n{dept.get('name')}: {answer[:1200]}"
 
-    review = call_ask(
+    review = _ask_patiently(
         ask_fn,
         (
             f"You are the AI CEO of {company.get('name')}. Review the department results. "

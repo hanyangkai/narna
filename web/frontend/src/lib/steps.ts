@@ -65,6 +65,8 @@ export function blockedWords(t: (key: TranslationKey) => string, value?: string 
   if (reason.startsWith("The result says there is no information")) return t("company.reasonNoInfo");
   if (reason.startsWith("The result could not be checked")) return t("company.reasonUngraded");
   if (reason.startsWith("No live model")) return t("company.reasonNoModel");
+  if (reason.startsWith("The AI model was busy")) return t("company.reasonBusy");
+  if (/timed out|sandbox|docker/i.test(reason)) return t("company.reasonStopped");
   if (/returned no result|has no result/.test(reason)) return t("company.reasonNoResult");
   if (/^Tool .* did not succeed/.test(reason)) return t("company.reasonTool");
   return reason;

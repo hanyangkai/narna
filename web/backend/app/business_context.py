@@ -89,6 +89,7 @@ def company_sales(db: Session, org_id: int) -> dict[str, Any]:
     if not shops:
         return {
             "available": False,
+            "note": "No shop is connected, so orders and revenue are unknown. Say that. Do not report 0.",
             "shopCount": 0,
             "orders": 0,
             "revenue": None,

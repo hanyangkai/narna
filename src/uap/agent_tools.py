@@ -75,6 +75,17 @@ def tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
                     "snippet": str(topic.get("Text") or "")[:400],
                 }
             )
+    if not hits:
+        return {
+            "ok": False,
+            "code": "no_results",
+            "query": q,
+            "hits": [],
+            "error": (
+                "The search service has no result for this. Do not search again with other words. "
+                "Say that no live source was found, then help with what you know and mark it as not verified today."
+            ),
+        }
     return {"ok": True, "query": q, "hits": hits}
 
 

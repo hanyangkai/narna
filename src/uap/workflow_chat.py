@@ -130,15 +130,19 @@ _VN_ZONE = "Asia/Ho_Chi_Minh"
 
 
 def _timezone(workspace: Any, message: str, user_zone: str | None = None) -> str:
-    """Zone named in the message, then the saved profile, then the browser, then Vietnam for Vietnamese."""
+    """Zone named in the message, then the saved profile, then the browser, then Vietnam for Vietnamese.
+
+    Every new workspace saves a profile with the default UTC, so a saved UTC is not a choice.
+    """
     lowered = message.lower()
     if "asia/saigon" in lowered or "giờ việt nam" in lowered or "gio viet nam" in lowered:
         return _VN_ZONE
     if " utc" in f" {lowered}":
         return "UTC"
     profile = OrgProfileStore(workspace).get()
-    if profile.get("updatedAt") and profile.get("timezone"):
-        return str(profile["timezone"])
+    saved = str(profile.get("timezone") or "UTC")
+    if saved != "UTC":
+        return saved
     if user_zone:
         try:
             return valid_timezone(user_zone)

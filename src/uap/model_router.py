@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import os
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 
 TASK_ALIASES: dict[str, str] = {
@@ -964,8 +965,33 @@ class ModelRouter:
         )
 
 
+_BUSY = re.compile(r"router http (408|429|5\d\d)|timed out|timeout|urlopen error|connection reset|remote end closed", re.I)
+
+
+def is_busy_error(exc: BaseException) -> bool:
+    """True when the model may answer the same request a little later."""
+    return isinstance(exc, (TimeoutError, ConnectionError)) or bool(_BUSY.search(str(exc)))
+
+
+def model_error_text(exc: BaseException, message: str = "") -> str:
+    """What a person sees when no model answered. The provider's raw reply stays in the log."""
+    text = str(exc)
+    if not is_busy_error(exc) and "router HTTP" not in text and "hosted free LLM" not in text:
+        return text
+    logging.getLogger("narna.model").warning("model call failed: %s", text[:500])
+    vietnamese = bool(re.search(r"[ăâđêôơưàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵấầẩẫậắằẳẵặếềểễệốồổỗộớờởỡợứừửữự]", message, re.I))
+    if vietnamese:
+        return "AI đang quá tải nên chưa trả lời được. Anh/chị thử lại sau ít phút."
+    return "The AI model is busy and could not answer. Try again in a few minutes."
+
+
 class FallbackRouter:
-    """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free."""
+    """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free.
+
+    Free tiers limit requests per minute, so when every router is busy the round runs again.
+    """
+
+    RETRY_WAITS = (3.0, 9.0)
 
     def __init__(self, routers: list[Any]) -> None:
         if not routers:
@@ -980,7 +1006,7 @@ class FallbackRouter:
 
     def stream_complete(self, **kwargs: Any):
         last_error: Exception | None = None
-        for router in self.routers:
+        for router in self._rounds(lambda: last_error):
             stream = getattr(router, "stream_complete", None)
             yielded = False
             try:
@@ -1023,10 +1049,20 @@ class FallbackRouter:
             return router.capabilities(task)
         return capabilities_for(getattr(router, "provider", "mock"), "")
 
+    def _rounds(self, error: Callable[[], Exception | None]):
+        """Yield each router, then the whole list again after a wait while the last error is a busy one."""
+        yield from self.routers
+        for wait in self.RETRY_WAITS:
+            last = error()
+            if last is None or not is_busy_error(last):
+                return
+            time.sleep(wait)
+            yield from self.routers
+
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None
         last_result: RouterResult | None = None
-        for router in self.routers:
+        for router in self._rounds(lambda: None if last_result is not None else last_error):
             try:
                 result = getattr(router, method)(**kwargs)
             except Exception as exc:  # noqa: BLE001 — free tiers fail over on quota/outage
