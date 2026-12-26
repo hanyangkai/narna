@@ -2895,10 +2895,9 @@ Sales</textarea></div>
 
     document.getElementById("send").onclick = ask;
     promptEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        ask();
-      }
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      ask();
     });
 
     function autoResize() {
