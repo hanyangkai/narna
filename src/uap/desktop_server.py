@@ -899,6 +899,12 @@ load();
 
         return check_update()
 
+    @app.post("/v1/desktop/update/apply")
+    def desktop_update_apply() -> dict[str, Any]:
+        from uap.desktop_update import apply_update
+
+        return apply_update(workspace=ws)
+
     @app.post("/v1/desktop/update/download")
     def desktop_update_download() -> dict[str, Any]:
         from uap.desktop_update import download_update

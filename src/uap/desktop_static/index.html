@@ -1599,14 +1599,15 @@ Sales</textarea></div>
                 <h3>Update available</h3>
                 <p class="card-desc" id="updateDesc">A newer NARNA Desktop build is ready.</p>
                 <div class="row">
-                  <a class="btn btn-primary" id="updateDownload" href="#" target="_blank" rel="noreferrer">Download update</a>
+                  <button type="button" class="btn btn-primary" id="applyUpdate">Update now</button>
+                  <a class="btn btn-ghost" id="updateDownload" href="#" target="_blank" rel="noreferrer">Download update</a>
                   <button type="button" class="btn btn-ghost" id="checkUpdateBtn">Check again</button>
                 </div>
                 <p class="status-text" id="updateStatus" style="margin-top:10px"></p>
               </div>
               <div class="card" id="updateOkCard">
                 <h3>Updates</h3>
-                <p class="card-desc">NARNA checks GitHub Releases for a newer version. Installs are manual — download and replace the app.</p>
+                <p class="card-desc">NARNA checks narna.org for a newer desktop build. Update now downloads that build and restarts the app.</p>
                 <div class="row">
                   <button type="button" class="btn btn-ghost" id="checkUpdateBtn2">Check for updates</button>
                   <span class="status-text" id="updateOkStatus">You’re up to date</span>
@@ -2819,7 +2820,7 @@ Sales</textarea></div>
         card.hidden = false;
         okCard.hidden = true;
         document.getElementById("updateDesc").textContent =
-          "Version " + (j.latest || "") + " is available (you have " + (j.current || "?") + "). Download and replace the app.";
+          "Version " + (j.latest || "") + " is available (you have " + (j.current || "?") + "). Update now downloads it from narna.org.";
         const asset = (j.assets || []).find((a) => /desktop|windows|macos|\.zip|\.exe|\.dmg/i.test(a.name || "")) || (j.assets || [])[0];
         dl.href = (asset && asset.url) || j.url || "https://narna.org/download";
         document.getElementById("updateStatus").textContent = j.url || "";
@@ -2850,9 +2851,31 @@ Sales</textarea></div>
       }
     }
 
+    async function runUpdate() {
+      const status = document.getElementById("updateStatus");
+      const applyBtn = document.getElementById("applyUpdate");
+      if (!state.update || !state.update.updateAvailable) {
+        await checkUpdate(true);
+        if (!state.update || !state.update.updateAvailable) return;
+      }
+      if (applyBtn) applyBtn.disabled = true;
+      if (status) status.textContent = "Downloading " + (state.update.latest || "update") + "…";
+      try {
+        const r = await fetch("/v1/desktop/update/apply", { method: "POST" });
+        const j = await r.json();
+        if (!r.ok || j.ok === false) throw new Error(j.error || j.detail || "Update failed");
+        if (status) status.textContent = j.message || "Update ready.";
+        if (j.downloadUrl && status) status.textContent = (j.message || "") + " " + j.downloadUrl;
+      } catch (e) {
+        if (status) status.textContent = e.message;
+        if (applyBtn) applyBtn.disabled = false;
+      }
+    }
+
     document.getElementById("updateBanner").onclick = () => showTab("settings");
     document.getElementById("checkUpdateBtn").onclick = () => checkUpdate(true);
     document.getElementById("checkUpdateBtn2").onclick = () => checkUpdate(true);
+    document.getElementById("applyUpdate").onclick = runUpdate;
 
     async function ask() {
       const prompt = promptEl.value.trim();
