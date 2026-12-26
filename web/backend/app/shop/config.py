@@ -140,3 +140,8 @@ def channel_posts_per_day_cap() -> int:
 def zalo_zns_mode() -> str:
     """`development` (default: Zalo only delivers to the app/OA admins) or `production`."""
     return "production" if env("NANA_ZALO_ZNS_MODE").lower() == "production" else "development"
+
+
+def topup_open() -> bool:
+    """Off unless set: shops may only be asked for money while the bank feed (Casso or SePay) reports transfers."""
+    return env("NANA_TOPUP_ENABLED").lower() in ("1", "true", "yes", "on")

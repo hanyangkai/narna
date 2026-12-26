@@ -196,6 +196,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 | `NANA_THREADS_VERIFY_TOKEN` | live (Threads) | Threads webhook verify token |
 | `NANA_THREADS_REDIRECT_URI` | – | OAuth callback, default `{NANA_SHOP_API_URL}/v1/shop/channels/threads/oauth/callback` |
 | `NANA_VIETQR_BANK_ID` / `NANA_VIETQR_ACCOUNT_NO` / `NANA_VIETQR_ACCOUNT_NAME` | billing | receiving bank account for VietQR |
+| `NANA_TOPUP_ENABLED` | billing | `1` lets shops create top-ups. Leave it empty when Casso / SePay is not reporting transfers: the web then says top-ups are paused, and transfers already on the way are still added |
 | `NANA_SEPAY_API_KEY` | billing | SePay webhook `Authorization: Apikey …` |
 | `NANA_CASSO_SECURE_TOKEN` | billing | Casso webhook `secure-token` |
 | `UAP_CLOUD_CORS_ORIGIN` | web | now comma-separated: `https://narna.org,https://shop.narna.org` |
@@ -226,7 +227,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
    playground in *Kiến thức Shop*. Then test with a **non-role** account — if it never reaches the webhook, the app still needs
    Advanced Access (App Review) for `pages_messaging`.
 8. **Optional alerts.** Create a Telegram bot with @BotFather, then *Tiện ích mở rộng → Telegram* (bot token + chat id → *Gửi thử*).
-9. **Billing.** Every shop gets 300 free AI messages a month, then spends a prepaid balance at 100đ each (*Bán hàng › Nạp tin nhắn*, from 50.000đ, no expiry; the first top-up opens every feature). Pro and Pro+ are no longer sold; shops that hold one keep it until it ends. Pilot shops are seeded on Pro (no expiry).
+9. **Billing.** Every shop gets 300 free AI messages a month, then spends a prepaid balance at 100đ each (*Bán hàng › Nạp tin nhắn*, from 50.000đ, no expiry; the first top-up opens every feature). Pro and Pro+ are no longer sold; shops that hold one keep it until it ends. One account can hold up to 20 shops (switcher at the top of *Bán hàng*): products, customers and channels are separate, the free messages and the balance are shared. Pilot shops are seeded on Pro (no expiry).
 
 BEBE STORE (secondary demo, Page `100069381623482`) follows the same steps with `--preset bebe`; the owner still has to fill in
 opening hours, shipping/COD, payment, returns, buy-back and consignment rules in *Kiến thức Shop* — until then the bot hands those

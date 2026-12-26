@@ -34,7 +34,7 @@ from .models import (
 )
 from .orders import ORDER_STATUSES, order_dict
 from .plans import (
-    FREE_REPLIES, MAX_TOPUP_VND, MIN_TOPUP_VND, ON_SALE, PLANS, REPLY_PRICE_VND, TOPUP_PACKS_VND, effective_plan, plan_spec,
+    FREE_REPLIES, MAX_SHOPS, MAX_TOPUP_VND, MIN_TOPUP_VND, ON_SALE, PLANS, REPLY_PRICE_VND, TOPUP_PACKS_VND, effective_plan, plan_spec,
 )
 from .seed import preset_catalog, seed_preset
 from .services.facebook import WebhookContext, registry
@@ -156,7 +156,7 @@ def list_presets() -> dict[str, Any]:
 @router.get("/plans")
 def list_plans() -> dict[str, Any]:
     return {"plans": [{"key": k, **PLANS[k]} for k in ON_SALE],
-            "topup": {"price_per_reply": REPLY_PRICE_VND, "free_replies": FREE_REPLIES, "min_amount": MIN_TOPUP_VND,
+            "topup": {"open": config.topup_open(), "price_per_reply": REPLY_PRICE_VND, "free_replies": FREE_REPLIES, "min_amount": MIN_TOPUP_VND,
                       "max_amount": MAX_TOPUP_VND,
                       "packs": [{"amount": a, "replies": a // REPLY_PRICE_VND} for a in TOPUP_PACKS_VND]}}
 
@@ -298,8 +298,12 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
             raise HTTPException(status_code=404, detail="unknown preset")
         shop, created = seed_preset(db, org.id, body.preset)
         return {"shop": shop_dict(shop), "created": created}
+    siblings = db.query(Shop).filter(Shop.org_id == org.id).order_by(Shop.id).all()
+    if len(siblings) >= MAX_SHOPS:
+        raise HTTPException(status_code=409, detail=f"Mỗi tài khoản mở được tối đa {MAX_SHOPS} shop")
     name = body.name.strip() or (org.name or "").strip() or "Social business"
-    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free")
+    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free",
+                replies_bought=max((s.replies_bought or 0 for s in siblings), default=0))
     db.add(shop)
     db.commit()
     return {"shop": shop_dict(shop), "created": True}
@@ -948,8 +952,9 @@ def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(
 @router.get("/shops/{shop_id}/billing/invoices")
 def list_invoices(shop_id: int, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
-    shop = _shop(db, org, shop_id)
-    rows = db.query(ShopInvoice).filter(ShopInvoice.shop_id == shop.id).order_by(ShopInvoice.id.desc()).limit(20).all()
+    """Only an account's owner reaches billing, and the balance is the account's, so every shop's top-ups are listed."""
+    _shop(db, org, shop_id)
+    rows = db.query(ShopInvoice).join(Shop, Shop.id == ShopInvoice.shop_id).filter(Shop.org_id == org.id).order_by(ShopInvoice.id.desc()).limit(20).all()
     return {"invoices": [billing.invoice_dict(i) for i in rows]}
 
 

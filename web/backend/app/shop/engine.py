@@ -219,7 +219,7 @@ def handle_customer_message(
         usage.exhausted_notified = True
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": quota["limit"]})
+            emit(db, shop, "quota_exhausted", quota)
         if conv.channel != "playground":
             emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
                                        "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})

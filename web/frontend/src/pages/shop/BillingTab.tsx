@@ -3,6 +3,7 @@ import { api, fmtTime, vnd, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
 type Topup = {
+  open: boolean;
   price_per_reply: number;
   free_replies: number;
   min_amount: number;
@@ -94,9 +95,10 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
           {en
             ? `${n(q.free_remaining ?? q.remaining)} free this month · ${n(q.credits ?? 0)} prepaid, no expiry · ${n(q.used)} used this month`
             : `${n(q.free_remaining ?? q.remaining)} tin tặng của tháng này · ${n(q.credits ?? 0)} tin đã nạp, không hết hạn · tháng này đã dùng ${n(q.used)} tin`}
+          {en ? " · shared by every shop in your account" : " · dùng chung cho mọi shop trong tài khoản"}
         </p>
         {q.exhausted && (
-          <Notice kind="error">{en ? "The bot has stopped replying. Top up and it resumes at once." : "Bot đã dừng trả lời tự động. Nạp thêm là bot chạy lại ngay."}</Notice>
+          <Notice kind="error">{en ? "The bot has stopped replying because there are no messages left." : "Hết tin nhắn AI, bot đã dừng trả lời tự động."}</Notice>
         )}
         {oldPlan && (
           <p className="shop-muted">
@@ -107,7 +109,15 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
         )}
       </Card>
 
-      {topup && (
+      {topup && !topup.open && (
+        <Notice kind="info">
+          {en
+            ? "Top-ups are paused for now, so please do not send money yet. Your free messages work as usual, and a transfer you already made will be added once it is reconciled."
+            : "Đang tạm dừng nhận nạp tin nhắn, bạn đừng chuyển tiền lúc này. Tin tặng mỗi tháng vẫn dùng bình thường. Khoản đã chuyển trước đó sẽ được cộng sau khi đối soát."}
+        </Notice>
+      )}
+
+      {topup?.open && (
         <Card title={en ? "Top up" : "Nạp thêm"}>
           <p className="shop-muted">
             {en

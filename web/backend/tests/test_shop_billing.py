@@ -298,3 +298,66 @@ def test_owner_cannot_read_another_shops_invoice(client, free_shop, other_owner,
     inv = invoice(free_shop)
     other = make_shop("huyenco", headers=other_owner["headers"])
     assert other.get(f"/billing/invoices/{inv['ref_code']}").status_code == 404
+
+
+def test_paused_topups_refuse_new_invoices_but_honour_earlier_transfers(client, free_shop, db, monkeypatch):
+    inv = invoice(free_shop)
+    monkeypatch.delenv("NANA_TOPUP_ENABLED")
+    assert client.get("/v1/shop/plans").json()["topup"]["open"] is False
+    r = free_shop.post("/billing/invoices", {"plan": "topup", "amount": 50_000})
+    assert r.status_code == 503 and r.json()["code"] == "topup_paused"
+    r = client.post("/v1/shop/billing/webhooks/sepay", json=sepay_payload(inv), headers=SEPAY).json()
+    assert r["result"] == "confirmed"
+    db.expire_all()
+    assert db.get(Shop, free_shop.id).reply_credits == 1000
+
+
+@pytest.fixture()
+def two_shops(client, owner):
+    ids = [client.post("/v1/shop/shops", json={"name": n}, headers=owner["headers"]).json()["shop"]["id"]
+           for n in ("Shop A", "Shop B")]
+    return ids, owner["headers"]
+
+
+def test_shops_of_one_account_share_the_free_messages(client, two_shops, db):
+    (a, b), h = two_shops
+    _spent(db, a, 200)
+    q = client.get(f"/v1/shop/shops/{b}", headers=h).json()["quota"]
+    assert (q["used"], q["free_remaining"], q["remaining"]) == (200, 100, 100), "a second shop adds no free messages"
+    _spent(db, b, 100)
+    assert quota_status(db, db.get(Shop, a))["exhausted"]
+
+
+def test_a_topup_from_any_shop_serves_the_whole_account(client, two_shops, db):
+    from app.shop.models import ShopConversation
+
+    (a, b), h = two_shops
+    _spent(db, a, 300)
+    db.add(ShopConversation(shop_id=a, psid="q", status="needs_human", bot_paused=True, handoff_reason="quota_exhausted"))
+    db.commit()
+    inv = client.post(f"/v1/shop/shops/{b}/billing/invoices", json={"amount": 50_000}, headers=h).json()["invoice"]
+    client.post("/v1/shop/billing/webhooks/sepay", json=sepay_payload(inv), headers=SEPAY)
+    db.expire_all()
+    for shop_id in (a, b):
+        s = db.get(Shop, shop_id)
+        assert quota_status(db, s)["credits"] == 500 and plan_allows(s, "ads")
+    assert db.query(ShopConversation).filter_by(psid="q").one().bot_paused is False
+    consume(db, db.get(Shop, b), datetime.now(timezone.utc))
+    db.commit()
+    assert quota_status(db, db.get(Shop, a))["credits"] == 499
+    c = client.post("/v1/shop/shops", json={"name": "Shop C"}, headers=h).json()["shop"]
+    assert c["effective_plan"] == "topup", "a shop added later has the features too"
+    assert len(client.get(f"/v1/shop/shops/{a}/billing/invoices", headers=h).json()["invoices"]) == 1
+
+
+def test_another_account_never_shares_the_balance(client, two_shops, other_owner, db):
+    (a, _), _h = two_shops
+    db.get(Shop, a).reply_credits = 500
+    db.commit()
+    other = client.post("/v1/shop/shops", json={"name": "Khac"}, headers=other_owner["headers"]).json()["shop"]["id"]
+    assert quota_status(db, db.get(Shop, other))["remaining"] == 300
+
+
+def test_an_account_can_open_at_most_twenty_shops(client, owner):
+    codes = [client.post("/v1/shop/shops", json={"name": f"S{i}"}, headers=owner["headers"]).status_code for i in range(21)]
+    assert codes == [200] * 20 + [409]

@@ -309,6 +309,9 @@
 .shop-faq { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 8px; margin-bottom: 8px; align-items: start; }
 .shop-savebar { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--shop-bg) 40%); padding: 14px 0 4px; }
 .shop-ticks { padding-left: 18px; margin: 10px 0 14px; } .shop-ticks li { margin-bottom: 4px; }
+.shop-switcher { display: grid; gap: 8px; margin-bottom: 10px; } .shop-switcher p { margin: 0; }
+.shop-switcher-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.shop-switcher-row select, .shop-switcher-row input { min-width: 0; max-width: 280px; flex: 0 1 280px; padding: 8px 10px; border: 1px solid var(--shop-line); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
 .shop-packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
 .shop-pack { display: grid; gap: 2px; padding: 14px; text-align: left; border: 1px solid var(--shop-line); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .shop-pack:hover:not(:disabled), .shop-pack:focus-visible { border-color: var(--shop-accent); }

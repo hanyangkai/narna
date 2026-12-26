@@ -19,6 +19,7 @@ ON_SALE = ("free", "topup")
 
 # The Page cap only stops abuse.
 MAX_PAGES = 50
+MAX_SHOPS = 20  # per account
 
 PLANS: dict[str, dict[str, Any]] = {
     "free": {

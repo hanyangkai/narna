@@ -130,6 +130,8 @@ services:
       NANA_VIETQR_ACCOUNT_NO: ${NANA_VIETQR_ACCOUNT_NO:-}
       NANA_VIETQR_ACCOUNT_NAME: ${NANA_VIETQR_ACCOUNT_NAME:-}
       NANA_SEPAY_API_KEY: ${NANA_SEPAY_API_KEY:-}
+      # 1 only while Casso or SePay is reporting transfers; anything else pauses top-ups.
+      NANA_TOPUP_ENABLED: ${NANA_TOPUP_ENABLED:-}
       NANA_CASSO_SECURE_TOKEN: ${NANA_CASSO_SECURE_TOKEN:-}
     volumes:
       - narna_tenants:/data/tenants
