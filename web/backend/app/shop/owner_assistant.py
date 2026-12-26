@@ -108,7 +108,7 @@ def _draft_post(db: Session, shop: Shop, text: str, provider: LLMProvider) -> di
 
 def _ads(db: Session, shop: Shop, text: str, graph: FacebookGraph) -> dict[str, Any]:
     if not plan_allows(shop, "ads"):
-        return _reply("Trợ lý Quảng cáo có trong gói Pro trở lên. Bạn có thể nâng cấp ở tab «Gói dịch vụ».", "ads_locked")
+        return _reply("Trợ lý Quảng cáo mở sau lần nạp tin nhắn đầu tiên. Bạn nạp ở mục «Nạp tin nhắn».", "ads_locked")
     preset = "last_30d" if first_phrase(text, ["30 ngay", "thang"]) else "today" if first_phrase(text, ["hom nay"]) else \
         "yesterday" if first_phrase(text, ["hom qua"]) else "last_7d"
     try:
@@ -166,7 +166,9 @@ def _add_faq(db: Session, shop: Shop, text: str) -> dict[str, Any]:
 
 def _quota(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
     q = quota_status(db, shop, now)
-    return _reply(f"Tháng {q['period']}: đã dùng {q['used']}/{q['limit']} tin nhắn AI, còn {q['remaining']}.", "quota", q)
+    text = (f"Tháng {q['period']}: đã dùng {q['used']} tin nhắn AI, còn {q['remaining']} "
+            f"({q['free_remaining']} tin miễn phí của tháng, {q['credits']} tin đã nạp).")
+    return _reply(text, "quota", q)
 
 
 def handle(db: Session, shop: Shop, text: str, graph: FacebookGraph, provider: LLMProvider,

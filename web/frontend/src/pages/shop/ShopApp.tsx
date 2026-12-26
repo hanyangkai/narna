@@ -81,7 +81,7 @@ const TAB_EN: Record<string, string> = {
   company: "Hire a company", company_mine: "My companies", company_build: "Build a company", company_inspect: "Company details",
   company_command: "Command center", company_org: "Org chart", company_ceo: "AI CEO", helpers: "Helper agents",
   customers: "Shop customers", channels: "Channels", content: "Content", orders: "Shop orders", shipping: "Shipping",
-  ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Billing",
+  ads: "Ads", knowledge: "Knowledge", addons: "Add-ons", billing: "Top up",
   "sc-overview": "Sales overview", "sc-command": "Command", "sc-accounts": "Social accounts",
   videos: "Cut videos", "sc-studio": "Content studio", "sc-calendar": "Calendar", "sc-inbox": "Inbox", "sc-listening": "Listening",
   "sc-campaigns": "Campaigns", "sc-stores": "Stores", "sc-products": "Products", "sc-orders": "Channel orders",
@@ -102,7 +102,7 @@ const PAGE_VI: Record<string, string> = {
   company: "Thuê công ty", company_mine: "Công ty của tôi", company_build: "Dựng công ty", company_inspect: "Chi tiết công ty",
   company_command: "Trung tâm điều hành", company_org: "Sơ đồ tổ chức", company_ceo: "AI CEO", helpers: "Agent phụ",
   customers: "Khách hàng", channels: "Kênh bán hàng", content: "Page & Nội dung", orders: "Đơn hàng", shipping: "Vận chuyển",
-  ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Gói dịch vụ & Thanh toán",
+  ads: "Quảng cáo FB", knowledge: "Kiến thức Shop", addons: "Tiện ích mở rộng", billing: "Nạp tin nhắn",
   "sc-overview": "Tổng quan bán hàng", "sc-command": "Giao việc", "sc-accounts": "Tài khoản MXH",
   videos: "Cắt ghép video", "sc-studio": "Xưởng nội dung", "sc-calendar": "Lịch nội dung", "sc-inbox": "Hộp thư chung", "sc-listening": "Lắng nghe MXH",
   "sc-campaigns": "Chiến dịch", "sc-stores": "Cửa hàng", "sc-products": "Sản phẩm", "sc-orders": "Đơn đa kênh",
@@ -295,7 +295,7 @@ function Login({ onKey, error, lang, onLang }: { onKey: (k: string, shopName?: s
 
         {mode === "signup" && (
           <form onSubmit={(e) => { e.preventDefault(); if (validEmail && !busy) onSignup(); }}>
-            <p className="shop-muted">{en ? "Free plan: 300 AI messages a month, no card required." : "Gói Free: 300 tin nhắn AI mỗi tháng, không cần thẻ. Nâng cấp sau bằng VietQR nếu cần."}</p>
+            <p className="shop-muted">{en ? "300 free AI messages every month, no card required." : "Tặng 300 tin nhắn AI mỗi tháng, không cần thẻ. Cần thêm thì nạp trước, 100đ mỗi tin."}</p>
             <label className="shop-field">
               <span className="shop-field-label">Email</span>
               <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ban@email.com" />
@@ -987,6 +987,7 @@ function EmbeddedSocialPage({
   if (tab === "business") return <DashboardTab shop={shop} overview={overview} goto={goto} lang={lang} />;
   if (tab === "knowledge") return <KnowledgeTab shop={shop} lang={lang} />;
   if (tab === "playground") return <PlaygroundCard shop={shop} lang={lang} />;
+  if (tab === "billing") return <BillingTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} />;
   return <SocialHome shop={shop} overview={overview} goto={goto} />;
 }
 

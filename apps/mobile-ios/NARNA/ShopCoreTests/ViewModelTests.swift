@@ -314,8 +314,8 @@ final class BillingViewModelTests: XCTestCase {
         let vm = ShopBillingViewModel(client: h.client, shopId: 1)
         var paidCallbacks = 0
         vm.onPaid = { paidCallbacks += 1 }
-        await vm.startUpgrade(plan: "pro")
-        XCTAssertEqual(vm.invoice?.amount, 299000)
+        await vm.startUpgrade(plan: "topup")
+        XCTAssertEqual(vm.invoice?.amount, 100000)
         XCTAssertTrue(vm.invoice?.qrUrl.contains("img.vietqr.io") == true)
 
         var sleeps = 0
@@ -336,7 +336,7 @@ final class BillingViewModelTests: XCTestCase {
         h.transport.route("POST", "\(shopPrefix)/billing/invoices", fixture: "invoice_created")
         h.transport.route("GET", "\(shopPrefix)/billing/invoices/NANA234567", fixture: "invoice_pending")
         let vm = ShopBillingViewModel(client: h.client, shopId: 1)
-        await vm.startUpgrade(plan: "pro")
+        await vm.startUpgrade(plan: "topup")
         var n = 0
         await vm.pollUntilPaid(interval: 1, maxAttempts: 4, sleep: { _ in n += 1 })
         XCTAssertEqual(n, 4)
@@ -353,7 +353,7 @@ final class BillingViewModelTests: XCTestCase {
         defer { ShopFeatureFlags.vietQRUpgradeEnabled = true }
         let h = Harness()
         let vm = ShopBillingViewModel(client: h.client, shopId: 1)
-        await vm.startUpgrade(plan: "pro")
+        await vm.startUpgrade(plan: "topup")
         XCTAssertTrue(h.transport.recorded.isEmpty)
         XCTAssertNotNil(vm.errorMessage)
     }
@@ -363,7 +363,7 @@ final class BillingViewModelTests: XCTestCase {
         h.transport.route("GET", "/v1/shop/plans", fixture: "plans")
         let vm = ShopBillingViewModel(client: h.client, shopId: 1)
         await vm.load()
-        XCTAssertEqual(vm.plans.map(\.key), ["free", "pro", "pro_plus"])
+        XCTAssertEqual(vm.plans.map(\.key), ["free", "topup"])
     }
 }
 

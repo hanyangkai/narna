@@ -333,7 +333,7 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
               <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(d.quota.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
                 <div className={`shop-bar-fill shop-bar-${d.quota.percent >= 100 ? "bad" : d.quota.percent >= 80 ? "warn" : "ok"}`} style={{ width: `${Math.min(d.quota.percent, 100)}%` }} />
               </div>
-              <p className="shop-muted">{en ? `Month ${d.quota.period} · plan ${d.quota.plan}` : `Tháng ${d.quota.period} · gói ${d.quota.plan}`}</p>
+              <p className="shop-muted">{en ? `Month ${d.quota.period} · ${d.quota.remaining} left` : `Tháng ${d.quota.period} · còn ${d.quota.remaining.toLocaleString("vi-VN")} tin`}</p>
               <MiniBars items={d.quota_history.map((h) => ({ label: h.period, value: h.ai_replies }))} />
             </Card>
 

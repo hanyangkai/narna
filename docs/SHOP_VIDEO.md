@@ -20,6 +20,6 @@ Code: `web/backend/app/shop/video/`. One worker thread renders one video at a ti
 | `NANA_VIDEO_THREADS` | 2 | ffmpeg threads |
 | `NANA_VIDEO_STT_MODEL` | the shop's Gemini model | model that listens to speech |
 
-Limits by plan (edits a month / storage): Free 5 / 500 MB, Pro 60 / 3 GB, Pro+ 200 / 8 GB. Originals are deleted after 7 days, finished videos after 30.
+Limits (edits a month / storage): free 5 / 500 MB, after the first top-up 60 / 3 GB. Shops still on an old monthly plan: Pro 60 / 3 GB, Pro+ 200 / 8 GB. Originals are deleted after 7 days, finished videos after 30.
 
 Facebook and Instagram download the file from a signed link that expires after 24 hours, so `NANA_SHOP_API_URL` must be reachable from the internet and `NANA_SHOP_SECRET_KEY` must be set.

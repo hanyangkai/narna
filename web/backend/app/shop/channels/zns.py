@@ -58,7 +58,7 @@ def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, para
     if not config.zalo_zns_enabled():
         raise ChannelStoreError("zns_disabled", "ZNS đang tắt trên máy chủ (NANA_ZALO_ZNS_ENABLED)")
     if not plan_allows(shop, "addons"):
-        raise ChannelStoreError("plan_required", "ZNS cần gói Pro trở lên")
+        raise ChannelStoreError("plan_required", "ZNS mở sau lần nạp tin nhắn đầu tiên")
     rows = accounts_of(db, shop.id, "zalo")
     row = next((r for r in rows if not account_id or r.external_id == account_id), None)
     if row is None:

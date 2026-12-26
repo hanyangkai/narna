@@ -95,8 +95,8 @@ function ZnsPanel({ shop, accounts, reload, lang }: { shop: ShopSummary; account
       <summary>{en ? "Order notices via ZNS" : "Thông báo đơn hàng qua ZNS"} <Badge tone="warn">{en ? "Paid" : "Trả phí"}</Badge></summary>
       <p className="shop-muted">
         {en
-          ? "Zalo Notification Service sends an order notice to the customer’s phone with a template Zalo has approved. Zalo bills each ZNS message. It stays in trial (admin only) until the system admin switches it to production. Requires Pro or higher."
-          : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Cần gói Pro trở lên."}
+          ? "Zalo Notification Service sends an order notice to the customer’s phone with a template Zalo has approved. Zalo bills each ZNS message. It stays in trial (admin only) until the system admin switches it to production. Opens after your first top-up."
+          : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Mở sau lần nạp tin nhắn đầu tiên."}
       </p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       {accounts.length > 1 && (

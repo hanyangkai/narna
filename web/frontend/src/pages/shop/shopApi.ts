@@ -71,7 +71,7 @@ export type ShopSummary = {
   timezone?: string;
 };
 
-export type Quota = { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean };
+export type Quota = { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean; free_limit?: number; free_remaining?: number; credits?: number };
 
 export type PageInfo = { id: number; page_id: string; name: string; status: string; token_last4: string };
 

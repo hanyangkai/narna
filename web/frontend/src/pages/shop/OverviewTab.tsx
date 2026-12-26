@@ -32,10 +32,10 @@ export default function OverviewTab({ overview, goto, lang = "en" }: { overview:
           <div className={`shop-bar-fill shop-bar-${tone}`} style={{ width: `${Math.min(q.percent, 100)}%` }} />
         </div>
         <p className="shop-muted">
-          {en ? `${n(q.remaining)} left · Plan ${overview.plan.name}. ` : `Còn ${n(q.remaining)} tin · Gói ${overview.plan.name}. `}
-          {q.exhausted ? (en ? "The bot stopped automatic replies — " : "Bot đã dừng trả lời tự động — ") : q.percent >= 80 ? (en ? "Quota is almost used — " : "Sắp hết hạn mức — ") : ""}
+          {en ? `${n(q.remaining)} left (${n(q.free_remaining ?? q.remaining)} free this month, ${n(q.credits ?? 0)} prepaid). ` : `Còn ${n(q.remaining)} tin (${n(q.free_remaining ?? q.remaining)} tin tặng của tháng, ${n(q.credits ?? 0)} tin đã nạp). `}
+          {q.exhausted ? (en ? "The bot stopped automatic replies — " : "Bot đã dừng trả lời tự động — ") : q.percent >= 80 ? (en ? "Almost used up — " : "Sắp hết tin nhắn — ") : ""}
           <button type="button" className="shop-link" onClick={() => goto("billing")}>
-            {en ? "Upgrade plan" : "Nâng cấp gói"}
+            {en ? "Top up" : "Nạp tin nhắn"}
           </button>
         </p>
       </Card>
@@ -109,7 +109,7 @@ export default function OverviewTab({ overview, goto, lang = "en" }: { overview:
                 ) : s.enabled ? (
                   <Badge tone="ok">{en ? "On" : "Đang bật"}</Badge>
                 ) : !s.plan_allowed ? (
-                  <Badge tone="warn">{en ? "Needs Pro" : "Cần gói Pro"}</Badge>
+                  <Badge tone="warn">{en ? "Opens after a top-up" : "Mở khi nạp lần đầu"}</Badge>
                 ) : (
                   <Badge tone="info">{en ? "Not connected" : "Chưa kết nối"}</Badge>
                 )}

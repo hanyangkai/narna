@@ -2,7 +2,7 @@ import type { Lang } from "./seo";
 
 export type Feature = { icon: string; title: string; body: string; tag?: string };
 export type Plan = {
-  id: "free" | "pro" | "pro_plus";
+  id: "free" | "topup";
   name: string;
   price: string;
   period: string;
@@ -51,7 +51,7 @@ const vi: Content = {
       "Khách nhắn Messenger lúc nửa đêm, comment “giá nhiêu shop?” dồn cả chục cái, đơn thì chép tay từ inbox. Nana trả lời theo đúng thông tin shop bạn đã dạy, gom thông tin khách thành đơn chờ bạn duyệt, và nhường lại cho bạn khi cần người thật.",
     cta: "Dùng thử miễn phí",
     ctaSecondary: "Xem tính năng",
-    meta: "Gói Free: 300 tin nhắn AI mỗi tháng, không mất phí.",
+    meta: "Tặng 300 tin nhắn AI mỗi tháng, không mất phí.",
     demoLabel: "Ví dụ minh họa",
     demo: {
       customer: "Shop ơi áo thun basic còn size M không? Giá bao nhiêu vậy?",
@@ -93,7 +93,7 @@ const vi: Content = {
       {
         icon: "📊",
         title: "Trợ lý quảng cáo Facebook",
-        tag: "Gói Pro trở lên",
+        tag: "Mở khi nạp lần đầu",
         body: "Xem tóm tắt hiệu quả quảng cáo theo chiến dịch, nhóm hoặc mẫu quảng cáo (hôm nay đến 30 ngày qua). Nana gợi ý nội dung và đối tượng, rồi tạo bản nháp chiến dịch ở trạng thái TẠM DỪNG để bạn tự bật.",
       },
       {
@@ -140,11 +140,11 @@ const vi: Content = {
   pricing: {
     label: "Bảng giá",
     title: "Giá rõ ràng, trả bằng VietQR",
-    lede: "Bắt đầu miễn phí. Cần nhiều tin nhắn hơn hoặc muốn dùng trợ lý quảng cáo thì nâng cấp ngay trong Nana.",
+    lede: "Không có gói tháng. Mỗi tháng tặng 300 tin nhắn AI, dùng hơn thì nạp trước và trả đúng số tin đã dùng.",
     plans: [
       {
         id: "free",
-        name: "Free",
+        name: "Miễn phí",
         price: "0đ",
         period: "",
         replies: "300 tin nhắn AI / tháng",
@@ -153,28 +153,19 @@ const vi: Content = {
         featured: true,
       },
       {
-        id: "pro",
-        name: "Pro",
-        price: "299.000đ",
-        period: "/ 30 ngày",
-        replies: "3.000 tin nhắn AI / tháng",
-        perks: ["Trợ lý quảng cáo Facebook", "Mọi tính năng của gói Free"],
-        cta: "Bắt đầu với Free, nâng cấp sau",
-      },
-      {
-        id: "pro_plus",
-        name: "Pro+",
-        price: "599.000đ",
-        period: "/ 30 ngày",
-        replies: "8.000 tin nhắn AI / tháng",
-        perks: ["Trợ lý quảng cáo Facebook", "Mọi tính năng của gói Free"],
-        cta: "Bắt đầu với Free, nâng cấp sau",
+        id: "topup",
+        name: "Nạp trước",
+        price: "100đ",
+        period: "/ tin nhắn AI",
+        replies: "Từ 50.000đ được 500 tin, không hết hạn",
+        perks: ["Mở mọi tính năng, kể cả trợ lý quảng cáo Facebook", "Vẫn được tặng 300 tin mỗi tháng", "Không ràng buộc, không tự trừ tiền"],
+        cta: "Dùng thử trước, nạp sau",
       },
     ],
     notes: [
-      "Mỗi lần Nana tự trả lời (tin nhắn hoặc tin nhắn riêng từ bình luận) tính là 1 tin nhắn AI. Nana báo khi bạn dùng tới 80% hạn mức.",
-      "Hết hạn mức, Nana dừng trả lời tự động và chuyển cuộc trò chuyện cho bạn. Hạn mức tính lại mỗi tháng.",
-      "Thanh toán bằng chuyển khoản VietQR theo mã nội dung do Nana tạo. Gói trả phí có thời hạn 30 ngày; hết hạn, tài khoản tự về gói Free.",
+      "Mỗi lần Nana tự trả lời (tin nhắn hoặc tin nhắn riêng từ bình luận) tính là 1 tin nhắn AI. Nana dùng hết tin tặng của tháng rồi mới trừ vào tin đã nạp.",
+      "Nana báo khi sắp hết. Hết tin, Nana dừng trả lời tự động và chuyển cuộc trò chuyện cho bạn; nạp thêm là chạy lại ngay.",
+      "Nạp từ 50.000đ bằng chuyển khoản VietQR theo mã nội dung do Nana tạo. Tin đã nạp không hết hạn. Nạp lần đầu là mở mọi tính năng.",
     ],
   },
   trust: {
@@ -232,8 +223,8 @@ const vi: Content = {
         a: "Khi khách khiếu nại hoặc muốn gặp nhân viên, hoặc hỏi về thứ bạn chưa nhập (giờ mở cửa, giao hàng COD, đổi trả, thanh toán...). Nana tạm dừng cuộc trò chuyện đó và báo cho bạn, bạn trả lời ngay trong hộp thư Nana.",
       },
       {
-        q: "Hết 300 tin nhắn AI của gói Free thì sao?",
-        a: "Nana gửi khách một câu báo nhân viên sẽ trả lời, rồi chuyển cuộc trò chuyện cho bạn. Bạn có thể nâng cấp lên Pro hoặc Pro+ bất cứ lúc nào, hoặc đợi sang tháng mới để hạn mức được tính lại.",
+        q: "Hết 300 tin nhắn AI miễn phí của tháng thì sao?",
+        a: "Nana gửi khách một câu báo nhân viên sẽ trả lời, rồi chuyển cuộc trò chuyện cho bạn. Bạn có thể nạp thêm bất cứ lúc nào, 100đ mỗi tin, hoặc đợi sang tháng mới để nhận 300 tin tiếp theo.",
       },
       {
         q: "Dữ liệu khách hàng được dùng và xóa thế nào?",
@@ -308,7 +299,7 @@ const en: Content = {
       {
         icon: "📊",
         title: "Facebook Ads assistant",
-        tag: "Pro plan and up",
+        tag: "Opens with first top-up",
         body: "See an ad performance summary by campaign, ad set or ad (today up to the last 30 days). Nana suggests copy and audiences, then creates draft campaigns as PAUSED for you to activate yourself.",
       },
       {
@@ -355,7 +346,7 @@ const en: Content = {
   pricing: {
     label: "Pricing",
     title: "Clear pricing, paid by VietQR",
-    lede: "Start free. Upgrade inside Nana when you need more replies or want the ads assistant.",
+    lede: "No monthly plan. You get 300 free AI replies every month; beyond that you prepay and spend only what you use.",
     plans: [
       {
         id: "free",
@@ -368,28 +359,19 @@ const en: Content = {
         featured: true,
       },
       {
-        id: "pro",
-        name: "Pro",
-        price: "299,000đ",
-        period: "/ 30 days",
-        replies: "3,000 AI replies / month",
-        perks: ["Facebook Ads assistant", "Everything in Free"],
-        cta: "Start on Free, upgrade later",
-      },
-      {
-        id: "pro_plus",
-        name: "Pro+",
-        price: "599,000đ",
-        period: "/ 30 days",
-        replies: "8,000 AI replies / month",
-        perks: ["Facebook Ads assistant", "Everything in Free"],
-        cta: "Start on Free, upgrade later",
+        id: "topup",
+        name: "Prepaid",
+        price: "100đ",
+        period: "/ AI reply",
+        replies: "From 50,000đ for 500 replies, no expiry",
+        perks: ["Every feature, including the Facebook Ads assistant", "Still 300 free replies every month", "No commitment, no automatic charges"],
+        cta: "Try it free, top up later",
       },
     ],
     notes: [
-      "Each automatic reply Nana sends (a message, or a private reply to a comment) counts as 1 AI reply. Nana alerts you at 80% of your quota.",
-      "When the quota runs out, Nana stops auto-replying and hands conversations to you. The quota resets every month.",
-      "Pay by VietQR bank transfer using the reference code Nana generates. Paid plans last 30 days; when one lapses, the account falls back to Free.",
+      "Each automatic reply Nana sends (a message, or a private reply to a comment) counts as 1 AI reply. Free replies are used before prepaid ones.",
+      "Nana alerts you when you are running low. At zero it stops auto-replying and hands conversations to you; top up and it resumes at once.",
+      "Top up from 50,000đ by VietQR bank transfer using the reference code Nana generates. Prepaid replies never expire. The first top-up opens every feature.",
     ],
   },
   trust: {
@@ -447,8 +429,8 @@ const en: Content = {
         a: "When a customer complains or asks for a human, or asks about something you have not entered (opening hours, COD shipping, returns, payment...). Nana pauses that conversation and alerts you, and you reply from the Nana inbox.",
       },
       {
-        q: "What happens after the Free plan's 300 AI replies?",
-        a: "Nana sends the customer a short note that staff will reply, then hands the conversation to you. You can upgrade to Pro or Pro+ at any time, or wait for the quota to reset next month.",
+        q: "What happens after the month's 300 free AI replies?",
+        a: "Nana sends the customer a short note that staff will reply, then hands the conversation to you. You can top up at any time at 100đ per reply, or wait for next month's 300 free ones.",
       },
       {
         q: "How is customer data used and deleted?",

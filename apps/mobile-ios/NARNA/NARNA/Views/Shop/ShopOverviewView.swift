@@ -64,7 +64,7 @@ struct ShopOverviewView: View {
             ProgressView(value: min(q.percent, 100), total: 100)
                 .tint(tone.color)
                 .accessibilityLabel("Đã dùng \(ShopFormat.percent(q.percent)) hạn mức")
-            Text("Còn \(q.remaining) tin · Gói \(ov.plan.name)" + (q.exhausted ? " · Bot đã dừng trả lời tự động" : ""))
+            Text("Còn \(q.remaining) tin" + (q.exhausted ? " · Bot đã dừng trả lời tự động" : ""))
                 .font(.footnote).foregroundColor(.secondary)
         }
     }

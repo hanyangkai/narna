@@ -92,7 +92,7 @@ struct ShopSignInView: View {
                 }
 
                 if mode == 0 {
-                    Section(footer: Text("Gói Free: 300 tin nhắn AI/tháng. API key được lưu an toàn trong Keychain của iPhone.")) {
+                    Section(footer: Text("Tặng 300 tin nhắn AI mỗi tháng. API key được lưu an toàn trong Keychain của iPhone.")) {
                         TextField("Email", text: $email)
                             .keyboardType(.emailAddress)
                             .textContentType(.emailAddress)

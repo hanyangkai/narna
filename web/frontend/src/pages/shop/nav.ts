@@ -255,7 +255,7 @@ export const MODULES: NavModule[] = [
     pages: [
       { id: "workspace", label: "Workspace", summary: "Tên shop, gói và chế độ vận hành." },
       { id: "members", label: "Thành viên", summary: "Thành viên, vai trò và quyền." },
-      { id: "billing", label: "Gói & thanh toán", summary: "Gói dịch vụ và hóa đơn." },
+      { id: "billing", label: "Nạp tin nhắn", summary: "Số tin còn lại, nạp thêm và lịch sử nạp." },
       { id: "approvals", label: "Duyệt", summary: "Bài chờ duyệt trước khi đăng hoặc lên lịch." },
       { id: "audit", label: "Nhật ký", summary: "Nhật ký thao tác của workspace." },
       { id: "jobs", label: "Việc máy chủ", summary: "Việc chạy trên máy chủ, vẫn còn khi đóng trình duyệt." },

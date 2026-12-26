@@ -25,7 +25,10 @@ export const SOCIAL_GROUPS: SocialGroup[] = [
     id: "overview",
     label: "social.overview",
     home: "overview",
-    views: [{ tab: "overview", label: "social.overview" }],
+    views: [
+      { tab: "overview", label: "social.overview" },
+      { tab: "billing", label: "social.topup" },
+    ],
   },
   {
     id: "teach",
@@ -129,7 +132,7 @@ for (const [from, to] of Object.entries(CANONICAL)) {
 const REMOVED = new Set([
   "company", "company_mine", "company_build", "company_inspect", "company_command", "company_org", "company_ceo",
   "helpers", "agents", "templates", "skills", "tasks", "command", "automations", "runs", "agent",
-  "sc-agents", "sc-command", "faq", "policies", "billing", "workspace", "members",
+  "sc-agents", "sc-command", "faq", "policies", "workspace", "members",
   "audit", "jobs", "data", "security", "addons", "assistant",
 ]);
 
