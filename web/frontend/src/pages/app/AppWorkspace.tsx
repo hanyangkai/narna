@@ -58,6 +58,7 @@ import { CompanyCustomize } from "./CompanyCustomize";
 import { ProjectChatBar, ProjectsPane } from "./ProjectsPane";
 import { RunsPane } from "./RunsPane";
 import { displayDepartment } from "../../lib/departments";
+import { QuoteCard } from "./QuoteCard";
 import { WorkCard, type WorkStep } from "./WorkCard";
 import { DeskPane } from "./DeskPane";
 import { NetworkPane } from "./NetworkPane";
@@ -1119,6 +1120,7 @@ export default function AppWorkspace() {
             onCopy={(text) => void navigator.clipboard.writeText(text)}
             onRegenerate={(index) => void regenerate(index)}
             onDecide={(approvalId, decision) => void decideChat(approvalId, decision)}
+            onSignIn={openAccount}
             board={runBoard}
             logRef={logRef}
             starters={STARTERS}
@@ -1366,6 +1368,7 @@ function ChatPane(props: {
   onCopy: (text: string) => void;
   onRegenerate: (index: number) => void;
   onDecide?: (approvalId: string, decision: "approve" | "deny") => void;
+  onSignIn?: () => void;
   board?: RunsBoard | null;
   logRef: RefObject<HTMLDivElement>;
   starters: readonly string[];
@@ -1420,6 +1423,9 @@ function ChatPane(props: {
             ) : null}
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
             <FileDownloads files={item.meta?.files} apiKey={props.apiKey} />
+            {item.role === "assistant" && item.meta?.serviceQuote ? (
+              <QuoteCard options={item.meta.serviceQuote} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
+            ) : null}
             {item.role === "assistant" && item.meta?.workflowId ? (
               <p className="app-muted"><Link to="/workflows">{t("chat.openWorkflow")}</Link></p>
             ) : null}
