@@ -62,3 +62,27 @@ class QuoteItem(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     thread_id: Mapped[str] = mapped_column(String(80), default="")
     reply: Mapped[str] = mapped_column(Text, default="")
+
+
+class FormRequest(Base):
+    """A form on another site that NARNA fills in, and what happened when the person sent it. Private to the account."""
+
+    __tablename__ = "form_requests"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    session_id: Mapped[str] = mapped_column(String(120), default="", index=True)
+    # The link the person gave, and the page it led to.
+    url: Mapped[str] = mapped_column(String(600))
+    page_url: Mapped[str] = mapped_column(String(600), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    fields: Mapped[str] = mapped_column(Text, default="[]")
+    values: Mapped[str] = mapped_column(Text, default="{}")
+    button: Mapped[str] = mapped_column(String(160), default="")
+    blocked: Mapped[str] = mapped_column(String(16), default="")
+    signature: Mapped[str] = mapped_column(String(64), default="")
+    # draft -> sending -> sent, or unsure when the site did not clearly take it.
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    reply: Mapped[str] = mapped_column(Text, default="")
+    shot: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

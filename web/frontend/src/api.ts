@@ -516,6 +516,7 @@ export type AgentAskResponse = {
   thinkingApplied?: boolean;
   files?: MadeFile[];
   serviceQuote?: QuoteOptions | null;
+  formFill?: { url: string; details: string } | null;
 };
 
 /** A file the answer made. It is built again from the saved text at each download. */
@@ -2759,7 +2760,7 @@ export async function removeService(serviceId: string, apiKey?: string): Promise
 /** Providers from an answer that can be asked for a quote. */
 export type QuoteOptions = {
   service: string; area: string;
-  providers: Array<{ name: string; url: string; price: string; phone: string; email: string }>;
+  providers: Array<{ name: string; url: string; price: string; phone: string; email: string; form?: boolean }>;
 };
 
 export type QuoteItem = {
@@ -2790,4 +2791,29 @@ export async function sendQuoteItem(itemId: string, to: string, message: string,
 
 export async function checkQuoteReplies(quoteId: string, apiKey?: string): Promise<{ found: number; quote: Quote }> {
   return osJson(`/v1/quotes/${encodeURIComponent(quoteId)}/replies`, apiKey, { method: "POST" });
+}
+
+export type FormField = { id: string; type: string; label: string; required: boolean; options: string[]; max: number; consent: boolean };
+
+/** A form on another site. blocked says why the person has to send it themselves. */
+export type SiteForm = {
+  id: string; url: string; pageUrl: string; title: string; fields: FormField[]; values: Record<string, string | true>; button: string;
+  blocked: "" | "payment" | "secret" | "robot" | "file" | "unusual"; status: "draft" | "sending" | "sent" | "unsure"; reply: string; shot: string;
+};
+
+export async function loadForms(sessionId: string, apiKey?: string): Promise<SiteForm[]> {
+  return (await osJson<{ forms: SiteForm[] }>(`/v1/forms?session=${encodeURIComponent(sessionId)}`, apiKey)).forms;
+}
+
+export async function readForm(body: { url: string; details: string; sessionId: string }, apiKey?: string): Promise<SiteForm> {
+  return (await osJson<{ form: SiteForm }>("/v1/forms", apiKey, { method: "POST", body: JSON.stringify(body) })).form;
+}
+
+/** Sends the values the person is looking at to the other site. */
+export async function sendForm(formId: string, values: SiteForm["values"], apiKey?: string): Promise<SiteForm> {
+  return (await osJson<{ form: SiteForm }>(`/v1/forms/${encodeURIComponent(formId)}/send`, apiKey, { method: "POST", body: JSON.stringify({ values }) })).form;
+}
+
+export async function forgetForm(formId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/forms/${encodeURIComponent(formId)}`, apiKey, { method: "DELETE" });
 }

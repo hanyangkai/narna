@@ -29,5 +29,21 @@ NARNA writes a message for each one. Nothing leaves until the person acts on tha
 Answers come from the same Gmail conversations when the person asks NARNA to check, or are pasted in. The comparison shows
 the amounts found in each answer and does not rank them, because one may be per hour and another per job.
 
+## Booking and contact forms
+The person sends a link with words such as "điền form" or "đặt lịch", or picks a provider whose page has a form
+(`form_fill.py`, `form_api.py`, `FormCard.tsx`).
+1. NARNA opens the page in a separate browser, lists the fields, and suggests values from the person's own words.
+   A phone number or email that the person did not give is dropped, and consent boxes are never ticked for them.
+2. The person edits the values and presses send. NARNA opens the page again, checks that the form is the same, types
+   exactly those values, and presses the form's button once. It never goes on to a further page.
+3. The card shows what the page answered. "Sent" means that the site accepted the request, not that a booking is
+   confirmed. If the site gave no clear answer, the card says so and the form cannot be sent again by accident.
+
+NARNA does not send forms that take payment, passwords, codes, or identity papers, need a file, or check for robots.
+The person gets a link to the page instead. When testing, use a form on your own machine, never a real business's.
+
+On the hosted service, pages open through `public_proxy.py`, which refuses addresses inside the server's network,
+also after a redirect or a DNS change. NARNA's other browser and web tools use it there too.
+
 ## Not done yet
-Booking a provider, verifying providers, reviews, and fees.
+Forms with several pages, following up on a booking, verifying providers, reviews, and fees.

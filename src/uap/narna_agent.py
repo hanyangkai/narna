@@ -643,6 +643,8 @@ class NarnaAgent:
                     "artifactId": artifact.get("artifactId"),
                     "shopReview": report,
                 }
+        from .form_fill import form_link
+        from .public_proxy import hosted
         from .service_finder import RULES as SERVICE_RULES, quote_options, results_text, service_request
         from .table_facts import table_facts
         from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
@@ -653,7 +655,16 @@ class NarnaAgent:
         web_allowed = use_tools and "web_search" not in blocked_tools and (allowed_tools is None or "web_search" in allowed_tools)
         service_note = ""
         service_found: list[dict[str, Any]] = []
-        asked = service_request(msg) if not machine and not resume_run_id and web_allowed and "service_search" not in blocked_tools else None
+        form_url = form_link(msg) if hosted() and not machine and not resume_run_id else ""
+        if form_url:
+            # The card under the answer reads the page, and nothing is sent before the person checks it there.
+            blocked_tools = blocked_tools | {"browser_navigate", "browser_click", "browser_type", "browser_snapshot", "browser_vision", "http_request"}
+            service_note = (
+                "The person wants the form on that page filled in. On narna.org, a card under your answer opens the form, fills it in from their details, and sends it "
+                "only after they check it. Say that in one or two sentences, and name the details still missing, such as name, phone number, date, or time. "
+                "Do not say that anything was booked or sent.\n\n"
+            )
+        asked = service_request(msg) if not form_url and not machine and not resume_run_id and web_allowed and "service_search" not in blocked_tools else None
         if asked:
             # Left to itself, a model answers with a price from a news story and names no provider.
             if on_event:
@@ -665,7 +676,7 @@ class NarnaAgent:
                 service_note = f"{fence_untrusted('service providers found', results_text(found))}\n\n{SERVICE_RULES}\n\n"
             else:
                 service_note = "No provider was found for this request. Say so, and do not give a price from memory.\n\n"
-        if not asked and not machine and not resume_run_id and web_allowed and needs_live_facts(msg):
+        if not asked and not form_url and not machine and not resume_run_id and web_allowed and needs_live_facts(msg):
             # Rules, fees, and rates change. The model would answer these from old training data.
             if on_event:
                 on_event("step", {"tool": "web_search"})
@@ -1232,6 +1243,7 @@ class NarnaAgent:
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
         service_quote = quote_options(service_found[-1], draft) if service_found and not want_json else None
+        form_fill = {"url": form_url, "details": " ".join(msg.replace(form_url, " ").split())[:1500]} if form_url and not want_json else None
         made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
         pending = [
             (t.get("result") or {})
@@ -1403,6 +1415,7 @@ class NarnaAgent:
                 "guardian": adqa.get("guardian"),
                 **({"files": made_files} if made_files else {}),
                 **({"serviceQuote": service_quote} if service_quote else {}),
+                **({"formFill": form_fill} if form_fill else {}),
             },
         )
         if not internal:
@@ -1522,6 +1535,7 @@ class NarnaAgent:
             "toolsUsed": tool_trace,
             "files": made_files,
             "serviceQuote": service_quote,
+            "formFill": form_fill,
             "runId": run.get("runId"),
             "runStatus": run.get("status"),
             "skillSaved": skill_saved,

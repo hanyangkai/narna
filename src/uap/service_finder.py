@@ -16,6 +16,7 @@ import urllib.request
 from typing import Any, Callable
 from urllib.parse import urlparse
 
+from .form_fill import page_has_form
 from .knowledge_urls import _public_host
 from .text_fold import fold
 
@@ -224,6 +225,7 @@ def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[s
         "phones": _phones(body),
         "emails": [mail for mail in dict.fromkeys(match.lower() for match in _EMAIL.findall(html.unescape(page) or body)) if not _NOT_A_CONTACT.search(mail)][:1],
         "about": hit["snippet"][:240],
+        "form": page_has_form(page),
         "from": "web",
     }
     if area:
@@ -360,7 +362,7 @@ def quote_options(result: dict[str, Any], answer: str = "") -> dict[str, Any] | 
     rows = [
         {
             "name": str(row.get("name") or "")[:120], "url": str(row.get("url") or ""), "price": str((row.get("prices") or [""])[0])[:240],
-            "phone": str((row.get("phones") or [""])[0]), "email": str((row.get("emails") or [""])[0]),
+            "phone": str((row.get("phones") or [""])[0]), "email": str((row.get("emails") or [""])[0]), "form": bool(row.get("form")),
         }
         for row in chosen or others
     ]
@@ -396,4 +398,4 @@ def plain_answer(result: dict[str, Any], *, vietnamese: bool = True) -> str:
 
 
 def results_text(result: dict[str, Any]) -> str:
-    return json.dumps(result.get("providers") or [], ensure_ascii=False)
+    return json.dumps([{key: value for key, value in row.items() if key != "form"} for row in result.get("providers") or []], ensure_ascii=False)

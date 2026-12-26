@@ -615,6 +615,15 @@
 .app-quote-compare { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--app-line); }
 .app-quote-compare table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 14px; }
 .app-quote-compare th, .app-quote-compare td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--app-line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.app-site-form input:not([type="checkbox"]), .app-site-form select { width: 100%; min-height: 44px; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); background: var(--app-bg); color: var(--app-text); font: inherit; }
+.app-site-form button:disabled { opacity: .5; }
+.app-site-form details { margin-top: 10px; font-size: 14px; }
+.app-site-form summary { min-height: 32px; cursor: pointer; }
+.app-site-form details img { display: block; width: 100%; border: 1px solid var(--app-line); border-radius: var(--app-radius-sm); }
+.app-site-form dl { margin: 0; }
+.app-site-form dl div { padding: 6px 0; border-bottom: 1px solid var(--app-line); }
+.app-site-form dt { color: var(--app-muted); }
+.app-site-form dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) { .app-quote .is-phone-only { display: none; } }
 .app-loan-task { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--app-line); }
 .app-loan-kinds { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
