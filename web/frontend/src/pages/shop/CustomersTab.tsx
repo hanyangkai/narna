@@ -4,6 +4,7 @@ import {
   channelLabel, downloadCsv, methodLabel, paymentLabel, segmentLabel, shippingLabel,
   type CustomerDetail, type CustomerList, type CustomerRow, type TimelineEvent,
 } from "./crmApi";
+import FollowupsCard from "./FollowupsCard";
 import { api, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
@@ -81,6 +82,10 @@ function Detail({ shop, cid, back, onChanged, onGone, others, lang }: { shop: Sh
           <Badge key={i.id}>{i.kind === "phone" ? `${en ? "Phone" : "SĐT"} ${i.value}` : `${channelLabel(i.channel || "", lang)}: ${i.value}`}</Badge>
         ))}
       </div>
+
+      {c.asked && c.asked.length > 0 && (
+        <p>{en ? "Asked about" : "Đã hỏi"}: {c.asked.join(", ")}</p>
+      )}
 
       <h4 className="crm-sub">{en ? "Tags" : "Thẻ"}</h4>
       <form
@@ -234,6 +239,7 @@ function Detail({ shop, cid, back, onChanged, onGone, others, lang }: { shop: Sh
 export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const money = (n: number | null | undefined) => formatMoney(n, shop.currency || "VND", lang);
+  const [view, setView] = useState<"followups" | "list">("followups");
   const [segment, setSegment] = useState("");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
@@ -257,8 +263,25 @@ export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary;
     all.reload();
   };
 
+  const tabs = (
+    <div className="crm-views" role="group" aria-label={en ? "Customer views" : "Cách xem khách"}>
+      {([["followups", en ? "To message" : "Cần nhắn"], ["list", en ? "All customers" : "Danh sách khách"]] as const).map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={view === key} className={`shop-chip ${view === key ? "crm-chip-on" : ""}`} onClick={() => setView(key)}>{label}</button>
+      ))}
+    </div>
+  );
+  if (view === "followups") {
+    return (
+      <div className="shop-stack">
+        {tabs}
+        <FollowupsCard shop={shop} lang={lang} onOpen={(id) => { setSegment(""); setQ(""); setQuery(""); setSel(id); setView("list"); }} />
+      </div>
+    );
+  }
+
   return (
     <div className="shop-stack">
+      {tabs}
       <Card
         title={en ? "Customers" : "Khách hàng"}
         actions={

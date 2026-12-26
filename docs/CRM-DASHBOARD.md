@@ -39,6 +39,9 @@ All paths below are relative to `/v1/shop/shops/{shop_id}`.
 | PATCH / DELETE | `/crm/reminders/{id}` | Mark done / reschedule / delete |
 | GET | `/crm/reminders?status=open\|due\|done` | Follow-ups across all customers |
 | PATCH | `/crm/orders/{order_id}` | Record payment / shipping facts for an order |
+| GET | `/crm/followups` | Who to message next: one reason per customer, products asked about, suggested text, whether the chat can still be messaged |
+| POST | `/crm/followups/send` | Send the owner-approved text once through the customer's chat (`customer_id`, `key`, `text`) |
+| POST | `/crm/followups/done` | Drop a suggestion that was handled another way |
 | GET | `/crm/export/customers.csv` | CSV export of customers |
 | GET | `/crm/export/orders.csv` | CSV export of orders |
 | POST / DELETE | `/crm/demo-data` | Mock mode only: load / remove clearly-fake fixture data |
@@ -115,6 +118,17 @@ Query: `from`, `to` (`YYYY-MM-DD`, Vietnam time, inclusive; default = last 30 da
 | Bot reply stats | In-range messages by role. `auto_rate` = bot ÷ (bot + owner). Response time = from the first customer message of a burst to the next bot/owner reply (reply must be in range), reported separately for bot and human. |
 | Quota | Current month's AI replies vs the plan limit (same numbers as the plan screen), plus recent history. |
 | Follow-ups | Open reminders and how many are already due. |
+
+### `GET /crm/followups`
+
+Built from stored chats and orders only; nothing is sent without the owner pressing send. Reasons, in the order they
+are checked: `waiting` (handed to a person, no answer yet), `draft` (order started, 2 hours to 7 days quiet), `asked`
+(asked, no order in 30 days), `unpaid` (1 to 30 days), `aftercare` (delivered, ordered 3 to 14 days ago), `rebuy`
+(30 days after the last order, or the customer's own rhythm from three orders on).
+
+Left out: customers tagged `Không nhắn`, customers who asked the shop to stop, those who said they no longer want to
+buy (for `draft` and `asked`), and marketplace orders. A handled suggestion returns only when a newer message or order
+creates a new `key`. Sending a follow-up does not pause the bot, except for `waiting`.
 
 ### `GET /crm/customers`
 
