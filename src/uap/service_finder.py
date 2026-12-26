@@ -7,6 +7,7 @@ estimated: a provider that shows no price is returned without one.
 from __future__ import annotations
 
 import concurrent.futures
+import difflib
 import html
 import json
 import re
@@ -53,8 +54,9 @@ _NOT_PROVIDERS = (
 _NEWS_TITLE = re.compile(r"\b(?:tu vong|khoi to|bat giu|bat tam giam|xet xu|phat tu|bao hanh|cong an|canh sat|vu (?:be|an|viec))\b")
 # "Cô Hương (62 tuổi) paid 18.500.000" is what one customer paid, not a price list.
 _CUSTOMER_STORY = re.compile(r"\b(?:(?<!iếng )[Aa]nh|[Cc]hị|[Cc]ô|[Cc]hú|[Bb]ác|[Ôô]ng|[Bb]à) (?!Rịa|Nà|Triệu|Điểm|Hom|Chiểu|Đen|Ích|Văn)[A-ZĐÀ-Ỹ][a-zà-ỹ]+|\b\d{1,2}/\d{1,2}/20\d\d\b|\b[Ss]o với (?:báo giá|đơn vị|bên|chỗ|nơi)\b")
+_CURRENCY = re.compile(r"(?i)\((?:[^()]*\W)?(?:vnđ|vnd|đồng|đ)\b[^()]*\)")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,10}(?![\w-])", re.ASCII)
-_NOT_A_CONTACT = re.compile(r"(?i)no-?reply|example\.|sentry|wixpress|\.(?:png|jpe?g|gif|svg|webp|css|js)$|@(?:domain|email|yourdomain)\.")
+_NOT_A_CONTACT = re.compile(r"(?i)no-?reply|example\.|sentry|wixpress|\.(?:png|jpe?g|gif|svg|webp|css|js)$|@(?:domain|email|yourdomain|addresshere|yoursite|website)\.|^(?:enter)?your|^(?:name|user|username|abc|xyz|test)@")
 _FILLER = set(
     "tim can thue kiem goi dat giup anh chi em minh cho toi nguoi dich vu o tai khu vuc gia bao nhieu bang re tot uy tin "
     "va voi co la mot vai may nhe a the nao find need hire looking for a an the in near how much price".split()
@@ -188,12 +190,13 @@ def _price_lines(lines: list[str], wanted: set[str]) -> list[str]:
     ranked: list[tuple[int, int, str]] = []
     for index, line in enumerate(lines):
         match = _AMOUNT.search(line)
-        if not match or not amounts(line) or re.search(r"tuyen dung|thu nhap|muc luong", fold(line)) or _CUSTOMER_STORY.search(line):
+        # A heading such as "Giá (VNĐ)" gives the currency for bare numbers in the same row.
+        if not match or not amounts(line, bare=_CURRENCY.search(line) is not None) or re.search(r"tuyen dung|thu nhap|muc luong", fold(line)) or _CUSTOMER_STORY.search(line):
             continue
         if len(line) < 32 and index and not amounts(lines[index - 1]):
             line = f"{lines[index - 1][-110:]}: {line}"
         if len(line) > 240:
-            spot = next((m.start() for m in _AMOUNT.finditer(line) if amounts(m[0])), 0)
+            spot = next((m.start() for m in _AMOUNT.finditer(line) if amounts(m[0])), match.start())
             line = line[max(0, spot - 110):spot + 130].strip()
         ranked.append((-len(wanted & _words(line)), index, line))
     ranked.sort()
@@ -214,7 +217,7 @@ def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[s
     prices = _price_lines(lines, wanted) or _price_lines(re.split(r"(?<=[.!?;|])\s+", hit["snippet"]), wanted)
     host = (urlparse(hit["url"]).hostname or "").removeprefix("www.")
     row: dict[str, Any] = {
-        "name": html.unescape(site[1]).strip() if site else host,
+        "name": re.sub(r"^https?://", "", html.unescape(site[1]).strip()) if site else host,
         "page": hit["title"],
         "url": hit["url"],
         "prices": prices,
@@ -311,10 +314,24 @@ def price_problems(answer: str, findings: list[dict[str, Any]], known: str) -> l
     return list(dict.fromkeys(problems))
 
 
-def repair_links(answer: str, findings: list[dict[str, Any]]) -> str:
-    """Put back the exact address where the model wrote Vietnamese tone marks into a provider's link."""
+def repair_links(answer: str, findings: list[dict[str, Any]], known: str = "") -> str:
+    """Put back the exact address where the model changed a provider's link, and drop a link that no source has."""
     real = {fold(str(row["url"])): str(row["url"]) for result in findings for row in result.get("providers") or [] if row.get("url")}
-    return re.sub(r"https?://[^\s)\]>|\"]+", lambda match: real.get(fold(match[0]), match[0]), str(answer or ""))
+    if not real:
+        return answer
+
+    def exact(url: str) -> str:
+        if url in real.values() or url in known:
+            return url
+        near = difflib.get_close_matches(fold(url), real, n=1, cutoff=0.9)
+        return real[near[0]] if near else ""
+
+    def link(match: re.Match[str]) -> str:
+        url = exact(match["url"])
+        return f"[{match['name']}]({url})" if url else match["name"]
+
+    text = re.sub(r"\[(?P<name>[^\]\n]+)\]\((?P<url>https?://[^\s)]+)\)", link, str(answer or ""))
+    return re.sub(r"(?<!\()https?://[^\s)\]>|\"*]+", lambda match: exact(match[0].rstrip(".,;")) or match[0], text)
 
 
 _HEADINGS = {
@@ -331,15 +348,21 @@ def vietnamese_headings(answer: str) -> str:
     return "\n".join(lines)
 
 
-def quote_options(result: dict[str, Any]) -> dict[str, Any] | None:
-    """The providers a person can ask for a quote: those with a phone number or an email address."""
+def quote_options(result: dict[str, Any], answer: str = "") -> dict[str, Any] | None:
+    """The providers a person can ask for a quote: those with a phone number or an email address.
+
+    The ones in the answer, because the model leaves out pages about something else. If none of those
+    has a contact, the others that mention the area.
+    """
+    reachable = [row for row in result.get("providers") or [] if row.get("phones") or row.get("emails")]
+    chosen = [row for row in reachable if not answer or (row.get("url") and str(row["url"]) in answer) or (not row.get("url") and str(row.get("name")) in answer)]
+    others = [row for row in reachable if row.get("mentionsArea", True)]
     rows = [
         {
             "name": str(row.get("name") or "")[:120], "url": str(row.get("url") or ""), "price": str((row.get("prices") or [""])[0])[:240],
             "phone": str((row.get("phones") or [""])[0]), "email": str((row.get("emails") or [""])[0]),
         }
-        for row in result.get("providers") or []
-        if row.get("phones") or row.get("emails")
+        for row in chosen or others
     ]
     return {"service": result.get("service") or "", "area": result.get("area") or "", "providers": rows[:5]} if rows else None
 

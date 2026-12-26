@@ -130,6 +130,25 @@ class ServiceFinderTest(unittest.TestCase):
     def test_a_changed_link_is_put_back(self):
         found = [finder.find_services("người trông bé ban đêm", "Hà Nội")]
         self.assertEqual(finder.repair_links("[a](https://baomau.example/trông-tre-đem) https://x.example/ố", found), f"[a]({NANNY}) https://x.example/ố")
+        self.assertEqual(finder.repair_links("[a](https://baomauhn.example/trong-tre-dem)", found), f"[a]({NANNY})")
+        self.assertEqual(finder.repair_links("[a](https://khac.example/x) là", found), "a là")
+        self.assertEqual(finder.repair_links("[a](https://khac.example/x)", found, "https://khac.example/x"), "[a](https://khac.example/x)")
+
+    def test_the_currency_may_stand_in_the_heading(self):
+        page = "<table><tr><th>Dịch vụ</th><th>Máy</th><th>Giá (VNĐ)</th></tr><tr><td>Chảy nước</td><td>1HP</td><td>100,000 – 185,000</td></tr></table>"
+        self.assertEqual(finder._price_lines(finder._lines(page), set()), ["Chảy nước: Máy 1HP; Giá (VNĐ) 100,000 – 185,000"])
+        self.assertEqual(finder._price_lines(["Đã phục vụ 100.000 khách"], set()), [])
+
+    def test_quotes_go_to_the_providers_in_the_answer(self):
+        rows = [{"name": n, "url": f"https://{n}.example", "phones": p, "mentionsArea": m} for n, p, m in (("a", ["1"], True), ("b", ["2"], False), ("c", [], True))]
+        names = lambda answer: [row["name"] for row in finder.quote_options({"providers": rows}, answer)["providers"]]  # noqa: E731
+        self.assertEqual(names("[b](https://b.example)"), ["b"])
+        self.assertEqual(names("[c](https://c.example)"), ["a"])
+
+    def test_the_sample_address_of_a_web_template_is_not_a_contact(self):
+        hit = {"title": "Chuyển nhà", "url": "https://a.example", "snippet": ""}
+        page = "<p>enteryour@addresshere.com</p><p>name@congty.vn</p><p>lienhe@congty.vn</p>"
+        self.assertEqual(finder._provider(hit, page, "chuyển nhà", "")["emails"], ["lienhe@congty.vn"])
 
     def test_an_unreadable_page_and_no_result(self):
         with mock.patch.object(finder, "_read_page", side_effect=OSError("down")):
