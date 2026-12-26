@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from .. import guardrails
+from .. import disclosure, guardrails
 from ..addons import emit
 from ..engine import add_message, get_or_create_conversation
 from ..knowledge import load_knowledge, match_products, product_price_line
@@ -130,6 +130,8 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
 def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
                       dm: str, now: datetime, k: dict[str, Any]) -> dict[str, Any]:
     reply_text = k.get("comment_reply_template") or DEFAULT_PUBLIC_REPLY
+    line = disclosure.intro(k)
+    dm = line + dm
     row.reply_text, row.dm_text = reply_text, dm
     recipient = row.from_id
     try:
@@ -151,7 +153,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
     if row.dm_sent and recipient:
         conv = get_or_create_conversation(db, shop, page, recipient, ops.conv_channel, row.from_name, ops.account_id)
         add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
-        add_message(db, conv, "bot", dm, meta={"source": "private_reply"}, now=now)
+        add_message(db, conv, "bot", dm, meta={"source": "private_reply", disclosure.META_KEY: len(line)}, now=now)
         conv.last_customer_at = now
         _, crossed = consume(db, shop, now)
         db.commit()
@@ -164,7 +166,8 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
 
 def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps, answer: str,
                      now: datetime) -> dict[str, Any]:
-    text = _fit_public(answer, ops.max_public_chars)
+    note = f"\n{disclosure.PUBLIC_NOTE}"
+    text = _fit_public(answer, ops.max_public_chars and ops.max_public_chars - len(note)) + note
     row.reply_text = text
     ok = False
     try:

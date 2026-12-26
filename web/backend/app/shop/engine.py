@@ -11,7 +11,7 @@ from typing import Any, Callable
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import config, guardrails, order_lookup, reply_check
+from . import config, disclosure, guardrails, order_lookup, reply_check
 from .addons import emit
 from .channels import windows
 from .knowledge import build_system_prompt, load_knowledge, match_products
@@ -101,7 +101,7 @@ def recent_history(db: Session, conv: ShopConversation, exclude_id: int | None =
                 break
         picked.append(m)
     picked.reverse()
-    return [{"role": m.role, "text": m.text} for m in picked]
+    return [{"role": m.role, "text": disclosure.without_intro(m)} for m in picked]
 
 
 def is_paused(conv: ShopConversation, now: datetime) -> bool:
@@ -129,12 +129,16 @@ def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> N
 
 def _deliver(db: Session, conv: ShopConversation, send: Sender, text: str, now: datetime,
              meta: dict[str, Any]) -> bool:
+    if disclosure.META_KEY not in meta and disclosure.needs_intro(db, conv):
+        line = disclosure.intro(load_knowledge(db, conv.shop_id), handoff=bool(meta.get("handoff") or meta.get("quota_exhausted")))
+        text, meta = line + text, {**meta, disclosure.META_KEY: len(line)}
     try:
         send(text)
         ok = True
     except Exception as e:  # noqa: BLE001
         logger.warning("send failed for conversation %s: %s", conv.id, e)
         meta = {**meta, "send_error": str(e)[:200]}
+        meta.pop(disclosure.META_KEY, None)  # the customer has not seen it: say it again next time
         ok = False
     add_message(db, conv, "bot", text, meta=meta, now=now)
     return ok
@@ -205,7 +209,8 @@ def handle_customer_message(
         db.commit()
         return EngineResult("paused", conv.id, reason=conv.handoff_reason)
 
-    reason = force_handoff or guardrails.detect_handoff(k, text)
+    asks_if_ai = not force_handoff and disclosure.asks_if_ai(text)
+    reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
     if reason and not (order_question and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
@@ -233,6 +238,10 @@ def handle_customer_message(
         if crossed:
             emit(db, shop, "quota_warning", quota_status(db, shop, now))
         return EngineResult("replied" if sent else "send_failed", conv.id, reply, why, counted=True)
+
+    if asks_if_ai:
+        return answer(disclosure.ai_answer(k), "ai_disclosure",
+                      {"intent": "faq", disclosure.META_KEY: 0, "trace": {"path": "rule"}})
 
     redirect = guardrails.detect_redirect(k, text)
     if redirect:

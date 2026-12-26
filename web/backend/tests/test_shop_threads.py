@@ -83,7 +83,7 @@ def test_public_answer_is_trimmed_to_500_chars_on_line_boundaries(client, make_s
     shop = setup(client, make_shop)
     th_hook(client, fixtures.threads_reply(OWNER, "r2", "khach2", "Cho mình xin bảng giá với shop"))
     text = th.of("create_container")[-1]["params"]["text"]
-    assert threads_text_len(text) <= 500 and text.startswith("Dạ")
+    assert threads_text_len(text) <= 500 and text.startswith("Dạ") and text.endswith("(Trợ lý AI của shop trả lời tự động)")
 
 
 def test_unknown_question_goes_to_human_not_public_guess(client, make_shop, th):
