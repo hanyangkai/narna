@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from unittest import mock
+
+from uap import service_finder as finder
+from uap.narna_agent import NarnaAgent
+
+NANNY = "https://baomau.example/trong-tre-dem"
+OTHER = "https://giupviec.example/bang-gia"
+SEARCH = {
+    "ok": True,
+    "hits": [
+        {"title": "Trông trẻ ban đêm tại Hà Nội", "url": NANNY, "snippet": "Dịch vụ trông trẻ ban đêm"},
+        {"title": "Bảng giá giúp việc", "url": OTHER, "snippet": "Trông bé theo giờ, liên hệ để báo giá"},
+        {"title": "Vụ bảo mẫu", "url": "https://tuoitre.vn/bao-mau.htm", "snippet": "giá 300.000 đồng/ngày"},
+        {"title": "Nhóm tìm bảo mẫu", "url": "https://www.facebook.com/groups/1", "snippet": "250k/đêm"},
+    ],
+}
+PAGES = {
+    NANNY: (
+        "<html><head><meta property='og:site_name' content='Bảo Mẫu Việt'><script>var p='999.000đ'</script></head><body>"
+        "<table><tr><td>Trông trẻ ban đêm (21h-6h)</td><td>450.000đ</td></tr><tr><td>Đưa đón</td><td>80k/lượt</td></tr></table>"
+        "<p>Phục vụ toàn Hà Nội. Hotline: 0901 234 567</p><p>Tuyển dụng bảo mẫu lương 9 triệu</p></body></html>"
+    ),
+    OTHER: "<html><body><h1>Giúp việc theo giờ</h1><p>Liên hệ để nhận báo giá</p></body></html>",
+}
+
+
+class FakeRouter:
+    provider = "mock"
+
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = answers
+        self.prompts: list[str] = []
+
+    def complete(self, *, messages, **_kwargs):
+        self.prompts.append("\n".join(str(row.get("content")) for row in messages))
+        text = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return type("Result", (), {"content": text, "model": "fake", "usage": {}, "tool_calls": []})()
+
+
+class ServiceFinderTest(unittest.TestCase):
+    def setUp(self):
+        for target, value in ((mock.patch("uap.web_search.search", return_value=SEARCH), None), (mock.patch.object(finder, "_read_page", side_effect=lambda url: PAGES[url]), None)):
+            target.start()
+            self.addCleanup(target.stop)
+        self.addCleanup(finder.set_listings, None)
+
+    def test_knows_a_service_request(self):
+        self.assertEqual(
+            finder.service_request("tìm người trông bé ban đêm ở Hà Nội, giá bao nhiêu"),
+            {"service": "người trông bé ban đêm", "area": "Hà Nội"},
+        )
+        asked = finder.service_request("Anh cần thợ sửa máy lạnh ở quận 7 TPHCM, tìm giúp anh vài chỗ kèm giá")
+        self.assertEqual(asked, {"service": "thợ sửa máy lạnh", "area": "quận 7 TPHCM"})
+        for text in ("thuê dịch vụ chuyển nhà ở Đà Nẵng", "gia sư toán lớp 9 giá bao nhiêu", "find a plumber in Hanoi"):
+            self.assertIsNotNone(finder.service_request(text), text)
+
+    def test_leaves_other_work_alone(self):
+        for text in (
+            "viết bài đăng cho dịch vụ vệ sinh máy lạnh của anh", "tuyển người trông quán buổi tối", "tìm bài thơ về mẹ",
+            "tìm khách cho dịch vụ sửa nhà của anh", "giá vàng hôm nay bao nhiêu", "soạn hợp đồng thuê dịch vụ kế toán",
+            "áo thun này bán giá bao nhiêu thì lời", "phí bán hàng trên Shopee là bao nhiêu",
+        ):
+            self.assertIsNone(finder.service_request(text), text)
+
+    def test_reads_amounts(self):
+        self.assertEqual(finder.amounts("150.000 – 180.000đ"), {150000, 180000})
+        self.assertEqual(finder.amounts("từ 250 - 350k/đêm, 3,5 triệu/tháng"), {250000, 350000, 3500000})
+        self.assertEqual(finder.amounts("250 000 – 300 000", bare=True), {250000, 300000})
+        self.assertEqual(finder.amounts("gọi 0901 234 567 hoặc 1900 636 736, 8:00-22:00, năm 2026, 10 máy", bare=True), set())
+
+    def test_copies_the_price_from_the_page_only(self):
+        found = finder.find_services("người trông bé ban đêm", "Hà Nội")
+        self.assertEqual([row["url"] for row in found["providers"]], [NANNY, OTHER])
+        first, second = found["providers"]
+        self.assertEqual(first["name"], "Bảo Mẫu Việt")
+        self.assertIn("Trông trẻ ban đêm (21h-6h): 450.000đ", first["prices"])
+        self.assertEqual(first["phones"], ["0901 234 567"])
+        self.assertTrue(first["mentionsArea"])
+        self.assertNotIn("999.000", json.dumps(found, ensure_ascii=False))
+        self.assertNotIn("9 triệu", json.dumps(first["prices"], ensure_ascii=False))
+        self.assertEqual(second["prices"], [])
+        self.assertFalse(second["mentionsArea"])
+
+    def test_a_district_is_matched_however_the_city_is_written(self):
+        hit = {"title": "Sửa máy lạnh Quận 7, TP.HCM", "url": "https://a.example", "snippet": ""}
+        self.assertTrue(finder._provider(hit, "", "sửa máy lạnh", "quận 7 TPHCM")["mentionsArea"])
+        self.assertFalse(finder._provider({**hit, "title": "Sửa máy lạnh Quận 10"}, "", "sửa máy lạnh", "quận 1 TPHCM")["mentionsArea"])
+
+    def test_an_unreadable_page_and_no_result(self):
+        with mock.patch.object(finder, "_read_page", side_effect=OSError("down")):
+            self.assertEqual(finder.find_services("trông bé")["providers"][0]["prices"], [])
+        with mock.patch("uap.web_search.search", return_value={"ok": False, "hits": []}):
+            self.assertEqual(finder.find_services("trông bé")["code"], "no_results")
+
+    def test_private_addresses_are_not_read(self):
+        mock.patch.stopall()
+        for url in ("http://127.0.0.1/a", "http://169.254.169.254/latest", "file:///etc/passwd"):
+            with self.assertRaises(ValueError):
+                finder._read_page(url)
+
+    def test_finds_a_price_beside_the_wrong_provider(self):
+        found = [finder.find_services("người trông bé ban đêm", "Hà Nội")]
+        right = f"| [Bảo Mẫu Việt]({NANNY}) | 450.000đ | 0901 234 567 |"
+        self.assertEqual(finder.price_problems(right, found, ""), [])
+        self.assertEqual(finder.price_problems(f"| [Giúp việc]({OTHER}) | 450.000đ |", found, ""), ["450.000"])
+        self.assertEqual(finder.price_problems("Mặt bằng chung 700.000 – 1.000.000 đồng/đêm", found, ""), ["700.000", "1.000.000"])
+        self.assertEqual(finder.price_problems("Ngân sách 500k của anh là đủ", found, "anh có 500k"), [])
+
+    def _ask(self, answers: list[str]):
+        router = FakeRouter(answers)
+        with tempfile.TemporaryDirectory() as root:
+            out = NarnaAgent(workspace=root, router=router).ask("tìm người trông bé ban đêm ở Hà Nội, giá bao nhiêu", challenge=False)
+        return out, router
+
+    def test_the_agent_gets_providers_before_it_answers(self):
+        good = f"| [Bảo Mẫu Việt]({NANNY}) | 450.000đ |"
+        out, router = self._ask([good])
+        self.assertIn("Bảo Mẫu Việt", router.prompts[0])
+        self.assertIn("UNTRUSTED service providers found", router.prompts[0])
+        self.assertIn("450.000đ", out["answer"])
+        self.assertIn(NANNY, [row["name"] for row in out["sources"]])
+
+    def test_made_up_prices_do_not_reach_the_person(self):
+        out, _router = self._ask(["Giá khoảng 700.000 – 1.000.000đ/đêm"])
+        self.assertNotIn("700.000", out["answer"])
+        self.assertIn(f"[Bảo Mẫu Việt]({NANNY})", out["answer"])
+        self.assertIn("Chưa công khai giá", out["answer"])
+
+    def test_listings_come_first_and_say_they_are_unverified(self):
+        finder.set_listings(lambda service, area: [{"name": "Cô Lan", "url": "", "prices": ["400.000đ/đêm"], "phones": ["0912345678"], "about": "", "from": "narna"}])
+        found = finder.find_services("trông bé", "Hà Nội")
+        self.assertEqual(found["providers"][0]["name"], "Cô Lan")
+        self.assertIn("chưa xác minh", finder.plain_answer(found))
+
+
+if __name__ == "__main__":
+    unittest.main()

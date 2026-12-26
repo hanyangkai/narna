@@ -112,7 +112,7 @@ _NEWEST_RULE = (
 
 # Tools that return words written by strangers: web pages, customer messages, product reviews.
 _OUTSIDE_TEXT_TOOLS = {
-    "web_search", "web_fetch", "http_request", "read_url_head", "social_inbox_read", "workspace_read", "knowledge_search",
+    "web_search", "service_search", "web_fetch", "http_request", "read_url_head", "social_inbox_read", "workspace_read", "knowledge_search",
     "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_wait", "browser_vision",
 }
 
@@ -303,6 +303,50 @@ class NarnaAgent:
         except Exception:  # noqa: BLE001 - the note below still gives the right numbers
             pass
         return f"{draft.rstrip()}\n\n**Tính lại cho đúng:**\n" + "\n".join(f"- {item.replace(', not ', ', không phải ')}" for item in errors)
+
+    def _fix_service_prices(
+        self,
+        draft: str,
+        *,
+        found: list[dict[str, Any]],
+        question: str,
+        tool_trace: list[dict[str, Any]],
+        messages: list[dict[str, Any]],
+        models_used: list[str],
+        usage: dict[str, int],
+    ) -> str:
+        """Keep only prices that a provider publishes. If the model cannot, the table is made from the findings."""
+        from .service_finder import plain_answer, price_problems
+
+        known = "\n".join([question, *(json.dumps(item.get("result"), ensure_ascii=False) for item in tool_trace if item.get("tool") in {"web_search", "web_fetch"})])
+        wrong = price_problems(draft, found, known) if found else []
+        if not wrong:
+            return draft
+        try:
+            result = self.router.complete(
+                messages=[
+                    *messages,
+                    {"role": "assistant", "content": draft},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"These prices are not on the page of the provider you put them beside: {', '.join(wrong)} đ. "
+                            "Write the complete answer again. Use only prices listed for that provider, copied as written, and say that no price "
+                            "is published where there is none. Do not mention the correction."
+                        ),
+                    },
+                ],
+                task="reason",
+            )
+            models_used.append(result.model)
+            for key in usage:
+                usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+            fixed = _without_tool_calls(result.content)
+            if fixed.strip() and not price_problems(fixed, found, known):
+                return fixed
+        except Exception:  # noqa: BLE001 - the table below needs no model
+            pass
+        return plain_answer(found[-1], vietnamese=re.search(r"[À-ỹđĐ]", question) is not None or "gia" in question.lower().split())
 
     def _finish_file(
         self,
@@ -596,6 +640,7 @@ class NarnaAgent:
                     "artifactId": artifact.get("artifactId"),
                     "shopReview": report,
                 }
+        from .service_finder import RULES as SERVICE_RULES, results_text, service_request
         from .table_facts import table_facts
         from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
@@ -603,7 +648,21 @@ class NarnaAgent:
         facts = table_facts(msg, files)
         live_hits: list[dict[str, Any]] = []
         web_allowed = use_tools and "web_search" not in blocked_tools and (allowed_tools is None or "web_search" in allowed_tools)
-        if not machine and not resume_run_id and web_allowed and needs_live_facts(msg):
+        service_note = ""
+        service_found: list[dict[str, Any]] = []
+        asked = service_request(msg) if not machine and not resume_run_id and web_allowed and "service_search" not in blocked_tools else None
+        if asked:
+            # Left to itself, a model answers with a price from a news story and names no provider.
+            if on_event:
+                on_event("step", {"tool": "service_search"})
+            found = self.tools.call("service_search", asked)
+            if found.get("ok"):
+                service_found.append(found)
+                sources.extend({"type": "search", "name": str(row["url"])} for row in found["providers"] if row.get("url"))
+                service_note = f"{fence_untrusted('service providers found', results_text(found))}\n\n{SERVICE_RULES}\n\n"
+            else:
+                service_note = "No provider was found for this request. Say so, and do not give a price from memory.\n\n"
+        if not asked and not machine and not resume_run_id and web_allowed and needs_live_facts(msg):
             # Rules, fees, and rates change. The model would answer these from old training data.
             if on_event:
                 on_event("step", {"tool": "web_search"})
@@ -797,6 +856,7 @@ class NarnaAgent:
             + (f"Computed facts (exact, use these numbers as they are and do not add them up again):\n{facts}\n\n" if facts else "")
             + (f"{fence_untrusted('web results', live_note)}\n\n" if live_note else "")
             + live_rule
+            + service_note
             + f"{tool_note}"
             f"Attachments:\n{context_block or '(none)'}\n\n"
             f"User question:\n{msg}"
@@ -1078,6 +1138,9 @@ class NarnaAgent:
                             "name": str(out.get("accountLabel") or out.get("connectorId") or name),
                         }
                     )
+                if name == "service_search" and out.get("ok"):
+                    service_found.append(out)
+                    sources.extend({"type": "search", "name": str(row["url"])} for row in out["providers"] if row.get("url"))
                 if name == "web_search" and out.get("ok"):
                     for h in (out.get("hits") or [])[:3]:
                         if h.get("url"):
@@ -1145,6 +1208,11 @@ class NarnaAgent:
             draft = ""
         if not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
             draft = self._fix_math(draft, messages=messages, models_used=models_used, usage=usage)
+            if service_found and not want_json:
+                draft = self._fix_service_prices(
+                    draft, found=service_found, question=msg, tool_trace=tool_trace,
+                    messages=messages, models_used=models_used, usage=usage,
+                )
             draft = self._finish_file(
                 draft,
                 wanted=wanted_file,

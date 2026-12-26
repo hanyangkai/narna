@@ -21,6 +21,7 @@ import {
 import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
 import { LoanPanel } from "./LoanPanel";
+import { ServicePanel } from "./ServicePanel";
 
 function fail(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err || "");
@@ -99,6 +100,7 @@ export function NetworkPane({ apiKey }: { apiKey: string }) {
         <p className="app-muted">{t("network.lead")}</p>
         <p className="app-muted">{t("network.storageNote")}</p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
+        <ServicePanel apiKey={apiKey} />
         <div className="app-form">
           <button type="button" className="app-card-action" onClick={() => {
             setError(null);

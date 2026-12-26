@@ -2731,3 +2731,26 @@ export async function releaseLoanTask(loanId: string, taskId: string, approve: b
 export async function gradeLoanTask(loanId: string, taskId: string, passed: boolean, note: string, apiKey?: string): Promise<void> {
   await osJson(`/v1/loans/${encodeURIComponent(loanId)}/tasks/${encodeURIComponent(taskId)}/grade`, apiKey, { method: "POST", body: JSON.stringify({ passed, note }) });
 }
+
+export type ServiceUnit = "hour" | "night" | "day" | "month" | "visit" | "job" | "m2";
+
+export type ServiceListing = {
+  id: string; name: string; service: string; about: string; area: string; price: string; phone: string; link: string;
+};
+
+export type NewServiceListing = {
+  name: string; service: string; about: string; area: string; priceFrom: number | null; priceTo: number | null;
+  unit: ServiceUnit; phone: string; link: string; agreePublic: boolean;
+};
+
+export async function loadMyServices(apiKey?: string): Promise<{ enabled: boolean; units: ServiceUnit[]; services: ServiceListing[] }> {
+  return osJson("/v1/services/mine", apiKey);
+}
+
+export async function addService(body: NewServiceListing, apiKey?: string): Promise<void> {
+  await osJson("/v1/services", apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function removeService(serviceId: string, apiKey?: string): Promise<void> {
+  await osJson(`/v1/services/${encodeURIComponent(serviceId)}`, apiKey, { method: "DELETE" });
+}

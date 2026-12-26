@@ -3,6 +3,7 @@ import type { TranslationKey } from "../i18n";
 /** Plain-language name for a tool. Null means the step is internal and is not shown. */
 export function stepKey(tool: string): TranslationKey | null {
   if (tool === "find_tools" || tool.startsWith("skill_") || tool === "uuid" || tool === "hash" || tool === "datetime_now") return null;
+  if (tool === "service_search") return "step.service";
   if (tool.startsWith("web_") || tool === "read_url_head") return "step.web";
   if (tool.startsWith("browser_")) return "step.browser";
   if (/^(gmail|outlook)_/.test(tool)) return "step.email";
