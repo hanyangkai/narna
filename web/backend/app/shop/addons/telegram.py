@@ -9,6 +9,7 @@ from ..http import Transport, urllib_transport
 from ..textutil import format_vnd
 from .base import Addon
 
+TOPUP_CLOSED = "Đang tạm dừng nhận nạp, đầu tháng sau shop lại có tin tặng."
 OUTBOX: list[dict[str, Any]] = []  # mock-mode delivery log (inspected by tests / dry runs)
 _transport: Transport | None = None
 
@@ -33,10 +34,11 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"Lý do: {p.get('reason')}\nTin nhắn: {p.get('text', '')[:300]}"
         )
     if event == "quota_warning":
-        return (f"⚠️ [{shop}] Sắp hết tin nhắn AI: còn {p.get('remaining')} tin. "
-                "Nạp thêm ở Bán hàng › Nạp tin nhắn để bot không dừng.")
+        more = "Nạp thêm ở Bán hàng › Nạp tin nhắn để bot không dừng." if config.topup_open() else TOPUP_CLOSED
+        return f"⚠️ [{shop}] Sắp hết tin nhắn AI: còn {p.get('remaining')} tin. {more}"
     if event == "quota_exhausted":
-        return f"⛔ [{shop}] Hết tin nhắn AI. Bot đã dừng trả lời tự động. Nạp thêm ở Bán hàng › Nạp tin nhắn (từ 50.000đ) để tiếp tục."
+        more = "Nạp thêm ở Bán hàng › Nạp tin nhắn (từ 50.000đ) để tiếp tục." if config.topup_open() else TOPUP_CLOSED
+        return f"⛔ [{shop}] Hết tin nhắn AI. Bot đã dừng trả lời tự động. {more}"
     return f"[{shop}] {event}"
 
 

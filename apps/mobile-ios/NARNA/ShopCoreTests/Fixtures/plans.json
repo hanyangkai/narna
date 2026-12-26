@@ -38,6 +38,7 @@
     "free_replies": 300,
     "max_amount": 50000000,
     "min_amount": 50000,
+    "open": true,
     "packs": [
       {
         "amount": 50000,

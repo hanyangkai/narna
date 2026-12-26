@@ -27,6 +27,7 @@ os.environ.update({
     "NANA_SHOP_MODE": "mock",
     "NANA_FB_APP_SECRET": "test-app-secret",
     "NANA_FB_VERIFY_TOKEN": "test-verify-token",
+    "NANA_TOPUP_ENABLED": "1",
     "NANA_SEPAY_API_KEY": "sepay-test-key",
     "NANA_CASSO_SECURE_TOKEN": "casso-test-token",
     "NANA_SHOP_ADMIN_TOKEN": "admin-test-token",

@@ -114,7 +114,7 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         usage.exhausted_notified = True
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": quota["limit"]})
+            emit(db, shop, "quota_exhausted", quota)
         return {"status": "skipped_quota"}
     bad = guardrails.invalid_amounts(k, dm)
     if bad:

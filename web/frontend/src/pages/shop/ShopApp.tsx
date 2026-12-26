@@ -17,6 +17,7 @@ import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
 import PlaygroundCard from "./PlaygroundCard";
 import OrdersTab from "./OrdersTab";
+import ShopSwitcher from "./ShopSwitcher";
 import OverviewTab from "./OverviewTab";
 import ShippingTab from "./shipping/ShippingTab";
 import SkillsTab from "./SkillsTab";
@@ -630,7 +631,8 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
     return <div className="shop-center shop-muted">{t("social.loading")}</div>;
   }
 
-  const ov = overview.data;
+  // After switching shops the old shop's numbers stay in memory until the new ones arrive: never show them.
+  const ov = overview.data?.shop.id === current?.id ? overview.data : null;
   const alertCount = (ov?.needs_human ?? 0) + (ov?.new_orders ?? 0);
   const role = session.data?.role;
   const visibleSections = SECTIONS.map((item) => ({
@@ -652,6 +654,22 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
     return (
       <div className="shop-app shop-shell shop-embedded">
         <div className="shop-social-chrome">
+          {current && (
+            <ShopSwitcher
+              shops={list}
+              current={current}
+              canManage={session.data?.role === "owner"}
+              onOpen={(id, isNew) => {
+                localStorage.setItem(SHOP_STORAGE, String(id));
+                setShopId(id);
+                if (isNew) {
+                  shops.reload();
+                  goto("start");
+                }
+              }}
+              onChanged={() => { shops.reload(); overview.reload(); }}
+            />
+          )}
           <div className="shop-social-tabs" role="tablist" aria-label={t("page.social")}>
             {SOCIAL_GROUPS.map((group) => (
               <button
@@ -702,6 +720,7 @@ export default function ShopApp({ embedded = false }: { embedded?: boolean }) {
           )}
           {current && ov && (
             <EmbeddedSocialPage
+              key={current.id}
               tab={tab}
               shop={current}
               overview={ov}

@@ -18,10 +18,11 @@ from .models import Shop, ShopConversation, ShopInvoice, ShopPaymentEvent
 from .plans import (
     MAX_TOPUP_VND, MIN_TOPUP_VND, PLAN_PERIOD_DAYS, PLANS, REPLY_PRICE_VND, aware, normalize_plan,
 )
-from .usage import get_usage
+from .usage import account_shops, get_usage, wallet_id
 
 REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 REF_RE = re.compile(r"NANA[A-Z0-9]{6}")
+TOPUP_PAUSED = "Đang tạm dừng nhận nạp tin nhắn. Bạn đừng chuyển tiền lúc này; tin tặng mỗi tháng vẫn dùng bình thường."
 INVOICE_TTL = timedelta(hours=48)
 
 
@@ -81,6 +82,8 @@ def create_invoice(db: Session, shop: Shop, plan: str = "topup", amount: int | N
         raise BillingError("free_plan", "300 tin miễn phí mỗi tháng không cần thanh toán")
     if plan != "topup":
         raise BillingError("plan_retired", "NARNA không bán gói tháng nữa. Hãy nạp tin nhắn: 100đ mỗi tin, từ 50.000đ.")
+    if not config.topup_open():
+        raise BillingError("topup_paused", TOPUP_PAUSED, 503)
     amount = MIN_TOPUP_VND if amount is None else amount
     if not MIN_TOPUP_VND <= amount <= MAX_TOPUP_VND or amount % REPLY_PRICE_VND:
         raise BillingError("bad_amount", "Số tiền nạp từ 50.000đ đến 50.000.000đ và chia hết cho 100đ")
@@ -122,19 +125,24 @@ def activate_plan(db: Session, shop: Shop, plan: str, now: datetime) -> None:
 
 
 def add_replies(db: Session, shop: Shop, replies: int) -> None:
-    db.execute(update(Shop).where(Shop.id == shop.id).values(
-        reply_credits=Shop.reply_credits + replies, replies_bought=Shop.replies_bought + replies,
-    ).execution_options(synchronize_session=False))
-    db.refresh(shop, ["reply_credits", "replies_bought"])
+    """The whole account gets them: the balance on its first shop, the opened features on every shop."""
+    db.execute(update(Shop).where(Shop.id == wallet_id(db, shop)).values(
+        reply_credits=Shop.reply_credits + replies).execution_options(synchronize_session=False))
+    db.execute(update(Shop).where(Shop.org_id == shop.org_id).values(
+        replies_bought=Shop.replies_bought + replies).execution_options(synchronize_session=False))
+    db.expire_all()
 
 
 def resume_bot(db: Session, shop: Shop, now: datetime) -> None:
     """After a payment: warn again next time, and wake the chats that stopped when messages ran out."""
-    usage = get_usage(db, shop, now)
-    usage.warned_80 = False
-    usage.exhausted_notified = False
+    shop_ids = []
+    for s in account_shops(db, shop):
+        shop_ids.append(s.id)
+        usage = get_usage(db, s, now)
+        usage.warned_80 = False
+        usage.exhausted_notified = False
     for conv in db.query(ShopConversation).filter(
-        ShopConversation.shop_id == shop.id, ShopConversation.handoff_reason == "quota_exhausted"
+        ShopConversation.shop_id.in_(shop_ids), ShopConversation.handoff_reason == "quota_exhausted"
     ):
         conv.bot_paused, conv.paused_until, conv.status, conv.handoff_reason = False, None, "open", ""
 
