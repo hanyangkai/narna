@@ -53,6 +53,7 @@ _STAFF_WRITE_PREFIXES = (
     "tasks/",
     "notifications/",
     "comments/",
+    "crm/followups/",
 )
 
 

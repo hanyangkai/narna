@@ -1,3 +1,4 @@
+import CustomersTab from "./CustomersTab";
 import { useMemo, useState } from "react";
 import { api, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
@@ -111,7 +112,7 @@ export default function CommerceWorkspace({ shop, tab, goto, lang = "en" }: Prop
   if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} goto={goto} />;
   if (tab === "sc-orders") return <OrdersPane shop={shop} lang={lang} />;
   if (tab === "sc-inventory") return <InventoryPane shop={shop} lang={lang} />;
-  if (tab === "sc-customers") return <CustomersPane shop={shop} lang={lang} />;
+  if (tab === "sc-customers") return <CustomersTab shop={shop} lang={lang} />;
   if (tab === "sc-analytics") return <AnalyticsPane shop={shop} lang={lang} />;
   if (tab === "sc-agents") return <AgentsPane shop={shop} lang={lang} />;
   return <OverviewPane shop={shop} goto={goto} lang={lang} />;
@@ -547,20 +548,6 @@ function InventoryPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
         </ul>
       </Card>
     </div>
-  );
-}
-
-function CustomersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/customers`), [shop.id]);
-  return (
-    <Card title={t(lang, "Hồ sơ khách", "Customer records")}>
-      <p className="shop-muted">{t(lang, "Chỉ gộp khi trùng số điện thoại hoặc cùng tài khoản trên cùng một kênh.", "Records merge only on the same phone number or the same account on the same channel.")}</p>
-      <ul className="shop-list">
-        {(data.data?.customers || []).map((c: any) => (
-          <li key={c.id}><span>{c.name || t(lang, "Khách", "Customer")} · {c.orders} {t(lang, "đơn", "orders")}</span><strong>{c.lifetime_value == null ? "—" : money(shop, lang, c.lifetime_value)}</strong></li>
-        ))}
-      </ul>
-    </Card>
   );
 }
 
