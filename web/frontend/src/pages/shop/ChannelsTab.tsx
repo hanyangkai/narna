@@ -782,6 +782,7 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
           : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
       </Notice>
       {flash && <Notice kind={flash.kind} onClose={() => setFlash(null)}>{flash.text}</Notice>}
+      {params.get("fb_oauth") === "no_pages" && <Notice kind="error">{en ? "Facebook returned no Page. Sign in with the account that manages the Page, and tick the Page when Facebook asks which ones to share." : "Facebook không trả về Page nào. Đăng nhập bằng tài khoản đang quản lý Page, và nhớ chọn Page khi Facebook hỏi muốn chia sẻ Page nào."}</Notice>}
       {params.get("fb_oauth") === "error" && <Notice kind="error">{en ? "Facebook login did not finish. Try Connect with Facebook again." : "Đăng nhập Facebook chưa xong. Bấm Kết nối bằng Facebook để thử lại."}</Notice>}
       {params.get("fb_pick") && <FacebookPagePicker shop={shop} pick={params.get("fb_pick") || ""} lang={lang} onDone={() => window.location.assign("/social-business?tab=channels")} />}
       {data.error && <Notice kind="error">{data.error}</Notice>}

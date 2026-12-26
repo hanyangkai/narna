@@ -44,13 +44,19 @@ def start_login(db: Session, shop: Shop) -> dict[str, str]:
     if not config.is_live():
         url = "/v1/shop/facebook/oauth/callback?" + urlencode({"code": MOCK_CODE, "state": state})
         return {"authorize_url": url, "state": state, "mode": "mock"}
-    url = f"https://www.facebook.com/{config.graph_version()}/dialog/oauth?" + urlencode({
+    query = {
         "client_id": config.fb_app_id(),
         "redirect_uri": config.fb_oauth_redirect_uri(),
         "state": state,
-        "scope": ",".join(PERMISSIONS),
         "response_type": "code",
-    })
+    }
+    # Facebook Login for Business reads the permissions from a configuration made in the Meta app, not from scope.
+    # The configuration must issue a user access token: finish_login lists Pages with /me/accounts.
+    if config.fb_login_config_id():
+        query["config_id"] = config.fb_login_config_id()
+    else:
+        query["scope"] = ",".join(PERMISSIONS)
+    url = f"https://www.facebook.com/{config.graph_version()}/dialog/oauth?" + urlencode(query)
     return {"authorize_url": url, "state": state, "mode": "live"}
 
 

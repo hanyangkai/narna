@@ -93,3 +93,28 @@ def test_live_login_without_an_app_id_says_so_without_server_details(client, own
     started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
     assert started.status_code == 503
     assert "NANA_FB" not in started.text
+
+
+def _live_login(client, owner, monkeypatch, **env):
+    for key, value in {"NANA_SHOP_MODE": "live", "NANA_FB_APP_ID": "1234567890", "NANA_FB_APP_SECRET": "test-app-secret",
+                       "NANA_SHOP_SECRET_KEY": "unit-test-secret-key", **env}.items():
+        monkeypatch.setenv(key, value)
+    shop_id = client.post("/v1/shop/shops", json={"name": "Shop B"}, headers=owner["headers"]).json()["shop"]["id"]
+    started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
+    assert started.status_code == 200, started.text
+    return started.json()
+
+
+def test_login_for_business_sends_the_configuration_instead_of_scope(client, owner, monkeypatch):
+    query = parse_qs(urlparse(_live_login(client, owner, monkeypatch, NANA_FB_LOGIN_CONFIG_ID="987654")["authorize_url"]).query)
+    assert query["config_id"] == ["987654"] and query["response_type"] == ["code"]
+    assert "scope" not in query
+
+
+def test_an_account_without_pages_gets_its_own_message(client, owner, monkeypatch):
+    from app.shop.services.facebook import oauth
+
+    monkeypatch.setattr(oauth, "_pages_for_code", lambda code: [])
+    state = _live_login(client, owner, monkeypatch)["state"]
+    back = client.get("/v1/shop/facebook/oauth/callback", params={"code": "x", "state": state}, follow_redirects=False)
+    assert back.headers["location"].endswith("fb_oauth=no_pages")

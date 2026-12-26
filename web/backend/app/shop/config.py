@@ -26,6 +26,11 @@ def fb_app_secret() -> str:
     return env("NANA_FB_APP_SECRET")
 
 
+def fb_login_config_id() -> str:
+    """Configuration of Facebook Login for Business. Empty for the classic Facebook Login product."""
+    return env("NANA_FB_LOGIN_CONFIG_ID")
+
+
 def fb_oauth_redirect_uri() -> str:
     return env("NANA_FB_REDIRECT_URI") or f"{api_base_url()}/v1/shop/facebook/oauth/callback"
 

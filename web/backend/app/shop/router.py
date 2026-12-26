@@ -404,7 +404,8 @@ def facebook_oauth_callback(code: str = "", state: str = "", error: str = "",
     except Exception as exc:
         # Only the code: the message may carry a URL with the app secret.
         logger.warning("facebook login failed (%s)", getattr(exc, "code", type(exc).__name__))
-        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+        reason = "no_pages" if getattr(exc, "code", "") == "no_pages" else "error"
+        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth={reason}", status_code=302)
     return RedirectResponse(f"{base}/social-business?tab=channels&fb_pick={quote(pick)}", status_code=302)
 
 
