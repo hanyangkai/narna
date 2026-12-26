@@ -316,9 +316,10 @@ class NarnaAgent:
         usage: dict[str, int],
     ) -> str:
         """Keep only prices that a provider publishes. If the model cannot, the table is made from the findings."""
-        from .service_finder import plain_answer, price_problems
+        from .service_finder import plain_answer, price_problems, repair_links
 
         known = "\n".join([question, *(json.dumps(item.get("result"), ensure_ascii=False) for item in tool_trace if item.get("tool") in {"web_search", "web_fetch"})])
+        draft = repair_links(draft, found)
         wrong = price_problems(draft, found, known) if found else []
         if not wrong:
             return draft
@@ -341,7 +342,7 @@ class NarnaAgent:
             models_used.append(result.model)
             for key in usage:
                 usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
-            fixed = _without_tool_calls(result.content)
+            fixed = repair_links(_without_tool_calls(result.content), found)
             if fixed.strip() and not price_problems(fixed, found, known):
                 return fixed
         except Exception:  # noqa: BLE001 - the table below needs no model
