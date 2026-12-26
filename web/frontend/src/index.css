@@ -2524,8 +2524,10 @@ table.data-table th {
 }
 
 .workspace-shell-nav {
-  max-width: 980px;
+  max-width: min(980px, 100%);
   margin: 0 auto 1rem;
+  padding: 0 0.75rem;
+  box-sizing: border-box;
 }
 
 .org-switch {
@@ -2533,6 +2535,12 @@ table.data-table th {
   gap: 0.5rem;
   align-items: center;
   margin: 0.5rem 0;
+  max-width: 100%;
+}
+
+.org-switch select {
+  max-width: 100%;
+  min-width: 0;
 }
 
 .workspace-sidebar,
@@ -2665,6 +2673,11 @@ table.data-table th {
   .experience-nav {
     flex-wrap: nowrap;
     overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .workspace-sidebar {
+    max-width: 100%;
   }
 
   .workspace-list li {

@@ -203,25 +203,25 @@ function authHeaders(apiKey: string): HeadersInit {
 
 export async function fetchRuns(apiKey: string): Promise<RunSummary[]> {
   const res = await fetch(`${API_BASE}/v1/runs`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchRun(apiKey: string, runId: string): Promise<RunDetail> {
   const res = await fetch(`${API_BASE}/v1/runs/${runId}`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchSessions(apiKey: string): Promise<SessionSummary[]> {
   const res = await fetch(`${API_BASE}/v1/sessions`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchSession(apiKey: string, sessionId: string): Promise<SessionDetail> {
   const res = await fetch(`${API_BASE}/v1/sessions/${sessionId}`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -243,7 +243,7 @@ export async function purchasePackage(
     headers: authHeaders(apiKey),
     body: JSON.stringify({ packageId }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -266,7 +266,7 @@ export type PackageDetail = {
 
 export async function fetchPackage(packageId: string): Promise<PackageDetail> {
   const res = await fetch(`${API_BASE}/v1/packages/${packageId}`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -279,13 +279,13 @@ export async function verifyPackageSession(
     headers: authHeaders(apiKey),
     body: JSON.stringify({ sessionId }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchBillingStatus(apiKey: string): Promise<BillingStatus> {
   const res = await fetch(`${API_BASE}/v1/billing/status`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -374,13 +374,13 @@ export async function setAccountPassword(apiKey: string, password: string): Prom
 
 export async function fetchAccountMe(apiKey: string): Promise<AccountMe> {
   const res = await fetch(`${API_BASE}/v1/auth/me`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchAuthConfig(): Promise<AuthConfig> {
   const res = await fetch(`${API_BASE}/v1/auth/config`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -422,13 +422,13 @@ export async function claimRecovery(token: string): Promise<RecoveryClaimRespons
 
 export async function fetchCryptoNetworks(): Promise<BillingCryptoNetwork[]> {
   const res = await fetch(`${API_BASE}/v1/billing/crypto/networks`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchCryptoConfig(): Promise<BillingCryptoConfig> {
   const res = await fetch(`${API_BASE}/v1/billing/crypto/config`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -436,7 +436,7 @@ export async function fetchCryptoInvoices(apiKey: string): Promise<BillingInvoic
   const res = await fetch(`${API_BASE}/v1/billing/crypto/invoices`, {
     headers: authHeaders(apiKey),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -446,7 +446,7 @@ export async function setBillingPlanMock(apiKey: string, plan: string): Promise<
     headers: authHeaders(apiKey),
     body: JSON.stringify({ plan }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 export async function checkoutCrypto(
@@ -466,7 +466,7 @@ export async function checkoutCrypto(
       ...(seats != null ? { seats } : {}),
     }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -525,7 +525,7 @@ export async function deleteAgentSkill(skillId: string, apiKey?: string): Promis
     method: "DELETE",
     headers: askHeaders(apiKey),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 function deviceId(): string {
@@ -696,7 +696,7 @@ export async function askNarna(
     body: JSON.stringify(payload),
     signal: opts?.signal,
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -730,7 +730,7 @@ export async function recordAgentOutcome(
       lesson: opts.lesson,
     }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -768,6 +768,14 @@ export type AgentTemplate = {
   disclaimer?: string;
 };
 
+async function apiErrorMessage(res: Response): Promise<string> {
+  const detail = await res.text();
+  if (res.status === 429 || detail.includes("rate_limited")) {
+    return "Quá nhiều yêu cầu. Thử lại sau một phút.";
+  }
+  return detail;
+}
+
 function askHeaders(apiKey?: string): Record<string, string> {
   const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -786,7 +794,7 @@ export async function listAgentSessions(
   const res = await fetch(`${API_BASE}/v1/agent/sessions${suffix}`, {
     headers: askHeaders(apiKey),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.sessions || [];
 }
@@ -798,7 +806,7 @@ export async function getAgentSession(
   const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {
     headers: askHeaders(apiKey),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.session;
 }
@@ -849,7 +857,7 @@ export async function renameAgentSession(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify({ title }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 export async function organizeAgentSession(
@@ -862,7 +870,7 @@ export async function organizeAgentSession(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 export async function deleteAgentSession(sessionId: string, apiKey?: string): Promise<void> {
@@ -870,12 +878,12 @@ export async function deleteAgentSession(sessionId: string, apiKey?: string): Pr
     method: "DELETE",
     headers: askHeaders(apiKey),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 export async function listAgentTemplates(): Promise<AgentTemplate[]> {
   const res = await fetch(`${API_BASE}/v1/agent/templates`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.templates || [];
 }
@@ -888,7 +896,7 @@ export async function installAgentTemplate(
     `${API_BASE}/v1/agent/templates/${encodeURIComponent(templateId)}/install`,
     { method: "POST", headers: askHeaders(apiKey) }
   );
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -913,7 +921,7 @@ export type DecisionTraceSummary = {
 
 export async function listAgentProjects(apiKey?: string): Promise<AgentProject[]> {
   const res = await fetch(`${API_BASE}/v1/agent/projects`, { headers: askHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.projects || [];
 }
@@ -927,7 +935,7 @@ export async function createAgentProject(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.project;
 }
@@ -942,7 +950,7 @@ export async function updateAgentProject(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.project;
 }
@@ -956,14 +964,14 @@ export async function createAgentSkill(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.skill;
 }
 
 export async function listDecisionTraces(apiKey?: string): Promise<DecisionTraceSummary[]> {
   const res = await fetch(`${API_BASE}/v1/decision/traces?limit=12`, { headers: askHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.traces || [];
 }
@@ -972,7 +980,7 @@ export async function listAgentJobs(apiKey?: string): Promise<
   Array<{ jobId: string; prompt: string; enabled?: boolean; everyMinutes?: number | null; nextRunAt?: string | null }>
 > {
   const res = await fetch(`${API_BASE}/v1/agent/jobs`, { headers: askHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.jobs || [];
 }
@@ -986,7 +994,7 @@ export async function createAgentJob(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
 }
 
 export async function deleteAgentJob(jobId: string, apiKey?: string): Promise<void> {
@@ -1006,7 +1014,7 @@ export async function evaluatePolicy(
     headers: { ...askHeaders(apiKey), "Content-Type": "application/json" },
     body: JSON.stringify({ permission, policyRef: "local-default@0.0.0" }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.decision || {};
 }
@@ -1052,7 +1060,7 @@ export async function listAgentSkills(apiKey?: string): Promise<
   const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   const res = await fetch(`${API_BASE}/v1/agent/skills`, { headers });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.skills || [];
 }
@@ -1115,7 +1123,7 @@ export async function fetchGuestQuota(guestId: string): Promise<GuestQuota> {
 
 export async function fetchAgentModels(apiKey: string): Promise<AgentModelsConfig> {
   const res = await fetch(`${API_BASE}/v1/agent/models`, { headers: authHeaders(apiKey) });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1135,7 +1143,7 @@ export async function saveAgentModels(
     headers: authHeaders(apiKey),
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1189,7 +1197,7 @@ export async function fetchDecisionPackages(
 ): Promise<DecisionPackageListing[]> {
   const q = industry ? `?industry=${encodeURIComponent(industry)}` : "";
   const res = await fetch(`${API_BASE}/v1/dmarket/packages${q}`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   const data = await res.json();
   return data.packages || [];
 }
@@ -1206,7 +1214,7 @@ export async function evaluateDecision(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1221,13 +1229,13 @@ export async function checkAdqa(body: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchGuardianStatus(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/status`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1237,7 +1245,7 @@ export async function evaluateCapability(capability: string, agentId?: string) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ capability, agentId, profile: "guardian" }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1247,19 +1255,19 @@ export async function evaluateConstitution(action: string) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchJurisdictions(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/jurisdictions`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchIsolationPartners(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/isolation/partners`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -1269,13 +1277,13 @@ export async function certifyIsolationPartner(partner: string, attested = false)
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ partner, attested }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
 export async function fetchPartnerCerts(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/isolation/certs`);
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.json();
 }
 
@@ -2013,7 +2021,7 @@ export async function exportWorkspaceData(apiKey?: string): Promise<Blob> {
   const headers: Record<string, string> = { "X-Narna-Device": deviceId() };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   const res = await fetch(`${API_BASE}/v1/agent/workspace/export`, { headers });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await apiErrorMessage(res));
   return res.blob();
 }
 
