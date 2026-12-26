@@ -320,7 +320,7 @@ class NarnaAgent:
 
         known = "\n".join([question, *(json.dumps(item.get("result"), ensure_ascii=False) for item in tool_trace if item.get("tool") in {"web_search", "web_fetch"})])
         vietnamese = re.search(r"[À-ỹđĐ]", question) is not None or "gia" in question.lower().split()
-        draft = repair_links(draft, found)
+        draft = repair_links(draft, found, known)
         draft = vietnamese_headings(draft) if vietnamese else draft
         wrong = price_problems(draft, found, known) if found else []
         if not wrong:
@@ -344,7 +344,7 @@ class NarnaAgent:
             models_used.append(result.model)
             for key in usage:
                 usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
-            fixed = repair_links(_without_tool_calls(result.content), found)
+            fixed = repair_links(_without_tool_calls(result.content), found, known)
             if fixed.strip() and not price_problems(fixed, found, known):
                 return vietnamese_headings(fixed) if vietnamese else fixed
         except Exception:  # noqa: BLE001 - the table below needs no model
@@ -1231,7 +1231,7 @@ class NarnaAgent:
         if not draft.strip() and not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
-        service_quote = quote_options(service_found[-1]) if service_found and not want_json else None
+        service_quote = quote_options(service_found[-1], draft) if service_found and not want_json else None
         made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
         pending = [
             (t.get("result") or {})
