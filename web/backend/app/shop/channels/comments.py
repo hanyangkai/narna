@@ -58,6 +58,7 @@ class CommentOps:
     public_reply: Callable[[str], Any] | None
     conv_channel: str = "messenger"
     max_public_chars: int | None = None
+    account_id: str = ""  # set for channels without a Page
 
 
 def _fit_public(text: str, limit: int | None) -> str:
@@ -149,7 +150,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
     row.status = "replied" if row.dm_sent else "error"
 
     if row.dm_sent and recipient:
-        conv = get_or_create_conversation(db, shop, page, recipient, ops.conv_channel, row.from_name)
+        conv = get_or_create_conversation(db, shop, page, recipient, ops.conv_channel, row.from_name, ops.account_id)
         add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
         add_message(db, conv, "bot", dm, meta={"source": "private_reply"}, now=now)
         conv.last_customer_at = now

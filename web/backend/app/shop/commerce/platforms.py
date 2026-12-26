@@ -249,18 +249,39 @@ class TikTokShopConnector(Connector):
         if health.status != "connected":
             raise ConnectorUnavailable(self.key, "sync", "Chưa kết nối TikTok Shop.", PENDING)
         from ..channels.tiktok_shop.client import get_client
-        from ..channels.tiktok_shop.models import TikTokConnection
+        from ..channels.tiktok_shop.connection import connected_shops
+        from ..channels.tiktok_shop.errors import TikTokError
         from ..channels.tiktok_shop.order_sync import sync_orders
         from ..channels.tiktok_shop.product_sync import sync_products
-        conn = db.query(TikTokConnection).filter(
-            TikTokConnection.shop_id == shop.id, TikTokConnection.status == "connected").first()
+        wanted = kwargs.get("connection_id")
+        conns = [c for c in connected_shops(db, shop) if wanted is None or c.id == wanted]
+        if not conns:
+            raise ConnectorUnavailable(self.key, "sync", "Chưa kết nối TikTok Shop này.", PENDING)
         client = get_client()
         out: dict[str, Any] = {"ok": True, "connector": self.key}
-        if resource in ("all", "orders"):
-            out["orders"] = sync_orders(db, shop, conn, client)
-        if resource in ("all", "products"):
-            out["products"] = sync_products(db, shop, conn, client)
+        failed: list[TikTokError] = []
+        for conn in conns:
+            try:
+                if resource in ("all", "orders"):
+                    out["orders"] = _add_counts(out.get("orders"), sync_orders(db, shop, conn, client))
+                if resource in ("all", "products"):
+                    out["products"] = _add_counts(out.get("products"), sync_products(db, shop, conn, client))
+            except TikTokError as e:  # one shop's lapsed login must not stop the others
+                db.rollback()
+                conn.last_error = str(e)[:255]
+                db.commit()
+                failed.append(e)
+        if len(failed) == len(conns):
+            raise failed[0]
+        if failed:
+            out["ok"], out["failed_shops"] = False, len(failed)
         return out
+
+
+def _add_counts(total: dict[str, Any] | None, part: dict[str, Any]) -> dict[str, Any]:
+    if total is None:
+        return dict(part)
+    return {k: total[k] + v if k in total and k != "since" else v for k, v in part.items()}
 
 
 class MetaAdsConnector(Connector):

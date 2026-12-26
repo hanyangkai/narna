@@ -235,7 +235,7 @@ class MockTikTokClient(TikTokClient):
         if self.send_error is not None:
             raise self.send_error
         mid = f"mock-msg-{next(self._seq)}"
-        self._rec("send_message", conversation_id=conversation_id, text=text, sender_role=sender_role,
+        self._rec("send_message", cipher=cipher, conversation_id=conversation_id, text=text, sender_role=sender_role,
                   message_id=mid)
         self.messages.setdefault(conversation_id, []).append({
             "id": mid, "type": "TEXT", "content": json.dumps({"content": text}, ensure_ascii=False),

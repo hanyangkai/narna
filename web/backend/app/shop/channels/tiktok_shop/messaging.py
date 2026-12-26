@@ -178,7 +178,8 @@ def _handle_staff(db: Session, shop: Shop, ib: Inbound, now: datetime) -> dict[s
 
 def _redirect_order_intent(db: Session, shop: Shop, conn: TikTokConnection, client: TikTokClient, ib: Inbound,
                            mid: str | None, now: datetime) -> dict[str, Any]:
-    conv = get_or_create_conversation(db, shop, None, ib.conversation_id, CHANNEL, _buyer_label(ib.buyer_im_id))
+    conv = get_or_create_conversation(db, shop, None, ib.conversation_id, CHANNEL, _buyer_label(ib.buyer_im_id),
+                                      conn.tiktok_shop_id)
     add_message(db, conv, "customer", ib.text, mid=mid, now=now)
     conv.last_customer_at = now
     if is_paused(conv, now):
@@ -221,6 +222,7 @@ def handle_inbound(db: Session, shop: Shop, conn: TikTokConnection, client: TikT
         db, shop, page=None, psid=ib.conversation_id, text=ib.text, mid=mid, send=sender, now=now,
         channel=CHANNEL, customer_name=_buyer_label(ib.buyer_im_id),
         force_handoff="attachment" if ib.kind == "buyer_attachment" else None,
+        account_id=conn.tiktok_shop_id,
     )
     if sender.blocked and res.conversation_id:
         conv = db.get(ShopConversation, res.conversation_id)

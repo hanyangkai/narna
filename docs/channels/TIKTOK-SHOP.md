@@ -212,7 +212,7 @@ curl -s -XPOST -H "$AUTH" $T/sync/products                             # {"added
   * images/videos from buyers → human; cards and system notices are ignored.
 * **Tokens** are Fernet-encrypted at rest (`NANA_SHOP_SECRET_KEY`), never returned by the API, and wiped on deauthorization/disconnect.
   A refresh *rejected* by TikTok marks the connection `reauth_required`; a network failure does not.
-* One Nana shop ↔ one active TikTok shop; one TikTok shop ↔ one Nana shop.
+* One Nana shop can hold several TikTok shops (up to 50); one TikTok shop belongs to one Nana shop. Each chat stores the TikTok shop it came to (`shop_conversations.account_id`).
 
 ## Plugging into the channel-adapter abstraction
 

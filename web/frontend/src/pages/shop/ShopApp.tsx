@@ -11,7 +11,7 @@ import ChannelsTab from "./ChannelsTab";
 import CommerceWorkspace from "./CommerceWorkspace";
 import VideoTab from "./VideoTab";
 import WorkspaceHome from "./WorkspaceHome";
-import ContentTab from "./ContentTab";
+import ContentTab, { Inbox, Posts } from "./ContentTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
@@ -950,7 +950,7 @@ function tabIsTeach(tab: string): boolean {
 }
 
 const EMBEDDED_COMMERCE = new Set([
-  "sc-inbox", "sc-studio", "sc-calendar", "sc-campaigns", "sc-stores", "sc-products",
+  "sc-calendar", "sc-campaigns", "sc-stores", "sc-products",
   "sc-inventory", "sc-orders", "sc-customers", "sc-accounts", "sc-integrations", "sc-analytics",
 ]);
 
@@ -973,6 +973,8 @@ function EmbeddedSocialPage({
 }) {
   if (tab === "start") return <ShopStart goto={goto} lang={lang} />;
   if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
+  if (tab === "sc-inbox") return <Inbox shop={shop} lang={lang} />;
+  if (tab === "sc-studio") return <div className="shop-stack"><CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} /><Posts shop={shop} overview={overview} lang={lang} /></div>;
   if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
   if (tab.startsWith("af-")) return <AffiliatePane shop={shop} tab={tab} goto={goto} lang={lang} canAdmin={canAdmin} />;
   if (tab === "comments") return <ContentTab shop={shop} overview={overview} reloadOverview={reloadOverview} lang={lang} section="comments" />;

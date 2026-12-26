@@ -371,7 +371,7 @@ class InstagramAdapter(ChannelAdapter):
         out = []
         for row in db.query(ShopChannelAccount).filter(
                 ShopChannelAccount.shop_id == shop_id, ShopChannelAccount.channel == "instagram",
-                ShopChannelAccount.status == "connected").all():
+                ShopChannelAccount.status == "connected").order_by(ShopChannelAccount.id).all():
             page = db.get(ShopPage, load_meta(row).get("page_pk") or 0)
             if page is not None and page.status == "connected":
                 out.append(self._ref(row, page))

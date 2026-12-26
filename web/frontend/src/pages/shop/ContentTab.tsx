@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { api, fmtTime, notifySocialChannels, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
-type Post = { id: number; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
-type Conv = { id: number; platform: string; psid: string; customer_name: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
+type Post = { id: number; page_pk: number | null; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
+type Conv = { id: number; platform: string; psid: string; customer_name: string; account_name?: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
 type Trace = { path?: string; level?: string; model?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
 type Msg = { id: number; role: string; text: string; created_at: string; trace?: Trace; handoff?: string; blockedReply?: string; sendError?: string };
 
@@ -132,8 +132,11 @@ function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; over
   );
 }
 
-function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: Overview; lang: Lang }) {
   const en = lang === "en";
+  const pages = overview.pages.filter((p) => p.status === "connected");
+  const [picked, setPicked] = useState<number | null>(null);
+  const pagePk = pages.some((p) => p.id === picked) ? picked : pages[0]?.id ?? null;
   const posts = useAsync(() => api<{ posts: Post[] }>(`/shops/${shop.id}/posts`), [shop.id]);
   const [text, setText] = useState("");
   const [when, setWhen] = useState<Record<number, string>>({});
@@ -159,13 +162,20 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       <Field label={en ? "Write a new post" : "Soạn bài mới"}>
         <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Post text…" : "Nội dung bài đăng…"} />
       </Field>
+      {pages.length > 1 && (
+        <Field label={en ? "Publish on Page" : "Đăng lên Page"}>
+          <select value={pagePk ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+            {pages.map((p) => <option key={p.id} value={p.id}>{p.name || p.page_id}</option>)}
+          </select>
+        </Field>
+      )}
       <button
         type="button"
         className="btn btn-secondary"
         disabled={!text.trim()}
         onClick={() =>
           run(async () => {
-            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text } });
+            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text, page_pk: pagePk } });
             setText("");
           }, en ? "Draft saved" : "Đã lưu bản nháp")
         }
@@ -179,6 +189,7 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
               <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{en ? (POST_STATUS[p.status]?.en ?? p.status) : (POST_STATUS[p.status]?.label ?? p.status)}</Badge>
               {p.scheduled_at && p.status === "scheduled" && <span className="shop-muted">{en ? "posts at " : "đăng lúc "}{fmtTime(p.scheduled_at, lang)}</span>}
               {p.published_at && <span className="shop-muted">{fmtTime(p.published_at, lang)}</span>}
+              {pages.length > 1 && <span className="shop-muted">{(overview.pages.find((x) => x.id === p.page_pk) ?? pages[0]).name}</span>}
             </div>
             <p className="shop-pre">{p.message}</p>
             {p.error && <p className="shop-err-text">{p.error}</p>}
@@ -211,7 +222,7 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const en = lang === "en";
   const [filter, setFilter] = useState("");
   const [channel, setChannel] = useState("");
@@ -222,6 +233,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const [draftBusy, setDraftBusy] = useState(false);
   const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
+  const manyAccounts = new Set(convs.data?.conversations.map((c) => c.account_name).filter(Boolean)).size > 1;
   const thread = useAsync(
     () => (sel ? api<{ conversation: Conv; messages: Msg[] }>(`/shops/${shop.id}/conversations/${sel}`) : Promise.resolve(null)),
     [shop.id, sel],
@@ -290,6 +302,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   <ChannelBadge platform={c.platform} />
                   {c.status === "needs_human" ? <Badge tone="warn">{en ? "Needs a person" : "Cần người"}</Badge> : c.bot_paused ? <Badge tone="info">{en ? "You are chatting" : "Bạn đang chat"}</Badge> : null}
                 </span>
+                {manyAccounts && c.account_name && <span className="shop-muted shop-clip">{en ? "Sent to " : "Nhắn tới "}{c.account_name}</span>}
                 <span className="shop-muted shop-clip">{c.last_text}</span>
               </button>
             </li>
@@ -423,7 +436,7 @@ export default function ContentTab({ shop, overview, reloadOverview, lang = "en"
         ))}
       </div>
       )}
-      {sub === "posts" && <Posts shop={shop} lang={lang} />}
+      {sub === "posts" && <Posts shop={shop} overview={overview} lang={lang} />}
       {sub === "inbox" && <Inbox shop={shop} lang={lang} />}
       {sub === "comments" && <Comments shop={shop} lang={lang} />}
     </div>

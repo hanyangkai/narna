@@ -8,10 +8,28 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from .. import config
-from ..models import Shop, ShopChannelPost, ShopConversation
+from ..models import Shop, ShopChannelAccount, ShopChannelPost, ShopConversation, ShopPage
 from . import fixtures, registry
 from .base import ChannelAccountRef, ChannelAdapter, ChannelError, PublishRequest
 from .store import ChannelStoreError, load_meta, posts_in_last_day
+
+
+def account_names(db: Session, shop: Shop) -> dict[tuple[str, str], str]:
+    """(kind, id) -> name of every account this shop has connected, for labelling the inbox."""
+    from .tiktok_shop.connection import connections_for_shop
+
+    names = {("page", str(p.id)): p.name for p in db.query(ShopPage).filter(ShopPage.shop_id == shop.id)}
+    for a in db.query(ShopChannelAccount).filter(ShopChannelAccount.shop_id == shop.id):
+        names[(a.channel, a.external_id)] = a.name
+    for t in connections_for_shop(db, shop):
+        names[("tiktok_shop", t.tiktok_shop_id)] = t.shop_name
+    return names
+
+
+def account_name(names: dict[tuple[str, str], str], conv: ShopConversation) -> str:
+    if conv.page_pk:
+        return names.get(("page", str(conv.page_pk)), "")
+    return names.get((registry.platform_of(conv.channel) or conv.channel, conv.account_id or ""), "")
 
 
 def ref_for_conversation(db: Session, shop: Shop, conv: ShopConversation) -> ChannelAccountRef | None:
@@ -23,6 +41,8 @@ def ref_for_conversation(db: Session, shop: Shop, conv: ShopConversation) -> Cha
         if not conv.page_pk:
             return None
         return next((r for r in refs if r.page is not None and r.page.id == conv.page_pk), None)
+    if conv.account_id:
+        return next((r for r in refs if r.external_id == conv.account_id), None)
     return refs[0] if refs else None
 
 
@@ -87,15 +107,13 @@ def _apply(post: ShopChannelPost, res: Any) -> None:
         post.status = "processing"
 
 
-def simulate(db: Session, shop: Shop, channel: str, kind: str, text: str, sender: str = "") -> list[dict[str, Any]]:
+def simulate(db: Session, shop: Shop, channel: str, kind: str, text: str, sender: str = "",
+             account_id: str | None = None) -> list[dict[str, Any]]:
     """Mock-mode only: feed a documented-shape fixture through the real webhook pipeline."""
     if config.is_live():
         raise ChannelError("Mô phỏng chỉ có trong chế độ thử nghiệm", code="unsupported")
     adapter = registry.get(channel)
-    refs = adapter.accounts(db, shop.id)
-    if not refs:
-        raise ChannelStoreError("no_account", f"Chưa kết nối tài khoản {adapter.title}")
-    ref = refs[0]
+    ref = pick_account(db, shop, adapter, account_id)
     who = sender or f"sim_{channel}_customer"
     if channel == "facebook":
         payload = _fb_payload(ref.external_id, who, text, kind)

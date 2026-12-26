@@ -361,7 +361,7 @@ class ThreadsAdapter(ChannelAdapter):
     def accounts(self, db: Session, shop_id: int) -> list[ChannelAccountRef]:
         rows = db.query(ShopChannelAccount).filter(
             ShopChannelAccount.shop_id == shop_id, ShopChannelAccount.channel == "threads",
-            ShopChannelAccount.status == "connected").all()
+            ShopChannelAccount.status == "connected").order_by(ShopChannelAccount.id).all()
         return [ref_from_row(r) for r in rows]
 
     def _token(self, ref: ChannelAccountRef) -> str:
@@ -496,7 +496,7 @@ def complete_oauth(db: Session, state: str, code: str) -> ShopChannelAccount:
     expires = _now() + timedelta(seconds=int(long.get("expires_in") or 5183944))
     return upsert_account(
         db, shop, "threads", user_id, name=f"@{prof.get('username') or user_id}", token=str(long["access_token"]),
-        expires_at=expires, meta={"username": str(prof.get("username") or "")}, single_per_shop=True)
+        expires_at=expires, meta={"username": str(prof.get("username") or "")})
 
 
 def sync_replies(db: Session, shop: Any, now: datetime | None = None) -> list[dict[str, Any]]:

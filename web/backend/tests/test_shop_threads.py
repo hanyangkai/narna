@@ -180,6 +180,17 @@ def test_insights_endpoint_normalizes_metrics(client, make_shop, th):
     assert normalize_insights([{"name": "views", "values": [{"value": 5}, {"value": 7}]}]) == {"views": 12}
 
 
+def test_two_threads_accounts_have_their_own_insights(client, make_shop, th):
+    shop = make_shop("bebe")
+    connect_threads(client, shop)
+    connect_threads(client, shop, code="mock-2")
+    listing = {c["key"]: c for c in shop.c.get(f"/v1/shop/shops/{shop.id}/channels", headers=shop.h).json()["channels"]}
+    assert len(listing["threads"]["accounts"]) == 2
+    url = f"/v1/shop/shops/{shop.id}/channels/threads/insights?account_id="
+    assert shop.c.get(url + "17841400000000002", headers=shop.h).status_code == 200
+    assert shop.c.get(url + "nope", headers=shop.h).status_code == 409
+
+
 def test_insights_require_a_connected_account(client, make_shop):
     shop = make_shop("bebe")
     assert shop.get("/channels/threads/insights").status_code == 409
