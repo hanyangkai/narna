@@ -2012,6 +2012,18 @@ Sales</textarea></div>
         m.innerHTML = meta;
         wrap.appendChild(m);
       }
+      if (role === "user") {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-ghost";
+        retry.textContent = "Retry";
+        retry.onclick = () => {
+          promptEl.value = text;
+          autoResize();
+          ask();
+        };
+        wrap.appendChild(retry);
+      }
       logEl.appendChild(wrap);
       wrap.scrollIntoView({ behavior: "smooth", block: "end" });
       return wrap;
@@ -2874,7 +2886,7 @@ Sales</textarea></div>
           }),
         });
         const j = await r.json();
-        if (!r.ok) throw new Error(j.detail || r.statusText);
+        if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : (r.statusText || "Ask failed"));
         rememberSession(j.sessionId || state.sessionId);
         loadSessions(document.getElementById("sessionSearch").value);
         const tools = (j.toolsUsed || []).map((t) => t.tool).filter(Boolean);
