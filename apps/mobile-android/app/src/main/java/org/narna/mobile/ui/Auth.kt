@@ -112,7 +112,7 @@ fun SignInScreen(session: ShopSession) {
         }
         Text(
             when (mode) {
-                0 -> "Gói Free: 1 Page, 300 tin nhắn AI mỗi tháng. Mật khẩu dùng để đăng nhập lại trên máy khác."
+                0 -> "Gói Free: 300 tin nhắn AI mỗi tháng. Mật khẩu dùng để đăng nhập lại trên máy khác."
                 2 -> "Dành cho nhân viên được chủ shop mời vào."
                 3 -> "Mã đăng nhập lấy ở narna.org, mục Tài khoản."
                 else -> "Quên mật khẩu? Mở narna.org/account để nhận link đăng nhập qua email."

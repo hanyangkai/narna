@@ -725,6 +725,7 @@ function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; p
   const en = lang === "en";
   const pages = useAsync(() => api<{ pages: { page_id: string; name: string }[] }>(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`), [shop.id, pick]);
   const [busy, setBusy] = useState("");
+  const [done, setDone] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const choose = async (pageId: string) => {
     setBusy(pageId);
@@ -732,7 +733,9 @@ function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; p
     try {
       await api(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`, { method: "POST", json: { page_id: pageId } });
       notifySocialChannels();
-      onDone();
+      const connected = [...done, pageId];
+      setDone(connected);
+      if (connected.length >= (pages.data?.pages.length ?? 0)) onDone();
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -740,17 +743,19 @@ function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; p
     }
   };
   return (
-    <Card title={en ? "Choose a Facebook Page" : "Chọn Page Facebook"}>
+    <Card title={en ? "Choose your Facebook Pages" : "Chọn Page Facebook"}>
+      <p className="shop-muted">{en ? "You can connect several. They share this shop's products, prices and answers." : "Bạn nối được nhiều Page. Các Page dùng chung sản phẩm, giá và câu trả lời của shop này."}</p>
       {pages.error && <Notice kind="error">{pages.error}</Notice>}
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {pages.data?.pages.map((page) => (
         <div key={page.page_id} className="shop-post-actions">
           <span><strong>{page.name}</strong> <span className="shop-muted">{page.page_id}</span></span>
-          <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => void choose(page.page_id)}>
-            {busy === page.page_id ? (en ? "Connecting…" : "Đang kết nối…") : en ? "Connect this Page" : "Kết nối Page này"}
+          <button type="button" className="btn btn-primary" disabled={Boolean(busy) || done.includes(page.page_id)} onClick={() => void choose(page.page_id)}>
+            {done.includes(page.page_id) ? (en ? "Connected" : "Đã kết nối") : busy === page.page_id ? (en ? "Connecting…" : "Đang kết nối…") : en ? "Connect this Page" : "Kết nối Page này"}
           </button>
         </div>
       ))}
+      {done.length > 0 && <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={onDone}>{en ? "Done" : "Xong"}</button>}
       {pages.data && pages.data.pages.length === 0 && <p className="shop-muted">{en ? "No Page was returned." : "Facebook không trả Page nào."}</p>}
     </Card>
   );

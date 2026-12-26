@@ -6,11 +6,11 @@
         "ads": false
       },
       "key": "free",
-      "max_pages": 1,
+      "max_pages": 50,
       "monthly_replies": 300,
       "name": "Free",
       "perks": [
-        "1 Page",
+        "Nhiều Page",
         "300 tin nhắn AI/tháng",
         "Chốt đơn & chuyển nhân viên"
       ],
@@ -22,11 +22,11 @@
         "ads": true
       },
       "key": "pro",
-      "max_pages": 2,
+      "max_pages": 50,
       "monthly_replies": 3000,
       "name": "Pro",
       "perks": [
-        "2 Page",
+        "Nhiều Page",
         "3.000 tin nhắn AI/tháng",
         "Trợ lý Quảng cáo FB",
         "Tiện ích mở rộng (Telegram...)"
@@ -39,11 +39,11 @@
         "ads": true
       },
       "key": "pro_plus",
-      "max_pages": 5,
+      "max_pages": 50,
       "monthly_replies": 8000,
       "name": "Pro+",
       "perks": [
-        "Nhiều Page (tối đa 5)",
+        "Nhiều Page",
         "8.000 tin nhắn AI/tháng",
         "Trợ lý Quảng cáo FB",
         "Tiện ích mở rộng"

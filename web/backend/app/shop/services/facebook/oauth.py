@@ -84,12 +84,15 @@ def connect_pending_page(db: Session, shop: Shop, pick_token: str, page_id: str,
     from . import pages as pages_service
 
     row = _pending(db, shop, pick_token)
-    chosen = next((page for page in _pages(row) if page["page_id"] == page_id.strip()), None)
+    listed = _pages(row)
+    chosen = next((page for page in listed if page["page_id"] == page_id.strip()), None)
     if chosen is None:
         raise FacebookOAuthError("unknown_page", "Page này không nằm trong danh sách vừa đăng nhập")
     page = pages_service.connect_page(db, shop, graph, chosen["page_id"], chosen["access_token"], name=chosen["name"])
-    row.used_at = _now()
-    row.pages_enc = ""
+    # The other Pages stay available until the list expires, so one login can connect several.
+    rest = [item for item in listed if item["page_id"] != chosen["page_id"]]
+    row.pages_enc = security.encrypt(json.dumps(rest, ensure_ascii=False)) if rest else ""
+    row.used_at = None if rest else _now()
     db.commit()
     return page
 
@@ -97,7 +100,7 @@ def connect_pending_page(db: Session, shop: Shop, pick_token: str, page_id: str,
 def _pending(db: Session, shop: Shop, pick_token: str) -> ShopFacebookOAuthPending:
     row = db.query(ShopFacebookOAuthPending).filter(ShopFacebookOAuthPending.pick_token == pick_token).first()
     if row is None or row.shop_id != shop.id or row.used_at is not None:
-        raise FacebookOAuthError("bad_state", "Phiên chọn Page không hợp lệ hoặc đã được dùng")
+        raise FacebookOAuthError("bad_state", "Phiên chọn Page đã xong hoặc không hợp lệ. Bấm Kết nối bằng Facebook để thêm Page")
     expires = aware(row.expires_at)
     if expires is None or expires < _now():
         raise FacebookOAuthError("state_expired", "Phiên chọn Page đã hết hạn, vui lòng kết nối lại")

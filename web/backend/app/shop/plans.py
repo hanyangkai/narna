@@ -5,30 +5,33 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+# Plans differ by AI messages, which is what costs money. The Page cap only stops abuse.
+MAX_PAGES = 50
+
 PLANS: dict[str, dict[str, Any]] = {
     "free": {
         "name": "Free",
         "price_vnd": 0,
-        "max_pages": 1,
+        "max_pages": MAX_PAGES,
         "monthly_replies": 300,
         "features": {"ads": False, "addons": False},
-        "perks": ["1 Page", "300 tin nhắn AI/tháng", "Chốt đơn & chuyển nhân viên"],
+        "perks": ["Nhiều Page", "300 tin nhắn AI/tháng", "Chốt đơn & chuyển nhân viên"],
     },
     "pro": {
         "name": "Pro",
         "price_vnd": 299_000,
-        "max_pages": 2,
+        "max_pages": MAX_PAGES,
         "monthly_replies": 3_000,
         "features": {"ads": True, "addons": True},
-        "perks": ["2 Page", "3.000 tin nhắn AI/tháng", "Trợ lý Quảng cáo FB", "Tiện ích mở rộng (Telegram...)"],
+        "perks": ["Nhiều Page", "3.000 tin nhắn AI/tháng", "Trợ lý Quảng cáo FB", "Tiện ích mở rộng (Telegram...)"],
     },
     "pro_plus": {
         "name": "Pro+",
         "price_vnd": 599_000,
-        "max_pages": 5,
+        "max_pages": MAX_PAGES,
         "monthly_replies": 8_000,
         "features": {"ads": True, "addons": True},
-        "perks": ["Nhiều Page (tối đa 5)", "8.000 tin nhắn AI/tháng", "Trợ lý Quảng cáo FB", "Tiện ích mở rộng"],
+        "perks": ["Nhiều Page", "8.000 tin nhắn AI/tháng", "Trợ lý Quảng cáo FB", "Tiện ích mở rộng"],
     },
 }
 

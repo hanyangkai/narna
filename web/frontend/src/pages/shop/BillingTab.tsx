@@ -5,14 +5,12 @@ import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 type Plan = { key: string; name: string; price_vnd: number; max_pages: number; monthly_replies: number; perks: string[] };
 
 const PERK_EN: Record<string, string> = {
-  "1 Page": "1 Page",
+  "Nhiều Page": "Multiple Pages",
   "300 tin nhắn AI/tháng": "300 AI messages / month",
   "Chốt đơn & chuyển nhân viên": "Close orders and hand chats to staff",
-  "2 Page": "2 Pages",
   "3.000 tin nhắn AI/tháng": "3,000 AI messages / month",
   "Trợ lý Quảng cáo FB": "Facebook ads assistant",
   "Tiện ích mở rộng (Telegram...)": "Add-ons (Telegram and others)",
-  "Nhiều Page (tối đa 5)": "Multiple Pages (up to 5)",
   "8.000 tin nhắn AI/tháng": "8,000 AI messages / month",
   "Tiện ích mở rộng": "Add-ons",
 };
