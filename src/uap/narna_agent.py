@@ -316,10 +316,12 @@ class NarnaAgent:
         usage: dict[str, int],
     ) -> str:
         """Keep only prices that a provider publishes. If the model cannot, the table is made from the findings."""
-        from .service_finder import plain_answer, price_problems, repair_links
+        from .service_finder import plain_answer, price_problems, repair_links, vietnamese_headings
 
         known = "\n".join([question, *(json.dumps(item.get("result"), ensure_ascii=False) for item in tool_trace if item.get("tool") in {"web_search", "web_fetch"})])
+        vietnamese = re.search(r"[À-ỹđĐ]", question) is not None or "gia" in question.lower().split()
         draft = repair_links(draft, found)
+        draft = vietnamese_headings(draft) if vietnamese else draft
         wrong = price_problems(draft, found, known) if found else []
         if not wrong:
             return draft
@@ -344,10 +346,10 @@ class NarnaAgent:
                 usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
             fixed = repair_links(_without_tool_calls(result.content), found)
             if fixed.strip() and not price_problems(fixed, found, known):
-                return fixed
+                return vietnamese_headings(fixed) if vietnamese else fixed
         except Exception:  # noqa: BLE001 - the table below needs no model
             pass
-        return plain_answer(found[-1], vietnamese=re.search(r"[À-ỹđĐ]", question) is not None or "gia" in question.lower().split())
+        return plain_answer(found[-1], vietnamese=vietnamese)
 
     def _finish_file(
         self,
@@ -641,7 +643,7 @@ class NarnaAgent:
                     "artifactId": artifact.get("artifactId"),
                     "shopReview": report,
                 }
-        from .service_finder import RULES as SERVICE_RULES, results_text, service_request
+        from .service_finder import RULES as SERVICE_RULES, quote_options, results_text, service_request
         from .table_facts import table_facts
         from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
 
@@ -1229,6 +1231,7 @@ class NarnaAgent:
         if not draft.strip() and not run.get("pendingApprovalId") and not cancel_store.cancelled(turn_id):
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
+        service_quote = quote_options(service_found[-1]) if service_found and not want_json else None
         made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
         pending = [
             (t.get("result") or {})
@@ -1399,6 +1402,7 @@ class NarnaAgent:
                 "dqs": adqa.get("dqs"),
                 "guardian": adqa.get("guardian"),
                 **({"files": made_files} if made_files else {}),
+                **({"serviceQuote": service_quote} if service_quote else {}),
             },
         )
         if not internal:
@@ -1517,6 +1521,7 @@ class NarnaAgent:
             "challenge": challenge_note or None,
             "toolsUsed": tool_trace,
             "files": made_files,
+            "serviceQuote": service_quote,
             "runId": run.get("runId"),
             "runStatus": run.get("status"),
             "skillSaved": skill_saved,

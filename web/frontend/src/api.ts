@@ -515,6 +515,7 @@ export type AgentAskResponse = {
   thinkingRequested?: boolean;
   thinkingApplied?: boolean;
   files?: MadeFile[];
+  serviceQuote?: QuoteOptions | null;
 };
 
 /** A file the answer made. It is built again from the saved text at each download. */
@@ -2753,4 +2754,40 @@ export async function addService(body: NewServiceListing, apiKey?: string): Prom
 
 export async function removeService(serviceId: string, apiKey?: string): Promise<void> {
   await osJson(`/v1/services/${encodeURIComponent(serviceId)}`, apiKey, { method: "DELETE" });
+}
+
+/** Providers from an answer that can be asked for a quote. */
+export type QuoteOptions = {
+  service: string; area: string;
+  providers: Array<{ name: string; url: string; price: string; phone: string; email: string }>;
+};
+
+export type QuoteItem = {
+  id: string; name: string; url: string; price: string; phone: string; zalo: boolean; email: string; message: string;
+  status: "draft" | "sending" | "sent"; sentBy: string; reply: string; replyPrices: number[];
+};
+
+export type Quote = { id: string; service: string; area: string; items: QuoteItem[] };
+
+export async function loadQuotes(sessionId: string, apiKey?: string): Promise<{ gmail: boolean; quotes: Quote[] }> {
+  return osJson(`/v1/quotes?session=${encodeURIComponent(sessionId)}`, apiKey);
+}
+
+export async function startQuote(body: QuoteOptions & { sessionId: string; details: string }, apiKey?: string): Promise<Quote> {
+  return (await osJson<{ quote: Quote }>("/v1/quotes", apiKey, { method: "POST", body: JSON.stringify(body) })).quote;
+}
+
+export async function changeQuoteItem(
+  itemId: string, body: { message?: string; sentBy?: "zalo" | "sms" | "call" | "email"; reply?: string; notSent?: boolean }, apiKey?: string,
+): Promise<QuoteItem> {
+  return (await osJson<{ item: QuoteItem }>(`/v1/quotes/items/${encodeURIComponent(itemId)}`, apiKey, { method: "PATCH", body: JSON.stringify(body) })).item;
+}
+
+/** Sends one mail from the person's Gmail, with the address and text they are looking at. */
+export async function sendQuoteItem(itemId: string, to: string, message: string, apiKey?: string): Promise<QuoteItem> {
+  return (await osJson<{ item: QuoteItem }>(`/v1/quotes/items/${encodeURIComponent(itemId)}/send`, apiKey, { method: "POST", body: JSON.stringify({ to, message }) })).item;
+}
+
+export async function checkQuoteReplies(quoteId: string, apiKey?: string): Promise<{ found: number; quote: Quote }> {
+  return osJson(`/v1/quotes/${encodeURIComponent(quoteId)}/replies`, apiKey, { method: "POST" });
 }

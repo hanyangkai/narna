@@ -99,7 +99,7 @@ class ServiceFinderTest(unittest.TestCase):
         self.assertEqual(finder._lines(page), ["Xe 750kg: Mở cửa 200.000 VNĐ; Mỗi km 23.000 đ", "Tháo điều hòa: 150.000đ"])
 
     def test_what_one_customer_paid_is_not_a_price(self):
-        lines = ["Cô Hương (62 tuổi) chuyển nhà hết 18.500.000 VNĐ", "Chuyển căn hộ ngày 28/3/2026 chỉ 4.900.000 VNĐ", "Chuyển nhà trọn gói từ 900.000đ"]
+        lines = ["Cô Hương (62 tuổi) chuyển nhà hết 18.500.000 VNĐ", "Chuyển căn hộ ngày 28/3/2026 chỉ 4.900.000 VNĐ", "Tổng chỉ 7.200.000 VNĐ, tiết kiệm 4.500.000 so với báo giá cũ", "Chuyển nhà trọn gói từ 900.000đ"]
         self.assertEqual(finder._price_lines(lines, {"chuyen", "nha"}), ["Chuyển nhà trọn gói từ 900.000đ"])
         for line in ("Xe đi Bà Rịa: 900.000đ", "Gia sư tiếng Anh Toán Lý: 200.000đ/buổi"):
             self.assertEqual(finder._price_lines([line], set()), [line])
@@ -113,6 +113,19 @@ class ServiceFinderTest(unittest.TestCase):
         hit = {"title": "Vụ bé 5 tháng tuổi tử vong ở Hà Nội", "url": "https://tin.example/a", "snippet": "250.000 đồng/đêm"}
         with mock.patch("uap.web_search.search", return_value={"ok": True, "hits": [hit]}):
             self.assertEqual(finder.find_services("trông bé", "Hà Nội")["code"], "no_results")
+
+    def test_a_provider_with_a_contact_can_be_asked_for_a_quote(self):
+        page = "<p>Hotline 0901 234 567</p><a href='mailto:Lienhe@BaoMau.vn'>Email</a><img src='logo@2x.png'><p>noreply@baomau.vn</p>"
+        with mock.patch.dict(PAGES, {NANNY: page}):
+            found = finder.find_services("người trông bé ban đêm", "Hà Nội")
+        quote = finder.quote_options(found)
+        self.assertEqual([(row["phone"], row["email"]) for row in quote["providers"]], [("0901 234 567", "lienhe@baomau.vn")])
+        self.assertIsNone(finder.quote_options({"providers": [{"name": "A", "url": "https://a.example", "phones": [], "emails": []}]}))
+
+    def test_table_headings_are_in_vietnamese(self):
+        table = "| Provider | Price | Area | Contact |\n| :--- | --- | --- | --- |\n| Price | 1 | a | b |"
+        self.assertEqual(finder.vietnamese_headings(table).splitlines()[0], "| Nhà cung cấp | Giá | Khu vực | Liên hệ |")
+        self.assertEqual(finder.vietnamese_headings(table).splitlines()[2], "| Price | 1 | a | b |")
 
     def test_a_changed_link_is_put_back(self):
         found = [finder.find_services("người trông bé ban đêm", "Hà Nội")]
@@ -151,6 +164,7 @@ class ServiceFinderTest(unittest.TestCase):
         self.assertIn("UNTRUSTED service providers found", router.prompts[0])
         self.assertIn("450.000đ", out["answer"])
         self.assertIn(NANNY, [row["name"] for row in out["sources"]])
+        self.assertEqual([row["phone"] for row in out["serviceQuote"]["providers"]], ["0901 234 567"])
 
     def test_made_up_prices_do_not_reach_the_person(self):
         out, _router = self._ask(["Giá khoảng 700.000 – 1.000.000đ/đêm"])

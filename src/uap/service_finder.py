@@ -52,7 +52,9 @@ _NOT_PROVIDERS = (
 # A report about a crime or an accident, wherever it is published.
 _NEWS_TITLE = re.compile(r"\b(?:tu vong|khoi to|bat giu|bat tam giam|xet xu|phat tu|bao hanh|cong an|canh sat|vu (?:be|an|viec))\b")
 # "Cô Hương (62 tuổi) paid 18.500.000" is what one customer paid, not a price list.
-_CUSTOMER_STORY = re.compile(r"\b(?:(?<!iếng )[Aa]nh|[Cc]hị|[Cc]ô|[Cc]hú|[Bb]ác|[Ôô]ng|[Bb]à) (?!Rịa|Nà|Triệu|Điểm|Hom|Chiểu|Đen|Ích|Văn)[A-ZĐÀ-Ỹ][a-zà-ỹ]+|\b\d{1,2}/\d{1,2}/20\d\d\b")
+_CUSTOMER_STORY = re.compile(r"\b(?:(?<!iếng )[Aa]nh|[Cc]hị|[Cc]ô|[Cc]hú|[Bb]ác|[Ôô]ng|[Bb]à) (?!Rịa|Nà|Triệu|Điểm|Hom|Chiểu|Đen|Ích|Văn)[A-ZĐÀ-Ỹ][a-zà-ỹ]+|\b\d{1,2}/\d{1,2}/20\d\d\b|\b[Ss]o với (?:báo giá|đơn vị|bên|chỗ|nơi)\b")
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,10}(?![\w-])", re.ASCII)
+_NOT_A_CONTACT = re.compile(r"(?i)no-?reply|example\.|sentry|wixpress|\.(?:png|jpe?g|gif|svg|webp|css|js)$|@(?:domain|email|yourdomain)\.")
 _FILLER = set(
     "tim can thue kiem goi dat giup anh chi em minh cho toi nguoi dich vu o tai khu vuc gia bao nhieu bang re tot uy tin "
     "va voi co la mot vai may nhe a the nao find need hire looking for a an the in near how much price".split()
@@ -217,6 +219,7 @@ def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[s
         "url": hit["url"],
         "prices": prices,
         "phones": _phones(body),
+        "emails": [mail for mail in dict.fromkeys(match.lower() for match in _EMAIL.findall(html.unescape(page) or body)) if not _NOT_A_CONTACT.search(mail)][:1],
         "about": hit["snippet"][:240],
         "from": "web",
     }
@@ -284,9 +287,9 @@ RULES = (
     "phone exactly. Where there is no phone, write a dash. Where there is no price, write that no price is published. Never estimate, average, convert, or add up "
     "prices, and give no market price of your own. A row with from=narna was listed by the provider on NARNA and is not verified: say so. "
     "If mentionsArea is false, say that the area must be confirmed. Prices can be old, so tell the person to confirm before booking. "
-    "After the table give one short message ready to send to ask for a quote, with blanks for missing details. "
+    "Do not write a message for the providers yourself. "
     "For care of children, the sick, or the elderly, add one line on checking identity and references. "
-    "You cannot call, book, or pay a provider, so do not offer to."
+    "Under your answer the person gets a form for asking these providers for a quote, so do not offer to call, book, or pay."
 )
 
 
@@ -312,6 +315,43 @@ def repair_links(answer: str, findings: list[dict[str, Any]]) -> str:
     """Put back the exact address where the model wrote Vietnamese tone marks into a provider's link."""
     real = {fold(str(row["url"])): str(row["url"]) for result in findings for row in result.get("providers") or [] if row.get("url")}
     return re.sub(r"https?://[^\s)\]>|\"]+", lambda match: real.get(fold(match[0]), match[0]), str(answer or ""))
+
+
+_HEADINGS = {
+    "provider": "Nhà cung cấp", "price": "Giá", "published price": "Giá", "price as written": "Giá", "area": "Khu vực", "contact": "Liên hệ", "service": "Dịch vụ",
+}
+
+
+def vietnamese_headings(answer: str) -> str:
+    """The table headings in Vietnamese, where the model copied the English names from its instructions."""
+    lines = str(answer or "").splitlines()
+    for index, line in enumerate(lines[:-1]):
+        if re.fullmatch(r"\s*\|[\s:|-]+\|\s*", lines[index + 1]) and line.strip().startswith("|"):
+            lines[index] = "|".join(f" {_HEADINGS.get(cell.strip().lower(), cell.strip())} " if cell.strip() else cell for cell in line.split("|"))
+    return "\n".join(lines)
+
+
+def quote_options(result: dict[str, Any]) -> dict[str, Any] | None:
+    """The providers a person can ask for a quote: those with a phone number or an email address."""
+    rows = [
+        {
+            "name": str(row.get("name") or "")[:120], "url": str(row.get("url") or ""), "price": str((row.get("prices") or [""])[0])[:240],
+            "phone": str((row.get("phones") or [""])[0]), "email": str((row.get("emails") or [""])[0]),
+        }
+        for row in result.get("providers") or []
+        if row.get("phones") or row.get("emails")
+    ]
+    return {"service": result.get("service") or "", "area": result.get("area") or "", "providers": rows[:5]} if rows else None
+
+
+def quote_message(service: str, area: str, details: str = "") -> str:
+    """The message that asks for a price. Providers here work in Vietnam, so it is in Vietnamese."""
+    place = f" ở {area}" if area else ""
+    more = f" {details.rstrip('.!? ')}." if details.strip() else ""
+    return (
+        f"Chào anh/chị, mình cần tìm {service}{place}.{more} "
+        "Anh/chị báo giúp mình giá, các khoản có thể phát sinh và lịch còn trống nhé. Cảm ơn anh/chị."
+    )
 
 
 def plain_answer(result: dict[str, Any], *, vietnamese: bool = True) -> str:
