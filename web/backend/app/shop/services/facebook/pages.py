@@ -97,7 +97,7 @@ def post_dict(p: ShopPost) -> dict[str, Any]:
     }
 
 
-def _page_for(db: Session, shop: Shop, page_pk: int | None) -> ShopPage:
+def page_for(db: Session, shop: Shop, page_pk: int | None) -> ShopPage:
     q = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected")
     if page_pk is not None:
         q = q.filter(ShopPage.id == page_pk)
@@ -148,7 +148,7 @@ def edit_draft(db: Session, post: ShopPost, message: str) -> ShopPost:
 def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -> ShopPost:
     _editable(post)
     check_blanks(post.message)
-    page = _page_for(db, shop, post.page_pk)
+    page = page_for(db, shop, post.page_pk)
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message)
     except GraphError as e:
@@ -171,7 +171,7 @@ def schedule(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost, when
     assert when is not None
     if when < now + MIN_SCHEDULE or when > now + MAX_SCHEDULE:
         raise PageError("bad_schedule_time", "Thời gian đăng phải từ 10 phút đến 30 ngày kể từ bây giờ")
-    page = _page_for(db, shop, post.page_pk)
+    page = page_for(db, shop, post.page_pk)
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message,
                                  scheduled_unix=int(when.timestamp()))

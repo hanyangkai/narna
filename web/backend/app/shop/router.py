@@ -21,6 +21,7 @@ from ..database import get_db
 from ..models import Organization
 from . import addons as addon_registry
 from . import billing, config, deletion, owner_assistant, security
+from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
 from .channels.router import channels_router, install_channel_errors
@@ -52,6 +53,7 @@ _STATUS = {
     "subscribe_failed": 502, "vietqr_not_configured": 503,
     "not_configured": 503, "oauth_failed": 502, "bad_state": 400, "state_expired": 400,
     "no_pages": 409, "unknown_page": 404,
+    "source_unreadable": 422, "empty_source": 422, "too_many_drafts": 429, "draft_failed": 503,
 }
 
 
@@ -342,6 +344,47 @@ def put_knowledge(shop_id: int, body: dict[str, Any], org: Organization = Depend
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     return {"knowledge": save_knowledge(db, shop.id, body.get("knowledge", body))}
+
+
+@router.get("/shops/{shop_id}/setup")
+def get_setup(shop_id: int, org: Organization = Depends(get_shop_org),
+              db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What Nana still lacks to answer customers of this shop."""
+    shop = _shop(db, org, shop_id)
+    k = load_knowledge(db, shop.id)
+    pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").order_by(ShopPage.id)
+    return {"missing": setup_service.missing(k), "questions": setup_service.open_questions(db, shop, k),
+            "pages": [{"id": p.id, "name": p.name} for p in pages]}
+
+
+class SetupDraft(BaseModel):
+    source: str = Field(pattern="^(page|website|text)$")
+    page: int | None = None
+    url: str = Field(default="", max_length=2000)
+    text: str = Field(default="", max_length=40_000)
+    knowledge: dict[str, Any] | None = None  # the form as it is now, with edits not saved yet
+
+
+@router.post("/shops/{shop_id}/setup/draft")
+def post_setup_draft(shop_id: int, body: SetupDraft, org: Organization = Depends(get_shop_org),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Fill the blanks of the knowledge form from the shop's own words. Saves nothing."""
+    shop = _shop(db, org, shop_id)
+    setup_service.check_rate(shop.id)
+    facts: dict[str, str] = {}
+    if body.source == "page":
+        source, facts = setup_service.page_source(get_graph(), pages_service.page_for(db, shop, body.page))
+    elif body.source == "website":
+        source = setup_service.website_source(body.url)
+        facts = {"website": body.url.strip()}
+    else:
+        source = body.text.strip()
+    if not source:
+        raise pages_service.PageError("empty_source", "Chưa có nội dung nào để đọc. Dán bảng giá hoặc phần giới thiệu shop vào ô bên dưới.")
+    found = {**setup_service.extract(get_provider(), source), **facts}
+    k = body.knowledge if body.knowledge is not None else load_knowledge(db, shop.id)
+    merged, added = setup_service.merge(k, found)
+    return {"knowledge": merged, "added": added, "missing": setup_service.missing(merged)}
 
 
 # --------------------------------------------------------------------------- pages / posts

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Knowledge, type Product, type ShopSummary } from "./shopApi";
 import { Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 import PlaygroundCard from "./PlaygroundCard";
+import SetupCard from "./SetupCard";
 
 const blankProduct = (): Product => ({ name: "", price: null, old_price: null, unit: "", note: "", aliases: [], combos: [], stock: null });
 
@@ -11,6 +12,7 @@ export default function KnowledgeTab({ shop, lang = "en" }: { shop: ShopSummary;
   const [k, setK] = useState<Knowledge | null>(null);
   const [promos, setPromos] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savedCount, setSavedCount] = useState(0);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const policyFields: [keyof Knowledge, string, string][] = [
     ["opening_hours", en ? "Opening hours" : "Giờ mở cửa", en ? "Example: 8:00–21:00 daily" : "Ví dụ: 8h–21h hằng ngày"],
@@ -43,6 +45,7 @@ export default function KnowledgeTab({ shop, lang = "en" }: { shop: ShopSummary;
       const body = { ...k, promos: promos.split("\n").map((s) => s.trim()).filter(Boolean) };
       const out = await api<{ knowledge: Knowledge }>(`/shops/${shop.id}/knowledge`, { method: "PUT", json: { knowledge: body } });
       setK(out.knowledge);
+      setSavedCount((n) => n + 1);
       setMsg({ kind: "ok", text: en ? "Saved. The bot uses the new knowledge immediately." : "Đã lưu. Bot sẽ dùng kiến thức mới ngay lập tức." });
     } catch (e) {
       setMsg({ kind: "error", text: errMsg(e) });
@@ -55,6 +58,14 @@ export default function KnowledgeTab({ shop, lang = "en" }: { shop: ShopSummary;
     <div className="shop-two-col">
       <div className="shop-stack">
         {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+        <SetupCard
+          key={shop.id}
+          shop={shop}
+          lang={lang}
+          knowledge={{ ...k, promos: promos.split("\n").map((s) => s.trim()).filter(Boolean) }}
+          savedCount={savedCount}
+          onDraft={setK}
+        />
         <Card title={en ? "Shop details" : "Thông tin shop"}>
           <div className="shop-form-grid">
             <Field label={en ? "Shop name" : "Tên shop"}>

@@ -71,6 +71,14 @@ class FacebookGraph(ABC):
     @abstractmethod
     def get_page(self, token: str, page_id: str) -> dict[str, Any]: ...
 
+    def page_about(self, token: str, page_id: str) -> dict[str, Any]:
+        """What the Page says about itself. Empty when a client cannot read it."""
+        return {}
+
+    def page_posts(self, token: str, page_id: str) -> list[str]:
+        """Text of the Page's recent posts, newest first."""
+        return []
+
     @abstractmethod
     def subscribe_page(self, token: str, page_id: str, fields: list[str]) -> dict[str, Any]: ...
 
@@ -116,6 +124,8 @@ class MockGraph(FacebookGraph):
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
         self.conversations: list[dict[str, Any]] = []
+        self.about: dict[str, Any] = {}
+        self.posts: list[str] = []
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -166,6 +176,14 @@ class MockGraph(FacebookGraph):
     def get_page(self, token, page_id):
         self._rec("get_page", page_id=page_id)
         return {"id": page_id, "name": f"Page {page_id}", "category": "Business"}
+
+    def page_about(self, token, page_id):
+        self._rec("page_about", page_id=page_id)
+        return dict(self.about)
+
+    def page_posts(self, token, page_id):
+        self._rec("page_posts", page_id=page_id)
+        return list(self.posts)
 
     def subscribe_page(self, token, page_id, fields):
         self._rec("subscribe_page", page_id=page_id, fields=fields)
@@ -247,6 +265,14 @@ class LiveGraph(FacebookGraph):
 
     def get_page(self, token, page_id):
         return self._call("GET", page_id, token, query={"fields": "id,name,category"})
+
+    def page_about(self, token, page_id):
+        return self._call("GET", page_id, token, query={
+            "fields": "about,description,phone,website,single_line_address,hours"})
+
+    def page_posts(self, token, page_id):
+        out = self._call("GET", f"{page_id}/posts", token, query={"fields": "message", "limit": 25})
+        return [str(p["message"]) for p in out.get("data") or [] if p.get("message")]
 
     def subscribe_page(self, token, page_id, fields):
         return self._call("POST", f"{page_id}/subscribed_apps", token, {"subscribed_fields": ",".join(fields)})

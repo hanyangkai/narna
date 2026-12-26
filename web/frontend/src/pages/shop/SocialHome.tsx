@@ -1,5 +1,6 @@
 import { useT, useLang } from "../../i18n";
 import { api, type Overview, type ShopSummary } from "./shopApi";
+import { SetupNudge } from "./SetupCard";
 import { Card, useAsync } from "./ui";
 
 type Post = { id: number; status: string };
@@ -22,6 +23,7 @@ export default function SocialHome({
   return (
     <div className="shop-social-home">
       <p className="shop-muted">{t("social.homeLead")}</p>
+      <SetupNudge shop={shop} lang={lang === "en" ? "en" : "vi"} goto={goto} />
       <div className="shop-grid">
         <Card title={t("social.ordersToday")}>
           <div className="shop-stat">{n(overview.today_orders)}</div>
