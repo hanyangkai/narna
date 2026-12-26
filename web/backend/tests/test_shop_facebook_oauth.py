@@ -52,7 +52,10 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
         json={"page_id": "111111111111111"},
         headers=headers,
     )
-    assert again.status_code == 400
+    assert again.status_code == 200, again.text  # one login connects several Pages, on the Free plan too
+    assert db.query(ShopPage).filter(ShopPage.shop_id == shop_id, ShopPage.status == "connected").count() == 2
+    spent = client.get(f"/v1/shop/shops/{shop_id}/facebook/oauth/pages", params={"pick": pick}, headers=headers)
+    assert spent.status_code == 400
 
 
 def test_live_facebook_login_asks_only_for_the_existing_permissions(client, owner, monkeypatch):

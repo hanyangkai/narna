@@ -32,10 +32,10 @@ def sepay_payload(inv, txn="9001", amount=None, content=None, kind="in"):
 
 def test_plans_catalogue_matches_pricing(client):
     plans = {p["key"]: p for p in client.get("/v1/shop/plans").json()["plans"]}
-    assert (plans["free"]["price_vnd"], plans["free"]["monthly_replies"], plans["free"]["max_pages"]) == (0, 300, 1)
+    assert (plans["free"]["price_vnd"], plans["free"]["monthly_replies"], plans["free"]["max_pages"]) == (0, 300, 50)
     assert (plans["pro"]["price_vnd"], plans["pro"]["monthly_replies"]) == (299000, 3000)
     assert (plans["pro_plus"]["price_vnd"], plans["pro_plus"]["monthly_replies"]) == (599000, 8000)
-    assert plans["pro_plus"]["max_pages"] > plans["pro"]["max_pages"] > plans["free"]["max_pages"]
+    assert {p["max_pages"] for p in plans.values()} == {50}  # plans differ by AI messages, not Pages
     assert plans["pro"]["features"] == {"ads": True, "addons": True} and plans["free"]["features"]["ads"] is False
 
 

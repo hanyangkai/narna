@@ -25,11 +25,11 @@
       "ads": true
     },
     "key": "pro",
-    "max_pages": 2,
+    "max_pages": 50,
     "monthly_replies": 3000,
     "name": "Pro",
     "perks": [
-      "2 Page",
+      "Nhiều Page",
       "3.000 tin nhắn AI/tháng",
       "Trợ lý Quảng cáo FB",
       "Tiện ích mở rộng (Telegram...)"
