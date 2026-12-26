@@ -60,6 +60,8 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("viec", "task*"), ("task_create", "task_list", "task_update")),
     (("ky nang", "skill*"), ("skill_list", "skill_get", "skill_save", "skill_hub_list", "skill_hub_install")),
     (("nghien cuu", "doi thu", "research", "competitor*", "so sanh"), ("web_search", "web_fetch", "parallel_delegate")),
+    (("dich vu", "tho sua", "gia su", "giup viec", "bao mau", "thue nguoi", "tim nguoi", "babysitter", "plumber", "cleaner", "repair*"),
+     ("service_search",)),
     (("giong noi", "doc thanh tieng", "voice", "audio"), ("text_to_speech",)),
     (("nho giup", "ghi nho", "remember"), ("profile_get", "profile_set", "memory_query")),
 )

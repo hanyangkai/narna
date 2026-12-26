@@ -53,6 +53,7 @@ TOOL_LEVELS: dict[str, int] = {
     "computer_write": 3,
     "computer_organize": 3,
     "web_search": 2,
+    "service_search": 2,
     "web_fetch": 2,
     "social_channels_list": 2,
     "social_inbox_read": 2,

@@ -50,6 +50,12 @@ def tool_web_search(args: dict[str, Any]) -> dict[str, Any]:
     return search(str(args.get("query") or ""))
 
 
+def tool_service_search(args: dict[str, Any]) -> dict[str, Any]:
+    from .service_finder import find_services
+
+    return find_services(str(args.get("service") or ""), str(args.get("area") or ""))
+
+
 def tool_calculator(args: dict[str, Any]) -> dict[str, Any]:
     expr = str(args.get("expression") or "").strip()
     if not expr:
@@ -920,6 +926,14 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {"query": "string"},
     },
     {
+        "name": "service_search",
+        "description": (
+            "Find people or companies that provide a service (repair, cleaning, childcare, tutoring, moving...) "
+            "with the prices they publish and how to contact them."
+        ),
+        "parameters": {"service": "string", "area": "string"},
+    },
+    {
         "name": "web_fetch",
         "description": "Fetch a URL and return readable text (truncated).",
         "parameters": {"url": "string"},
@@ -1262,6 +1276,7 @@ class AgentToolbelt:
         self._delegate_fn = delegate_fn
         self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "web_search": tool_web_search,
+            "service_search": tool_service_search,
             "web_fetch": tool_web_fetch,
             "calculator": tool_calculator,
             "code_exec": tool_code_exec,
@@ -1381,6 +1396,8 @@ class AgentToolbelt:
             "browser_vision",
         }:
             timeout = 30
+        if name == "service_search":
+            timeout = 45
         if name == "execute_code":
             timeout = 20
         if name == "code_exec":

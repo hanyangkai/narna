@@ -92,7 +92,7 @@ type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: 
 type ChatItem = { role: "user" | "assistant"; text: string; meta?: ChatMeta };
 type Skill = { skillId: string; name: string; tags?: string[] };
 
-const STARTERS = ["chat.starterReport", "chat.starterMorning", "chat.starterReview"] as const;
+const STARTERS = ["chat.starterService", "chat.starterReport", "chat.starterMorning", "chat.starterReview"] as const;
 
 function storedKey(): string {
   return localStorage.getItem(KEY) || "";

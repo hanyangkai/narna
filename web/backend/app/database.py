@@ -187,6 +187,7 @@ def init_db() -> None:
     from .shop.video import models as video_models  # noqa: F401
     from . import workspace_records  # noqa: F401
     from . import loan_models  # noqa: F401
+    from . import service_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
