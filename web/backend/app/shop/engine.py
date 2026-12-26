@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import config, guardrails, order_lookup, reply_check
@@ -54,20 +55,26 @@ def _now() -> datetime:
 
 
 def get_or_create_conversation(
-    db: Session, shop: Shop, page: ShopPage | None, psid: str, channel: str = "messenger", name: str = ""
+    db: Session, shop: Shop, page: ShopPage | None, psid: str, channel: str = "messenger", name: str = "",
+    account_id: str = "",
 ) -> ShopConversation:
     q = db.query(ShopConversation).filter(
         ShopConversation.shop_id == shop.id, ShopConversation.psid == psid,
         ShopConversation.page_pk == (page.id if page else None),
     )
+    if account_id:  # the same person can write to two of the shop's accounts
+        q = q.filter(func.coalesce(ShopConversation.account_id, "").in_(["", account_id])).order_by(
+            ShopConversation.account_id.desc())
     conv = q.first()
     if conv is None:
         conv = ShopConversation(shop_id=shop.id, page_pk=page.id if page else None, psid=psid,
-                                channel=channel, customer_name=name)
+                                account_id=account_id, channel=channel, customer_name=name)
         db.add(conv)
         db.flush()
     elif name and not conv.customer_name:
         conv.customer_name = name
+    if account_id and not conv.account_id:
+        conv.account_id = account_id
     return conv
 
 
@@ -183,14 +190,14 @@ def _order_noted(k: dict[str, Any], order: ShopOrder) -> str:
 def handle_customer_message(
     db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
-    force_handoff: str | None = None,
+    force_handoff: str | None = None, account_id: str = "",
 ) -> EngineResult:
     now = now or _now()
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
         return EngineResult("duplicate")
 
     k = load_knowledge(db, shop.id)
-    conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name)
+    conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name, account_id)
     msg = add_message(db, conv, "customer", text, mid=mid, now=now)
     conv.last_customer_at = now
 

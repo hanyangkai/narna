@@ -73,15 +73,17 @@ function CopyField({ label, value, lang = "en" }: { label: string; value: string
   );
 }
 
-function ZnsPanel({ shop, account, reload, lang }: { shop: ShopSummary; account: ChannelAccount; reload: () => void; lang: Lang }) {
+function ZnsPanel({ shop, accounts, reload, lang }: { shop: ShopSummary; accounts: ChannelAccount[]; reload: () => void; lang: Lang }) {
   const en = lang === "en";
+  const [picked, setPicked] = useState(() => (accounts.find((a) => a.zns?.enabled) ?? accounts[0]).external_id);
+  const account = accounts.find((a) => a.external_id === picked) ?? accounts[0];
   const [tpl, setTpl] = useState(account.zns?.template_id ?? "");
   const [on, setOn] = useState(account.zns?.enabled ?? false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const save = async () => {
     setMsg(null);
     try {
-      await api(`/shops/${shop.id}/channels/zalo/zns`, { method: "PUT", json: { enabled: on, template_id: tpl.trim() } });
+      await api(`/shops/${shop.id}/channels/zalo/zns`, { method: "PUT", json: { enabled: on, template_id: tpl.trim(), account_id: account.external_id } });
       setMsg({ kind: "ok", text: on ? (en ? "Order notices via ZNS are on" : "Đã bật thông báo đơn qua ZNS") : en ? "Saved (ZNS is off)" : "Đã lưu (ZNS đang tắt)" });
       reload();
     } catch (e) {
@@ -97,6 +99,21 @@ function ZnsPanel({ shop, account, reload, lang }: { shop: ShopSummary; account:
           : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Cần gói Pro trở lên."}
       </p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+      {accounts.length > 1 && (
+        <Field label={en ? "Send from" : "Gửi từ OA"} hint={en ? "Only one OA sends order notices, so the customer is not notified twice." : "Chỉ một OA gửi thông báo đơn, để khách không nhận hai lần."}>
+          <select
+            value={account.external_id}
+            onChange={(e) => {
+              const next = accounts.find((a) => a.external_id === e.target.value);
+              setPicked(e.target.value);
+              setTpl(next?.zns?.template_id ?? "");
+              setOn(next?.zns?.enabled ?? false);
+            }}
+          >
+            {accounts.map((a) => <option key={a.id} value={a.external_id}>{a.name || a.external_id}</option>)}
+          </select>
+        </Field>
+      )}
       <Field label={en ? "Template ID (issued by Zalo)" : "Template ID (do Zalo cấp)"}>
         <input value={tpl} onChange={(e) => setTpl(e.target.value)} placeholder="vd. 7895417a7d3f9461cd2e" />
       </Field>
@@ -112,14 +129,15 @@ function ZnsPanel({ shop, account, reload, lang }: { shop: ShopSummary; account:
   );
 }
 
-function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: ChannelInfo; goto: (t: string) => void; reload: () => void; lang: Lang }) {
+function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSummary; ch: ChannelInfo; fbPages: ChannelAccount[]; goto: (t: string) => void; reload: () => void; lang: Lang }) {
   const en = lang === "en";
   const meta = CHANNELS[ch.key];
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [igId, setIgId] = useState("");
+  const [igPage, setIgPage] = useState("");
   const [sim, setSim] = useState("Tã quần size XXL giá bao nhiêu shop?");
-  const [insights, setInsights] = useState<Record<string, number> | null>(null);
+  const [insights, setInsights] = useState<{ account: string; insights: Record<string, number> } | null>(null);
   const st = STATUS[ch.status];
   const connected = ch.status !== "not_connected";
   const serverBlocked = ch.mode === "live" && !ch.live_ready;
@@ -144,7 +162,8 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
       const out = await api<{ authorize_url: string; state: string }>(`${base}/${ch.key}/oauth/connect-url`, { method: "POST" });
       if (ch.mode === "mock") {
         // Mock mode has no real Zalo/Threads login: complete the handshake against our own callback.
-        const q = new URLSearchParams({ code: `mock-${shop.id}`, state: out.state, ...(ch.key === "zalo" ? { oa_id: `mock-oa-${shop.id}` } : {}) });
+        const id = ch.accounts.length ? shop.id * 1000 + ch.accounts.length : shop.id;
+        const q = new URLSearchParams({ code: `mock-${id}`, state: out.state, ...(ch.key === "zalo" ? { oa_id: `mock-oa-${id}` } : {}) });
         await fetch(`${API_BASE}/v1/shop/channels/${ch.key}/oauth/callback?${q}`, { redirect: "manual" });
         return en ? "Connected (trial mode)" : "Đã kết nối (chế độ thử nghiệm)";
       }
@@ -153,9 +172,19 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
 
   const connectInstagram = () =>
     run(async () => {
-      await api(`${base}/instagram/connect`, { method: "POST", json: igId.trim() ? { ig_user_id: igId.trim() } : {} });
+      await api(`${base}/instagram/connect`, { method: "POST", json: { ...(igPage ? { page_pk: Number(igPage) } : {}), ...(igId.trim() ? { ig_user_id: igId.trim() } : {}) } });
+      setIgId("");
       return en ? "Instagram connected" : "Đã kết nối Instagram";
     });
+
+  const disconnect = (a: ChannelAccount) => {
+    const name = a.name || a.external_id;
+    if (!window.confirm(en ? `Disconnect ${name}? Nana stops replying there.` : `Ngắt kết nối ${name}? Nana sẽ ngừng trả lời ở đó.`)) return;
+    void run(async () => {
+      await api(ch.key === "facebook" ? `/shops/${shop.id}/pages/${a.id}` : `${base}/${ch.key}?account_pk=${a.id}`, { method: "DELETE" });
+      return en ? `Disconnected ${name}` : `Đã ngắt kết nối ${name}`;
+    });
+  };
 
   return (
     <Card
@@ -184,7 +213,19 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
                 </div>
                 {a.last_error && <div className="shop-err-text">{a.last_error}</div>}
               </span>
-              <Badge tone={a.status === "connected" ? "ok" : "warn"}>{a.status === "connected" ? (en ? "Active" : "Hoạt động") : en ? "Reconnect" : "Cần kết nối lại"}</Badge>
+              <span className="shop-post-actions">
+                <Badge tone={a.status === "connected" ? "ok" : "warn"}>{a.status === "connected" ? (en ? "Active" : "Hoạt động") : en ? "Reconnect" : "Cần kết nối lại"}</Badge>
+                {ch.key === "threads" && (
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
+                    setInsights(await api<{ account: string; insights: Record<string, number> }>(`${base}/threads/insights?account_id=${encodeURIComponent(a.external_id)}`));
+                  })}>
+                    {en ? "View insights" : "Xem thống kê"}
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => disconnect(a)}>
+                  {en ? "Disconnect" : "Ngắt kết nối"}
+                </button>
+              </span>
             </li>
           ))}
         </ul>
@@ -194,7 +235,7 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
 
       {ch.unsupported.length > 0 && (
         <details className="shop-details">
-          <summary>{en ? "Platform limits" : "Giới hạn của nền tảng"} ({ch.unsupported.length})</summary>
+          <summary>{en ? `What ${ch.title} does not let apps do` : `Những việc ${ch.title} chưa cho phần mềm làm`}</summary>
           <ul className="shop-ticks">
             {ch.unsupported.map((u, i) => (
               <li key={u.capability}>{en ? CHANNEL_EN[ch.key]?.limits[i] ?? u.reason : u.reason}</li>
@@ -235,42 +276,45 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
         )}
         {ch.key === "instagram" && (
           <>
-            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectInstagram}>
-              {connected ? (en ? "Reconnect" : "Kết nối lại") : en ? "Connect Instagram" : "Kết nối Instagram"}
+            {fbPages.length > 1 && (
+              <select value={igPage} onChange={(e) => setIgPage(e.target.value)} aria-label={en ? "Page linked to the Instagram account" : "Page liên kết với Instagram"}>
+                <option value="">{en ? "Choose the linked Page" : "Chọn Page liên kết"}</option>
+                {fbPages.map((p) => <option key={p.id} value={p.id}>{p.name || p.external_id}</option>)}
+              </select>
+            )}
+            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked || (fbPages.length > 1 && !igPage)} onClick={connectInstagram}>
+              {connected ? (en ? "Add or reconnect Instagram" : "Thêm hoặc kết nối lại Instagram") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
             <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
           <button type="button" className="btn btn-primary" disabled={busy || serverBlocked} onClick={connectOAuth}>
-            {connected ? (en ? "Reconnect" : "Kết nối lại") : ch.key === "zalo" ? (en ? "Connect Zalo OA" : "Kết nối Zalo OA") : en ? "Connect Threads" : "Kết nối Threads"}
-          </button>
-        )}
-        {connected && ch.key !== "facebook" && (
-          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => { await api(`${base}/${ch.key}`, { method: "DELETE" }); return en ? "Disconnected" : "Đã ngắt kết nối"; })}>
-            {en ? "Disconnect" : "Ngắt kết nối"}
+            {connected ? (en ? "Add or reconnect an account" : "Thêm hoặc kết nối lại tài khoản") : ch.key === "zalo" ? (en ? "Connect Zalo OA" : "Kết nối Zalo OA") : en ? "Connect Threads" : "Kết nối Threads"}
           </button>
         )}
         {connected && ch.key === "threads" && (
-          <>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
-              const out = await api<{ results: { status: string }[] }>(`${base}/threads/sync`, { method: "POST" });
-              return en ? `Synced ${out.results.length} comments` : `Đã đồng bộ ${out.results.length} bình luận`;
-            })}>
-              {en ? "Sync comments" : "Đồng bộ bình luận"}
-            </button>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
-              setInsights((await api<{ insights: Record<string, number> }>(`${base}/threads/insights`)).insights);
-            })}>
-              {en ? "View insights" : "Xem thống kê"}
-            </button>
-          </>
+          <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => run(async () => {
+            const out = await api<{ results: { status: string }[] }>(`${base}/threads/sync`, { method: "POST" });
+            return en ? `Synced ${out.results.length} comments` : `Đã đồng bộ ${out.results.length} bình luận`;
+          })}>
+            {en ? "Sync comments" : "Đồng bộ bình luận"}
+          </button>
         )}
       </div>
+      {connected && (ch.key === "zalo" || ch.key === "threads") && (
+        <p className="shop-muted">
+          {en ? `To add another account, sign in to it on ${ch.title} in this browser first, then use the button above.` : `Muốn thêm tài khoản khác, hãy đăng nhập tài khoản đó trên ${ch.title} trong trình duyệt này trước, rồi bấm nút trên.`}
+        </p>
+      )}
 
       {insights && (
-        <div className="shop-kpis" aria-label={en ? "Threads insights" : "Thống kê Threads"}>
-          {Object.entries(insights).map(([k, v]) => (
+        <div className="shop-kpis" aria-label={en ? `Insights for ${insights.account}` : `Thống kê ${insights.account}`}>
+          <div>
+            <span>{en ? "Account" : "Tài khoản"}</span>
+            <strong>{insights.account}</strong>
+          </div>
+          {Object.entries(insights.insights).map(([k, v]) => (
             <div key={k}>
               <span>{(en ? INSIGHT_EN : INSIGHT_LABEL)[k] ?? k}</span>
               <strong>{v.toLocaleString(en ? "en-US" : "vi-VN")}</strong>
@@ -279,7 +323,7 @@ function ChannelCard({ shop, ch, goto, reload, lang }: { shop: ShopSummary; ch: 
         </div>
       )}
 
-      {ch.key === "zalo" && connected && ch.accounts[0] && <ZnsPanel shop={shop} account={ch.accounts[0]} reload={reload} lang={lang} />}
+      {ch.key === "zalo" && connected && ch.accounts[0] && <ZnsPanel shop={shop} accounts={ch.accounts} reload={reload} lang={lang} />}
 
       {ch.mode === "mock" && connected && (
         <details className="shop-details">
@@ -677,7 +721,7 @@ function FacebookLoginButton({ shop, connected, disabled, lang }: { shop: ShopSu
   return (
     <>
       <button type="button" className="btn btn-primary" disabled={busy || disabled} onClick={() => void start()}>
-        {connected ? (en ? "Reconnect with Facebook" : "Kết nối lại bằng Facebook") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
+        {connected ? (en ? "Add or reconnect a Page" : "Thêm hoặc kết nối lại Page") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
       </button>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
     </>
@@ -792,7 +836,7 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <div className="shop-grid shop-grid-2">
         {data.data?.channels.map((c) => (
-          <ChannelCard key={c.key} shop={shop} ch={c} goto={goto} reload={reload} lang={lang} />
+          <ChannelCard key={c.key} shop={shop} ch={c} fbPages={data.data?.channels.find((x) => x.key === "facebook")?.accounts ?? []} goto={goto} reload={reload} lang={lang} />
         ))}
       </div>
       {!data.data && !data.error && <p className="shop-muted">{en ? "Loading…" : "Đang tải…"}</p>}
@@ -876,8 +920,8 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
 
   const configured = caps.data?.configured ?? status.data?.configured ?? false;
   const missing = caps.data?.missing_config ?? status.data?.missing_config ?? [];
-  const connections = status.data?.connections ?? [];
-  const active = connections.find((c) => c.status === "connected") ?? connections[0];
+  const connections = (status.data?.connections ?? []).filter((c) => c.status !== "disconnected");
+  const live = connections.filter((c) => c.status === "connected");
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -908,10 +952,10 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
     }
   };
 
-  const syncNow = () =>
+  const syncNow = (one: string) =>
     act("Đồng bộ ngay", async () => {
-      const orders = await api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" });
-      const products = await api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" });
+      const orders = await api(`/tiktok-shop/shops/${shop.id}/sync/orders${one}`, { method: "POST" });
+      const products = await api(`/tiktok-shop/shops/${shop.id}/sync/products${one}`, { method: "POST" });
       return { orders, products };
     });
 
@@ -921,8 +965,8 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
         title={
           <span>
             <span aria-hidden>🎵</span> TikTok Shop{" "}
-            {active?.status === "connected" ? (
-              <Badge tone="ok">Đã kết nối</Badge>
+            {live.length ? (
+              <Badge tone="ok">{live.length > 1 ? `${live.length} gian hàng` : "Đã kết nối"}</Badge>
             ) : configured ? (
               <Badge tone="muted">Chưa kết nối</Badge>
             ) : (
@@ -951,54 +995,56 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
         {status.error && <Notice kind="error">{status.error}</Notice>}
         <div className="shop-post-actions">
           <button type="button" className="btn btn-primary" disabled={busy || !configured} onClick={connect}>
-            {active ? "Kết nối lại / uỷ quyền lại" : "Kết nối TikTok Shop"}
+            {connections.length ? "Thêm hoặc uỷ quyền lại gian hàng" : "Kết nối TikTok Shop"}
           </button>
         </div>
-        {active && (
-          <div className="shop-card" style={{ marginTop: 12 }}>
-            <b>{active.shop_name || active.tiktok_shop_id}</b>{" "}
-            <Badge tone={active.status === "connected" ? "ok" : "bad"}>{active.status}</Badge>{" "}
-            {active.customer_service_enabled ? <Badge tone="ok">CS chat</Badge> : <Badge tone="muted">CS chờ duyệt</Badge>}
+        {connections.map((c) => {
+          const one = `?connection_id=${c.id}`;
+          return (
+          <div key={c.id} className="shop-card" style={{ marginTop: 12 }}>
+            <b>{c.shop_name || c.tiktok_shop_id}</b>{" "}
+            <Badge tone={c.status === "connected" ? "ok" : "bad"}>{c.status}</Badge>{" "}
+            {c.customer_service_enabled ? <Badge tone="ok">CS chat</Badge> : <Badge tone="muted">CS chờ duyệt</Badge>}
             <p>
-              Shop ID: {active.tiktok_shop_id}
-              {active.region ? ` · ${active.region}` : ""} · Đồng bộ đơn: {fmt(active.last_order_sync_at_iso)} · Đồng bộ sản phẩm:{" "}
-              {fmt(active.last_product_sync_at_iso)}
-              {active.authorization_expires_at_iso ? ` · Uỷ quyền đến: ${fmt(active.authorization_expires_at_iso)}` : ""}
+              Shop ID: {c.tiktok_shop_id}
+              {c.region ? ` · ${c.region}` : ""} · Đồng bộ đơn: {fmt(c.last_order_sync_at_iso)} · Đồng bộ sản phẩm:{" "}
+              {fmt(c.last_product_sync_at_iso)}
+              {c.authorization_expires_at_iso ? ` · Uỷ quyền đến: ${fmt(c.authorization_expires_at_iso)}` : ""}
             </p>
-            {active.webhook && (
+            {c.webhook && (
               <p className="shop-muted">
-                Webhook: {active.webhook.address}
-                {active.webhook.last_event_at
-                  ? ` · Sự kiện gần nhất: ${active.webhook.last_event_type || "—"} (${active.webhook.last_event_status || "—"}) lúc ${fmt(active.webhook.last_event_at)}`
+                Webhook: {c.webhook.address}
+                {c.webhook.last_event_at
+                  ? ` · Sự kiện gần nhất: ${c.webhook.last_event_type || "—"} (${c.webhook.last_event_status || "—"}) lúc ${fmt(c.webhook.last_event_at)}`
                   : " · Chưa nhận sự kiện"}
               </p>
             )}
-            {active.last_error && <Notice kind="error">{active.last_error}</Notice>}
+            {c.last_error && <Notice kind="error">{c.last_error}</Notice>}
             <div className="shop-post-actions">
-              <button type="button" className="btn btn-primary" disabled={busy || active.status !== "connected"} onClick={syncNow}>
+              <button type="button" className="btn btn-primary" disabled={busy || c.status !== "connected"} onClick={() => syncNow(one)}>
                 Đồng bộ ngay
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={busy || active.status !== "connected"}
-                onClick={() => act("Đơn hàng", () => api(`/tiktok-shop/shops/${shop.id}/sync/orders`, { method: "POST" }))}
+                disabled={busy || c.status !== "connected"}
+                onClick={() => act("Đơn hàng", () => api(`/tiktok-shop/shops/${shop.id}/sync/orders${one}`, { method: "POST" }))}
               >
                 Đồng bộ đơn hàng
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={busy || active.status !== "connected"}
-                onClick={() => act("Sản phẩm", () => api(`/tiktok-shop/shops/${shop.id}/sync/products`, { method: "POST" }))}
+                disabled={busy || c.status !== "connected"}
+                onClick={() => act("Sản phẩm", () => api(`/tiktok-shop/shops/${shop.id}/sync/products${one}`, { method: "POST" }))}
               >
                 Đồng bộ sản phẩm
               </button>
               <button
                 type="button"
                 className="btn btn-secondary"
-                disabled={busy || active.status !== "connected"}
-                onClick={() => act("Webhook", () => api(`/tiktok-shop/shops/${shop.id}/webhooks/subscribe`, { method: "POST" }))}
+                disabled={busy || c.status !== "connected"}
+                onClick={() => act("Webhook", () => api(`/tiktok-shop/shops/${shop.id}/webhooks/subscribe${one}`, { method: "POST" }))}
               >
                 Đăng ký webhook
               </button>
@@ -1008,14 +1054,15 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
                 disabled={busy}
                 onClick={() =>
                   window.confirm("Ngắt kết nối sẽ xoá token TikTok đã lưu. Tiếp tục?") &&
-                  act("Ngắt kết nối", () => api(`/tiktok-shop/shops/${shop.id}/connection`, { method: "DELETE" }))
+                  act("Ngắt kết nối", () => api(`/tiktok-shop/shops/${shop.id}/connection${one}`, { method: "DELETE" }))
                 }
               >
                 Ngắt kết nối
               </button>
             </div>
           </div>
-        )}
+          );
+        })}
       </Card>
     </div>
   );

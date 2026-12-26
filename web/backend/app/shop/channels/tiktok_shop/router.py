@@ -26,8 +26,8 @@ from ...models import Shop, ShopConversation, ShopMessage
 from . import config
 from .client import TikTokClient, get_client
 from .connection import (
-    active_connection, begin_authorization, complete_authorization, connection_dict, connections_for_shop,
-    consume_state, disconnect, refresh_expiring, subscribe_webhooks,
+    active_connection, begin_authorization, complete_authorization, connection_dict, connection_for_conversation,
+    connections_for_shop, consume_state, disconnect, refresh_expiring, subscribe_webhooks,
 )
 from .errors import TikTokApiError, TikTokAuthError, TikTokError
 from .messaging import owner_send
@@ -81,8 +81,8 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat() if dt else None
 
 
-def _require_active(db: Session, shop: Shop) -> TikTokConnection:
-    conn = active_connection(db, shop)
+def _require_active(db: Session, shop: Shop, connection_id: int | None = None) -> TikTokConnection:
+    conn = active_connection(db, shop, connection_id)
     if conn is None:
         raise TikTokAuthError("no active TikTok Shop connection", code="not_connected")
     return conn
@@ -242,36 +242,36 @@ def authorize(shop_id: int, org: Organization = Depends(get_shop_org),
 
 
 @router.delete("/shops/{shop_id}/connection")
-def delete_connection(shop_id: int, org: Organization = Depends(get_shop_org),
+def delete_connection(shop_id: int, connection_id: int | None = None, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    conn = _require_active(db, shop)
+    conn = _require_active(db, shop, connection_id)
     disconnect(db, conn)
     return {"connection": connection_dict(conn)}
 
 
 @router.post("/shops/{shop_id}/webhooks/subscribe")
-def subscribe(shop_id: int, org: Organization = Depends(get_shop_org),
+def subscribe(shop_id: int, connection_id: int | None = None, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    conn = _require_active(db, shop)
+    conn = _require_active(db, shop, connection_id)
     return {"subscribed": subscribe_webhooks(db, conn, get_client()), "address": config.webhook_address()}
 
 
 @router.post("/shops/{shop_id}/sync/orders")
-def sync_orders_now(shop_id: int, org: Organization = Depends(get_shop_org),
+def sync_orders_now(shop_id: int, connection_id: int | None = None, org: Organization = Depends(get_shop_org),
                     db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     from ...commerce import registry
-    return registry.get("tiktok_shop").sync(db, shop, "orders")["orders"]
+    return registry.get("tiktok_shop").sync(db, shop, "orders", connection_id=connection_id)["orders"]
 
 
 @router.post("/shops/{shop_id}/sync/products")
-def sync_products_now(shop_id: int, org: Organization = Depends(get_shop_org),
+def sync_products_now(shop_id: int, connection_id: int | None = None, org: Organization = Depends(get_shop_org),
                       db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     from ...commerce import registry
-    return registry.get("tiktok_shop").sync(db, shop, "products")["products"]
+    return registry.get("tiktok_shop").sync(db, shop, "products", connection_id=connection_id)["products"]
 
 
 @router.get("/shops/{shop_id}/conversations")
@@ -318,7 +318,9 @@ def reply(shop_id: int, cid: int, body: ReplyBody, org: Organization = Depends(g
           db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     conv = _conversation(db, shop, cid)
-    conn = _require_active(db, shop)
+    conn = connection_for_conversation(db, shop, conv)
+    if conn is None:
+        raise TikTokAuthError("no active TikTok Shop connection", code="not_connected")
     try:
         owner_send(db, shop, conn, get_client(), conv, body.text)
     except TikTokApiError as e:

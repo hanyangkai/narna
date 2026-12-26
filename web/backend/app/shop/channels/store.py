@@ -14,6 +14,7 @@ from ..models import Shop, ShopChannelAccount, ShopChannelOAuthState, ShopChanne
 from ..plans import aware
 from .base import ChannelAccountRef
 
+MAX_ACCOUNTS = 50  # per channel; only stops abuse, shops pay for AI messages
 STATE_TTL = timedelta(minutes=10)  # Zalo authorization codes live 10 minutes
 
 
@@ -42,7 +43,7 @@ def save_meta(row: ShopChannelAccount, meta: dict[str, Any]) -> None:
 def upsert_account(
     db: Session, shop: Shop, channel: str, external_id: str, *, name: str = "", token: str = "",
     refresh_token: str = "", expires_at: datetime | None = None, refresh_expires_at: datetime | None = None,
-    meta: dict[str, Any] | None = None, single_per_shop: bool = False,
+    meta: dict[str, Any] | None = None,
 ) -> ShopChannelAccount:
     external_id = str(external_id).strip()
     if not external_id:
@@ -51,12 +52,8 @@ def upsert_account(
         ShopChannelAccount.channel == channel, ShopChannelAccount.external_id == external_id).first()
     if row is not None and row.shop_id != shop.id:
         raise ChannelStoreError("account_taken", "Tài khoản này đã được kết nối với shop khác")
-    if row is None and single_per_shop:
-        other = db.query(ShopChannelAccount).filter(
-            ShopChannelAccount.shop_id == shop.id, ShopChannelAccount.channel == channel,
-            ShopChannelAccount.status != "disabled").first()
-        if other is not None:
-            raise ChannelStoreError("channel_limit", "Shop này đã kết nối một tài khoản cho kênh này — hãy ngắt kết nối trước")
+    if (row is None or row.status == "disabled") and len(accounts_of(db, shop.id, channel)) >= MAX_ACCOUNTS:
+        raise ChannelStoreError("channel_limit", f"Mỗi kênh nối được tối đa {MAX_ACCOUNTS} tài khoản. Hãy ngắt bớt một tài khoản trước.")
     if row is None:
         row = ShopChannelAccount(shop_id=shop.id, channel=channel, external_id=external_id)
         db.add(row)
@@ -92,9 +89,12 @@ def find_account(db: Session, channel: str, external_id: str) -> ShopChannelAcco
         ShopChannelAccount.status != "disabled").first()
 
 
-def disconnect(db: Session, shop: Shop, channel: str) -> int:
+def disconnect(db: Session, shop: Shop, channel: str, account_pk: int | None = None) -> int:
+    """Disconnect one account of the channel, or all of them."""
     n = 0
     for row in accounts_of(db, shop.id, channel):
+        if account_pk is not None and row.id != account_pk:
+            continue
         row.status, row.token_enc, row.refresh_token_enc, row.token_last4 = "disabled", "", "", ""
         n += 1
     db.commit()

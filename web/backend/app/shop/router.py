@@ -605,7 +605,8 @@ def list_conversations(shop_id: int, status: str | None = None, channel: str | N
     if status:
         q = q.filter(ShopConversation.status == status)
     rows = q.order_by(ShopConversation.last_message_at.desc()).limit(100).all()
-    return {"conversations": [conv_dict(db, c) for c in rows]}
+    names = channel_service.account_names(db, shop)
+    return {"conversations": [{**conv_dict(db, c), "account_name": channel_service.account_name(names, c)} for c in rows]}
 
 
 def _reply_log(m: ShopMessage) -> dict[str, Any]:
@@ -687,12 +688,12 @@ def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organizatio
     # TikTok Shop has a parallel send path (CUSTOMER_SERVICE sender role).
     if conv.channel == "tiktok_shop":
         from .channels.tiktok_shop.client import get_client as tt_client
-        from .channels.tiktok_shop.connection import active_connection
+        from .channels.tiktok_shop.connection import connection_for_conversation
         from .channels.tiktok_shop.errors import TikTokApiError
         from .channels.tiktok_shop.messaging import owner_send
         from .channels.tiktok_shop.router import CONVERSATION_CLOSED_API_CODE
 
-        conn = active_connection(db, shop)
+        conn = connection_for_conversation(db, shop, conv)
         if conn is None and not (not config.is_live() and _is_demo_conversation(conv)):
             raise HTTPException(status_code=409, detail="Chưa kết nối TikTok Shop")
         try:

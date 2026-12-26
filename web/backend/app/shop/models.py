@@ -75,6 +75,9 @@ class ShopConversation(Base):
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
     page_pk: Mapped[int | None] = mapped_column(ForeignKey("shop_pages.id"), nullable=True)
     psid: Mapped[str] = mapped_column(String(128), index=True)
+    # Zalo OA / Threads / TikTok Shop account the customer wrote to. Blank on Page chats and on rows from
+    # when a shop had one account per channel.
+    account_id: Mapped[str] = mapped_column(String(64), default="")
     channel: Mapped[str] = mapped_column(String(16), default="messenger")  # messenger|playground
     customer_name: Mapped[str] = mapped_column(String(255), default="")
     # open | needs_human | closed

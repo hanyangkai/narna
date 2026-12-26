@@ -100,7 +100,8 @@ API (all under `/v1/shop`; per-shop routes need the owner API key):
 * `GET /channels` — public capability catalogue (what iOS renders); `GET /shops/{id}/channels` — same + status per channel
 * `GET|POST /channels/{facebook|instagram|zalo|threads}/webhook` — verified webhooks (Facebook keeps `/facebook/webhook`)
 * `POST /shops/{id}/channels/instagram/connect`; `POST /shops/{id}/channels/{zalo|threads}/oauth/connect-url`;
-  `GET /channels/{zalo|threads}/oauth/callback`; `DELETE /shops/{id}/channels/{key}`
+  `GET /channels/{zalo|threads}/oauth/callback`; `DELETE /shops/{id}/channels/{key}?account_pk=`
+  (one account, or all of them without `account_pk`). A shop can connect up to 50 accounts per channel
 * `POST /shops/{id}/channels/{key}/publish`, `GET /shops/{id}/channels/posts`, `POST …/posts/{id}/refresh` (Reels/Threads processing)
 * `POST /shops/{id}/channels/threads/sync` (poll replies), `GET …/threads/insights`, `PUT …/zalo/zns`
 * `GET /shops/{id}/conversations?channel=`, `/orders?channel=`, `/comments?channel=`

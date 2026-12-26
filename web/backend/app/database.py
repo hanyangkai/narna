@@ -166,6 +166,12 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE shops {clause}"))
 
+    if "shop_conversations" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_conversations")}
+        if "account_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE shop_conversations ADD COLUMN account_id VARCHAR(64) DEFAULT ''"))
+
     if "api_keys" in tables:
         cols = {c["name"] for c in insp.get_columns("api_keys")}
         alterations = []

@@ -53,15 +53,16 @@ def build_template_data(param_map: dict[str, str], payload: dict[str, Any]) -> d
     return {name: source[field] for name, field in param_map.items() if field in source}
 
 
-def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, param_map: dict[str, str] | None) -> dict[str, Any]:
+def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, param_map: dict[str, str] | None,
+                  account_id: str | None = None) -> dict[str, Any]:
     if not config.zalo_zns_enabled():
         raise ChannelStoreError("zns_disabled", "ZNS đang tắt trên máy chủ (NANA_ZALO_ZNS_ENABLED)")
     if not plan_allows(shop, "addons"):
         raise ChannelStoreError("plan_required", "ZNS cần gói Pro trở lên")
     rows = accounts_of(db, shop.id, "zalo")
-    if not rows:
+    row = next((r for r in rows if not account_id or r.external_id == account_id), None)
+    if row is None:
         raise ChannelStoreError("no_account", "Hãy kết nối Zalo OA trước")
-    row = rows[0]
     template_id = (template_id or "").strip()
     if enabled and not _TEMPLATE_ID.match(template_id):
         raise ChannelStoreError("invalid_template", "template_id không hợp lệ (do Zalo cấp sau khi duyệt mẫu)")
@@ -72,6 +73,12 @@ def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, para
     meta = load_meta(row)
     meta["zns"] = {"enabled": bool(enabled), "template_id": template_id, "param_map": pm}
     save_meta(row, meta)
+    if enabled:  # one OA sends the order notice, or the buyer gets it twice
+        for other in rows:
+            if other is not row and zns_settings(other).get("enabled"):
+                other_meta = load_meta(other)
+                other_meta["zns"] = {**zns_settings(other), "enabled": False}
+                save_meta(other, other_meta)
     db.commit()
     return {"enabled": bool(enabled), "template_id": template_id, "param_map": pm, "mode": config.zalo_zns_mode()}
 
@@ -79,13 +86,11 @@ def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, para
 def dispatch_new_order(db: Session, shop: Shop, event: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     if event != "new_order" or not config.zalo_zns_enabled() or not plan_allows(shop, "addons"):
         return None
-    rows = accounts_of(db, shop.id, "zalo")
-    if not rows or rows[0].status != "connected":
+    row = next((r for r in accounts_of(db, shop.id, "zalo") if r.status == "connected"
+                and zns_settings(r).get("enabled") and zns_settings(r).get("template_id")), None)
+    if row is None:
         return None
-    row = rows[0]
     z = zns_settings(row)
-    if not z.get("enabled") or not z.get("template_id"):
-        return None
     phone = normalize_phone(payload.get("phone"))
     if not phone:
         return {"addon": "zalo_zns", "ok": False, "error": "no_valid_phone"}
