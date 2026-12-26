@@ -98,8 +98,8 @@ const vi: Content = {
       },
       {
         icon: "🏦",
-        title: "Thanh toán gói bằng VietQR",
-        body: "Nâng cấp gói bằng cách quét mã VietQR và chuyển khoản đúng nội dung. Không cần thẻ quốc tế.",
+        title: "Nạp tin nhắn bằng VietQR",
+        body: "Nạp thêm tin nhắn bằng cách quét mã VietQR và chuyển khoản đúng nội dung. Không cần thẻ quốc tế.",
       },
       {
         icon: "✈️",
@@ -304,8 +304,8 @@ const en: Content = {
       },
       {
         icon: "🏦",
-        title: "Pay for your plan with VietQR",
-        body: "Upgrade by scanning a VietQR code and transferring with the payment reference. No international card needed.",
+        title: "Top up with VietQR",
+        body: "Add AI replies by scanning a VietQR code and transferring with the payment reference. No international card needed.",
       },
       {
         icon: "✈️",
