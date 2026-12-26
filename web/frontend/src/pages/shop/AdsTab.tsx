@@ -47,9 +47,9 @@ export default function AdsTab({ shop, overview, reloadOverview, goto, lang = "e
   if (!allowed) {
     return (
       <Card title={en ? "Facebook ads assistant" : "Trợ lý Quảng cáo Facebook"}>
-        <p>{en ? "Summarize ad results, suggest copy and audience, and create a campaign draft. Available on Pro and above." : <>Tóm tắt hiệu quả quảng cáo bằng tiếng Việt, gợi ý nội dung và đối tượng, tạo bản nháp chiến dịch — có trong gói <strong>Pro</strong> trở lên.</>}</p>
+        <p>{en ? "Summarize ad results, suggest copy and audience, and create a campaign draft. Opens after your first top-up." : <>Tóm tắt hiệu quả quảng cáo bằng tiếng Việt, gợi ý nội dung và đối tượng, tạo bản nháp chiến dịch — mở sau lần <strong>nạp tin nhắn</strong> đầu tiên.</>}</p>
         <button type="button" className="btn btn-primary" onClick={() => goto("billing")}>
-          {en ? "View plans" : "Xem gói dịch vụ"}
+          {en ? "Top up" : "Nạp tin nhắn"}
         </button>
       </Card>
     );

@@ -131,7 +131,7 @@ def scenario(client, make_shop, db, graph):
     rec("addon_test", shop.post("/addons/telegram/test"))
 
     shop.set_plan(db, "free")
-    inv = rec("invoice_created", shop.post("/billing/invoices", {"plan": "pro"}))["invoice"]
+    inv = rec("invoice_created", shop.post("/billing/invoices", {"plan": "topup", "amount": 100_000}))["invoice"]
     rec("invoice_pending", shop.get(f"/billing/invoices/{inv['ref_code']}"))
     client.post("/v1/shop/billing/webhooks/sepay", headers=SEPAY, json={
         "id": "t1", "transferType": "in", "transferAmount": inv["amount"], "content": inv["ref_code"]})

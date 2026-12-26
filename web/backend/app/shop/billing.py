@@ -1,4 +1,4 @@
-"""Plans, VietQR invoices and SePay / Casso payment webhooks (idempotent)."""
+"""Top-ups, VietQR invoices and SePay / Casso payment webhooks (idempotent)."""
 
 from __future__ import annotations
 
@@ -9,12 +9,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, security
 from .models import Shop, ShopConversation, ShopInvoice, ShopPaymentEvent
-from .plans import PLAN_PERIOD_DAYS, PLANS, aware, normalize_plan
+from .plans import (
+    MAX_TOPUP_VND, MIN_TOPUP_VND, PLAN_PERIOD_DAYS, PLANS, REPLY_PRICE_VND, aware, normalize_plan,
+)
 from .usage import get_usage
 
 REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -62,6 +65,7 @@ def invoice_dict(inv: ShopInvoice) -> dict[str, Any]:
         qr = ""
     return {
         "ref_code": inv.ref_code, "plan": inv.plan, "plan_name": PLANS[inv.plan]["name"], "amount": inv.amount,
+        "replies": inv.amount // REPLY_PRICE_VND if inv.plan == "topup" else PLANS[inv.plan]["monthly_replies"],
         "status": inv.status, "qr_url": qr, "transfer_content": inv.ref_code,
         "bank_id": b["bank_id"], "account_no": b["account_no"], "account_name": b["account_name"],
         "created_at": inv.created_at.isoformat() if inv.created_at else None,
@@ -70,18 +74,25 @@ def invoice_dict(inv: ShopInvoice) -> dict[str, Any]:
     }
 
 
-def create_invoice(db: Session, shop: Shop, plan: str, now: datetime | None = None) -> ShopInvoice:
-    plan = normalize_plan(plan)
+def create_invoice(db: Session, shop: Shop, plan: str = "topup", amount: int | None = None,
+                   now: datetime | None = None) -> ShopInvoice:
+    """An invoice for a prepaid top-up. The old monthly plans are no longer sold."""
     if plan == "free":
-        raise BillingError("free_plan", "Gói Free không cần thanh toán")
+        raise BillingError("free_plan", "300 tin miễn phí mỗi tháng không cần thanh toán")
+    if plan != "topup":
+        raise BillingError("plan_retired", "NARNA không bán gói tháng nữa. Hãy nạp tin nhắn: 100đ mỗi tin, từ 50.000đ.")
+    amount = MIN_TOPUP_VND if amount is None else amount
+    if not MIN_TOPUP_VND <= amount <= MAX_TOPUP_VND or amount % REPLY_PRICE_VND:
+        raise BillingError("bad_amount", "Số tiền nạp từ 50.000đ đến 50.000.000đ và chia hết cho 100đ")
     now = now or datetime.now(timezone.utc)
-    vietqr_url(PLANS[plan]["price_vnd"], "x")  # fail fast when bank details are missing
+    vietqr_url(amount, "x")  # fail fast when bank details are missing
     pending = db.query(ShopInvoice).filter(
-        ShopInvoice.shop_id == shop.id, ShopInvoice.plan == plan, ShopInvoice.status == "pending"
+        ShopInvoice.shop_id == shop.id, ShopInvoice.plan == plan, ShopInvoice.amount == amount,
+        ShopInvoice.status == "pending"
     ).order_by(ShopInvoice.id.desc()).first()
     if pending is not None and (aware(pending.expires_at) or now) > now:
         return pending
-    inv = ShopInvoice(shop_id=shop.id, plan=plan, amount=PLANS[plan]["price_vnd"], ref_code=_new_ref(db),
+    inv = ShopInvoice(shop_id=shop.id, plan=plan, amount=amount, ref_code=_new_ref(db),
                       created_at=now, expires_at=now + INVOICE_TTL)
     db.add(inv)
     db.commit()
@@ -103,11 +114,22 @@ def find_ref(*texts: str | None) -> str | None:
 
 
 def activate_plan(db: Session, shop: Shop, plan: str, now: datetime) -> None:
-    """Instant upgrade: new plan limits apply immediately and quota warning flags reset."""
+    """An old monthly plan, for an invoice made before top-ups replaced them."""
     current_exp = aware(shop.plan_expires_at)
     base = current_exp if (shop.plan == plan and current_exp and current_exp > now) else now
     shop.plan = plan
     shop.plan_expires_at = base + timedelta(days=PLAN_PERIOD_DAYS)
+
+
+def add_replies(db: Session, shop: Shop, replies: int) -> None:
+    db.execute(update(Shop).where(Shop.id == shop.id).values(
+        reply_credits=Shop.reply_credits + replies, replies_bought=Shop.replies_bought + replies,
+    ).execution_options(synchronize_session=False))
+    db.refresh(shop, ["reply_credits", "replies_bought"])
+
+
+def resume_bot(db: Session, shop: Shop, now: datetime) -> None:
+    """After a payment: warn again next time, and wake the chats that stopped when messages ran out."""
     usage = get_usage(db, shop, now)
     usage.warned_80 = False
     usage.exhausted_notified = False
@@ -123,8 +145,19 @@ def confirm_invoice(db: Session, inv: ShopInvoice, provider: str, txn_id: str, n
         return inv
     shop = db.get(Shop, inv.shop_id)
     assert shop is not None
-    inv.status, inv.provider, inv.txn_id, inv.paid_at = "paid", provider, txn_id, now
-    activate_plan(db, shop, inv.plan, now)
+    # Whoever flips the status adds the messages, so two confirmations at once never add them twice.
+    flipped = db.execute(update(ShopInvoice).where(ShopInvoice.id == inv.id, ShopInvoice.status != "paid")
+                         .values(status="paid", provider=provider, txn_id=txn_id, paid_at=now)
+                         .execution_options(synchronize_session=False)).rowcount
+    db.refresh(inv)
+    if not flipped:
+        db.commit()
+        return inv
+    if inv.plan == "topup":
+        add_replies(db, shop, inv.amount // REPLY_PRICE_VND)
+    else:
+        activate_plan(db, shop, normalize_plan(inv.plan), now)
+    resume_bot(db, shop, now)
     db.commit()
     return inv
 

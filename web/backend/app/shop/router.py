@@ -33,7 +33,9 @@ from .models import (
     ShopOwnerChat, ShopPage, ShopPost,
 )
 from .orders import ORDER_STATUSES, order_dict
-from .plans import PLANS, effective_plan, plan_spec
+from .plans import (
+    FREE_REPLIES, MAX_TOPUP_VND, MIN_TOPUP_VND, ON_SALE, PLANS, REPLY_PRICE_VND, TOPUP_PACKS_VND, effective_plan, plan_spec,
+)
 from .seed import preset_catalog, seed_preset
 from .services.facebook import WebhookContext, registry
 from .services.facebook import ads as ads_service
@@ -153,7 +155,10 @@ def list_presets() -> dict[str, Any]:
 
 @router.get("/plans")
 def list_plans() -> dict[str, Any]:
-    return {"plans": [{"key": k, **{kk: vv for kk, vv in v.items()}} for k, v in PLANS.items()]}
+    return {"plans": [{"key": k, **PLANS[k]} for k in ON_SALE],
+            "topup": {"price_per_reply": REPLY_PRICE_VND, "free_replies": FREE_REPLIES, "min_amount": MIN_TOPUP_VND,
+                      "max_amount": MAX_TOPUP_VND,
+                      "packs": [{"amount": a, "replies": a // REPLY_PRICE_VND} for a in TOPUP_PACKS_VND]}}
 
 
 @router.get("/facebook/webhook")
@@ -882,7 +887,7 @@ def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depen
     except PermissionError as e:
         code = str(e)
         raise HTTPException(status_code=402 if code == "plan_required" else 409,
-                            detail="Tiện ích mở rộng cần gói Pro trở lên" if code == "plan_required"
+                            detail="Tiện ích mở rộng mở sau lần nạp tin nhắn đầu tiên" if code == "plan_required"
                             else "Zalo OA đã chuyển sang mục Kênh bán hàng" if key == "zalo_oa"
                             else "Tiện ích này sắp ra mắt") from None
     except ValueError as e:
@@ -929,14 +934,15 @@ def assistant_history(shop_id: int, org: Organization = Depends(get_shop_org),
 
 # --------------------------------------------------------------------------- billing
 class InvoiceBody(BaseModel):
-    plan: str
+    plan: str = "topup"
+    amount: int | None = None
 
 
 @router.post("/shops/{shop_id}/billing/invoices")
 def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"invoice": billing.invoice_dict(billing.create_invoice(db, shop, body.plan))}
+    return {"invoice": billing.invoice_dict(billing.create_invoice(db, shop, body.plan, body.amount))}
 
 
 @router.get("/shops/{shop_id}/billing/invoices")

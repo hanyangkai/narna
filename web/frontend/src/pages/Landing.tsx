@@ -142,7 +142,7 @@ export default function Landing() {
               </Link>
             </div>
             <p className="land-hero-meta">
-              Free 300 tin nhắn AI/tháng, không cần thẻ · Pro 299.000đ/30 ngày, trả bằng VietQR ·{" "}
+              Tặng 300 tin nhắn AI mỗi tháng, không cần thẻ · Thêm thì 100đ mỗi tin, nạp trước bằng VietQR ·{" "}
               <Link to="/en/business" hrefLang="en">
                 English
               </Link>
@@ -396,7 +396,7 @@ apps/mobile-ios · android`}</pre>
             <h2 className="land-h2">Bot free. Cloud optional.</h2>
             <p className="land-desc">{PRICING.philosophy}</p>
             <p className="land-desc">
-              Chủ shop xem bảng giá Nana Shop (Free, Pro 299.000đ, Pro+ 599.000đ, VietQR){" "}
+              Chủ shop xem bảng giá Nana Shop (tặng 300 tin mỗi tháng, thêm thì 100đ mỗi tin, trả bằng VietQR){" "}
               <Link to="/facebook-shop#bang-gia">tại đây</Link>.
             </p>
           </Reveal>

@@ -308,10 +308,13 @@
 .shop-product { display: grid; grid-template-columns: 2fr 1fr 1fr 1.5fr auto; gap: 8px; margin-bottom: 8px; align-items: center; }
 .shop-faq { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 8px; margin-bottom: 8px; align-items: start; }
 .shop-savebar { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--shop-bg) 40%); padding: 14px 0 4px; }
-.shop-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-.shop-plan-current { border: 2px solid var(--shop-accent); }
-.shop-price { font-size: 30px; font-weight: 700; } .shop-price small { font-size: 14px; font-weight: 400; color: var(--shop-muted); }
 .shop-ticks { padding-left: 18px; margin: 10px 0 14px; } .shop-ticks li { margin-bottom: 4px; }
+.shop-packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+.shop-pack { display: grid; gap: 2px; padding: 14px; text-align: left; border: 1px solid var(--shop-line); border-radius: 12px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.shop-pack:hover:not(:disabled), .shop-pack:focus-visible { border-color: var(--shop-accent); }
+.shop-pack:disabled { opacity: 0.6; cursor: default; }
+.shop-pack strong { font-size: 18px; } .shop-pack span { font-size: 13px; color: var(--shop-muted); }
+.shop-pack-custom { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .shop-pack-custom .shop-field { margin: 0; }
 .shop-pay { display: grid; grid-template-columns: 280px 1fr; gap: 20px; align-items: start; }
 .shop-pay img { border: 1px solid var(--shop-line); border-radius: 12px; background: #fff; max-width: 100%; height: auto; }
 .shop-pay-info dt { font-size: 12px; color: var(--shop-muted); margin-top: 10px; }

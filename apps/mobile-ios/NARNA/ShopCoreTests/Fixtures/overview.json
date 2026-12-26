@@ -37,7 +37,10 @@
     "price_vnd": 299000
   },
   "quota": {
+    "credits": 0,
     "exhausted": false,
+    "free_limit": 3000,
+    "free_remaining": 2998,
     "limit": 3000,
     "percent": 0.1,
     "period": "2026-12",

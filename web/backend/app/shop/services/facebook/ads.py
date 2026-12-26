@@ -54,7 +54,7 @@ registry.register(AdsService())
 
 def require_ads(shop: Shop) -> None:
     if not plan_allows(shop, "ads"):
-        raise AdsError("plan_required", "Trợ lý Quảng cáo cần gói Pro trở lên")
+        raise AdsError("plan_required", "Trợ lý Quảng cáo mở sau lần nạp tin nhắn đầu tiên")
 
 
 def ad_account_dict(a: ShopAdAccount | None) -> dict[str, Any] | None:

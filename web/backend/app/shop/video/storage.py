@@ -25,6 +25,7 @@ LINK_SECONDS = 6 * 3600
 # Per plan: edits a month, total bytes stored.
 LIMITS = {
     "free": {"edits": 5, "bytes": 500 * MB},
+    "topup": {"edits": 60, "bytes": 3000 * MB},
     "pro": {"edits": 60, "bytes": 3000 * MB},
     "pro_plus": {"edits": 200, "bytes": 8000 * MB},
 }

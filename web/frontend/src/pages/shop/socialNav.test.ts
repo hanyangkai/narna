@@ -22,6 +22,8 @@ describe("embedded social navigation", () => {
     expect(canonicalSocialTab("stores")).toBe("sc-stores");
     expect(canonicalSocialTab("affiliate")).toBe("af-today");
     expect(socialGroupFor("af-money").id).toBe("affiliate");
+    expect(canonicalSocialTab("billing")).toBe("billing");
+    expect(socialGroupFor("billing").id).toBe("overview");
     expect(canonicalSocialTab("company")).toBe("overview");
     expect(canonicalSocialTab("chat")).toBe("overview");
     expect(socialGroupFor("sc-inbox").id).toBe("inbox");

@@ -33,9 +33,10 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"Lý do: {p.get('reason')}\nTin nhắn: {p.get('text', '')[:300]}"
         )
     if event == "quota_warning":
-        return f"⚠️ [{shop}] Đã dùng {p.get('used')}/{p.get('limit')} tin nhắn AI tháng này (80%)."
+        return (f"⚠️ [{shop}] Sắp hết tin nhắn AI: còn {p.get('remaining')} tin. "
+                "Nạp thêm ở Bán hàng › Nạp tin nhắn để bot không dừng.")
     if event == "quota_exhausted":
-        return f"⛔ [{shop}] Hết hạn mức tin nhắn AI ({p.get('limit')}). Bot đã dừng trả lời tự động — nâng cấp gói để tiếp tục."
+        return f"⛔ [{shop}] Hết tin nhắn AI. Bot đã dừng trả lời tự động. Nạp thêm ở Bán hàng › Nạp tin nhắn (từ 50.000đ) để tiếp tục."
     return f"[{shop}] {event}"
 
 

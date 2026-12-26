@@ -40,6 +40,11 @@ export default function SocialHome({
           <p className="shop-muted">{t("social.scheduledLead")}</p>
           <button type="button" className="shop-link" onClick={() => goto("sc-calendar")}>{t("social.openContent")}</button>
         </Card>
+        <Card title={t("social.aiLeft")}>
+          <div className={`shop-stat ${overview.quota.exhausted ? "shop-stat-alert" : ""}`}>{n(overview.quota.remaining)}</div>
+          <p className="shop-muted">{overview.quota.exhausted ? t("social.aiStopped") : t("social.aiLeftLead")}</p>
+          <button type="button" className="shop-link" onClick={() => goto("billing")}>{t("social.topup")}</button>
+        </Card>
       </div>
     </div>
   );

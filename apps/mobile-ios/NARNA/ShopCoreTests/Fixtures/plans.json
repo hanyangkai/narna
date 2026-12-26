@@ -21,34 +21,41 @@
         "addons": true,
         "ads": true
       },
-      "key": "pro",
+      "key": "topup",
       "max_pages": 50,
-      "monthly_replies": 3000,
-      "name": "Pro",
+      "monthly_replies": 300,
+      "name": "Nạp trước",
       "perks": [
-        "Nhiều Page",
-        "3.000 tin nhắn AI/tháng",
+        "Tin đã nạp không hết hạn",
+        "Vẫn được tặng 300 tin mỗi tháng",
         "Trợ lý Quảng cáo FB",
         "Tiện ích mở rộng (Telegram...)"
       ],
-      "price_vnd": 299000
-    },
-    {
-      "features": {
-        "addons": true,
-        "ads": true
-      },
-      "key": "pro_plus",
-      "max_pages": 50,
-      "monthly_replies": 8000,
-      "name": "Pro+",
-      "perks": [
-        "Nhiều Page",
-        "8.000 tin nhắn AI/tháng",
-        "Trợ lý Quảng cáo FB",
-        "Tiện ích mở rộng"
-      ],
-      "price_vnd": 599000
+      "price_vnd": 50000
     }
-  ]
+  ],
+  "topup": {
+    "free_replies": 300,
+    "max_amount": 50000000,
+    "min_amount": 50000,
+    "packs": [
+      {
+        "amount": 50000,
+        "replies": 500
+      },
+      {
+        "amount": 100000,
+        "replies": 1000
+      },
+      {
+        "amount": 300000,
+        "replies": 3000
+      },
+      {
+        "amount": 500000,
+        "replies": 5000
+      }
+    ],
+    "price_per_reply": 100
+  }
 }

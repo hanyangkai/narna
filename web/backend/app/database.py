@@ -161,6 +161,10 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN currency VARCHAR(8) DEFAULT 'VND'")
         if "timezone" not in cols:
             alterations.append("ADD COLUMN timezone VARCHAR(64) DEFAULT 'Asia/Ho_Chi_Minh'")
+        if "reply_credits" not in cols:
+            alterations.append("ADD COLUMN reply_credits INTEGER NOT NULL DEFAULT 0")
+        if "replies_bought" not in cols:
+            alterations.append("ADD COLUMN replies_bought INTEGER NOT NULL DEFAULT 0")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:

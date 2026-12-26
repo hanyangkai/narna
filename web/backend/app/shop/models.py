@@ -35,6 +35,9 @@ class Shop(Base):
     preset: Mapped[str] = mapped_column(String(32), default="custom")
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Prepaid AI messages: what is left, and how many were ever bought (more than 0 opens every feature).
+    reply_credits: Mapped[int] = mapped_column(Integer, default=0)
+    replies_bought: Mapped[int] = mapped_column(Integer, default=0)
     language: Mapped[str] = mapped_column(String(8), default="vi")
     currency: Mapped[str] = mapped_column(String(8), default="VND")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")

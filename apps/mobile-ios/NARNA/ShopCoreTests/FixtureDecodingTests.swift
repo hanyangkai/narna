@@ -145,15 +145,15 @@ final class FixtureDecodingTests: XCTestCase {
 
     func testBilling() throws {
         let plans = try Fixture.decode(ShopPlansResponse.self, "plans").plans
-        XCTAssertEqual(plans.map(\.priceVnd), [0, 299000, 599000])
-        XCTAssertEqual(plans.map(\.monthlyReplies), [300, 3000, 8000])
+        XCTAssertEqual(plans.map(\.priceVnd), [0, 50000])
+        XCTAssertEqual(plans.map(\.monthlyReplies), [300, 300])
         let inv = try Fixture.decode(ShopInvoiceEnvelope.self, "invoice_created").invoice
         XCTAssertTrue(inv.isPending)
-        XCTAssertTrue(inv.qrUrl.hasPrefix("https://img.vietqr.io/image/970422-0123456789-compact2.png?amount=299000&addInfo=NANA"))
+        XCTAssertTrue(inv.qrUrl.hasPrefix("https://img.vietqr.io/image/970422-0123456789-compact2.png?amount=100000&addInfo=NANA"))
         XCTAssertEqual(inv.refCode, "NANA234567")
         XCTAssertEqual(inv.transferContent, inv.refCode)
         XCTAssertTrue(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").invoice.isPaid)
-        XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").shop.effectivePlan, "pro")
+        XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").shop.effectivePlan, "topup")
         XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_pending").shop.effectivePlan, "free")
     }
 

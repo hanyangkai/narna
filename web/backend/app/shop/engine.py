@@ -26,9 +26,9 @@ from .orders import (
     order_dict,
     upsert_order_from_draft,
 )
-from .plans import aware, plan_spec
+from .plans import aware
 from .textutil import format_vnd
-from .usage import consume, get_usage
+from .usage import consume, get_usage, quota_status
 
 logger = logging.getLogger("nana-shop")
 
@@ -211,15 +211,15 @@ def handle_customer_message(
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
     usage = get_usage(db, shop, now)
-    limit = plan_spec(shop, now)["monthly_replies"]
-    if usage.ai_replies >= limit:
+    quota = quota_status(db, shop, now)
+    if quota["exhausted"]:
         _pause(conv, now, "needs_human", "quota_exhausted")
         _deliver(db, conv, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
         notify = not usage.exhausted_notified
         usage.exhausted_notified = True
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
+            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": quota["limit"]})
         if conv.channel != "playground":
             emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
                                        "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
@@ -231,7 +231,7 @@ def handle_customer_message(
         row, crossed = consume(db, shop, now)
         db.commit()
         if crossed:
-            emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
+            emit(db, shop, "quota_warning", quota_status(db, shop, now))
         return EngineResult("replied" if sent else "send_failed", conv.id, reply, why, counted=True)
 
     redirect = guardrails.detect_redirect(k, text)
@@ -323,7 +323,7 @@ def handle_customer_message(
         counted = True
     db.commit()
     if crossed:
-        emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
+        emit(db, shop, "quota_warning", quota_status(db, shop, now))
     _emit_order(db, shop, order_obj, created and conv.channel != "playground")
     return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
                         order_id=order_obj.id if order_obj else None, counted=counted)

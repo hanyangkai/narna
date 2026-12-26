@@ -72,7 +72,7 @@ def start_upload(db: Session, shop: Shop, name: str, size: int) -> ShopVideoAsse
     if size > storage.max_file_bytes():
         raise VideoError("file_too_big", f"Mỗi video tối đa {storage.max_file_bytes() // storage.MB} MB.", 413)
     if storage.used_bytes(db, shop.id) + size > storage.limits(shop)["bytes"]:
-        raise VideoError("storage_full", "Shop đã dùng hết chỗ lưu video. Xóa bớt video cũ hoặc nâng gói.", 402)
+        raise VideoError("storage_full", "Shop đã dùng hết chỗ lưu video. Xóa bớt video cũ để làm tiếp.", 402)
     storage.check_disk(size)
     asset = ShopVideoAsset(shop_id=shop.id, name=Path(name.replace("\\", "/")).name[:200] or "video", size=size)
     db.add(asset)
