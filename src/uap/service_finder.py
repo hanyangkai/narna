@@ -69,6 +69,11 @@ _JOB = (
     r"nha si|phien dich|taxi tai|xe tai|cuu ho"
 )
 _ASK = re.compile(rf"\b(?:tim|can|thue|kiem|goi|dat lich)\b[^.!?\n]{{0,28}}?\b(?:{_JOB})\b")
+# Places people visit. A shop owner writes about them too, so these count only with an area.
+_VENUE = re.compile(
+    r"\b(?:tim|can|thue|kiem|dat (?:lich|ban|phong|cho|hen))\b[^.!?\n]{0,28}?\b(?:nha khoa|phong kham|spa|salon|cat toc|lam toc|goi dau|lam mong|"
+    r"nail|massage|trang diem|chup (?:anh|hinh)|studio|sua xe|rua xe|sua (?:nha|dien|ong)|nha hang|khach san|homestay|san bong|thu y)\b"
+)
 _ASK_PRICE = re.compile(rf"\b(?:{_JOB})\b[^.!?\n]{{0,60}}\b(?:gia bao nhieu|bao nhieu tien|gia the nao|het bao nhieu)\b")
 _ASK_EN = re.compile(
     r"\b(?:find|need|hire|looking for|book)\b[^.!?\n]{0,30}\b(?:plumber|cleaner|babysitter|nanny|electrician|tutor|handyman|"
@@ -76,7 +81,7 @@ _ASK_EN = re.compile(
 )
 _OTHER_WORK = re.compile(
     r"\b(?:tuyen|viet|soan|dang bai|bai dang|bai viet|kich ban|ke hoach|quang cao|hop dong|slide|dich vu khach hang|tim khach|"
-    r"kiem khach|dich vu cua (?:anh|chi|em|minh|toi|shop)|write|draft|job post)\b"
+    r"kiem khach|khach (?:cho|den|moi)|dich vu cua (?:anh|chi|em|minh|toi|shop)|write|draft|job post)\b"
 )
 
 _listings: Callable[[str, str], list[dict[str, Any]]] | None = None
@@ -94,17 +99,17 @@ def service_request(message: str) -> dict[str, str] | None:
     text = fold(raw)
     if not text or len(text) > 300 or _OTHER_WORK.search(text):
         return None
-    if not (_ASK.search(text) or _ASK_PRICE.search(text) or _ASK_EN.search(text)):
-        return None
     # "thơ" (poem) and "thợ" (tradesperson) are the same word without tone marks.
     if re.search(r"\btho\b", text) and re.search(r"\bthơ\b", raw.lower()):
         return None
     place = re.search(r"(?i)(?:^|[\s,])(?:ở|tại|khu vực|in|near)\s+(.+?)(?=[,.?!;]|\s(?:giá|tìm|kèm|với|cho|có|bao nhiêu|how|for)\b|$)", raw)
+    if not (_ASK.search(text) or _ASK_PRICE.search(text) or _ASK_EN.search(text) or (place and _VENUE.search(text))):
+        return None
     area = place[1].strip() if place else ""
     service = raw.replace(place[0], " ") if place else raw
     service = re.sub(r"(?i)[,.?!;]|\b(?:giá (?:cả )?(?:là )?(?:bao nhiêu|thế nào)|(?:hết )?bao nhiêu tiền|kèm giá|có giá|how much)\b", " ", service)
     service = re.sub(r"(?i)\b(?:tìm|cần|thuê|kiếm|gọi) (?:giúp |cho )*(?:anh|chị|em|mình|tôi)?\b(?: vài (?:chỗ|nơi|bên|người))?", " ", service)
-    service = re.sub(r"(?i)^\s*(?:anh|chị|em|mình|tôi)\b|\b(?:giúp|nhé|với|ạ)\b", " ", service)
+    service = re.sub(r"(?i)^\s*(?:anh|chị|em|mình|tôi)\b|\b(?:giúp|nhé|với|ạ|vài (?:chỗ|nơi|bên|người))\b", " ", service)
     service = " ".join(service.split())[:120]
     return {"service": service or raw[:120], "area": area[:80]}
 

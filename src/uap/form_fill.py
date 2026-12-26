@@ -117,6 +117,11 @@ def form_link(message: str) -> str:
     return url if asks and valid_url(url) else ""
 
 
+def form_details(message: str, url: str) -> str:
+    """The message without the link, and without the "at" that led to it."""
+    return " ".join(re.sub(rf"(?i)(?:\b(?:ở|tại|trên|vào|này|at|on|here)[\s:]*)?{re.escape(url)}[\s,.]*", " ", message).split())[:1500]
+
+
 def page_has_form(page: str) -> bool:
     """Whether the page's own HTML holds a form that asks how to reach the visitor."""
     for form in re.findall(r"(?is)<form\b.*?</form>", page or ""):

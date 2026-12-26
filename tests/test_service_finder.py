@@ -56,6 +56,8 @@ class ServiceFinderTest(unittest.TestCase):
         )
         asked = finder.service_request("Anh cần thợ sửa máy lạnh ở quận 7 TPHCM, tìm giúp anh vài chỗ kèm giá")
         self.assertEqual(asked, {"service": "thợ sửa máy lạnh", "area": "quận 7 TPHCM"})
+        self.assertEqual(finder.service_request("Mình cần nha khoa ở quận 3 TPHCM, tìm giúp vài chỗ kèm giá"), {"service": "nha khoa", "area": "quận 3 TPHCM"})
+        self.assertEqual(finder.service_request("đặt bàn nhà hàng ở quận 1")["area"], "quận 1")
         for text in ("thuê dịch vụ chuyển nhà ở Đà Nẵng", "gia sư toán lớp 9 giá bao nhiêu", "find a plumber in Hanoi"):
             self.assertIsNotNone(finder.service_request(text), text)
 
@@ -64,6 +66,7 @@ class ServiceFinderTest(unittest.TestCase):
             "viết bài đăng cho dịch vụ vệ sinh máy lạnh của anh", "tuyển người trông quán buổi tối", "tìm bài thơ về mẹ",
             "tìm khách cho dịch vụ sửa nhà của anh", "giá vàng hôm nay bao nhiêu", "soạn hợp đồng thuê dịch vụ kế toán",
             "áo thun này bán giá bao nhiêu thì lời", "phí bán hàng trên Shopee là bao nhiêu",
+            "spa của anh cần khách mới ở quận 3", "salon cần thêm nhân viên", "anh cần viết bài cho spa ở Hà Nội",
         ):
             self.assertIsNone(finder.service_request(text), text)
 
@@ -189,7 +192,7 @@ class ServiceFinderTest(unittest.TestCase):
         router = FakeRouter(["Em mở form bên dưới, anh kiểm tra rồi gửi."])
         with tempfile.TemporaryDirectory() as root, mock.patch.dict("os.environ", {"UAP_TENANT_ROOT": root}):
             out = NarnaAgent(workspace=root, router=router).ask("Đặt lịch giúp anh ở https://salon.vn/dat-lich, Lan 0901234567", challenge=False)
-        self.assertEqual(out["formFill"], {"url": "https://salon.vn/dat-lich", "details": "Đặt lịch giúp anh ở , Lan 0901234567"})
+        self.assertEqual(out["formFill"], {"url": "https://salon.vn/dat-lich", "details": "Đặt lịch giúp anh Lan 0901234567"})
         self.assertIn("only after they check it", router.prompts[0])
 
     def test_made_up_prices_do_not_reach_the_person(self):
