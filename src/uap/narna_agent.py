@@ -643,7 +643,7 @@ class NarnaAgent:
                     "artifactId": artifact.get("artifactId"),
                     "shopReview": report,
                 }
-        from .form_fill import form_link
+        from .form_fill import form_details, form_link
         from .public_proxy import hosted
         from .service_finder import RULES as SERVICE_RULES, quote_options, results_text, service_request
         from .table_facts import table_facts
@@ -1243,7 +1243,7 @@ class NarnaAgent:
             draft = "Mô hình chưa trả lời được lượt này. Anh/chị gửi lại giúp em."
 
         service_quote = quote_options(service_found[-1], draft) if service_found and not want_json else None
-        form_fill = {"url": form_url, "details": " ".join(msg.replace(form_url, " ").split())[:1500]} if form_url and not want_json else None
+        form_fill = {"url": form_url, "details": form_details(msg, form_url)} if form_url and not want_json else None
         made_files = [t["result"]["file"] for t in tool_trace if t.get("tool") == "file_create" and (t.get("result") or {}).get("file")]
         pending = [
             (t.get("result") or {})
