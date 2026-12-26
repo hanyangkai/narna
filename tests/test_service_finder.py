@@ -91,6 +91,33 @@ class ServiceFinderTest(unittest.TestCase):
         self.assertTrue(finder._provider(hit, "", "sửa máy lạnh", "quận 7 TPHCM")["mentionsArea"])
         self.assertFalse(finder._provider({**hit, "title": "Sửa máy lạnh Quận 10"}, "", "sửa máy lạnh", "quận 1 TPHCM")["mentionsArea"])
 
+    def test_a_table_row_keeps_its_headings(self):
+        page = (
+            "<table><tr><th>Loại xe</th><th>Mở cửa</th><th>Mỗi km</th></tr><tr><td><p>Xe 750kg</p></td><td>200.000 VNĐ</td><td>23.000 đ</td></tr></table>"
+            "<table><tr><td>Tháo điều hòa</td><td>150.000đ</td></tr></table>"
+        )
+        self.assertEqual(finder._lines(page), ["Xe 750kg: Mở cửa 200.000 VNĐ; Mỗi km 23.000 đ", "Tháo điều hòa: 150.000đ"])
+
+    def test_what_one_customer_paid_is_not_a_price(self):
+        lines = ["Cô Hương (62 tuổi) chuyển nhà hết 18.500.000 VNĐ", "Chuyển căn hộ ngày 28/3/2026 chỉ 4.900.000 VNĐ", "Chuyển nhà trọn gói từ 900.000đ"]
+        self.assertEqual(finder._price_lines(lines, {"chuyen", "nha"}), ["Chuyển nhà trọn gói từ 900.000đ"])
+        for line in ("Xe đi Bà Rịa: 900.000đ", "Gia sư tiếng Anh Toán Lý: 200.000đ/buổi"):
+            self.assertEqual(finder._price_lines([line], set()), [line])
+
+    def test_tax_codes_are_not_phones(self):
+        text = "MST: 0901234567. Mã số 0317245464, 0402225317, 0105959724. Gọi 08.9999.4448 hoặc 0899994448, 024 3999 8888, 1900 636 008"
+        self.assertEqual(finder._phones(text), ["08.9999.4448", "024 3999 8888"])
+        self.assertEqual(finder._phones("Tổng đài 1900636008"), ["1900636008"])
+
+    def test_crime_reports_are_not_providers(self):
+        hit = {"title": "Vụ bé 5 tháng tuổi tử vong ở Hà Nội", "url": "https://tin.example/a", "snippet": "250.000 đồng/đêm"}
+        with mock.patch("uap.web_search.search", return_value={"ok": True, "hits": [hit]}):
+            self.assertEqual(finder.find_services("trông bé", "Hà Nội")["code"], "no_results")
+
+    def test_a_changed_link_is_put_back(self):
+        found = [finder.find_services("người trông bé ban đêm", "Hà Nội")]
+        self.assertEqual(finder.repair_links("[a](https://baomau.example/trông-tre-đem) https://x.example/ố", found), f"[a]({NANNY}) https://x.example/ố")
+
     def test_an_unreadable_page_and_no_result(self):
         with mock.patch.object(finder, "_read_page", side_effect=OSError("down")):
             self.assertEqual(finder.find_services("trông bé")["providers"][0]["prices"], [])

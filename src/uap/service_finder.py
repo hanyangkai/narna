@@ -33,6 +33,11 @@ _AMOUNT = re.compile(
 )
 _PHONE = re.compile(r"(?<!\d)(?:(?:\+84|0)(?:[ .\-]?\d){9}|1[89]00(?:[ .]?\d){4,6})(?!\d)")
 
+# Numbers a person can call. Tax codes have ten digits too, but do not start like a phone number.
+_CALLABLE = re.compile(r"(?:\+84|0)(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9\d|2\d{2})\d{7}|1[89]00\d{4,6}")
+_TAX_CODE = re.compile(r"(?i)(?:mst|mã số thuế|mã số doanh nghiệp|mã số dn|đkkd|gpkd|tax (?:code|id))[^\d\n]{0,40}[\d][\d\-]*")
+_LANDLINE = r"(?<!\d)02\d{1,2}(?:[ .\-]?\d){7,8}(?!\d)"
+
 # Newspapers report on a service, and social pages may not be read by a program. Neither is a provider's own page.
 _NOT_PROVIDERS = (
     "facebook.com", "fb.com", "instagram.com", "tiktok.com", "youtube.com", "threads.net", "threads.com", "x.com", "twitter.com",
@@ -40,7 +45,14 @@ _NOT_PROVIDERS = (
     "vietnamnet.vn", "znews.vn", "zingnews.vn", "laodong.vn", "nld.com.vn", "vov.vn", "vtv.vn", "vtcnews.vn", "24h.com.vn",
     "kenh14.vn", "soha.vn", "cafef.vn", "cafebiz.vn", "baomoi.com", "tienphong.vn", "plo.vn", "vietnamplus.vn", "eva.vn",
     "suckhoedoisong.vn", "giadinh.net.vn", "congan.com.vn", "cand.com.vn", "anninhthudo.vn", "hanoimoi.vn", "sggp.org.vn", "lsvn.vn", "vietstock.vn",
+    "doisongphapluat.com", "doisongphapluat.com.vn", "giaoduc.net.vn", "giaoducthoidai.vn", "phunuonline.com.vn", "phunuvietnam.vn", "vnmedia.vn",
+    "danviet.vn", "vietgiaitri.com", "saostar.vn", "vietbao.vn", "baophapluat.vn", "phapluatplus.vn", "nguoiduatin.vn", "afamily.vn",
+    "tapchigiaoduc.edu.vn", "vtc.vn", "qdnd.vn", "baotintuc.vn",
 )
+# A report about a crime or an accident, wherever it is published.
+_NEWS_TITLE = re.compile(r"\b(?:tu vong|khoi to|bat giu|bat tam giam|xet xu|phat tu|bao hanh|cong an|canh sat|vu (?:be|an|viec))\b")
+# "Cô Hương (62 tuổi) paid 18.500.000" is what one customer paid, not a price list.
+_CUSTOMER_STORY = re.compile(r"\b(?:(?<!iếng )[Aa]nh|[Cc]hị|[Cc]ô|[Cc]hú|[Bb]ác|[Ôô]ng|[Bb]à) (?!Rịa|Nà|Triệu|Điểm|Hom|Chiểu|Đen|Ích|Văn)[A-ZĐÀ-Ỹ][a-zà-ỹ]+|\b\d{1,2}/\d{1,2}/20\d\d\b")
 _FILLER = set(
     "tim can thue kiem goi dat giup anh chi em minh cho toi nguoi dich vu o tai khu vuc gia bao nhieu bang re tot uy tin "
     "va voi co la mot vai may nhe a the nao find need hire looking for a an the in near how much price".split()
@@ -142,28 +154,54 @@ def _read_page(url: str) -> str:
         return response.read(_PAGE_BYTES).decode("utf-8", errors="replace")
 
 
+def _table_lines(table: re.Match[str]) -> str:
+    """One line per row, each cell with its column heading, so that a price keeps what it is for."""
+    rows = []
+    for row in re.findall(r"(?is)<tr\b[^>]*>(.*?)</tr>", table[0]):
+        cells = re.findall(r"(?is)<t[dh]\b[^>]*>(.*?)</t[dh]>", row)
+        rows.append([" ".join(html.unescape(re.sub(r"(?s)<[^>]+>", " ", cell)).split()) for cell in cells])
+    rows = [row for row in rows if any(row)]
+    if any(len(" ".join(row)) > 600 for row in rows):
+        return table[0]  # a table used for page layout
+    head = rows[0] if len(rows) > 1 and len(rows[0]) > 2 and all(rows[0]) and not amounts(" ".join(rows[0])) else []
+    lines = []
+    for row in rows[1:] if head else rows:
+        if head and len(row) == len(head):
+            lines.append(f"{row[0]}: " + "; ".join(f"{name} {cell}" for name, cell in zip(head[1:], row[1:]) if cell))
+        else:
+            lines.append(": ".join([row[0], "; ".join(filter(None, row[1:]))]) if len(row) > 1 else row[0])
+    return "<br>" + "<br>".join(html.escape(line) for line in lines) + "<br>"
+
+
 def _lines(page: str) -> list[str]:
     text = re.sub(r"(?is)<(script|style|noscript|svg)\b.*?</\1>", " ", page)
+    text = re.sub(r"(?is)<table\b(?:(?!<table\b).)*?</table>", _table_lines, text)
     text = re.sub(r"(?i)</?(?:p|div|li|ul|ol|tr|td|th|table|h[1-6]|br|section|article|header|footer|option)\b[^>]*>", "\n", text)
     text = html.unescape(re.sub(r"(?s)<[^>]+>", " ", text))
     return [line for line in (" ".join(row.split()) for row in text.splitlines()) if line]
 
 
 def _price_lines(lines: list[str], wanted: set[str]) -> list[str]:
-    """Lines with a price, closest to the request first. A table cell that is only a price keeps the cell before it."""
+    """Lines with a list price, closest to the request first. A table cell that is only a price keeps the cell before it."""
     ranked: list[tuple[int, int, str]] = []
     for index, line in enumerate(lines):
         match = _AMOUNT.search(line)
-        if not match or not amounts(line) or re.search(r"tuyen dung|thu nhap|muc luong", fold(line)):
+        if not match or not amounts(line) or re.search(r"tuyen dung|thu nhap|muc luong", fold(line)) or _CUSTOMER_STORY.search(line):
             continue
         if len(line) < 32 and index and not amounts(lines[index - 1]):
             line = f"{lines[index - 1][-110:]}: {line}"
-        if len(line) > 200:
+        if len(line) > 240:
             spot = next((m.start() for m in _AMOUNT.finditer(line) if amounts(m[0])), 0)
-            line = line[max(0, spot - 110):spot + 70].strip()
+            line = line[max(0, spot - 110):spot + 130].strip()
         ranked.append((-len(wanted & _words(line)), index, line))
     ranked.sort()
     return list(dict.fromkeys(line for _score, _index, line in ranked))[:5]
+
+
+def _phones(text: str) -> list[str]:
+    text = _TAX_CODE.sub(" ", text)
+    found = [match for match in re.findall(f"{_LANDLINE}|{_PHONE.pattern}", text) if _CALLABLE.fullmatch(re.sub(r"[ .\-]", "", match))]
+    return list({re.sub(r"\D", "", match): match.strip() for match in reversed(found)}.values())[::-1][:2]
 
 
 def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[str, Any]:
@@ -178,7 +216,7 @@ def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[s
         "page": hit["title"],
         "url": hit["url"],
         "prices": prices,
-        "phones": list(dict.fromkeys(match.strip() for match in _PHONE.findall(body)))[:2],
+        "phones": _phones(body),
         "about": hit["snippet"][:240],
         "from": "web",
     }
@@ -213,7 +251,7 @@ def find_services(service: str, area: str = "") -> dict[str, Any]:
         for result in found:
             for hit in result.get("hits") or []:
                 host = (urlparse(hit["url"]).hostname or "").removeprefix("www.")
-                if host and not any(host == site or host.endswith(f".{site}") for site in _NOT_PROVIDERS):
+                if host and not _NEWS_TITLE.search(fold(hit["title"])) and not any(host == site or host.endswith(f".{site}") for site in _NOT_PROVIDERS):
                     hits.setdefault(host, hit)
         rows = list(hits.values())[:8]
         reads = {pool.submit(_read_page, hit["url"]): hit for hit in rows}
@@ -239,10 +277,11 @@ def find_services(service: str, area: str = "") -> dict[str, Any]:
 
 
 RULES = (
-    "How to answer this service request: a table with at most 5 rows and the columns provider (as a link to its url), "
+    "How to answer this service request, all of it in the person's language, table headings too: a table with at most 5 rows and the columns provider (as a link to its url), "
     "price as written, area, and contact. Keep only rows that really provide the service asked for. Leave out list articles, "
     "job ads, and pages about something else, and say so plainly if nothing fits. Copy each price from that provider's own "
-    "'prices', with its unit. Where there is none, write that no price is published. Never estimate, average, convert, or add up "
+    "'prices', with its unit. Give one or two prices per provider, the ones closest to the request, each with what it is for. Copy each url and "
+    "phone exactly. Where there is no phone, write a dash. Where there is no price, write that no price is published. Never estimate, average, convert, or add up "
     "prices, and give no market price of your own. A row with from=narna was listed by the provider on NARNA and is not verified: say so. "
     "If mentionsArea is false, say that the area must be confirmed. Prices can be old, so tell the person to confirm before booking. "
     "After the table give one short message ready to send to ask for a quote, with blanks for missing details. "
@@ -267,6 +306,12 @@ def price_problems(answer: str, findings: list[dict[str, Any]], known: str) -> l
         fits = set().union(*beside) | amounts(known, bare=True) if beside else allowed
         problems += [f"{value:,}".replace(",", ".") for value in sorted(given - fits)]
     return list(dict.fromkeys(problems))
+
+
+def repair_links(answer: str, findings: list[dict[str, Any]]) -> str:
+    """Put back the exact address where the model wrote Vietnamese tone marks into a provider's link."""
+    real = {fold(str(row["url"])): str(row["url"]) for result in findings for row in result.get("providers") or [] if row.get("url")}
+    return re.sub(r"https?://[^\s)\]>|\"]+", lambda match: real.get(fold(match[0]), match[0]), str(answer or ""))
 
 
 def plain_answer(result: dict[str, Any], *, vietnamese: bool = True) -> str:
