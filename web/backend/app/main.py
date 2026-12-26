@@ -184,12 +184,14 @@ from .learn_api import router as learn_router
 
 app.include_router(learn_router)
 from .loan_api import router as loan_router
+from .form_api import router as form_router
 from .quote_api import router as quote_router
 from .service_api import router as service_router
 
 app.include_router(loan_router)
 app.include_router(service_router)
 app.include_router(quote_router)
+app.include_router(form_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)

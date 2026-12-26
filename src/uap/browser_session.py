@@ -131,7 +131,9 @@ class BrowserSession:
                 "playwright not installed — pip install playwright && playwright install chromium"
             ) from e
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=True)
+        from .public_proxy import hosted, proxy_args
+
+        self._browser = self._pw.chromium.launch(headless=True, args=proxy_args() if hosted() else [])
         self._page = self._browser.new_page()
         self._engine = "playwright"
 

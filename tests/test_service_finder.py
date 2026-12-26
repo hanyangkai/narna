@@ -185,6 +185,13 @@ class ServiceFinderTest(unittest.TestCase):
         self.assertIn(NANNY, [row["name"] for row in out["sources"]])
         self.assertEqual([row["phone"] for row in out["serviceQuote"]["providers"]], ["0901 234 567"])
 
+    def test_a_link_to_a_form_becomes_a_form_card(self):
+        router = FakeRouter(["Em mở form bên dưới, anh kiểm tra rồi gửi."])
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict("os.environ", {"UAP_TENANT_ROOT": root}):
+            out = NarnaAgent(workspace=root, router=router).ask("Đặt lịch giúp anh ở https://salon.vn/dat-lich, Lan 0901234567", challenge=False)
+        self.assertEqual(out["formFill"], {"url": "https://salon.vn/dat-lich", "details": "Đặt lịch giúp anh ở , Lan 0901234567"})
+        self.assertIn("only after they check it", router.prompts[0])
+
     def test_made_up_prices_do_not_reach_the_person(self):
         out, _router = self._ask(["Giá khoảng 700.000 – 1.000.000đ/đêm"])
         self.assertNotIn("700.000", out["answer"])

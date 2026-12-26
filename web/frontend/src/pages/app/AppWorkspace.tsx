@@ -58,6 +58,7 @@ import { CompanyCustomize } from "./CompanyCustomize";
 import { ProjectChatBar, ProjectsPane } from "./ProjectsPane";
 import { RunsPane } from "./RunsPane";
 import { displayDepartment } from "../../lib/departments";
+import { FormCard, ProviderForms } from "./FormCard";
 import { QuoteCard } from "./QuoteCard";
 import { WorkCard, type WorkStep } from "./WorkCard";
 import { DeskPane } from "./DeskPane";
@@ -1424,7 +1425,13 @@ function ChatPane(props: {
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
             <FileDownloads files={item.meta?.files} apiKey={props.apiKey} />
             {item.role === "assistant" && item.meta?.serviceQuote ? (
-              <QuoteCard options={item.meta.serviceQuote} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
+              <>
+                <QuoteCard options={item.meta.serviceQuote} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
+                <ProviderForms providers={item.meta.serviceQuote.providers} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
+              </>
+            ) : null}
+            {item.role === "assistant" && item.meta?.formFill ? (
+              <FormCard url={item.meta.formFill.url} details={item.meta.formFill.details} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
             ) : null}
             {item.role === "assistant" && item.meta?.workflowId ? (
               <p className="app-muted"><Link to="/workflows">{t("chat.openWorkflow")}</Link></p>

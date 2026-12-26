@@ -22,7 +22,9 @@ def _http_get(url: str, *, timeout: int = 20, max_bytes: int = 200_000) -> str:
         headers={"User-Agent": "narna-agent/0.2 (+https://narna.org)"},
         method="GET",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    from .public_proxy import open_url
+
+    with open_url(req, timeout) as resp:
         raw = resp.read(max_bytes)
     return raw.decode("utf-8", errors="replace")
 
@@ -416,7 +418,9 @@ def tool_browser_navigate(args: dict[str, Any], *, workspace: Path | None = None
         from playwright.sync_api import sync_playwright  # type: ignore
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            from .public_proxy import hosted, proxy_args
+
+            browser = p.chromium.launch(headless=True, args=proxy_args() if hosted() else [])
             page = browser.new_page()
             page.goto(url, timeout=20000, wait_until="domcontentloaded")
             title = page.title()
@@ -685,7 +689,9 @@ def tool_http_request(args: dict[str, Any]) -> dict[str, Any]:
         headers["Content-Type"] = str(args.get("contentType") or "application/json")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        from .public_proxy import open_url
+
+        with open_url(req, 25) as resp:
             text = resp.read(100_000).decode("utf-8", errors="replace")
             return {
                 "ok": True,
@@ -850,7 +856,9 @@ def tool_read_url_head(args: dict[str, Any]) -> dict[str, Any]:
         headers={"User-Agent": "narna-agent/0.2 (+https://narna.org)"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        from .public_proxy import open_url
+
+        with open_url(req, 15) as resp:
             headers = {k.lower(): v for k, v in resp.headers.items()}
             return {
                 "ok": True,
