@@ -591,6 +591,10 @@
   font-weight: 650;
 }
 .shop-social-main { padding: 18px 20px 32px; }
+.shop-setup-missing { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0 0 14px; }
+.shop-setup-missing li { border: 1px solid #f59e0b; background: #fffbeb; color: #78350f; border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+.shop-setup-question { padding: 10px 0; border-top: 1px solid var(--shop-line); }
+.shop-setup-question .shop-form-row { margin-top: 6px; }
 .shop-start-steps { list-style: none; padding: 0; display: grid; gap: 12px; }
 .shop-start-steps li { border: 1px solid var(--shop-line, #e5e7eb); border-radius: 12px; padding: 14px 16px; }
 .shop-start-steps p { margin: 6px 0 10px; }
