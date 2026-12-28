@@ -25,6 +25,7 @@ from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
 from .channels.router import channels_router, install_channel_errors
+from .disclosure import without_intro
 from .engine import handle_customer_message, owner_reply, set_takeover
 from .knowledge import load_knowledge, save_knowledge
 from .llm import get_provider
@@ -143,7 +144,7 @@ def conv_dict(db: Session, c: ShopConversation, with_last: bool = True) -> dict[
          "paused_until": _iso(c.paused_until)}
     if with_last:
         m = db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id).order_by(ShopMessage.id.desc()).first()
-        d["last_text"] = m.text[:140] if m else ""
+        d["last_text"] = without_intro(m)[:140] if m else ""
     return d
 
 

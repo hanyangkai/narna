@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .disclosure import claims_human
 from .guardrails import invalid_amounts
 from .knowledge import TEXT_FIELDS, product_price_line
 from .orders import clean_phone
@@ -88,6 +89,8 @@ def reply_problem(k: dict[str, Any], reply: str, *, customer_facts: str = "", ex
     plain = normalize(reply)
     if any(x in plain for x in _LEAK):
         return "internal_text"
+    if claims_human(reply):
+        return "claims_human"
     allowed = _percents(facts) | _price_drops(k)
     for sentence in re.split(r"[\n!?]|\.(?!\d)", reply):
         if _DISCOUNT.search(normalize(sentence)) and _percents(sentence) - allowed:
