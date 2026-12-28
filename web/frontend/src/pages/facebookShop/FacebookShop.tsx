@@ -1,8 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { markShopEntry } from "../../shopAccount";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
+import { API_BASE } from "../shop/shopApi";
 import { CONTENT } from "./content";
+import { featuresForTopupState, pricingForTopupState } from "./topupCopy";
 import {
   DEFAULT_META,
   DEFAULT_SEO,
@@ -104,8 +106,30 @@ function LangSwitch({ lang }: { lang: Lang }) {
 }
 
 function Page({ lang }: { lang: Lang }) {
-  const c = CONTENT[lang];
+  const base = CONTENT[lang];
+  const [topupOpen, setTopupOpen] = useState(false);
   useFacebookShopSeo(lang);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_BASE}/v1/shop/plans`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { topup?: { open?: boolean } } | null) => {
+        if (!cancelled && body?.topup?.open) setTopupOpen(true);
+      })
+      .catch(() => {
+        /* keep closed copy when plans cannot be loaded */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const c = {
+    ...base,
+    features: featuresForTopupState(base, topupOpen),
+    pricing: pricingForTopupState(base, topupOpen),
+  };
 
   return (
     <div className="fbs" lang={lang}>

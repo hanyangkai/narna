@@ -87,13 +87,16 @@ struct ShopPageInfo: Codable, Equatable, Identifiable {
     let name: String
     let status: String
     let tokenLast4: String
+    let lastError: String?
 
     var isConnected: Bool { status == "connected" }
+    var needsReauth: Bool { status == "needs_reauth" }
 
     enum CodingKeys: String, CodingKey {
         case id, name, status
         case pageId = "page_id"
         case tokenLast4 = "token_last4"
+        case lastError = "last_error"
     }
 }
 

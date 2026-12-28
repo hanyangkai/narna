@@ -174,7 +174,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 | `NANA_FB_VERIFY_TOKEN` | live | Webhook verification token (any random string) |
 | `NANA_FB_GRAPH_VERSION` | – | default `v21.0` |
 | `NANA_SHOP_ADMIN_TOKEN` | – | Enables manual invoice confirmation (`X-Admin-Token`) |
-| `NANA_SHOP_PUBLIC_URL` | – | default `https://shop.narna.org` (data-deletion status URL) |
+| `NANA_SHOP_PUBLIC_URL` | – | default `https://narna.org` (data-deletion status URL; do not use `shop.narna.org` — HTTPS fails there) |
 | `NANA_SHOP_HANDOFF_PAUSE_HOURS` | – | auto-resume delay after handoff, default `6` (`0` = until owner resumes) |
 | `NANA_SHOP_LLM_PROVIDER` / `NANA_SHOP_LLM_MODEL` | – | `gemini` (default, `gemini-3.5-flash-lite`), `openai`/`deepseek` or `openrouter` |
 | `NANA_SHOP_LLM_MODEL_HARD` | – | larger model of the same provider for orders, comparisons, long or multi-part questions; the normal model is its backup. Empty = one model for all. With `UAP_ROUTER_PROVIDER`, set `UAP_ROUTER_MODEL_CHEAP` and `UAP_ROUTER_MODEL_REASON` instead |

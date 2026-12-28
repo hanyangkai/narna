@@ -176,6 +176,12 @@ def _migrate_schema() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE shop_conversations ADD COLUMN account_id VARCHAR(64) DEFAULT ''"))
 
+    if "shop_pages" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_pages")}
+        if "last_error" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE shop_pages ADD COLUMN last_error VARCHAR(255) DEFAULT ''"))
+
     if "api_keys" in tables:
         cols = {c["name"] for c in insp.get_columns("api_keys")}
         alterations = []

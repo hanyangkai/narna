@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, API_BASE, CHANNELS, fmtTime, notifySocialChannels, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
+import { fbOAuthErrorMessage } from "./fbOAuthMessages";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 const STATUS: Record<ChannelInfo["status"], { label: string; en: string; tone: "ok" | "warn" | "muted" }> = {
@@ -199,6 +200,13 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       {ch.mode === "live" && !ch.live_ready && (
         <Notice kind="error">{en ? "Server is missing configuration: " : "Máy chủ còn thiếu cấu hình: "}{ch.missing_env.join(", ")}</Notice>
+      )}
+      {ch.status === "needs_reauth" && (
+        <Notice kind="error">
+          {en
+            ? "A connected Page needs re-authorization. Click Connect with Facebook to refresh the Page token, or Nana cannot reply on that Page."
+            : "Có Page cần kết nối lại. Bấm Kết nối bằng Facebook để cấp lại quyền — nếu không Nana không trả lời được trên Page đó."}
+        </Notice>
       )}
 
       {connected && (
@@ -831,7 +839,9 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
           : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
       </Notice>
       {flash && <Notice kind={flash.kind} onClose={() => setFlash(null)}>{flash.text}</Notice>}
-      {params.get("fb_oauth") === "error" && <Notice kind="error">{en ? "Facebook login did not finish. Try Connect with Facebook again." : "Đăng nhập Facebook chưa xong. Bấm Kết nối bằng Facebook để thử lại."}</Notice>}
+      {params.get("fb_oauth") === "error" && (
+        <Notice kind="error">{fbOAuthErrorMessage(params.get("reason"), lang === "en" ? "en" : "vi")}</Notice>
+      )}
       {params.get("fb_pick") && <FacebookPagePicker shop={shop} pick={params.get("fb_pick") || ""} lang={lang} onDone={() => window.location.assign("/social-business?tab=channels")} />}
       {data.error && <Notice kind="error">{data.error}</Notice>}
       <div className="shop-grid shop-grid-2">

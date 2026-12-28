@@ -77,6 +77,7 @@ def test_live_facebook_login_asks_only_for_the_existing_permissions(client, owne
     assert query["client_id"] == ["1234567890"]
     assert query["scope"] == [",".join(FacebookAdapter.permissions)]
     assert "email" not in query["scope"][0]
+    assert "pages_manage_posts" in query["scope"][0]
 
 
 def test_facebook_login_scope_matches_the_existing_page_permissions():
@@ -85,6 +86,8 @@ def test_facebook_login_scope_matches_the_existing_page_permissions():
 
     assert PERMISSIONS == FacebookAdapter.permissions
     assert "pages_messaging" in PERMISSIONS
+    assert "pages_manage_posts" in PERMISSIONS
+    assert len(PERMISSIONS) == 6
 
 
 def test_live_login_without_an_app_id_says_so_without_server_details(client, owner, monkeypatch):
@@ -96,3 +99,169 @@ def test_live_login_without_an_app_id_says_so_without_server_details(client, own
     started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
     assert started.status_code == 503
     assert "NANA_FB" not in started.text
+
+
+def test_oauth_callback_surfaces_denied_reason(client):
+    r = client.get(
+        "/v1/shop/facebook/oauth/callback",
+        params={"error": "access_denied", "error_reason": "user_denied", "state": "x"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["fb_oauth"] == ["error"]
+    assert q["reason"] == ["denied"]
+
+
+def test_oauth_callback_surfaces_missing_code_reason(client):
+    r = client.get("/v1/shop/facebook/oauth/callback", params={"state": "abc"}, follow_redirects=False)
+    assert r.status_code == 302
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["reason"] == ["missing_code"]
+
+
+def test_oauth_callback_surfaces_bad_state_reason(client, owner):
+    created = client.post("/v1/shop/shops", json={"name": "Shop state"}, headers=owner["headers"])
+    assert created.status_code == 200
+    r = client.get(
+        "/v1/shop/facebook/oauth/callback",
+        params={"code": "mock-facebook-code", "state": "not-a-real-state"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["fb_oauth"] == ["error"]
+    assert q["reason"] == ["bad_state"]
+
+
+def test_oauth_callback_surfaces_no_pages_from_live_graph(client, owner, monkeypatch):
+    from app.shop.services.facebook import oauth as facebook_oauth
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_FB_APP_ID", "123")
+    monkeypatch.setenv("NANA_FB_APP_SECRET", "secret")
+    monkeypatch.setenv("NANA_SHOP_SECRET_KEY", "unit-test-secret-key")
+
+    created = client.post("/v1/shop/shops", json={"name": "Shop empty pages"}, headers=owner["headers"])
+    shop_id = created.json()["shop"]["id"]
+    started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=owner["headers"])
+    state = parse_qs(urlparse(started.json()["authorize_url"]).query)["state"][0]
+
+    calls = {"n": 0}
+
+    def fake_graph(path, token, query, *, stage):
+        calls["n"] += 1
+        if path == "oauth/access_token":
+            return {"access_token": "user-token"}
+        if path == "me/accounts":
+            return {"data": []}
+        if path == "debug_token":
+            return {"data": {"granular_scopes": []}}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(facebook_oauth, "_graph_get", fake_graph)
+    r = client.get(
+        "/v1/shop/facebook/oauth/callback",
+        params={"code": "real-code", "state": state},
+        follow_redirects=False,
+    )
+    assert r.status_code == 302
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["reason"] == ["no_pages"]
+    assert calls["n"] >= 2
+
+
+def test_oauth_paginates_me_accounts(monkeypatch):
+    from app.shop.services.facebook import oauth as facebook_oauth
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_FB_GRAPH_VERSION", "v21.0")
+
+    pages = {
+        1: {
+            "data": [{"id": "1", "name": "One", "access_token": "t1"}],
+            "paging": {"next": "https://graph.facebook.com/v21.0/me/accounts?after=c1&limit=100"},
+        },
+        2: {
+            "data": [{"id": "2", "name": "Two", "access_token": "t2"}],
+            "paging": {},
+        },
+    }
+    seen = []
+
+    def fake_graph(path, token, query, *, stage):
+        seen.append((path, query.get("after")))
+        if query.get("after") == "c1":
+            return pages[2]
+        return pages[1]
+
+    monkeypatch.setattr(facebook_oauth, "_graph_get", fake_graph)
+    listed, bare = facebook_oauth._list_managed_pages("user")
+    assert bare == 0
+    assert [p["page_id"] for p in listed] == ["1", "2"]
+    assert len(seen) == 2
+
+
+def test_oauth_recovers_business_portfolio_page_via_granular_scopes(monkeypatch):
+    """Production root cause: /me/accounts empty, Login dialog selected Page in granular_scopes."""
+    from app.shop.services.facebook import oauth as facebook_oauth
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_FB_APP_ID", "1234567890")
+    monkeypatch.setenv("NANA_FB_APP_SECRET", "test-app-secret")
+    monkeypatch.setenv("NANA_SHOP_SECRET_KEY", "unit-test-secret-key")
+
+    page_id = "1425226490677560"
+    calls = []
+
+    def fake_graph(path, token, query, *, stage):
+        calls.append((stage, path))
+        if path == "oauth/access_token":
+            return {"access_token": "long-lived-user-token"}
+        if path == "me/accounts":
+            return {"data": []}
+        if path == "debug_token":
+            assert "access_token" in query and "|" in query["access_token"]
+            assert "test-app-secret" not in str(token)
+            return {
+                "data": {
+                    "granular_scopes": [
+                        {"scope": "pages_show_list", "target_ids": [page_id]},
+                        {"scope": "pages_messaging", "target_ids": [page_id]},
+                    ]
+                }
+            }
+        if path == page_id:
+            return {"id": page_id, "name": "Nana AI", "access_token": "page-token-nana"}
+        raise AssertionError(path)
+
+    monkeypatch.setattr(facebook_oauth, "_graph_get", fake_graph)
+    pages = facebook_oauth._pages_for_code("auth-code")
+    assert pages == [{"page_id": page_id, "name": "Nana AI", "access_token": "page-token-nana"}]
+    assert ("debug_token", "debug_token") in calls
+    assert ("page_token", page_id) in calls
+    assert "test-app-secret" not in str(pages)
+
+
+def test_token_exchange_failure_maps_reason_without_leaking_secret(monkeypatch):
+    from app.shop.http import HttpError
+    from app.shop.services.facebook import oauth as facebook_oauth
+    from app.shop.services.facebook.oauth import FacebookOAuthError
+
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    monkeypatch.setenv("NANA_FB_APP_ID", "123")
+    monkeypatch.setenv("NANA_FB_APP_SECRET", "super-secret-value")
+
+    def boom(method, url, payload, headers):
+        assert "super-secret-value" in url  # secret is in the request, must not leak out
+        raise HttpError(400, '{"error":{"message":"Invalid redirect_uri","type":"OAuthException","code":100}}')
+
+    monkeypatch.setattr(facebook_oauth, "urllib_transport", boom)
+    try:
+        facebook_oauth._pages_for_code("abc")
+        assert False, "expected error"
+    except FacebookOAuthError as exc:
+        assert exc.code == "token_exchange_failed"
+        assert "super-secret-value" not in str(exc)
+        assert "abc" not in str(exc)
+        assert "redirect" in str(exc).lower() or "Facebook" in str(exc)
