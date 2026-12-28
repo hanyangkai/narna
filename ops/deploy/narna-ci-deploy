@@ -108,6 +108,7 @@ cd "$SELFHOST"
 if [ -f "$REMOTE_DIR/ops/deploy/narna-ci-deploy" ]; then
   install -m 0755 "$REMOTE_DIR/ops/deploy/narna-ci-deploy" /usr/local/sbin/narna-ci-deploy
 fi
+bash "$REMOTE_DIR/ops/deploy/remove-stale-containers.sh" selfhost
 if grep -qE '^UAP_TELEGRAM_BOT_TOKEN=.+' .env 2>/dev/null; then
   docker compose -f docker-compose.vps.yml --profile gateway up -d --build api web gateway
 else
