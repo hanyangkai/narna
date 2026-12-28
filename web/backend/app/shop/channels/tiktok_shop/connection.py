@@ -94,8 +94,40 @@ def _store_tokens(conn: TikTokConnection, ts: TokenSet) -> None:
 
 def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_code: str) -> TikTokConnection:
     """Exchange the redirect `code`, pick the Vietnam shop, persist (encrypted) tokens."""
-    ts = client.exchange_code(auth_code)
-    shops = client.authorized_shops(ts.access_token)
+    try:
+        ts = client.exchange_code(auth_code)
+    except TikTokAuthError as e:
+        # OAuth callback: clearer than generic reauth_required for a failed first exchange.
+        logger.warning("tiktok token exchange failed shop_id=%s detail=%s", shop.id, str(e)[:200])
+        raise TikTokAuthError(str(e), code="token_exchange_failed") from e
+    except TikTokApiError as e:
+        logger.warning(
+            "tiktok token exchange api_error shop_id=%s api_code=%s message=%s request_id=%s",
+            shop.id, e.api_code, (e.api_message or "")[:200], e.request_id or "",
+        )
+        raise TikTokAuthError(
+            f"TikTok token exchange failed ({e.api_code})", code="token_exchange_failed",
+        ) from e
+
+    try:
+        shops = client.authorized_shops(ts.access_token)
+    except TikTokApiError as e:
+        logger.warning(
+            "tiktok authorized_shops failed shop_id=%s api_code=%s message=%s request_id=%s",
+            shop.id, e.api_code, (e.api_message or "")[:200], e.request_id or "",
+        )
+        raise TikTokError(
+            f"TikTok authorized_shops failed ({e.api_code}): {e.api_message}",
+            code="shops_fetch_failed",
+        ) from e
+    except TikTokError as e:
+        # Transport / other: keep the original stable code (e.g. tiktok_unreachable).
+        logger.warning(
+            "tiktok authorized_shops error shop_id=%s code=%s detail=%s",
+            shop.id, getattr(e, "code", type(e).__name__), str(e)[:200],
+        )
+        raise
+
     chosen = next((s for s in shops if str(s.get("region", "")).upper() == SUPPORTED_REGION), None)
     if chosen is None:
         raise TikTokAuthError("no Vietnam (VN) TikTok Shop was authorized", code="no_vn_shop")

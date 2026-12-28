@@ -29,7 +29,7 @@ from .connection import (
     active_connection, begin_authorization, complete_authorization, connection_dict, connection_for_conversation,
     connections_for_shop, consume_state, disconnect, refresh_expiring, subscribe_webhooks,
 )
-from .errors import TikTokApiError, TikTokAuthError, TikTokError
+from .errors import TikTokApiError, TikTokAuthError, TikTokError, oauth_redirect_reason
 from .messaging import owner_send
 from .models import CHANNEL, CONNECTED, TikTokConnection, TikTokWebhookEvent
 from .order_sync import sync_orders
@@ -133,10 +133,12 @@ def _oauth_return(shop_id: int | None = None, *, ok: bool, reason: str = "") -> 
 @router.get("/oauth/callback")
 def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)) -> RedirectResponse:
     """Seller authorization redirect target (set as the app's Redirect URL in Partner Center)."""
+    shop_id: int | None = None
     try:
         if error or not code:
             raise TikTokAuthError(error or "missing authorization code", code="authorization_denied")
         shop = consume_state(db, state)
+        shop_id = shop.id
         client = get_client()
         conn = complete_authorization(db, shop, client, code)
         try:
@@ -146,8 +148,19 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
             conn.last_error = f"webhook subscription failed: {e}"[:255]
             db.commit()
         return _oauth_return(shop.id, ok=True)
+    except TikTokApiError as e:
+        # Should be rare here (complete_authorization remaps); keep diagnostics if it bubbles up.
+        logger.warning(
+            "tiktok oauth api_error shop_id=%s api_code=%s message=%s request_id=%s",
+            shop_id, e.api_code, (e.api_message or "")[:200], e.request_id or "",
+        )
+        return _oauth_return(shop_id, ok=False, reason=oauth_redirect_reason(e))
     except TikTokError as e:
-        return _oauth_return(ok=False, reason=e.code)
+        logger.warning(
+            "tiktok oauth failed shop_id=%s reason=%s type=%s detail=%s",
+            shop_id, e.code, type(e).__name__, str(e)[:200],
+        )
+        return _oauth_return(shop_id, ok=False, reason=oauth_redirect_reason(e))
 
 
 @router.post("/webhook")

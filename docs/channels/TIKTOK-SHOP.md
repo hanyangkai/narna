@@ -174,7 +174,7 @@ Nothing below has been started. All of it is done by the Nana operator in Partne
 |---|---|---|
 | `GET /capabilities` | none | Capability manifest (implemented vs optional, scopes, verification state) |
 | `POST /shops/{id}/authorize` | API key | Returns `authorize_url` + `state` (mock: points to the local callback with the fixture code) |
-| `GET /oauth/callback` | state | Seller redirect target; 302 to `…/shop?tab=channels&tiktok=connected` or `?tab=channels&tiktok=error&reason=…` |
+| `GET /oauth/callback` | state | Seller redirect target; 302 to `…/social-business?tab=channels&tiktok=connected` or `?tiktok=error&reason=…` (`token_exchange_failed`, `shops_fetch_failed`, `tiktok_unreachable`, `no_vn_shop`, …). HTTP 4xx/5xx from TikTok with a JSON envelope are parsed as API errors (never swallowed as unreachable). |
 | `GET /shops/{id}/status` · `DELETE /shops/{id}/connection` | API key | Connection state (`connected, reauth_required, deauthorized, disconnected`) |
 | `POST /shops/{id}/webhooks/subscribe` | API key | (Re)register webhook topics |
 | `POST /shops/{id}/sync/orders` · `/sync/products` | API key | Manual sync |

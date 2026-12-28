@@ -161,10 +161,35 @@ def test_state_is_single_use_and_required(client, owner, shop):
 def test_bad_code_and_denied_authorization_do_not_connect(client, owner, shop, db):
     state = api(client, owner, "POST", shop, "/authorize").json()["state"]
     r = client.get(f"{BASE}/oauth/callback?code=garbage&state={state}", follow_redirects=False)
-    assert "tiktok=error" in r.headers["location"] and "reauth_required" in r.headers["location"]
+    assert "tiktok=error" in r.headers["location"] and "token_exchange_failed" in r.headers["location"]
     s2 = api(client, owner, "POST", shop, "/authorize").json()["state"]
     r2 = client.get(f"{BASE}/oauth/callback?error=access_denied&state={s2}", follow_redirects=False)
     assert "authorization_denied" in r2.headers["location"]
+    assert db.query(TikTokConnection).count() == 0
+
+
+def test_authorized_shops_api_error_surfaces_shops_fetch_failed(client, owner, shop, db, mock, monkeypatch):
+    from app.shop.channels.tiktok_shop.errors import TikTokApiError
+
+    def boom(_token):
+        raise TikTokApiError(36009003, "Invalid signature", "req-shops-1")
+
+    monkeypatch.setattr(mock, "authorized_shops", boom)
+    loc = connect(client, owner, shop)
+    assert "tiktok=error" in loc and "reason=shops_fetch_failed" in loc
+    assert f"shop_id={shop}" in loc
+    assert db.query(TikTokConnection).count() == 0
+
+
+def test_authorized_shops_transport_error_surfaces_tiktok_unreachable(client, owner, shop, db, mock, monkeypatch):
+    from app.shop.channels.tiktok_shop.errors import TikTokTransportError
+
+    def down(_token):
+        raise TikTokTransportError("cannot reach TikTok Shop: URLError")
+
+    monkeypatch.setattr(mock, "authorized_shops", down)
+    loc = connect(client, owner, shop)
+    assert "tiktok=error" in loc and "reason=tiktok_unreachable" in loc
     assert db.query(TikTokConnection).count() == 0
 
 
