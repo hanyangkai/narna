@@ -27,7 +27,30 @@ class GuardrailViolation(RuntimeError):
 
 
 class GraphError(RuntimeError):
-    pass
+    """Graph / Marketing API failure. May carry Meta error code/subcode when known."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: int | None = None,
+        subcode: int | None = None,
+        http_status: int | None = None,
+    ):
+        super().__init__(message)
+        self.code = code
+        self.subcode = subcode
+        self.http_status = http_status
+        # Aliases used by log_graph_failure
+        self.graph_code = code
+        self.graph_subcode = subcode
+        self.graph_message = message
+
+    @property
+    def is_token_invalid(self) -> bool:
+        from .graph_errors import is_token_invalid
+
+        return is_token_invalid(self.code, str(self))
 
 
 def assert_paused(params: dict[str, Any]) -> dict[str, Any]:
@@ -226,13 +249,25 @@ class LiveGraph(FacebookGraph):
 
     def _call(self, method: str, path: str, token: str, payload: dict | None = None,
               query: dict[str, Any] | None = None) -> dict[str, Any]:
+        from ...http import HttpError
+        from .graph_errors import parse_graph_error_body, redact
+
         url = f"{self._base}/{path.lstrip('/')}"
         if query:
             url += "?" + urlencode(query)
         try:
             return self._t(method, url, payload, {"Authorization": f"Bearer {token}"})
+        except HttpError as e:
+            info = parse_graph_error_body(e.body)
+            msg = info.get("message") or redact(str(e))[:300]
+            raise GraphError(
+                msg,
+                code=info.get("code"),
+                subcode=info.get("subcode"),
+                http_status=e.status,
+            ) from e
         except Exception as e:  # noqa: BLE001
-            raise GraphError(str(e)) from e
+            raise GraphError(redact(str(e))[:300]) from e
 
     def send_message(self, token, psid, text):
         return self._call("POST", "me/messages", token, {

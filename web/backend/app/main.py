@@ -227,13 +227,24 @@ def _rate_key(req: Request) -> str:
     return req.client.host if req.client else "anon"
 
 
+# Signed provider webhooks share a reverse-proxy IP; the global IP limit must not drop them.
+_WEBHOOK_RATE_LIMIT_EXEMPT = (
+    "/v1/shop/facebook/webhook",
+    "/v1/shop/billing/webhooks/sepay",
+    "/v1/shop/billing/webhooks/casso",
+)
+
+
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    if request.url.path.startswith("/v1/health") or request.url.path in {"/v1/ready", "/mcp"}:
-        if request.method == "GET" and request.url.path.startswith("/v1/health"):
+    path = request.url.path
+    if path.startswith("/v1/health") or path in {"/v1/ready", "/mcp"}:
+        if request.method == "GET" and path.startswith("/v1/health"):
             return await call_next(request)
-        if request.url.path == "/v1/ready":
+        if path == "/v1/ready":
             return await call_next(request)
+    if path in _WEBHOOK_RATE_LIMIT_EXEMPT or path.startswith("/v1/shop/billing/webhooks/"):
+        return await call_next(request)
     METRICS.inc_request()
     key = _rate_key(request)
     allowed, retry_after = limiter.allow(key)
@@ -276,6 +287,8 @@ def on_startup() -> None:
     start_worker()
     from .shop.video.worker import start_worker as start_video_worker
     start_video_worker()
+    from .shop.services.facebook.webhook_jobs import start_worker as start_facebook_webhook_worker
+    start_facebook_webhook_worker()
     from uap.run_engine import resume_open_runs
     from .tenants import cloud_data_root
 

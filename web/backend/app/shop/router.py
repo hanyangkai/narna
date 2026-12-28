@@ -6,12 +6,12 @@ import csv
 import io
 import json
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -37,9 +37,9 @@ from .plans import (
     FREE_REPLIES, MAX_SHOPS, MAX_TOPUP_VND, MIN_TOPUP_VND, ON_SALE, PLANS, REPLY_PRICE_VND, TOPUP_PACKS_VND, effective_plan, plan_spec,
 )
 from .seed import preset_catalog, seed_preset
-from .services.facebook import WebhookContext, registry
 from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
+from .services.facebook import registry, webhook_jobs
 from .channels.base import ChannelError
 from .services.facebook.graph import GraphError, GuardrailViolation, get_graph
 from .shipping import router as shipping_router
@@ -170,24 +170,17 @@ def fb_webhook_verify(request: Request) -> Response:
     raise HTTPException(status_code=403, detail="invalid verify token")
 
 
-def process_webhook_payload(db: Session, payload: dict[str, Any], now: datetime | None = None) -> list[dict[str, Any]]:
-    now = now or datetime.now(timezone.utc)
-    results: list[dict[str, Any]] = []
-    for entry in payload.get("entry") or []:
-        page = db.query(ShopPage).filter(ShopPage.page_id == str(entry.get("id") or "")).first()
-        if page is None:
-            results.append({"status": "ignored", "reason": "unknown_page", "page_id": entry.get("id")})
-            continue
-        shop = db.get(Shop, page.shop_id)
-        if shop is None:
-            continue
-        ctx = WebhookContext(db=db, shop=shop, page=page, graph=get_graph(), now=now)
-        results.extend(registry.dispatch_entry(ctx, entry))
-    return results
+# Kept for tests and callers that still import the sync dispatcher.
+process_webhook_payload = webhook_jobs.process_webhook_payload
 
 
 @router.post("/facebook/webhook")
-async def fb_webhook_receive(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+async def fb_webhook_receive(
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Verify Meta signature, persist durably, ack <1s, process AI replies in the background."""
     secret = config.fb_app_secret()
     if not secret:
         raise HTTPException(status_code=503, detail="NANA_FB_APP_SECRET not configured")
@@ -202,9 +195,21 @@ async def fb_webhook_receive(request: Request, db: Session = Depends(get_db)) ->
     except json.JSONDecodeError as e:
         raise HTTPException(status_code=400, detail="invalid JSON") from e
     if not isinstance(payload, dict) or payload.get("object") != "page":
-        return {"status": "ignored", "results": []}
-    results = await run_in_threadpool(process_webhook_payload, db, payload)
-    return {"status": "ok", "results": results}
+        return {"status": "ignored", "accepted": False}
+    row = webhook_jobs.enqueue(db, body, payload)
+    if row is None:
+        # Identical body already accepted (Meta retry or test re-post). Ack without reprocessing.
+        out: dict[str, Any] = {"status": "ok", "accepted": True, "duplicate": True}
+        if os.environ.get("NANA_FB_WEBHOOK_INLINE") == "1":
+            out["results"] = [{"status": "duplicate", "reason": "delivery"}]
+        return out
+    # Tests set NANA_FB_WEBHOOK_INLINE=1 so helpers can still assert on `results`.
+    # Production leaves it unset: ack fast, process via BackgroundTasks + durable worker.
+    if os.environ.get("NANA_FB_WEBHOOK_INLINE") == "1":
+        results = webhook_jobs.process_row(db, row.id)
+        return {"status": "ok", "accepted": True, "duplicate": False, "results": results}
+    background.add_task(webhook_jobs.run_row, row.id)
+    return {"status": "ok", "accepted": True, "duplicate": False}
 
 
 @router.post("/billing/webhooks/sepay")
@@ -361,9 +366,13 @@ def get_setup(shop_id: int, org: Organization = Depends(get_shop_org),
     """What Nana still lacks to answer customers of this shop."""
     shop = _shop(db, org, shop_id)
     k = load_knowledge(db, shop.id)
-    pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").order_by(ShopPage.id)
+    pages = (
+        db.query(ShopPage)
+        .filter(ShopPage.shop_id == shop.id, ShopPage.status.in_(pages_service.ACTIVE_PAGE_STATUSES))
+        .order_by(ShopPage.id)
+    )
     return {"missing": setup_service.missing(k), "questions": setup_service.open_questions(db, shop, k),
-            "pages": [{"id": p.id, "name": p.name} for p in pages]}
+            "pages": [{"id": p.id, "name": p.name, "status": p.status} for p in pages]}
 
 
 class SetupDraft(BaseModel):
@@ -443,20 +452,36 @@ def facebook_oauth_login(shop_id: int, org: Organization = Depends(get_shop_org)
         raise _facebook_oauth_error(exc) from exc
 
 
+def _facebook_oauth_error_redirect(base: str, reason: str) -> RedirectResponse:
+    safe = reason if reason in {"denied", "missing_code", "bad_state", "state_expired", "not_configured",
+                                "token_exchange_failed", "oauth_failed", "no_pages", "no_page_tokens",
+                                "unknown_page"} else "oauth_failed"
+    return RedirectResponse(
+        f"{base}/social-business?tab=channels&fb_oauth=error&reason={quote(safe)}",
+        status_code=302,
+    )
+
+
 @router.get("/facebook/oauth/callback")
 def facebook_oauth_callback(code: str = "", state: str = "", error: str = "",
                             db: Session = Depends(get_db)) -> RedirectResponse:
     from .services.facebook import oauth as facebook_oauth
 
     base = config.workspace_url()
-    if error or not code or not state:
-        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+    if error:
+        logger.warning("facebook login denied by user or Meta (error=%s)", error[:80])
+        return _facebook_oauth_error_redirect(base, "denied")
+    if not code:
+        return _facebook_oauth_error_redirect(base, "missing_code")
+    if not state:
+        return _facebook_oauth_error_redirect(base, "bad_state")
     try:
         pick = facebook_oauth.finish_login(db, state, code)
     except Exception as exc:
-        # Only the code: the message may carry a URL with the app secret.
-        logger.warning("facebook login failed (%s)", getattr(exc, "code", type(exc).__name__))
-        return RedirectResponse(f"{base}/social-business?tab=channels&fb_oauth=error", status_code=302)
+        # Only the reason code: messages / exceptions must never include tokens or app secrets.
+        reason = getattr(exc, "code", None) or "oauth_failed"
+        logger.warning("facebook login failed reason=%s type=%s", reason, type(exc).__name__)
+        return _facebook_oauth_error_redirect(base, str(reason))
     return RedirectResponse(f"{base}/social-business?tab=channels&fb_pick={quote(pick)}", status_code=302)
 
 

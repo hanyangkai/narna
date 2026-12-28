@@ -1,0 +1,7 @@
+# Never commit Agent OS private keys.
+*.key
+*.priv.pem
+*private*
+!agent-os.pub.pem
+!README.md
+!.gitignore

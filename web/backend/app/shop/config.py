@@ -57,7 +57,8 @@ def ads_max_daily_budget() -> int:
 
 
 def public_base_url() -> str:
-    return env("NANA_SHOP_PUBLIC_URL", "https://shop.narna.org").rstrip("/")
+    # Default to the main site: shop.narna.org fails HTTPS and must not be linked from Meta App Review.
+    return env("NANA_SHOP_PUBLIC_URL", "https://narna.org").rstrip("/")
 
 
 def workspace_url() -> str:

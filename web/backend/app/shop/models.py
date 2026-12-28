@@ -55,11 +55,30 @@ class ShopPage(Base):
     category: Mapped[str] = mapped_column(String(128), default="")
     token_enc: Mapped[str] = mapped_column(Text, default="")
     token_last4: Mapped[str] = mapped_column(String(8), default="")
-    # awaiting_token | connected | disabled
+    # awaiting_token | connected | needs_reauth | disabled
     status: Mapped[str] = mapped_column(String(24), default="awaiting_token")
+    last_error: Mapped[str] = mapped_column(String(255), default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _dt()
+
+
+class ShopFacebookWebhookEvent(Base):
+    """Durable Facebook Page webhook ledger: ack Meta fast, process once, retry on failure."""
+
+    __tablename__ = "shop_facebook_webhook_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    delivery_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    page_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    # queued | processing | processed | ignored | error
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = _dt()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ShopKnowledge(Base):

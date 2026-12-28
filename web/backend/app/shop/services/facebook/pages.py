@@ -40,13 +40,42 @@ class PageError(Exception):
         self.code = code
 
 
+ACTIVE_PAGE_STATUSES = ("connected", "needs_reauth")
+
+
 def page_dict(p: ShopPage) -> dict[str, Any]:
     return {
         "id": p.id, "page_id": p.page_id, "name": p.name, "category": p.category, "status": p.status,
         "token_last4": p.token_last4,
+        "last_error": getattr(p, "last_error", "") or "",
         "connected_at": p.connected_at.isoformat() if p.connected_at else None,
         "webhook_fields": json.loads(p.metadata_json or "{}").get("subscribed_fields", []),
     }
+
+
+def mark_needs_reauth(db: Session, page: ShopPage, message: str = "") -> None:
+    """Record that the Page access token is invalid/expired/revoked (Meta code 190)."""
+    page.status = "needs_reauth"
+    page.last_error = (message or "Page access token hết hạn hoặc bị thu hồi. Kết nối lại bằng Facebook.")[:255]
+    db.commit()
+
+
+def note_graph_error(db: Session, page: ShopPage | None, err: BaseException) -> bool:
+    """If ``err`` is a Meta token failure, mark the Page and return True."""
+    from .graph import GraphError
+    from .graph_errors import is_token_invalid
+
+    if page is None:
+        return False
+    code = getattr(err, "code", None) if isinstance(err, GraphError) else None
+    msg = str(err)
+    if isinstance(err, GraphError) and (err.is_token_invalid or is_token_invalid(code, msg)):
+        mark_needs_reauth(db, page, "Token Page không còn hợp lệ (Meta 190). Bấm Kết nối bằng Facebook để cấp lại quyền.")
+        return True
+    if is_token_invalid(code if isinstance(code, int) else None, msg):
+        mark_needs_reauth(db, page, "Token Page không còn hợp lệ. Bấm Kết nối bằng Facebook để cấp lại quyền.")
+        return True
+    return False
 
 
 def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, access_token: str,
@@ -81,6 +110,7 @@ def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, ac
     page.token_enc = security.encrypt(access_token)
     page.token_last4 = access_token[-4:]
     page.status = "connected"
+    page.last_error = ""
     page.connected_at = datetime.now(timezone.utc)
     page.metadata_json = json.dumps({"subscribed_fields": fields})
     db.add(page)
@@ -152,6 +182,7 @@ def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message)
     except GraphError as e:
+        note_graph_error(db, page, e)
         post.status, post.error = "failed", str(e)[:300]
         db.commit()
         raise PageError("graph_error", f"Đăng bài thất bại: {e}") from e
@@ -176,6 +207,7 @@ def schedule(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost, when
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message,
                                  scheduled_unix=int(when.timestamp()))
     except GraphError as e:
+        note_graph_error(db, page, e)
         post.status, post.error = "failed", str(e)[:300]
         db.commit()
         raise PageError("graph_error", f"Lên lịch thất bại: {e}") from e

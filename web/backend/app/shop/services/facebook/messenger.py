@@ -13,11 +13,19 @@ from .registry import AVAILABLE, FacebookService, ServiceSpec, WebhookContext, r
 ATTACHMENT_TEXT = "[Khách gửi tệp đính kèm]"
 
 
-def page_sender(graph: FacebookGraph, page: ShopPage, psid: str) -> Callable[[str], Any]:
+def page_sender(graph: FacebookGraph, page: ShopPage, psid: str, db=None) -> Callable[[str], Any]:
     token = security.decrypt(page.token_enc)
 
     def send(text: str) -> Any:
-        return graph.send_message(token, psid, text)
+        from .graph import GraphError
+        from .pages import note_graph_error
+
+        try:
+            return graph.send_message(token, psid, text)
+        except GraphError as e:
+            if db is not None:
+                note_graph_error(db, page, e)
+            raise
 
     return send
 
@@ -53,11 +61,13 @@ class MessengerService(FacebookService):
                 if not msg.get("attachments"):
                     return {"status": "ignored", "reason": "empty"}
                 text, force = ATTACHMENT_TEXT, "attachment"
+        if ctx.page.status == "needs_reauth":
+            return {"status": "ignored", "reason": "page_needs_reauth"}
         if ctx.page.status != "connected":
             return {"status": "ignored", "reason": "page_not_connected"}
         res = handle_customer_message(
             ctx.db, ctx.shop, page=ctx.page, psid=sender, text=text, mid=mid,
-            send=page_sender(ctx.graph, ctx.page, sender), now=ctx.now, force_handoff=force,
+            send=page_sender(ctx.graph, ctx.page, sender, db=ctx.db), now=ctx.now, force_handoff=force,
         )
         return {"status": res.status, "conversation_id": res.conversation_id, "order_id": res.order_id,
                 "reason": res.reason}
