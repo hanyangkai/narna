@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import config, page_profiles
 from ..care import audience
 from ..care.models import CareJob
 from ..models import Shop, ShopConversation
@@ -156,7 +156,7 @@ def _deliver(db: Session, shop: Shop, conv: ShopConversation, body: str, reason:
             raise
 
     last = conv.last_message_at
-    deliver_as_bot(db, conv, send, body, now, {"followup": reason, "auto": True})
+    deliver_as_bot(db, conv, page_profiles.load_for_conversation(db, shop, conv), send, body, now, {"followup": reason, "auto": True})
     if errors:
         conv.last_message_at = last  # nothing reached the customer: the suggestion stays in the owner's queue
     return errors[0] if errors else None
@@ -208,7 +208,7 @@ def send(db: Session, job: CareJob, shop: Shop, conv: ShopConversation | None, n
         followup_log.finish(db, log, "failed", error)
         followups.unmark(db, shop.id, cid, data["key"])  # the owner can still send it by hand
         return "failed"
-    job.status, job.detail, job.sent_text = "sent", "", row["suggested_text"]
+    job.status, job.detail, job.sent_text, job.updated_at = "sent", "", row["suggested_text"], now
     _, low = consume(db, shop, now)  # an automatic message uses one AI reply, like every other one
     followup_log.finish(db, log, "sent")
     if low:

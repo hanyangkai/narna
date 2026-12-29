@@ -45,9 +45,25 @@ class CareRule(Base):
     once: Mapped[bool] = mapped_column(Boolean, default=True)  # one answer per person per post
     tag: Mapped[str] = mapped_column(String(32), default="")
     handoff: Mapped[bool] = mapped_column(Boolean, default=False)
+    button_style: Mapped[str] = mapped_column(String(8), default="quick")  # quick | template (see care.buttons)
+    buttons_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"title", "type": rule|url|human, "rule_id"|"url"}]
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _created()
+
+
+class MessengerProfile(Base):
+    """Greeting, Get Started and menu of one Page: what the owner saved and what was last put on Facebook."""
+
+    __tablename__ = "shop_messenger_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = _shop()
+    page_pk: Mapped[int] = mapped_column(ForeignKey("shop_pages.id"), unique=True)
+    draft_json: Mapped[str] = mapped_column(Text, default="{}")
+    applied_json: Mapped[str] = mapped_column(Text, default="{}")
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_json: Mapped[str] = mapped_column(Text, default="{}")  # last answer from Graph when it refused
 
 
 class CareQuickReply(Base):

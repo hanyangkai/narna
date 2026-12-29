@@ -155,8 +155,9 @@ def test_saved_while_a_person_is_answering(client, shop, db, graph):
 
 
 def test_shops_own_hotline_is_not_a_lead(client, shop, db):
-    k = shop.get("/knowledge").json()["knowledge"]
-    assert shop.put("/knowledge", {"knowledge": {**k, "hotline": "0912 345 678"}}).status_code == 200
+    profile = f"/pages/{shop.get('/pages').json()['pages'][0]['id']}/profile"
+    k = shop.get(profile).json()["knowledge"]
+    assert shop.put(profile, {"knowledge": {**k, "hotline": "0912 345 678"}}).status_code == 200
     say(client, "khach-1", "0912345678 là số shop hả")
     assert db.query(CrmLead).count() == 0
 

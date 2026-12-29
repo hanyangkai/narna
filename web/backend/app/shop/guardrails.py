@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .knowledge import allowed_amounts
+from .knowledge import allowed_amounts, product_amounts
 from .textutil import first_phrase, has_phrase, normalize, extract_amounts, strip_accents
 
 HUMAN_REQUEST = [
@@ -134,6 +134,12 @@ def invalid_amounts(
     allowed = allowed_amounts(k) | (extra_allowed or set())
     cleaned = _scrub_non_prices(k, reply, customer_text)
     return sorted(a for a in extract_amounts(cleaned) if a not in allowed)
+
+
+def unlisted_amounts(k: dict[str, Any], *texts: str) -> list[int]:
+    """Amounts in the owner's own text that no product has. Only a warning: the text is still sent as written."""
+    found = {a for t in texts for a in extract_amounts(_scrub_non_prices(k, t, ""))}
+    return sorted(found - product_amounts(k))
 
 
 SPAM_WORDS = [

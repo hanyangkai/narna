@@ -183,6 +183,20 @@ python -m app.shop.page_profiles restore-demo --shop-id <id> --file demo.json
 A reply to a comment tries the private message first (`POST /{page-id}/messages` with `recipient.comment_id`) and
 mentions an inbox only when it was delivered. Failures keep Graph's code and subcode in `shop_comments.note`.
 
+## Keyword replies, buttons and the Messenger menu (`care/`)
+
+* Keyword rules (`shop_care_rules`) match without accents or case and run before any model call. Order: complaint /
+  handoff rule / "gặp nhân viên" → keyword rule → redirect rules, FAQ, AI. A handoff always wins over a keyword.
+* **Quota:** a keyword reply (message or comment), a tapped button and the Get Started reply are the owner's words, not
+  AI replies. They use no AI message and still go out when the quota is used up.
+* Buttons (`care/buttons.py`): up to 13 quick replies, or up to 3 template buttons (the only kind that opens a URL),
+  titles up to 20 characters. A button leads to another rule, a URL or staff. An unknown payload, or one whose rule was
+  deleted or switched off, is read as a normal message with the button's title. Channels other than Messenger get text.
+* Amounts in a rule that no product has are flagged in the UI (`unlisted_amounts`); the text is sent as written.
+* Greeting, Get Started and menu (`care/messenger_menu.py`, table `shop_messenger_profiles`) are per Page:
+  `GET|PUT /shops/{id}/pages/{page_pk}/messenger-profile` only touch NARNA; `POST …/apply` and `POST …/remove` are the only
+  calls to Meta's Messenger Profile API. Remove takes off only what NARNA applied. Graph's code and message are stored and shown.
+
 ## Safety guarantees (enforced in code, covered by tests)
 
 * Webhook POST requires a valid `X-Hub-Signature-256` (missing → 401, invalid → 403, no app secret configured → 503).

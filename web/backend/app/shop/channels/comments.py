@@ -211,8 +211,9 @@ def _quota_stop(db: Session, shop: Shop, row: ShopComment, now: datetime) -> dic
 
 def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
                       dm: str, now: datetime, k: dict[str, Any], public: str | None = None,
-                      answer: str = "") -> dict[str, Any]:
-    """`public`: the owner's own public line for this comment. None = one written from the profile, around `answer`."""
+                      answer: str = "", counted: bool = True) -> dict[str, Any]:
+    """`public`: the owner's own public line for this comment. None = one written from the profile, around `answer`.
+    `counted`: takes one AI message from the quota; False for a keyword rule."""
     line = disclosure.intro(k)
     dm = line + dm
     row.dm_text = dm
@@ -243,7 +244,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
         add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
         add_message(db, conv, "bot", dm, meta={"source": "private_reply", disclosure.META_KEY: len(line)}, now=now)
         conv.last_customer_at = now
-        _, crossed = consume(db, shop, now)
+        crossed = counted and consume(db, shop, now)[1]
         db.commit()
         if crossed:
             emit(db, shop, "quota_warning", quota_status(db, shop, now))
@@ -253,7 +254,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
 
 
 def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps, answer: str,
-                     now: datetime) -> dict[str, Any]:
+                     now: datetime, counted: bool = True) -> dict[str, Any]:
     note = f"\n{disclosure.PUBLIC_NOTE}"
     text = _fit_public(answer, ops.max_public_chars and ops.max_public_chars - len(note)) + note
     row.reply_text = text
@@ -268,7 +269,7 @@ def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps,
         row.note = f"public_reply_failed: {str(e)[:120]}"
     row.status = "replied" if ok else "error"
     crossed = False
-    if ok:
+    if ok and counted:
         _, crossed = consume(db, shop, now)
     db.commit()
     if crossed:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillReply, minutesLabel, quickMatches } from "./care";
+import { fillReply, minutesLabel, quickMatches, targetsFor } from "./care";
 import { canonicalSocialTab, socialGroupFor } from "./socialNav";
 
 const list = [
@@ -9,6 +9,17 @@ const list = [
 ];
 
 describe("care helpers", () => {
+  it("offers only message replies that work on the same Page as button targets", () => {
+    const r = (id: number, scope: string, page_pk: number | null) => ({ id, name: "", scope, page_pk, enabled: true });
+    const rules = [r(1, "message", null), r(2, "comment", null), r(3, "message", 7), r(4, "message", 8)];
+    expect(targetsFor(rules, 7).map((x) => x.id)).toEqual([1, 3]);
+    expect(targetsFor(rules, null).map((x) => x.id)).toEqual([1]);
+  });
+
+  it("has a menu tab in customer care", () => {
+    expect(socialGroupFor("care-menu").id).toBe("care");
+  });
+
   it("offers saved replies only after a slash", () => {
     expect(quickMatches(list, "gia")).toEqual([]);
     expect(quickMatches(list, "/GIA").map((r) => r.id)).toEqual([1, 2]);
