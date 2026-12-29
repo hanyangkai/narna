@@ -1,4 +1,4 @@
-import { FormEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { FormEvent, type MouseEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { handVideosToEditor, isVideoFile } from "../shop/videoApi";
@@ -52,6 +52,7 @@ import ShinyText from "../../components/fx/ShinyText";
 import SpotlightCard from "../../components/fx/SpotlightCard";
 import { EASE, scrollToEnd, SPRING } from "../../components/fx/easing";
 import { usePolling } from "../../hooks/usePolling";
+import { copyText } from "../../lib/copyText";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
 import { MobileNav } from "./MobileNav";
 import { agentName } from "../../lib/agentText";
@@ -334,6 +335,7 @@ export default function AppWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
   const [lastUser, setLastUser] = useState("");
+  const [deciding, setDeciding] = useState("");
   const [runStatus, setRunStatus] = useState("");
   const [runProgress, setRunProgress] = useState<WorkStep[]>([]);
   const [runGoal, setRunGoal] = useState<{ title: string; who: string } | null>(null);
@@ -830,6 +832,16 @@ export default function AppWorkspace() {
     void send(message);
   };
 
+  const retry = () => {
+    if (busy) return;
+    // send() shows the question again, so the unanswered one goes first.
+    setItems((prev) => {
+      const last = prev[prev.length - 1];
+      return last?.role === "user" && last.text === lastUser ? prev.slice(0, -1) : prev;
+    });
+    void send(lastUser);
+  };
+
   const loadBoard = useCallback(() => listRuns(apiKey).then(setRunBoard), [apiKey]);
 
   useEffect(() => {
@@ -843,7 +855,9 @@ export default function AppWorkspace() {
   usePolling(loadBoard, 12000, Boolean(apiKey) && page === "chat");
 
   const decideChat = async (approvalId: string, decision: "approve" | "deny") => {
-    if (!apiKey) return;
+    if (!apiKey || deciding) return;
+    setDeciding(approvalId);
+    setError(null);
     try {
       const shopItem = (runBoard?.groups.decide || []).find((row) => String(row.approvalId) === approvalId && row.source === "shop");
       if (shopItem) {
@@ -861,6 +875,8 @@ export default function AppWorkspace() {
       setRunBoard(board);
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setDeciding("");
     }
   };
 
@@ -884,7 +900,8 @@ export default function AppWorkspace() {
     }
     try {
       const next = await regenerateAgentSession(sessionId, index, apiKey);
-      setItems((prev) => prev.slice(0, index));
+      // send() shows the question again, so the old one goes too.
+      setItems((prev) => prev.slice(0, Math.max(0, prev.slice(0, index).map((item) => item.role).lastIndexOf("user"))));
       await send(next.message);
     } catch (err) {
       setError(errorText(err));
@@ -1027,7 +1044,7 @@ export default function AppWorkspace() {
           </div>
         </header>
 
-        {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" onClick={() => void send(lastUser)}>{t("chat.retry")}</button> : null}</div>}
+        {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" disabled={busy} onClick={retry}>{t("chat.retry")}</button> : null}</div>}
         {!apiKey && page === "chat" && (
           <div className="app-guest-limit">
             <p>{guestRemaining === 0 ? t("auth.guestLimit") : guestRemaining == null ? t("auth.guestChat") : <><Num value={guestRemaining} lang={lang} /> {t("auth.guestWindow")}</>}</p>
@@ -1124,9 +1141,10 @@ export default function AppWorkspace() {
             onFiles={onFiles}
             onSubmit={submit}
             onStop={stop}
-            onCopy={(text) => void navigator.clipboard.writeText(text)}
+            onCopy={copyText}
             onRegenerate={(index) => void regenerate(index)}
             onDecide={(approvalId, decision) => void decideChat(approvalId, decision)}
+            deciding={deciding}
             onSignIn={openAccount}
             board={runBoard}
             logRef={logRef}
@@ -1401,9 +1419,10 @@ function ChatPane(props: {
   onFiles: (list: FileList | null) => void;
   onSubmit: () => void;
   onStop: () => void;
-  onCopy: (text: string) => void;
+  onCopy: (text: string) => Promise<boolean>;
   onRegenerate: (index: number) => void;
   onDecide?: (approvalId: string, decision: "approve" | "deny") => void;
+  deciding?: string;
   onSignIn?: () => void;
   board?: RunsBoard | null;
   logRef: RefObject<HTMLDivElement>;
@@ -1414,6 +1433,7 @@ function ChatPane(props: {
 }) {
   const empty = props.items.length === 0 && !props.streamText && !props.loading;
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [copied, setCopied] = useState<{ index: number; done: boolean } | null>(null);
   const { t, lang } = useLang();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pinned = useRef(true);
@@ -1462,8 +1482,18 @@ function ChatPane(props: {
   const typed = props.busy ? null : mentionQuery(props.input);
   const matches = typed === null || findMention(props.input, props.targets) ? [] : suggestTargets(props.targets, typed);
   const sourceName = (source: string) => t(source === "company" ? "runs.sourceCompany" : source === "shop" ? "runs.sourceShop" : "runs.sourceChat");
+  // While the keyboard is open, a press must not blur the text box: the layout would move and the tap would miss its button.
+  const keepTyping = (event: MouseEvent) => {
+    const target = event.target as Element;
+    if (document.activeElement === inputRef.current && target.closest("button, a, label") && !target.matches("input, textarea, select")) event.preventDefault();
+  };
+  const copy = async (index: number, text: string) => {
+    const done = await props.onCopy(text);
+    setCopied({ index, done });
+    window.setTimeout(() => setCopied((now) => (now?.index === index ? null : now)), 2000);
+  };
   return (
-    <div className={`app-chat ${empty ? "is-empty" : ""}`}>
+    <div className={`app-chat ${empty ? "is-empty" : ""}`} onMouseDown={keepTyping}>
       <div className="app-log" ref={props.logRef} onScroll={onScroll}>
         {props.loading && <p className="app-muted">{t("chat.loadingConversation")}</p>}
         {empty && props.page !== "company" && (
@@ -1524,13 +1554,13 @@ function ChatPane(props: {
             {(item.meta?.pendingApprovals || []).map((approval) => (
               <div key={approval.approvalId} className="app-approval">
                 <span>{t("chat.needsApproval")}{approval.detail ? <small className="app-approval-detail">{approval.detail}</small> : null}</span>
-                <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "approve")}>{t("runs.approve")}</button>
-                <button type="button" onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "deny")}>{t("runs.deny")}</button>
+                <button type="button" disabled={Boolean(props.deciding)} onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "approve")}>{t(props.deciding === String(approval.approvalId) ? "chat.workingNow" : "runs.approve")}</button>
+                <button type="button" disabled={Boolean(props.deciding)} onClick={() => approval.approvalId && props.onDecide?.(approval.approvalId, "deny")}>{t("runs.deny")}</button>
               </div>
             ))}
             {item.role === "assistant" && (
               <div className="app-msg-actions">
-                <button type="button" onClick={() => props.onCopy(item.text)}>{t("chat.copy")}</button>
+                <button type="button" aria-live="polite" onClick={() => void copy(index, item.text)}>{t(copied?.index !== index ? "chat.copy" : copied.done ? "chat.copied" : "chat.copyFailed")}</button>
                 <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>
               </div>
             )}
@@ -1551,8 +1581,8 @@ function ChatPane(props: {
         {working.length > 3 ? <p className="app-muted app-work-more"><Link to="/runs">+{working.length - 3} {t("runs.more")}</Link></p> : null}
         {decide.map((item) => (
           <WorkCard key={`${item.source}-${item.approvalId}`} title={approvalText(t, item)} who={sourceName(String(item.source))} status="waiting_approval" detail={item.detail}>
-            <button type="button" className="is-main" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t("runs.approve")}</button>
-            <button type="button" onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
+            <button type="button" className="is-main" disabled={Boolean(props.deciding)} onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "approve")}>{t(props.deciding === String(item.approvalId) ? "chat.workingNow" : "runs.approve")}</button>
+            <button type="button" disabled={Boolean(props.deciding)} onClick={() => item.approvalId && props.onDecide?.(String(item.approvalId), "deny")}>{t("runs.deny")}</button>
           </WorkCard>
         ))}
       </div>

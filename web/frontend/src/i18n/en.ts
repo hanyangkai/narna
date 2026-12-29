@@ -215,6 +215,8 @@ export const en = {
   "chat.retry": "Retry",
   "chat.you": "You",
   "chat.copy": "Copy",
+  "chat.copied": "Copied",
+  "chat.copyFailed": "Not copied",
   "chat.regenerate": "Regenerate",
   "chat.hide": "Hide",
   "chat.change": "Change",

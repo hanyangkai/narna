@@ -217,6 +217,8 @@ export const vi: Record<TranslationKey, string> = {
   "chat.retry": "Thử lại",
   "chat.you": "Bạn",
   "chat.copy": "Sao chép",
+  "chat.copied": "Đã chép",
+  "chat.copyFailed": "Chưa chép được",
   "chat.regenerate": "Tạo lại",
   "chat.hide": "Ẩn",
   "chat.change": "Đổi",
