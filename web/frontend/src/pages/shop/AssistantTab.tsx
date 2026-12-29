@@ -12,14 +12,21 @@ const SUGGESTIONS = [
   "Còn bao nhiêu tin nhắn AI tháng này?",
 ];
 
-export default function AssistantTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: "vi" | "en" }) {
+export default function AssistantTab({ shop, lang = "en", examples, intro, onDone }: {
+  shop: ShopSummary;
+  lang?: "vi" | "en";
+  examples?: string[];
+  intro?: string;
+  onDone?: () => void;
+}) {
   const en = lang === "en";
-  const suggestions = en
+  const suggestions = examples ?? (en
     ? ["Summarize today's orders", "Which conversations need a person?", "Draft a post introducing the shop", "Ad results for the last 7 days", "How many AI messages are left this month?"]
-    : SUGGESTIONS;
+    : SUGGESTIONS);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -42,8 +49,10 @@ export default function AssistantTab({ shop, lang = "en" }: { shop: ShopSummary;
     setText("");
     setMsgs((x) => [...x, { role: "owner", text: m }]);
     try {
-      const out = await api<{ reply: string }>(`/shops/${shop.id}/assistant/chat`, { method: "POST", json: { message: m } });
+      const out = await api<{ reply: string; action: string }>(`/shops/${shop.id}/assistant/chat`, { method: "POST", json: { message: m } });
       setMsgs((x) => [...x, { role: "nana", text: out.reply }]);
+      setConfirm(out.action === "voucher_confirm");
+      onDone?.();
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -57,7 +66,7 @@ export default function AssistantTab({ shop, lang = "en" }: { shop: ShopSummary;
         {msgs.length === 0 && (
           <div className="shop-chat-empty">
             <h3>{en ? "Hello, I am Nana" : "Xin chào! Mình là Nana 👋"}</h3>
-            <p>{en ? "I help you run the shop: orders, post drafts, ad numbers, prices, and FAQs." : "Mình giúp bạn quản lý shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ."}</p>
+            <p>{intro ?? (en ? "I help you run the shop: orders, post drafts, ad numbers, prices, and FAQs." : "Mình giúp bạn quản lý shop: xem đơn, soạn bài đăng, đọc số liệu quảng cáo, cập nhật giá và FAQ.")}</p>
           </div>
         )}
         {msgs.map((m, i) => (
@@ -69,7 +78,7 @@ export default function AssistantTab({ shop, lang = "en" }: { shop: ShopSummary;
       </div>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       <div className="shop-chips">
-        {suggestions.map((s) => (
+        {(confirm ? ["gửi", "thôi"] : suggestions).map((s) => (
           <button key={s} type="button" className="shop-chip" onClick={() => send(s)} disabled={busy}>
             {s}
           </button>

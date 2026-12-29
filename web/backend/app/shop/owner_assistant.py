@@ -1,7 +1,8 @@
 """Trợ lý Nana: the owner's chat assistant. Command-oriented, deterministic, grounded in shop data.
 
-It can read orders/conversations/ads, draft posts and edit knowledge. It can NOT publish posts,
-spend ad budget or message customers - those stay explicit actions in the UI.
+It can read orders/conversations/ads, draft posts, edit knowledge and run vouchers and points. It can NOT publish
+posts or spend ad budget. It messages customers in one case only: a voucher for old customers, after showing how many
+people it reaches and getting the owner's "gửi".
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from . import page_profiles
 from .knowledge import load_knowledge, match_products, public_products, save_knowledge
 from .llm import LLMProvider
+from .loyalty import commands as loyalty_commands
 from .models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
 from .orders import order_dict
 from .plans import plan_allows
@@ -35,6 +37,9 @@ HELP = (
     "• «Hiệu quả quảng cáo 7 ngày qua»\n"
     "• «Cập nhật giá <sản phẩm> thành 135k»\n"
     "• «Thêm FAQ: câu hỏi? câu trả lời»\n"
+    "• «Tạo voucher giảm 10% cho đơn từ 300k, hết hạn 31/12»\n"
+    "• «Tặng voucher 50k cho khách cũ 60 ngày chưa mua»\n"
+    "• «Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 300đ»\n"
     "• «Còn bao nhiêu tin nhắn AI tháng này?»"
 )
 
@@ -181,12 +186,18 @@ def handle(db: Session, shop: Shop, text: str, graph: FacebookGraph, provider: L
     if not text:
         raise ValueError("empty message")
     db.add(ShopOwnerChat(shop_id=shop.id, role="owner", text=text, created_at=now))
+    db.commit()  # a refused voucher command rolls back
     nt = normalize(text)
-    if first_phrase(text, _PRICE_TRIGGERS):
+    faq = first_phrase(text, ["them faq", "add faq", "faq"])
+    post = re.match(r"^\s*(soạn|soan|viết|viet|tạo|tao|làm|lam|draft)\b.*\b(bài|bai|post)\b", text, re.I)
+    loyalty = None if faq or post else loyalty_commands.handle(db, shop, text, now, provider)
+    if loyalty is not None:
+        out = loyalty
+    elif first_phrase(text, _PRICE_TRIGGERS):
         out = _update_price(db, shop, text)
-    elif first_phrase(text, ["them faq", "add faq", "faq"]):
+    elif faq:
         out = _add_faq(db, shop, text)
-    elif re.match(r"^\s*(soạn|soan|viết|viet|tạo|tao|làm|lam|draft)\b.*\b(bài|bai|post)\b", text, re.I):
+    elif post:
         out = _draft_post(db, shop, text, provider)
     elif "quang cao" in nt and first_phrase(text, ["hieu qua", "bao cao", "tom tat", "chi phi", "phan tich", "so lieu", "chi bao nhieu"]):
         out = _ads(db, shop, text, graph)

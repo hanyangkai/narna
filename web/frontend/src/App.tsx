@@ -10,6 +10,7 @@ const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
+const VoucherPage = lazy(() => import("./pages/VoucherPage"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
 const BusinessEn = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessEn })));
@@ -98,6 +99,7 @@ export default function App() {
             <Route path="/learn" element={<AppWorkspace />} />
             <Route path="/projects" element={<AppWorkspace />} />
             <Route path="/projects/:projectId" element={<AppWorkspace />} />
+            <Route path="/v/:token" element={<VoucherPage />} />
             <Route path="/business" element={<BusinessVi />} />
             <Route path="/en/business" element={<BusinessEn />} />
             <Route path="/facebook-shop" element={<FacebookShopVi />} />

@@ -5,7 +5,7 @@ import { api, fmtTime, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 import "./care.css";
 
-type Props = { shop: ShopSummary; lang: Lang };
+export type Props = { shop: ShopSummary; lang: Lang };
 type Say = (vi: string, en: string) => string;
 const say = (lang: Lang): Say => (vi, en) => (lang === "en" ? en : vi);
 
@@ -19,7 +19,7 @@ export default function CareTab({ shop, lang, tab }: Props & { tab: string }) {
 }
 
 /** Runs one change, shows its error or result. */
-function useAct() {
+export function useAct() {
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -40,7 +40,7 @@ function useAct() {
   return { act, busy, notice, setMsg };
 }
 
-function Check({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: ReactNode }) {
+export function Check({ on, set, children }: { on: boolean; set: (v: boolean) => void; children: ReactNode }) {
   return (
     <label className="shop-check">
       <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
@@ -196,7 +196,7 @@ function Rules({ shop, lang }: Props) {
   );
 }
 
-function Remove({ s, busy, onYes, label }: { s: Say; busy: boolean; onYes: () => void; label?: string }) {
+export function Remove({ s, busy, onYes, label }: { s: Say; busy: boolean; onYes: () => void; label?: string }) {
   const [ask, setAsk] = useState(false);
   if (!ask) return <button type="button" className="shop-link" onClick={() => setAsk(true)}>{label ?? s("Xóa", "Delete")}</button>;
   return (

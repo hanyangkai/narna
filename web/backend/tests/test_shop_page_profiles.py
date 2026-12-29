@@ -370,3 +370,19 @@ def test_sample_rules_of_a_demo_shop_do_not_speak_for_a_real_page(client, make_s
     _rule(db, demo.id, scope="message", dm_text="Menu mẫu")
     fb_post(client, msg_event(NANA, "u1", "menu"))
     assert "Menu mẫu" not in sent(graph)
+
+
+def test_vouchers_name_the_page_and_a_demo_shop_offers_none_on_a_real_page(client, shop, make_shop, db, graph):
+    from app.shop.loyalty import vouchers
+
+    pk = shop.connect_page(OTHER)["id"]
+    confirm(shop, pk, SPA)
+    v = vouchers.create(db, db.get(Shop, shop.id), kind="amount", value=10000, code="HOA10")
+    db.commit()
+    assert client.get(f"/v1/shop/public/vouchers/{v.token}").json()["shop"] == "Spa Hoa"
+    demo = make_shop("bebe")
+    demo.connect_page(NANA)
+    vouchers.create(db, db.get(Shop, demo.id), kind="amount", value=10000, code="MAU10")
+    db.commit()
+    fb_post(client, msg_event(NANA, "u1", "shop có voucher không"))
+    assert "MAU10" not in sent(graph)

@@ -16,6 +16,8 @@ from .addons import emit
 from .care import rules as care_rules
 from .channels import windows
 from .knowledge import build_system_prompt, match_products
+from .loyalty import chat as loyalty_chat
+from .loyalty import vouchers as loyalty_vouchers
 from .llm import ReplyRequest, get_provider
 from .llm.routing import is_hard, reply_cache
 from .models import Shop, ShopConversation, ShopMessage, ShopPage, ShopOrder
@@ -216,9 +218,12 @@ def handle_customer_message(
     reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
     rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
-    if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or rule or wording.is_greeting(text)):
+    # A demo shop's vouchers are not offers of a Page whose owner has confirmed nothing.
+    foreign = shop.is_demo and k.get("unconfirmed")
+    loyal = None if force_handoff or asks_if_ai or rule or foreign else loyalty_chat.detect(db, shop, conv, text, now)
+    if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or rule or loyal or wording.is_greeting(text)):
         reason = "no_profile"  # no confirmed facts about this Page: nothing for a model to answer from
-    if reason and not ((order_question or rule) and reason.startswith("unknown_")):
+    if reason and not ((order_question or rule or loyal) and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
     usage = get_usage(db, shop, now)
@@ -255,8 +260,16 @@ def handle_customer_message(
             return _handoff(db, shop, conv, k, send, text, "keyword_rule", now, reply=said, meta=meta)
         return answer(said, "keyword_rule", meta)
 
+    loyal_note = ""
+    if loyal is not None:
+        said, loyal_note = loyalty_chat.act(db, shop, conv, loyal, now)
+        if said:
+            return answer(said, "loyalty", {"intent": "loyalty", "trace": {"path": "loyalty"}})
+
     if k.get("unconfirmed") and not order_question:
-        return answer(wording.greeting(k), "greeting", {"intent": "greeting", "trace": {"path": "rule"}})
+        if loyal is None:
+            return answer(wording.greeting(k), "greeting", {"intent": "greeting", "trace": {"path": "rule"}})
+        return _handoff(db, shop, conv, k, send, text, "no_profile", now)  # an order with a code: a person takes it
 
     redirect = guardrails.detect_redirect(k, text)
     if redirect:
@@ -278,6 +291,7 @@ def handle_customer_message(
     if known:
         return answer(known, "faq", {"intent": "faq", "trace": {"path": "faq"}})
 
+    k = {**k, "promos": [*k.get("promos", []), *loyalty_chat.facts(db, shop, conv, now)]}
     system_prompt, history = build_system_prompt(k), recent_history(db, conv, exclude_id=msg.id)
     cache_key = None if draft or history else reply_cache.key(shop.id, system_prompt, text)
     kept = reply_cache.get(cache_key)
@@ -310,8 +324,12 @@ def handle_customer_message(
             if i.get("unit_price"):
                 extra_allowed.add(int(i["unit_price"]) * int(i.get("qty") or 1))
         extra_allowed.add(compute_total(merged.get("items", [])))
+        if order_obj is not None:
+            loyal_note = loyalty_vouchers.on_order(db, conv, order_obj, now) or loyal_note
 
     noted = _order_noted(k, order_obj) if order_obj is not None and any((result.order or {}).values()) else ""
+    if noted and loyal_note:
+        noted = f"{noted}\n{loyal_note}"
 
     if result.handoff or not result.reply_text.strip():
         res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, reply=noted, meta=trace)
@@ -336,12 +354,15 @@ def handle_customer_message(
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
+    extra = loyal_note or loyalty_chat.notice(db, shop, conv, now)
+    if extra:
+        result.reply_text = f"{result.reply_text}\n{extra}"
     sent = _deliver(db, conv, k, send, result.reply_text, now, {"intent": result.intent, **trace})
     counted = False
     crossed = False
     row = usage
     if sent:
-        if not result.order:
+        if not result.order and not extra:
             reply_cache.put(cache_key, result.reply_text, result.intent)
         row, crossed = consume(db, shop, now)
         counted = True

@@ -55,6 +55,7 @@ _STAFF_WRITE_PREFIXES = (
     "comments/",
     "crm/followups/",
     "care/appointments",
+    "loyalty/apply",
 )
 
 
@@ -115,7 +116,7 @@ def allowed(role: str, method: str, path: str) -> bool:
     if method == "GET":
         return (
             resource in _STAFF_READ
-            or resource in ("crm", "care")
+            or resource in ("crm", "care", "loyalty")
             or rest.startswith("conversations/")
             or rest.startswith("customers/")
             or rest.startswith("shipments/")

@@ -25,7 +25,7 @@ export default function PaymentQr({ payload, label = "Scan to pay", size = 200 }
   return (
     <div className="payment-qr">
       <p className="payment-qr-label">{label}</p>
-      <img src={dataUrl} alt="Payment QR code" width={size} height={size} />
+      <img src={dataUrl} alt={label} width={size} height={size} />
     </div>
   );
 }

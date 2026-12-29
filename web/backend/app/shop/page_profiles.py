@@ -106,6 +106,11 @@ def load_for_conversation(db: Session, shop: Shop, conv: ShopConversation | None
     return load_for_page(db, shop, page)
 
 
+def name_for(db: Session, shop: Shop, conv: ShopConversation | None) -> str:
+    """The name customers of this chat know the business by."""
+    return load_for_conversation(db, shop, conv).get("shop_name") or shop.name
+
+
 def _row(db: Session, page: ShopPage) -> ShopPageProfile:
     row = get(db, page)
     if row is None:

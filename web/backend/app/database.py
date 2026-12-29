@@ -178,6 +178,18 @@ def _migrate_schema() -> None:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE shop_conversations ADD COLUMN account_id VARCHAR(64) DEFAULT ''"))
 
+        if "held_voucher_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE shop_conversations ADD COLUMN held_voucher_id INTEGER"))
+
+    if "shop_orders" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_orders")}
+        with engine.begin() as conn:
+            for name, decl in (("discount_amount", "INTEGER DEFAULT 0"), ("voucher_id", "INTEGER"),
+                               ("voucher_code", "VARCHAR(20) DEFAULT ''")):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_orders ADD COLUMN {name} {decl}"))
+
     if "shop_pages" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_pages")}
         if "last_error" not in cols:
@@ -201,6 +213,7 @@ def init_db() -> None:
     from . import models  # noqa: F401
     from .shop import models as shop_models  # noqa: F401
     from .shop.care import jobs as care_jobs  # noqa: F401  (tables and the order-status listener)
+    from .shop.loyalty import models as loyalty_models  # noqa: F401
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
     from .shop.video import models as video_models  # noqa: F401

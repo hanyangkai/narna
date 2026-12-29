@@ -137,6 +137,8 @@ def order_dict(o: ShopOrder) -> dict[str, Any]:
         "address": o.address,
         "items": json.loads(o.items_json or "[]"),
         "total_amount": o.total_amount,
+        "discount_amount": o.discount_amount or 0,
+        "voucher_code": o.voucher_code or "",
         "notes": o.notes,
         "status": o.status,
         "source": o.source,
@@ -178,5 +180,5 @@ def upsert_order_from_draft(db: Session, conv: ShopConversation, draft: dict[str
     order.notes = draft.get("notes") or order.notes
     if items:
         order.items_json = json.dumps(items, ensure_ascii=False)
-        order.total_amount = total
+        order.total_amount = max(total - (order.discount_amount or 0), 0)  # loyalty.vouchers.on_order works it out again
     return order, False

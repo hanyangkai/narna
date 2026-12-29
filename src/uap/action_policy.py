@@ -60,6 +60,7 @@ TOOL_LEVELS: dict[str, int] = {
     "social_draft_create": 2,
     "social_schedule": 3,
     "social_reply": 3,
+    "social_voucher": 3,
     "read_url_head": 2,
     "browser_navigate": 2,
     "browser_snapshot": 2,
