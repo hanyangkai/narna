@@ -157,6 +157,9 @@ def handle(db: Session, shop: Shop, text: str, now: datetime, provider: Any = No
 
 def _handle(db: Session, shop: Shop, text: str, now: datetime, provider: Any, may_send: bool) -> dict[str, Any] | None:
     said = normalize(text)
+    answered = _answer_draft(db, shop, said, now, may_send)
+    if answered is not None:
+        return answered
     waiting = db.query(LoyaltyBatch).filter(LoyaltyBatch.shop_id == shop.id, LoyaltyBatch.status == "draft").order_by(LoyaltyBatch.id.desc()).first()
     if waiting is not None and aware(waiting.created_at) > now - DRAFT_LIFE and _just_offered(db, shop):
         if re.fullmatch(r"(?:ok |dong y |xac nhan |duoc )*(?:gui|gui di|gui luon|gui ngay|gui nhe|dong y|xac nhan|ok)(?: em| nhe| nha| di)*", said):
@@ -187,7 +190,7 @@ def _handle(db: Session, shop: Shop, text: str, now: datetime, provider: Any, ma
 
 def _known_code(db: Session, shop: Shop, text: str) -> LoyaltyVoucher | None:
     words = {w.upper() for w in re.findall(r"(?<![\w])[A-Za-z0-9]{4,20}(?![\w])", text) if w.isupper() or re.search(r"\d", w)}
-    return db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.code.in_(words)).first() if words else None
+    return db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.code.in_(words), LoyaltyVoucher.status != "pending").first() if words else None
 
 
 def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVoucher | None, now: datetime,
@@ -202,7 +205,8 @@ def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVouch
                 return _reply(f"Gia hạn mã {known.code} đến ngày nào ạ? Ví dụ: «Gia hạn mã {known.code} đến 31/12».", "voucher_failed")
             if end is not None and end <= now:
                 raise vouchers.VoucherError("Hạn dùng đã qua")
-            known.ends_at, known.status = end, "active"
+            vouchers.turn_on(db, known)
+            known.ends_at = end
             db.commit()
             return _reply(f"Đã gia hạn. {vouchers.line(shop, known)}.", "voucher_updated", voucher_id=known.id)
         if re.search(r"\b(?:tat|dung ap dung|ngung|ngung ap dung|khoa|huy|xoa|dung lai)\b", said):
@@ -210,7 +214,7 @@ def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVouch
             db.commit()
             return _reply(f"Đã tắt mã {known.code}. Đơn đã áp mã trước đó vẫn giữ nguyên mức giảm.", "voucher_updated", voucher_id=known.id)
         if re.search(r"\b(?:bat|mo|mo lai|bat lai)\b", said):
-            known.status = "active"
+            vouchers.turn_on(db, known)
             db.commit()
             why = vouchers.problem(db, known, now)
             return _reply(f"Đã bật lại mã {known.code}." + (f" Lưu ý: {why}." if why else ""), "voucher_updated", voucher_id=known.id)
@@ -219,30 +223,95 @@ def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVouch
     phone = _PHONE.search(text)
     back = re.search(r"khach (?:cu|quen|lau)|khach hang (?:cu|quen)|(?:chua|khong) (?:\w+ ){0,3}(?:mua|quay lai|ghe|dat)|lau (?:roi )?(?:khong|chua)|quay lai|keo khach", said)
     if phone and re.search(r"\b(?:tang|gui|tao|cho|lam)\b", said):
-        return _one_customer(db, shop, text, clean_phone(phone[0]), now)
+        return _one_customer(db, shop, text, clean_phone(phone[0]), now, may_send)
     if back and not re.search(r"\b(?:xem|bao cao|hieu qua|bao nhieu|ket qua)\b", said):
         return _old_customers(db, shop, text, now, may_send)
     if re.search(r"\b(?:tao|lam|phat hanh|them|mo|ra|tang|cho)\b", said) and not re.search(r"\b(?:xem|liet ke|danh sach|bao cao|hieu qua)\b", said):
-        return _create(db, shop, text, now)
+        return _create(db, shop, text, now, may_send)
     if re.search(r"\b(?:xem|liet ke|danh sach|nao|bao nhieu|bao cao|hieu qua|ket qua|dang co|con)\b", said):
         return _list(db, shop, now)
-    return _create(db, shop, text, now) if "kind" in read_offer(text, shop, now) else None
+    return _create(db, shop, text, now, may_send) if "kind" in read_offer(text, shop, now) else None
 
 
-def _create(db: Session, shop: Shop, text: str, now: datetime) -> dict[str, Any]:
+def _create(db: Session, shop: Shop, text: str, now: datetime, may_send: bool) -> dict[str, Any]:
     o = read_offer(text, shop, now)
     if "kind" not in o:
         return _reply(ASK_VALUE, "voucher_ask")
     o.setdefault("ends_at", vouchers.end_of_day(shop, now, 30))
-    v = vouchers.create(db, shop, **o)
+    return _offer_draft(db, shop, vouchers.draft(db, shop, **o), may_send)
+
+
+def _offer_draft(db: Session, shop: Shop, v: LoyaltyVoucher, may_send: bool, name: str = "") -> dict[str, Any]:
+    """Show every term of the draft and wait for the owner's yes."""
+    v.created_at = datetime.now(timezone.utc)
     db.commit()
-    limits = [f"{v.max_uses} lượt dùng" if v.max_uses else "không giới hạn lượt",
-              f"mỗi khách {v.per_customer} lần" if v.per_customer else "mỗi khách dùng nhiều lần"]
-    said = [f"Đã tạo voucher. {vouchers.line(shop, v)}, {', '.join(limits)}.", f"Trang voucher để gửi khách: {vouchers.link(v)}",
-            "Nana sẽ giới thiệu mã này khi khách hỏi và tự trừ vào đơn trong chat." if v.listed
-            else "Mã riêng: Nana không tự giới thiệu, khách có mã mới dùng được."]
-    if (v.kind == "percent" and v.value > 50) or v.kind == "amount" and not v.min_order:
-        said.append(f"Lưu ý: {'mức giảm trên 50%' if v.kind == 'percent' else 'mã này chưa có đơn tối thiểu'}. Cần dừng thì nhắn «Tắt mã {v.code}».")
+    said = [f"Voucher nháp cho {name}, chưa dùng được:" if name else "Voucher nháp, chưa dùng được:",
+            f"• Mã {v.code}: {vouchers.offer(v)}",
+            f"• Đơn tối thiểu: {format_vnd(v.min_order) if v.min_order else 'không có'}",
+            f"• Lượt dùng: {_limits(v)}",
+            f"• Hạn dùng: {'đến hết ' + vouchers.last_day(shop, v) if v.ends_at else 'không giới hạn ngày'}"]
+    risk = vouchers.risk(v.kind, v.value, v.min_order)
+    if risk:
+        said.append(f"Lưu ý: mã này {risk}.")
+    yes = f"xác nhận {v.code}" if risk or not may_send else "xác nhận"
+    said.append(f"Nhắn «{yes}» để tạo voucher, «thôi» để hủy.")
+    return _reply("\n".join(said), "voucher_confirm", voucher_id=v.id, code=v.code, say=[yes, "thôi"])
+
+
+def _limits(v: LoyaltyVoucher) -> str:
+    if v.customer_id is not None:
+        return "một lần, chỉ khách này"
+    return (f"{v.max_uses} lượt" if v.max_uses else "không giới hạn lượt") + ", " + (
+        f"mỗi khách {v.per_customer} lần" if v.per_customer else "mỗi khách dùng nhiều lần")
+
+
+def _answer_draft(db: Session, shop: Shop, said: str, now: datetime, in_chat: bool) -> dict[str, Any] | None:
+    """The owner's yes or no to a voucher draft, or None when the sentence is something else.
+
+    A bare yes only counts right after the draft was shown in this chat. Naming the code always works; it is required
+    for risky vouchers and for callers acting on the owner's behalf.
+    """
+    m = re.fullmatch(r"(?:(?:ok|dong y|duoc) )*(xac nhan|thoi|huy|khong|dung)(?: (?:ma|voucher))?(?: (?!luon\b|ngay\b|giup\b)([a-z0-9]{4,20}))?(?: (?:em|nhe|nha|di|a|luon|ngay|giup))*", said)
+    if m is None:
+        return None
+    named, last = (m[2] or "").upper(), _last(db, shop, "nana") if in_chat else ""
+    waiting = [v for v in db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.status == "pending")
+               if aware(v.created_at) > datetime.now(timezone.utc) - DRAFT_LIFE]
+    shown = next((v for v in waiting if "«xác nhận" in last and v.code in last), None)
+    v = next((v for v in waiting if v.code == named), None) if named else shown
+    if v is None:
+        if named and m[1] == "xac nhan" and (not in_chat or "«xác nhận" in last):
+            raise vouchers.VoucherError(f"Không có voucher nháp nào mã {named}, có thể đã xác nhận hoặc đã quá 24 giờ")
+        return None
+    if m[1] != "xac nhan":
+        db.delete(v)
+        db.commit()
+        return _reply(f"Đã hủy voucher nháp {v.code}.", "voucher_canceled")
+    risk = vouchers.risk(v.kind, v.value, v.min_order)
+    if risk and not named:
+        return _reply(f"Mã {v.code} {risk}. Anh/chị chắc chắn thì nhắn «xác nhận {v.code}», không thì nhắn «thôi».",
+                      "voucher_confirm", voucher_id=v.id, code=v.code, say=[f"xác nhận {v.code}", "thôi"])
+    vouchers.confirm(db, v, now)
+    db.commit()
+    return _created(db, shop, v)
+
+
+def _created(db: Session, shop: Shop, v: LoyaltyVoucher) -> dict[str, Any]:
+    from ..care import text as care_text
+    from ..crm.models import CrmCustomer
+
+    said = [f"Đã tạo voucher. {vouchers.line(shop, v)}, {_limits(v)}."]
+    if v.customer_id is None:
+        said += [f"Trang voucher để gửi khách: {vouchers.link(v)}",
+                 "Nana sẽ giới thiệu mã này khi khách hỏi và tự trừ vào đơn trong chat." if v.listed
+                 else "Mã riêng: Nana không tự giới thiệu, khách có mã mới dùng được."]
+    else:
+        c = db.get(CrmCustomer, v.customer_id)
+        chat = db.get(ShopConversation, v.conversation_id) if v.conversation_id else None
+        body = care_text.render("Dạ {ten} ơi, {shop} tặng riêng mình voucher {uu_dai}, mã {ma}, dùng đến {han}. Xem voucher: {link}",
+                                {"ten": care_text.customer_name(c.display_name if c else ""), "shop": page_profiles.name_for(db, shop, chat), **vouchers.values(shop, v)})
+        said.append(f"{'Nana sẽ báo khi khách nhắn tin cho shop. ' if v.conversation_id else ''}Muốn gửi ngay thì anh/chị chép tin này:\n"
+                    f"{body}\n{winback.OPT_OUT}")
     return _reply("\n".join(said), "voucher_created", voucher_id=v.id, code=v.code, link=vouchers.link(v))
 
 
@@ -265,24 +334,16 @@ def _chat_of(db: Session, shop: Shop, customer_id: int) -> ShopConversation | No
     return max(convs, key=lambda c: c.last_customer_at or c.created_at, default=None)
 
 
-def _one_customer(db: Session, shop: Shop, text: str, phone: str, now: datetime) -> dict[str, Any]:
-    from ..care import text as care_text
-
+def _one_customer(db: Session, shop: Shop, text: str, phone: str, now: datetime, may_send: bool) -> dict[str, Any]:
     o = read_offer(text, shop, now)
     if "kind" not in o:
         return _reply(ASK_VALUE, "voucher_ask")
     c = _find_customer(db, shop, phone)
-    name = c.display_name or phone
     conv = _chat_of(db, shop, c.id)
     o.setdefault("ends_at", vouchers.end_of_day(shop, now, 30))
-    v = vouchers.create(db, shop, **{k: o[k] for k in (*winback.OFFER_KEYS, "code") if o.get(k)}, source="gift",
-                        customer_id=c.id, conversation_id=conv.id if conv else None)
-    db.commit()
-    body = care_text.render("Dạ {ten} ơi, {shop} tặng riêng mình voucher {uu_dai}, mã {ma}, dùng đến {han}. Xem voucher: {link}",
-                            {"ten": care_text.customer_name(c.display_name), "shop": page_profiles.name_for(db, shop, conv), **vouchers.values(shop, v)})
-    return _reply(f"Đã tạo voucher riêng cho {name}. {vouchers.line(shop, v)}, dùng một lần.\n"
-                  f"{'Nana sẽ báo khi khách nhắn tin cho shop. ' if conv else ''}Muốn gửi ngay thì anh/chị chép tin này:\n{body}",
-                  "voucher_created", voucher_id=v.id, code=v.code, link=vouchers.link(v))
+    v = vouchers.draft(db, shop, **{k: o[k] for k in (*winback.OFFER_KEYS, "code") if o.get(k)}, source="gift",
+                       customer_id=c.id, conversation_id=conv.id if conv else None)
+    return _offer_draft(db, shop, v, may_send, c.display_name or phone)
 
 
 def _old_customers(db: Session, shop: Shop, text: str, now: datetime, may_send: bool) -> dict[str, Any]:
@@ -319,7 +380,7 @@ def _old_customers(db: Session, shop: Shop, text: str, now: datetime, may_send: 
                     "để anh/chị gửi qua Zalo hoặc SMS, và Nana tự báo mã khi khách nhắn lại.")
     said.append("Nhắn «gửi» để em làm, «thôi» để hủy." if may_send
                 else "Chưa gửi gì cả. Anh/chị mở Bán hàng › Chăm khách › Voucher và bấm Gửi.")
-    return _reply("\n".join(said), "voucher_confirm", batch_id=b.id, customers=len(people), now=now_ok)
+    return _reply("\n".join(said), "voucher_confirm", batch_id=b.id, customers=len(people), now=now_ok, say=["gửi", "thôi"])
 
 
 def send_batch(db: Session, shop: Shop, b: LoyaltyBatch, now: datetime) -> dict[str, Any]:
@@ -336,7 +397,7 @@ def apply_to_order(db: Session, shop: Shop, order_id: int, code: str, now: datet
     order, v = db.get(ShopOrder, order_id), vouchers.by_code(db, shop.id, code)
     if order is None or order.shop_id != shop.id:
         raise vouchers.VoucherError(f"Không tìm thấy đơn #{order_id}")
-    if v is None:
+    if v is None or v.status == "pending":
         raise vouchers.VoucherError(f"Không có mã {code.strip().upper()}")
     if order.status not in vouchers.OPEN_ORDER:
         raise vouchers.VoucherError(f"Đơn #{order_id} đã giao hoặc đã hủy nên không đổi giá được nữa")
@@ -349,7 +410,8 @@ def _report_line(db: Session, shop: Shop, v: LoyaltyVoucher, now: datetime) -> s
     s = vouchers.stats(db, [v])[v.id]
     why = vouchers.problem(db, v, now)
     return (f"{vouchers.line(shop, v)}. Đã dùng {s['uses']}{f'/{v.max_uses}' if v.max_uses else ''} lượt, giảm {format_vnd(s['discount'])}, "
-            f"thu về {format_vnd(s['revenue'])}." + (f" {why}." if why else ""))
+            f"thu về {format_vnd(s['revenue'])} từ đơn hoàn thành"
+            + (f", {format_vnd(s['pending'])} ở đơn chưa xong" if s["pending"] else "") + "." + (f" {why}." if why else ""))
 
 
 def _list(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
@@ -358,7 +420,8 @@ def _list(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
     said = [f"• {_report_line(db, shop, v, now)}" for v in rows]
     for b in db.query(LoyaltyBatch).filter(LoyaltyBatch.shop_id == shop.id, LoyaltyBatch.status == "sent").order_by(LoyaltyBatch.id.desc()).limit(3):
         s = winback.summary(db, shop, b)
-        said.append(f"• Kéo khách cũ ({s['offer']}): {s['customers']} khách, {s['came_back']} khách đã quay lại mua, thu về {format_vnd(s['revenue'])}.")
+        said.append(f"• Kéo khách cũ ({s['offer']}): {s['customers']} khách, {s['came_back']} khách đã quay lại mua, thu về {format_vnd(s['revenue'])} từ đơn hoàn thành"
+                    + (f", {format_vnd(s['pending'])} ở đơn chưa xong." if s["pending"] else "."))
     if not said:
         return _reply(f"Shop chưa có voucher nào.\n{EXAMPLES}", "voucher_list", count=0)
     return _reply("Voucher của shop:\n" + "\n".join(said), "voucher_list", count=len(rows))

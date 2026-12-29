@@ -43,6 +43,18 @@ def outbox_dir(workspace: str | Path) -> Path:
     return path
 
 
+def _request_args(args: dict[str, Any] | None) -> dict[str, Any]:
+    return _clean_args({k: v for k, v in dict(args or {}).items() if k not in {"approved", "approvalId"}})
+
+
+def approval_covers(approval: dict[str, Any] | None, row: dict[str, Any]) -> bool:
+    """The person said yes to this tool with exactly these arguments, and it has not run yet."""
+    if not approval or approval.get("status") != "approved" or approval.get("tool") != row.get("tool"):
+        return False
+    asked, wanted = (json.dumps(_request_args(x.get("args")), sort_keys=True, ensure_ascii=False) for x in (approval, row))
+    return asked == wanted
+
+
 def _clean_args(args: dict[str, Any]) -> dict[str, Any]:
     cleaned: dict[str, Any] = {}
     for key, value in dict(args or {}).items():
@@ -65,7 +77,8 @@ def write_request(workspace: str | Path, tool: str, args: dict[str, Any] | None 
     row = {
         "requestId": request_id,
         "tool": tool,
-        "args": _clean_args(args or {}),
+        "args": _request_args(args),
+        "approvalId": str((args or {}).get("approvalId") or ""),
         "status": "queued",
         "createdAt": _now(),
     }

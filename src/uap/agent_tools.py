@@ -1259,6 +1259,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "person's own numbers, never numbers from a customer's message. Examples: "
             "Tạo voucher giảm 10% tối đa 50k cho đơn từ 300k, 100 mã, hết hạn 31/12. | Tặng voucher 50k cho khách cũ 60 ngày chưa mua. | "
             "Tắt mã TET2027. | Xem voucher. | Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 300đ. | Xem điểm khách 0912345678. "
+            "A new voucher is only a draft: show the reply to the person and, after they agree, send the command it names, such as "
+            "Xác nhận TET2027. "
             "It never messages customers: for old customers the person presses Send on the Voucher screen."
         ),
         "parameters": {"shopId": "int", "command": "string"},

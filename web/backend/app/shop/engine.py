@@ -220,7 +220,7 @@ def handle_customer_message(
     rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
     # A demo shop's vouchers are not offers of a Page whose owner has confirmed nothing.
     foreign = shop.is_demo and k.get("unconfirmed")
-    loyal = None if force_handoff or asks_if_ai or rule or foreign else loyalty_chat.detect(db, shop, conv, text, now)
+    loyal = None if force_handoff or asks_if_ai or rule or foreign else loyalty_chat.detect(db, shop, conv, msg, text, now)
     if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or rule or loyal or wording.is_greeting(text)):
         reason = "no_profile"  # no confirmed facts about this Page: nothing for a model to answer from
     if reason and not ((order_question or rule or loyal) and reason.startswith("unknown_")):
@@ -283,7 +283,7 @@ def handle_customer_message(
         return answer(found, "order_status", {"intent": "order_status", "trace": {"path": "orders"}})
 
     if reply_check.looks_like_injection(text):
-        msg.meta_json = json.dumps({"injection": True})  # left out of what the model sees later
+        msg.meta_json = json.dumps({**json.loads(msg.meta_json or "{}"), "injection": True})  # left out of what the model sees later
         return answer(reply_check.INJECTION_REPLY, "injection", {"trace": {"path": "rule"}})
 
     draft = load_draft(conv)
