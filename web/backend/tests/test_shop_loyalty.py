@@ -476,12 +476,16 @@ def test_reversal_keeps_history_and_switches_off_points_vouchers(client, shop, d
     assert ledger() == [earned, spent]
     shop.patch(f"/orders/{o.id}", {"status": "canceled"})
     back = (f"reverse:{o.id}:1", -27)
-    assert ledger() == [earned, spent, back] and db.query(LoyaltyVoucher).one().status == "off"
+    refund = (f"refund:{v.id}", 20)  # the voucher is gone, so what it cost comes back
+    assert ledger() == [earned, spent, back, refund] and db.query(LoyaltyVoucher).one().status == "off"
+    assert points.balance(db, shop.id, v.customer_id) == 0
+    assert "đã được hoàn điểm" in tell(shop, f"bật mã {v.code}")["reply"]
+    assert shop.patch(f"/loyalty/vouchers/{v.id}", {"status": "active"}).status_code == 422
     shop.patch(f"/orders/{o.id}", {"status": "completed"})
     again = (f"order:{o.id}:2", 27)
-    assert ledger() == [earned, spent, back, again]
+    assert ledger() == [earned, spent, back, refund, again]
     shop.patch(f"/orders/{o.id}", {"status": "canceled"})
-    assert ledger() == [earned, spent, back, again, (f"reverse:{o.id}:2", -27)]
+    assert ledger() == [earned, spent, back, refund, again, (f"reverse:{o.id}:2", -27)]
 
 
 def test_reversal_leaves_vouchers_alone_when_points_remain_or_it_is_used(client, shop, db):

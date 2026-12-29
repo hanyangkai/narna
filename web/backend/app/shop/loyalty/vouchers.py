@@ -20,7 +20,7 @@ from ..models import Shop, ShopConversation, ShopOrder
 from ..orders import compute_total, order_dict
 from ..plans import aware
 from ..textutil import format_vnd
-from .models import LoyaltyVoucher
+from .models import LoyaltyPoint, LoyaltyVoucher
 
 CODE = re.compile(r"[A-Z0-9]{4,20}")
 _LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
@@ -83,6 +83,13 @@ def create(db: Session, shop: Shop, *, kind: str, value: int = 0, gift: str = ""
     db.add(v)
     db.flush()
     return v
+
+
+def turn_on(db: Session, v: LoyaltyVoucher) -> None:
+    """Switch a voucher on again. The caller commits."""
+    if db.query(LoyaltyPoint.id).filter(LoyaltyPoint.shop_id == v.shop_id, LoyaltyPoint.key == f"refund:{v.id}").first():
+        raise VoucherError(f"Mã {v.code} đã được hoàn điểm cho khách nên không bật lại được")
+    v.status = "active"
 
 
 def _check_room(db: Session, shop_id: int) -> None:

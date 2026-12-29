@@ -90,13 +90,17 @@ def sync(db: Session, shop_id: int) -> int:
 
 
 def _switch_off_unused(db: Session, shop_id: int, customer_id: int) -> None:
-    """Vouchers bought with points the customer no longer has. One already on an order stays."""
+    """Vouchers bought with points the customer no longer has, giving back what they cost. One already on an order stays."""
     mine = db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop_id, LoyaltyVoucher.customer_id == customer_id,
                                            LoyaltyVoucher.source == "points", LoyaltyVoucher.status == "active").all()
     used = vouchers.stats(db, mine)
     for v in mine:
         if not used[v.id]["uses"]:
             v.status = "off"
+            spent = db.query(LoyaltyPoint).filter(LoyaltyPoint.shop_id == shop_id, LoyaltyPoint.key == f"redeem:{v.id}").first()
+            if spent is not None:
+                db.add(LoyaltyPoint(shop_id=shop_id, customer_id=customer_id, conversation_id=spent.conversation_id, points=-spent.points,
+                                    key=f"refund:{v.id}", note=f"Hoàn điểm voucher {v.code}"))
 
 
 def sync_all(db: Session) -> None:

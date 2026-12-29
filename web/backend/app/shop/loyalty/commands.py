@@ -204,7 +204,8 @@ def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVouch
                 return _reply(f"Gia hạn mã {known.code} đến ngày nào ạ? Ví dụ: «Gia hạn mã {known.code} đến 31/12».", "voucher_failed")
             if end is not None and end <= now:
                 raise vouchers.VoucherError("Hạn dùng đã qua")
-            known.ends_at, known.status = end, "active"
+            vouchers.turn_on(db, known)
+            known.ends_at = end
             db.commit()
             return _reply(f"Đã gia hạn. {vouchers.line(shop, known)}.", "voucher_updated", voucher_id=known.id)
         if re.search(r"\b(?:tat|dung ap dung|ngung|ngung ap dung|khoa|huy|xoa|dung lai)\b", said):
@@ -212,7 +213,7 @@ def _vouchers(db: Session, shop: Shop, text: str, said: str, known: LoyaltyVouch
             db.commit()
             return _reply(f"Đã tắt mã {known.code}. Đơn đã áp mã trước đó vẫn giữ nguyên mức giảm.", "voucher_updated", voucher_id=known.id)
         if re.search(r"\b(?:bat|mo|mo lai|bat lai)\b", said):
-            known.status = "active"
+            vouchers.turn_on(db, known)
             db.commit()
             why = vouchers.problem(db, known, now)
             return _reply(f"Đã bật lại mã {known.code}." + (f" Lưu ý: {why}." if why else ""), "voucher_updated", voucher_id=known.id)

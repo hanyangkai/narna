@@ -110,7 +110,13 @@ def edit_voucher(shop_id: int, vid: int, body: VoucherPatch, org: Organization =
     if v.status == "pending":
         raise HTTPException(status_code=422, detail="Voucher này đang chờ xác nhận trong khung lệnh")
     if body.status is not None:
-        v.status = body.status
+        if body.status == "active":
+            try:
+                vouchers.turn_on(db, v)
+            except vouchers.VoucherError as e:
+                raise _refused(db, e) from None
+        else:
+            v.status = "off"
     if body.listed is not None and v.source == "owner":
         v.listed = body.listed
     db.commit()
