@@ -38,7 +38,7 @@ def adapter(db, owner):
     client = MockTikTokClient()
     state = begin_authorization(db, shop)["state"]
     consume_state(db, state)
-    conn = complete_authorization(db, shop, client, fixtures.MOCK_AUTH_CODE)
+    [conn], _ = complete_authorization(db, shop, client, fixtures.MOCK_AUTH_CODE)
     return TikTokShopAdapter(db, shop, conn, client)
 
 

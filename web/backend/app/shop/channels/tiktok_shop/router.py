@@ -119,7 +119,8 @@ def capabilities() -> dict[str, Any]:
     }
 
 
-def _oauth_return(shop_id: int | None = None, *, ok: bool, reason: str = "") -> RedirectResponse:
+def _oauth_return(shop_id: int | None = None, *, ok: bool, reason: str = "", linked: int = 0,
+                  skipped: int = 0) -> RedirectResponse:
     from urllib.parse import urlencode
 
     params: dict[str, str] = {"tab": "channels", "tiktok": "connected" if ok else "error"}
@@ -127,6 +128,10 @@ def _oauth_return(shop_id: int | None = None, *, ok: bool, reason: str = "") -> 
         params["shop_id"] = str(shop_id)
     if reason:
         params["reason"] = reason
+    if linked > 1:
+        params["linked"] = str(linked)
+    if skipped:
+        params["skipped"] = str(skipped)
     return RedirectResponse(f"{config.redirect_after_connect()}?{urlencode(params)}", status_code=302)
 
 
@@ -140,14 +145,15 @@ def oauth_callback(code: str = "", state: str = "", error: str = "", db: Session
         shop = consume_state(db, state)
         shop_id = shop.id
         client = get_client()
-        conn = complete_authorization(db, shop, client, code)
-        try:
-            subscribe_webhooks(db, conn, client)
-        except TikTokError as e:  # connected is connected; the owner can retry the subscription
-            logger.warning("webhook subscription failed for shop %s: %s", shop.id, e)
-            conn.last_error = f"webhook subscription failed: {e}"[:255]
-            db.commit()
-        return _oauth_return(shop.id, ok=True)
+        linked, skipped = complete_authorization(db, shop, client, code)
+        for conn in linked:
+            try:
+                subscribe_webhooks(db, conn, client)
+            except TikTokError as e:  # connected is connected; the owner can retry the subscription
+                logger.warning("webhook subscription failed for shop %s: %s", shop.id, e)
+                conn.last_error = f"webhook subscription failed: {e}"[:255]
+                db.commit()
+        return _oauth_return(shop.id, ok=True, linked=len(linked), skipped=skipped)
     except TikTokApiError as e:
         # Should be rare here (complete_authorization remaps); keep diagnostics if it bubbles up.
         logger.warning(

@@ -58,6 +58,36 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
     assert spent.status_code == 400
 
 
+def test_page_picker_says_which_pages_are_connected_expired_or_taken(client, owner, graph, db):
+    headers = owner["headers"]
+
+    def login(shop_id):
+        started = client.post(f"/v1/shop/shops/{shop_id}/facebook/oauth/login", headers=headers).json()
+        location = client.get(started["authorize_url"], follow_redirects=False).headers["location"]
+        return {"pick": parse_qs(urlparse(location).query)["fb_pick"][0]}
+
+    def states(shop_id):
+        url = f"/v1/shop/shops/{shop_id}/facebook/oauth/pages"
+        return [p["state"] for p in client.get(url, params=login(shop_id), headers=headers).json()["pages"]]
+
+    first = client.post("/v1/shop/shops", json={"name": "Shop A"}, headers=headers).json()["shop"]["id"]
+    assert states(first) == ["new", "new"]
+    done = client.post(f"/v1/shop/shops/{first}/facebook/oauth/pages", params=login(first),
+                       json={"page_id": "111111111111111"}, headers=headers)
+    assert done.status_code == 200, done.text
+    assert states(first) == ["connected", "new"]
+
+    row = db.query(ShopPage).filter(ShopPage.shop_id == first).one()
+    for status, shown in (("needs_reauth", "reconnect"), ("disabled", "new")):
+        row.status = status
+        db.commit()
+        assert states(first) == [shown, "new"]
+
+    row.shop_id = first + 1000
+    db.commit()
+    assert states(first) == ["taken", "new"]
+
+
 def test_live_facebook_login_asks_only_for_the_existing_permissions(client, owner, monkeypatch):
     from app.shop.channels.facebook import FacebookAdapter
 
@@ -76,6 +106,8 @@ def test_live_facebook_login_asks_only_for_the_existing_permissions(client, owne
     query = parse_qs(urlparse(url).query)
     assert query["client_id"] == ["1234567890"]
     assert query["scope"] == [",".join(FacebookAdapter.permissions)]
+    assert query["auth_type"] == ["rerequest"]
+    assert query["enable_profile_selector"] == ["true"]
     assert "email" not in query["scope"][0]
     assert "pages_manage_posts" in query["scope"][0]
 

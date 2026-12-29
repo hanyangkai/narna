@@ -182,6 +182,18 @@ def test_main_account_authorization_creates_one_account_per_shop(client, make_sh
     assert db.query(ShopMpAccount).filter(ShopMpAccount.shop_id == shop.id).count() == 2
 
 
+def test_main_account_keeps_the_other_shops_when_one_is_taken(client, make_shop, db):
+    from app.shop.channels.marketplace import state
+
+    other, shop = make_shop("huyenco"), make_shop("bebe")
+    connect(client, other, "shopee")
+    r = client.get("/v1/shop/marketplaces/shopee/callback", params={
+        "code": "mock-code", "main_account_id": "9", "state": state.make_state(shop.id, "shopee")}, follow_redirects=False)
+    assert "status=connected" in r.headers["location"] and "accounts=1" in r.headers["location"]
+    assert "skipped=1" in r.headers["location"]
+    assert db.query(ShopMpAccount).filter(ShopMpAccount.shop_id == shop.id).one().external_shop_id == "20001002"
+
+
 def test_other_tenant_cannot_see_or_sync_account(client, make_shop, other_owner):
     a = make_shop("bebe")
     aid = connect(client, a, "shopee")
