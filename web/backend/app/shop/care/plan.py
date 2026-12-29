@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ..crm import leads
 from ..crm.models import CrmCustomer, CrmIdentity
 from ..models import Shop, ShopConversation
 from ..plans import aware
@@ -85,6 +86,8 @@ def enroll_due(db: Session, now: datetime) -> int:
         if not steps or since is None:
             continue
         first = timedelta(minutes=int(steps[0]["after_minutes"]))
+        if seq.trigger == "tag" and audience.has_tag(list(leads.TAGS.values()), seq.tag):
+            continue  # leaving a phone number is not a request to be messaged
         if seq.trigger == "tag":
             for conv in _tagged(db, seq, since):
                 count += _enroll(db, seq, conv, now, now)

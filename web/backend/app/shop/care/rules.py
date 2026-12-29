@@ -47,13 +47,18 @@ def matches(rule: CareRule, message: str) -> bool:
     return False
 
 
+def demo_only(db: Session, shop: Shop, page_pk: int | None) -> bool:
+    """A Page on a demo shop whose owner has confirmed nothing: the shop-wide sample rules are not its own."""
+    page = db.get(ShopPage, page_pk) if shop.is_demo and page_pk is not None else None
+    return page is not None and own(db, page) is None
+
+
 def _find(db: Session, shop: Shop, scope: str, message: str, page_pk: int | None, post_id: str = "") -> CareRule | None:
     rows = db.query(CareRule).filter(
         CareRule.shop_id == shop.id, CareRule.scope == scope, CareRule.enabled.is_(True)).order_by(CareRule.id).all()
     # A rule for one post beats one for the whole Page; keywords beat "any comment".
     rows.sort(key=lambda r: (not r.post_id, r.match == "any", r.page_pk is None, r.id))
-    page = db.get(ShopPage, page_pk) if rows and shop.is_demo and page_pk is not None else None
-    no_profile = page is not None and own(db, page) is None
+    no_profile = bool(rows) and demo_only(db, shop, page_pk)
     for r in rows:
         if r.page_pk is not None and r.page_pk != page_pk:
             continue
@@ -88,7 +93,11 @@ def message_reply(db: Session, shop: Shop, conv: ShopConversation, rule: CareRul
     rule.hits = (rule.hits or 0) + 1
     if rule.tag and conv.channel != "playground":
         audience.add_tag(db, shop.id, conv, rule.tag)
-    return text.render(rule.dm_text, _values(shop, conv.customer_name, load_for_conversation(db, shop, conv)))
+    return render(shop, conv, rule.dm_text, load_for_conversation(db, shop, conv))
+
+
+def render(shop: Shop, conv: ShopConversation, template: str, k: dict[str, Any]) -> str:
+    return text.render(template, _values(shop, conv.customer_name, k))
 
 
 # ------------------------------------------------------------------------------- comments
@@ -117,23 +126,20 @@ def apply_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopComme
             return _skip(db, row, "skipped_spam", "rate_limit")
         if rule.once and answered.filter(ShopComment.post_id == row.post_id, ShopComment.note == mark).first():
             return _skip(db, row, "ignored", "rule_already_answered")
-    stopped = comments._quota_stop(db, shop, row, now)
-    if stopped:
-        return stopped
-
+    # The owner's own words, not an AI reply: nothing is counted, and it still answers when the quota is used up.
     values = _values(shop, row.from_name, k)
     public, dm = text.render(rule.public_text, values), text.render(rule.dm_text, values)
     row.note = mark
     rule.hits = (rule.hits or 0) + 1
     if dm and ops.private_reply is not None:
         out = comments._answer_privately(db, shop, page, row, replace(ops, public_reply=ops.public_reply if public else None),
-                                         dm, now, k, public=public)
+                                         dm, now, k, public=public, counted=False)
         if out.get("dm_sent") and rule.tag:
             conv = audience.latest_conversation(db, shop.id, ops.conv_channel, row)
             if conv is not None:
                 audience.add_tag(db, shop.id, conv, rule.tag)
     else:
-        out = comments._answer_publicly(db, shop, row, ops, public or dm, now)
+        out = comments._answer_publicly(db, shop, row, ops, public or dm, now, counted=False)
     return {**out, "rule_id": rule.id}
 
 

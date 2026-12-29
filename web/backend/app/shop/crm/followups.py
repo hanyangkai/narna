@@ -1,7 +1,8 @@
 """Who the shop should message next, why, and a suggested text.
 
-Everything comes from chats and orders already stored for the shop. Nothing is sent from here on its own:
-the owner reads the suggestion, edits it and presses send. One suggestion per customer, most useful first.
+Everything comes from chats and orders already stored for the shop. Nothing is sent from here:
+the owner approves each text (crm.router), or switches on automatic sending for two of the reasons (crm.autofollow).
+One suggestion per customer, most useful first.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from ..page_profiles import load_for_conversation
 from ..plans import aware
 from ..textutil import first_phrase, normalize
 from .customers import Ctx, _iso, _money_text, _phone_of, load_ctx, loads_list
+from .followup_log import messaged_customers
 from .models import CrmFollowupDone
 from .records import OrderRec, to_local
 
@@ -38,6 +40,8 @@ REBUY_DEFAULT = timedelta(days=30)
 REBUY_MIN = timedelta(days=7)
 REBUY_WINDOW = timedelta(days=60)
 MESSAGES_PER_CUSTOMER = 30
+CAPPED = "Khách này vừa được nhắn trong 24 giờ qua"
+WINDOW_H = {"messenger": windows.MESSENGER_WINDOW_H, "instagram": windows.INSTAGRAM_WINDOW_H, "zalo": windows.ZALO_FREE_WINDOW_H}
 
 # Marketplaces own the buyer relationship: buyers there are not contacted outside the marketplace.
 MARKETPLACES = {"shopee", "lazada", "tiktok_shop", "tiktok"}
@@ -135,6 +139,15 @@ def _message(reason: str, name: str, products: list[str], order: OrderRec | None
     return f"{hello}, lần trước mình có mua {items or 'hàng'} bên em. Mình có cần lấy thêm không ạ?"
 
 
+def last_direct_message(db: Session, conv: ShopConversation) -> datetime | None:
+    """When the customer last wrote in the chat itself. A comment lets the shop send one private reply; the
+    messaging window opens only when the person writes back."""
+    row = db.query(ShopMessage.created_at).filter(
+        ShopMessage.conversation_id == conv.id, ShopMessage.role == "customer",
+        ShopMessage.meta_json.notlike('%"source": "comment"%')).order_by(ShopMessage.id.desc()).first()
+    return aware(row[0]) if row else None
+
+
 def _send_state(db: Session, shop: Shop, conv: ShopConversation | None, now: datetime) -> dict[str, Any]:
     """Whether NARNA can deliver a message in this chat right now, and until when."""
     if conv is None:
@@ -150,15 +163,25 @@ def _send_state(db: Session, shop: Shop, conv: ShopConversation | None, now: dat
     why = adapter.can_free_text(db, conv) if adapter is not None else None
     if why:
         return {"allowed": False, "why": why, "until": None}
-    hours = {"messenger": windows.MESSENGER_WINDOW_H, "instagram": windows.INSTAGRAM_WINDOW_H,
-             "zalo": windows.ZALO_FREE_WINDOW_H}.get(conv.channel)
-    until = aware(conv.last_customer_at) + timedelta(hours=hours) if hours else None
-    return {"allowed": True, "why": None, "until": _iso(until) if until and until > now else None}
+    hours = WINDOW_H.get(conv.channel)
+    if hours is None:
+        return {"allowed": True, "why": None, "until": None}
+    # Standard messages only: Meta's human-agent tag and Zalo's paid messages are never used from here.
+    last = last_direct_message(db, conv)
+    if last is None:
+        return {"allowed": False, "why": "Khách mới bình luận, chưa nhắn tin lại cho shop", "until": None}
+    until = last + timedelta(hours=hours)
+    if until <= now:
+        return {"allowed": False, "why": f"Đã quá {hours} giờ kể từ tin nhắn cuối của khách", "until": None}
+    return {"allowed": True, "why": None, "until": _iso(until)}
 
 
 def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limit: int = 50,
-                   only_customer: int | None = None) -> dict[str, Any]:
+                   only_customer: int | None = None, opted_out: set[int] | None = None) -> dict[str, Any]:
+    """`opted_out`, when given, collects the customers left out because they do not want messages."""
     now = now or datetime.now(timezone.utc)
+    opted_out = set() if opted_out is None else opted_out
+    capped = messaged_customers(db, shop.id, now)
     ctx = load_ctx(db, shop.id)
     knowledge: dict[int | None, dict[str, Any]] = {}  # by Page: each has its own products
     done = {(d.customer_id, d.key) for d in db.query(CrmFollowupDone).filter(CrmFollowupDone.shop_id == shop.id)}
@@ -174,9 +197,11 @@ def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limi
     for cid in cids:
         customer, conv = ctx.customers[cid], convs[cid]
         if any(normalize(t) == normalize(NO_CONTACT_TAG) for t in loads_list(customer.tags_json)):
+            opted_out.add(cid)
             continue
         said = [m.text or "" for c in ctx.convs_by_customer.get(cid, []) for m in messages.get(c.id, []) if m.role == "customer"]
         if any(first_phrase(t, _STOP) for t in said):
+            opted_out.add(cid)
             continue
         mine = orders.get(cid, [])
         found = _chat_reason(conv, messages.get(conv.id, []) if conv else [], mine, now) if conv else None
@@ -195,6 +220,10 @@ def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limi
                 knowledge[conv.page_pk] = load_for_conversation(db, shop, conv)
             products += [p for p in asked_products(knowledge[conv.page_pk], chat) if p not in products]
         name = customer.display_name.strip()
+        send = _send_state(db, shop, conv, now)
+        # Answering a customer who is waiting is not a follow-up, so it is never held back.
+        if send["allowed"] and reason != "waiting" and cid in capped:
+            send = {"allowed": False, "why": CAPPED, "until": send["until"]}
         rows.append({
             "customer_id": cid, "name": name or _phone_of(ctx, cid) or f"Khách #{cid}", "phone": _phone_of(ctx, cid),
             "channel": conv.channel if conv else (order.channel if order else ""), "conversation_id": conv.id if conv else None,
@@ -204,7 +233,7 @@ def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limi
             "order": {"id": order.id, "created_at": _iso(order.created_at), "items": _items(order), "total": order.total,
                       "outstanding": order.outstanding} if order else None,
             "suggested_text": _message(reason, name, products, order, shop.currency),
-            "send": _send_state(db, shop, conv, now),
+            "send": {**send, "capped": send["why"] == CAPPED},
         })
     # Chats that can still be answered come first, the one closing soonest on top.
     rows.sort(key=lambda r: (REASONS.index(r["reason"]) if r["reason"] == "waiting" else 1, not r["send"]["allowed"],

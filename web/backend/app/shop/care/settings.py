@@ -1,4 +1,4 @@
-"""Per-shop switches and texts for order updates and appointment reminders. Everything starts off."""
+"""Per-shop switches and texts for order updates, appointment reminders and leads. Everything starts off."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ DEFAULTS: dict[str, Any] = {
         "confirm": {"on": False, "text": "Dạ {shop} đã giữ lịch cho {ten}: {dich_vu} lúc {gio} ngày {ngay}. Cần đổi giờ {ten} nhắn lại giúp shop nhé!"},
         "remind": {"on": False, "text": "Dạ {shop} nhắc {ten} có lịch {dich_vu} lúc {gio} ngày {ngay}. Hẹn gặp {ten} ạ!", "before_minutes": [120]},
     },
+    "lead_confirm_reply": False,  # the bot adds one line when a customer leaves a phone or email
 }
 
 
@@ -31,7 +32,9 @@ def parse(raw: str | None) -> dict[str, Any]:
         saved = json.loads(raw or "{}")
     except json.JSONDecodeError:
         return out
-    for group, items in out.items():
+    out["lead_confirm_reply"] = bool(saved.get("lead_confirm_reply"))
+    for group in ("orders", "appointments"):
+        items = out[group]
         for key, item in items.items():
             item.update((saved.get(group) or {}).get(key) or {})
     return out

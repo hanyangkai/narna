@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { minutesLabel, type QuickReply } from "./care";
+import { minutesLabel, type ButtonStyle, type CareButton, type QuickReply } from "./care";
+import { PriceWarning, ReplyButtons } from "./CareButtons";
 import { channelLabel } from "./crmApi";
 import { api, fmtTime, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
@@ -55,14 +56,15 @@ const VARS_HINT = (s: Say) => s("Dùng {ten} cho tên khách, {shop} cho tên sh
 type RuleForm = {
   name: string; scope: "comment" | "message"; page_pk: number | null; post_id: string; match: "any" | "phone" | "keywords";
   mode: "exact" | "phrase" | "words"; keywords: string[]; public_text: string; dm_text: string; hide: boolean; once: boolean;
-  tag: string; handoff: boolean; enabled: boolean;
+  tag: string; handoff: boolean; button_style: ButtonStyle; buttons: CareButton[]; enabled: boolean;
 };
-type Rule = RuleForm & { id: number; hits: number };
+type Rule = RuleForm & { id: number; hits: number; unlisted_amounts: number[] };
+type Seen = { matched: boolean; public_text: string; dm_text: string; buttons: string[]; unlisted_amounts: number[] };
 
 const blankRule = (scope: RuleForm["scope"]): RuleForm => ({
   name: "", scope, page_pk: null, post_id: "", match: "keywords", mode: "phrase", keywords: [],
   public_text: scope === "comment" ? "Dạ shop nhắn {ten} rồi ạ, mình xem tin nhắn giúp shop nhé!" : "",
-  dm_text: "", hide: false, once: true, tag: "", handoff: false, enabled: true,
+  dm_text: "", hide: false, once: true, tag: "", handoff: false, button_style: "quick", buttons: [], enabled: true,
 });
 
 function Rules({ shop, lang }: Props) {
@@ -72,7 +74,7 @@ function Rules({ shop, lang }: Props) {
   const [edit, setEdit] = useState<{ id: number | null; form: RuleForm } | null>(null);
   const [words, setWords] = useState("");
   const [probe, setProbe] = useState("");
-  const [seen, setSeen] = useState<{ matched: boolean; public_text: string; dm_text: string } | null>(null);
+  const [seen, setSeen] = useState<Seen | null>(null);
   const { act, busy, notice } = useAct();
 
   const open = (id: number | null, form: RuleForm) => {
@@ -98,7 +100,7 @@ function Rules({ shop, lang }: Props) {
           </>
         )}
       >
-        <p className="shop-muted">{s("Khách viết trúng từ khóa thì gửi đúng câu của anh/chị. Các câu khác Nana vẫn tự trả lời. Khách khiếu nại luôn được chuyển cho người.", "When a customer writes one of your keywords they get your exact words. Nana answers everything else. Complaints always go to a person.")}</p>
+        <p className="shop-muted">{s("Khách viết trúng từ khóa thì gửi đúng câu của anh/chị. Các câu khác Nana vẫn tự trả lời. Khách khiếu nại luôn được chuyển cho người. Câu theo từ khóa không tính vào số tin AI.", "When a customer writes one of your keywords they get your exact words. Nana answers everything else. Complaints always go to a person. Keyword replies do not use up AI messages.")}</p>
         {list.error && <Notice kind="error">{list.error}</Notice>}
         {f && edit && (
           <form className="care-form" onSubmit={(e) => { e.preventDefault(); void act(() => api(edit.id ? `${base}/${edit.id}` : base, { method: edit.id ? "PUT" : "POST", json: body() }), s("Đã lưu.", "Saved.")).then((ok) => { if (ok) { setEdit(null); list.reload(); } }); }}>
@@ -152,6 +154,12 @@ function Rules({ shop, lang }: Props) {
             <Field label={f.scope === "comment" ? s("Tin nhắn riêng gửi khách", "Private message") : s("Tin trả lời", "Reply")} hint={VARS_HINT(s)}>
               <textarea rows={4} value={f.dm_text} onChange={(e) => set({ dm_text: e.target.value })} />
             </Field>
+            {f.scope === "message" && (
+              <>
+                <span className="shop-field-label">{s("Nút cho khách bấm (tùy chọn, chỉ Messenger)", "Buttons (optional, Messenger only)")}</span>
+                <ReplyButtons s={s} items={f.buttons} style={f.button_style} set={(buttons, button_style) => set({ buttons, button_style })} rules={(list.data?.rules ?? []).filter((r) => r.id !== edit.id)} pagePk={f.page_pk} />
+              </>
+            )}
             {f.scope === "comment" && <Check on={f.hide} set={(hide) => set({ hide })}>{s("Ẩn bình luận để người khác không thấy (chỉ Facebook)", "Hide the comment from others (Facebook only)")}</Check>}
             {f.scope === "comment" && <Check on={f.once} set={(once) => set({ once })}>{s("Mỗi khách chỉ trả lời một lần trên một bài", "Answer each person once per post")}</Check>}
             {f.scope === "message" && <Check on={f.handoff} set={(handoff) => set({ handoff })}>{s("Trả lời xong thì chuyển cho nhân viên", "Hand the chat to a person after this reply")}</Check>}
@@ -165,6 +173,8 @@ function Rules({ shop, lang }: Props) {
                 {!seen.matched && s("Câu này không trúng, Nana sẽ tự trả lời như thường.", "No match. Nana answers as usual.")}
                 {seen.matched && seen.public_text && <p><strong>{s("Công khai", "Public")}:</strong> {seen.public_text}</p>}
                 {seen.matched && seen.dm_text && <p><strong>{s("Tin riêng", "Message")}:</strong> {seen.dm_text}</p>}
+                {seen.matched && seen.buttons.length > 0 && <p><strong>{s("Nút", "Buttons")}:</strong> {seen.buttons.join(" · ")}</p>}
+                {seen.matched && <PriceWarning s={s} amounts={seen.unlisted_amounts} />}
               </div>
             )}
             <div className="crm-row">
@@ -183,6 +193,8 @@ function Rules({ shop, lang }: Props) {
               </div>
               <p className="shop-muted">{r.scope === "comment" ? s("Bình luận", "Comments") : s("Tin nhắn", "Messages")}: {describe(r)}{r.hide ? s(" · ẩn bình luận", " · hides the comment") : ""}{r.handoff ? s(" · chuyển nhân viên", " · hands over") : ""}{r.tag ? ` · ${s("thẻ", "tag")} ${r.tag}` : ""} · {s("đã trả lời", "answered")} {r.hits}</p>
               <p className="care-text">{r.dm_text || r.public_text}</p>
+              {r.buttons.length > 0 && <p className="shop-muted">{s("Nút", "Buttons")}: {r.buttons.map((b) => b.title).join(" · ")}</p>}
+              <PriceWarning s={s} amounts={r.unlisted_amounts} />
               <div className="crm-row">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => act(() => api(`${base}/${r.id}`, { method: "PUT", json: { ...r, enabled: !r.enabled } })).then(list.reload)}>{r.enabled ? s("Tắt", "Turn off") : s("Bật", "Turn on")}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => open(r.id, r)}>{s("Sửa", "Edit")}</button>
@@ -192,6 +204,7 @@ function Rules({ shop, lang }: Props) {
           ))}
         </ul>
       </Card>
+      <LeadReply shop={shop} lang={lang} />
     </div>
   );
 }
@@ -204,6 +217,24 @@ export function Remove({ s, busy, onYes, label }: { s: Say; busy: boolean; onYes
       <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onYes}>{s("Chắc chắn", "Yes")} {(label ?? s("Xóa", "Delete")).toLowerCase()}</button>
       <button type="button" className="shop-link" onClick={() => setAsk(false)}>{s("Không", "No")}</button>
     </>
+  );
+}
+
+function LeadReply({ shop, lang }: Props) {
+  const s = say(lang);
+  const conf = useAsync(() => api<SettingsAnswer>(`/shops/${shop.id}/care/settings`), [shop.id]);
+  const { act, busy, notice } = useAct();
+  return (
+    <Card title={s("Khách để lại số điện thoại", "Customers who leave a phone number")}>
+      {notice}
+      {conf.error && <Notice kind="error">{conf.error}</Notice>}
+      <p className="shop-muted">{s("Khách nhắn số điện thoại hoặc email thì NARNA lưu vào hồ sơ khách, gắn thẻ và báo qua Telegram nếu anh/chị đã bật.", "When a customer sends a phone number or email, NARNA saves it to their profile, tags them and alerts you on Telegram if you turned that on.")}</p>
+      {conf.data && (
+        <Check on={conf.data.settings.lead_confirm_reply} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { lead_confirm_reply: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
+          {s("Thêm một câu vào tin trả lời: “Dạ shop đã nhận được số điện thoại của mình rồi ạ.”", "Add one line to the reply saying the shop has received the number")}
+        </Check>
+      )}
+    </Card>
   );
 }
 
@@ -254,6 +285,7 @@ type Msg = { on: boolean; text: string };
 type Settings = {
   orders: Record<"confirmed" | "shipping" | "completed" | "canceled", Msg>;
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
+  lead_confirm_reply: boolean;
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

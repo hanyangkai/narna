@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from .. import disclosure, guardrails, wording
+from .. import comment_orders, disclosure, guardrails, wording
 from ..addons import emit
 from ..care import rules as care_rules
 from ..engine import add_message, get_or_create_conversation
@@ -104,6 +104,7 @@ class CommentOps:
     max_public_chars: int | None = None
     account_id: str = ""  # set for channels without a Page
     hide: Callable[[], Any] | None = None  # hide the comment from other visitors, where the channel allows it
+    orders: bool = False  # turn "chốt 2 cái" into a saved order (see comment_orders)
 
 
 def _fit_public(text: str, limit: int | None) -> str:
@@ -121,15 +122,22 @@ def _fit_public(text: str, limit: int | None) -> str:
 def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
                     now: datetime) -> dict[str, Any]:
     k = load_for_page(db, shop, page)
+    if ops.orders:
+        ops = comment_orders.on_phone(db, shop, page, row, ops, k)
 
     spam = guardrails.spam_reason(row.message)
     if spam:
         row.status, row.note = "skipped_spam", spam
         db.commit()
         return {"status": row.status, "reason": spam}
+    order = comment_orders.capture(db, shop, page, row, k, now) if ops.orders else None
     ruled = care_rules.apply_comment(db, shop, page, row, ops, k, now)
     if ruled is not None:
+        if order is not None:  # the owner's own words answered it; the order is still saved and reported
+            comment_orders.after_rule(db, shop, row, ops, order[0], ruled, k)
         return ruled
+    if order is not None:
+        return comment_orders.answer(db, shop, page, row, ops, k, now, *order)
     if not guardrails.comment_wants_info(k, row.message):
         row.note = "no_intent"
         db.commit()
@@ -139,7 +147,7 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
     recent = db.query(ShopComment).filter(
         ShopComment.shop_id == shop.id, ShopComment.from_id == row.from_id,
         # a failed or unanswerable one was still answered in public
-        ShopComment.reply_text != "", ShopComment.created_at >= since,
+        (ShopComment.reply_text != "") | (ShopComment.dm_text != ""), ShopComment.created_at >= since,
     ).count()
     if row.from_id and recent >= MAX_AUTOMATIONS_PER_USER_PER_HOUR:
         row.status, row.note = "skipped_spam", "rate_limit"
@@ -203,8 +211,9 @@ def _quota_stop(db: Session, shop: Shop, row: ShopComment, now: datetime) -> dic
 
 def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
                       dm: str, now: datetime, k: dict[str, Any], public: str | None = None,
-                      answer: str = "") -> dict[str, Any]:
-    """`public`: the owner's own public line for this comment. None = one written from the profile, around `answer`."""
+                      answer: str = "", counted: bool = True) -> dict[str, Any]:
+    """`public`: the owner's own public line for this comment. None = one written from the profile, around `answer`.
+    `counted`: takes one AI message from the quota; False for a keyword rule."""
     line = disclosure.intro(k)
     dm = line + dm
     row.dm_text = dm
@@ -235,7 +244,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
         add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
         add_message(db, conv, "bot", dm, meta={"source": "private_reply", disclosure.META_KEY: len(line)}, now=now)
         conv.last_customer_at = now
-        _, crossed = consume(db, shop, now)
+        crossed = counted and consume(db, shop, now)[1]
         db.commit()
         if crossed:
             emit(db, shop, "quota_warning", quota_status(db, shop, now))
@@ -245,7 +254,7 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
 
 
 def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps, answer: str,
-                     now: datetime) -> dict[str, Any]:
+                     now: datetime, counted: bool = True) -> dict[str, Any]:
     note = f"\n{disclosure.PUBLIC_NOTE}"
     text = _fit_public(answer, ops.max_public_chars and ops.max_public_chars - len(note)) + note
     row.reply_text = text
@@ -260,7 +269,7 @@ def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps,
         row.note = f"public_reply_failed: {str(e)[:120]}"
     row.status = "replied" if ok else "error"
     crossed = False
-    if ok:
+    if ok and counted:
         _, crossed = consume(db, shop, now)
     db.commit()
     if crossed:

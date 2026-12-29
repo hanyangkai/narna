@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from ..models import ShopConversation, ShopOrder
-from .models import CrmCustomer, CrmFollowupDone, CrmIdentity, CrmNote, CrmReminder
+from .models import CrmCustomer, CrmFollowupDone, CrmFollowupSend, CrmIdentity, CrmLead, CrmNote, CrmReminder
 from .records import norm_phone
 
 
@@ -16,6 +16,7 @@ from .records import norm_phone
 class IdentityIndex:
     handles: dict[tuple[str, str], int] = field(default_factory=dict)
     phones: dict[str, int] = field(default_factory=dict)
+    emails: dict[str, int] = field(default_factory=dict)
 
     def customer_for(self, phone: str = "", channel: str = "", handle: str = "") -> int | None:
         if handle and (channel, handle) in self.handles:
@@ -28,6 +29,8 @@ def build_index(db: Session, shop_id: int) -> IdentityIndex:
     for i in db.query(CrmIdentity).filter(CrmIdentity.shop_id == shop_id):
         if i.kind == "phone":
             idx.phones[i.value] = i.customer_id
+        elif i.kind == "email":
+            idx.emails[i.value] = i.customer_id
         else:
             idx.handles[(i.channel, i.value)] = i.customer_id
     return idx
@@ -52,6 +55,8 @@ def merge_customers(db: Session, shop_id: int, target_id: int, source_id: int) -
     db.query(CrmIdentity).filter(CrmIdentity.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmNote).filter(CrmNote.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmReminder).filter(CrmReminder.customer_id == source.id).update({"customer_id": target.id})
+    db.query(CrmLead).filter(CrmLead.customer_id == source.id).update({"customer_id": target.id})
+    db.query(CrmFollowupSend).filter(CrmFollowupSend.customer_id == source.id).update({"customer_id": target.id})
     from ..loyalty.models import LoyaltyPoint, LoyaltyVoucher
 
     for model in (LoyaltyPoint, LoyaltyVoucher):
@@ -79,8 +84,8 @@ def merge_customers(db: Session, shop_id: int, target_id: int, source_id: int) -
 def _attach(db: Session, shop_id: int, idx: IdentityIndex, redirect: dict[int, int], customer_id: int, kind: str,
             channel: str, value: str) -> int:
     """Link identity to `customer_id`; if it already belongs to another profile, merge (older id wins)."""
-    table = idx.phones if kind == "phone" else idx.handles
-    key = value if kind == "phone" else (channel, value)
+    table = {"phone": idx.phones, "email": idx.emails}.get(kind, idx.handles)
+    key = (channel, value) if kind == "handle" else value
     owner = table.get(key)  # type: ignore[call-overload]
     if owner is None:
         db.add(CrmIdentity(shop_id=shop_id, customer_id=customer_id, kind=kind, channel=channel, value=value))
@@ -92,7 +97,7 @@ def _attach(db: Session, shop_id: int, idx: IdentityIndex, redirect: dict[int, i
     keep, drop = (owner, customer_id) if owner < customer_id else (customer_id, owner)
     merge_customers(db, shop_id, keep, drop)
     redirect[drop] = keep
-    for t in (idx.phones, idx.handles):
+    for t in (idx.phones, idx.emails, idx.handles):
         for k, v in list(t.items()):  # type: ignore[arg-type]
             if v == drop:
                 t[k] = keep  # type: ignore[index]

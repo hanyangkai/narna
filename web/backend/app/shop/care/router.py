@@ -13,12 +13,15 @@ from sqlalchemy.orm import Session
 
 from ...database import get_db
 from ...models import Organization
+from .. import guardrails, page_profiles
 from ..access import get_shop_org
+from ..crm import leads
 from ..models import Shop, ShopConversation, ShopPage
 from ..orders import clean_phone
 from ..plans import aware
-from . import audience, jobs, plan, settings, text
+from . import audience, buttons, jobs, plan, settings, text
 from .models import CareAppointment, CareCampaign, CareJob, CareQuickReply, CareRule, CareSequence
+from .messenger_menu import Button
 from .rules import keywords, matches
 
 router = APIRouter(prefix="/v1/shop", tags=["shop-care"])
@@ -80,13 +83,17 @@ class RuleBody(BaseModel):
     once: bool = True
     tag: str = Field("", max_length=32)
     handoff: bool = False
+    button_style: Literal["quick", "template"] = "quick"
+    buttons: list[Button] = Field(default_factory=list, max_length=50)
     enabled: bool = False
 
 
-def _rule(r: CareRule) -> dict[str, Any]:
+def _rule(r: CareRule, k: dict[str, Any]) -> dict[str, Any]:
     return {"id": r.id, "name": r.name, "scope": r.scope, "page_pk": r.page_pk, "post_id": r.post_id, "match": r.match,
             "mode": r.mode, "keywords": keywords(r), "public_text": r.public_text, "dm_text": r.dm_text, "hide": r.hide,
-            "once": r.once, "tag": r.tag, "handoff": r.handoff, "enabled": r.enabled, "hits": r.hits or 0}
+            "once": r.once, "tag": r.tag, "handoff": r.handoff, "enabled": r.enabled, "hits": r.hits or 0,
+            "button_style": r.button_style or buttons.QUICK, "buttons": buttons.load(r.buttons_json),
+            "unlisted_amounts": guardrails.unlisted_amounts(k, r.public_text, r.dm_text)}
 
 
 def _fill_rule(db: Session, shop: Shop, r: CareRule, body: RuleBody) -> None:
@@ -103,6 +110,15 @@ def _fill_rule(db: Session, shop: Shop, r: CareRule, body: RuleBody) -> None:
         page = db.get(ShopPage, body.page_pk)
         if page is None or page.shop_id != shop.id:
             raise _bad("Không tìm thấy Page này trong shop")
+    style = body.button_style
+    wanted = [b.model_dump() for b in body.buttons] if body.scope == "message" else []
+    if not body.enabled:  # a rule can always be switched off, also when a button of it points at a deleted rule
+        wanted = [b for b in wanted if b["type"] != "rule" or db.get(CareRule, b["rule_id"] or 0)]
+    items, why = buttons.check(db, shop, wanted, body.page_pk, max_items=buttons.MAX_BUTTONS[style],
+                               max_title=buttons.MAX_TITLE, urls=style == buttons.TEMPLATE, off_too=True)
+    if why:
+        raise _bad(why)
+    r.button_style, r.buttons_json = style, json.dumps(items, ensure_ascii=False)
     r.public_text, r.dm_text = _check(body.public_text), _check(body.dm_text)
     r.keywords_json = json.dumps(words, ensure_ascii=False)
     r.name = body.name.strip() or (", ".join(words[:3]) if words else {"any": "Mọi bình luận", "phone": "Bình luận có số điện thoại"}[body.match])[:120]
@@ -112,11 +128,16 @@ def _fill_rule(db: Session, shop: Shop, r: CareRule, body: RuleBody) -> None:
     r.hide, r.once, r.handoff, r.enabled = body.hide and comment, body.once, body.handoff and not comment, body.enabled
 
 
+def _facts(db: Session, shop: Shop, r: CareRule) -> dict[str, Any]:
+    """What the rule's amounts are checked against: its Page's profile, or the shop's when it answers on every Page."""
+    return page_profiles.load_for_page(db, shop, db.get(ShopPage, r.page_pk) if r.page_pk else None)
+
+
 @router.get("/shops/{shop_id}/care/rules")
 def list_rules(shop_id: int, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id).order_by(ShopPage.id)
-    return {"rules": [_rule(r) for r in db.query(CareRule).filter(CareRule.shop_id == shop.id).order_by(CareRule.id)],
+    return {"rules": [_rule(r, _facts(db, shop, r)) for r in db.query(CareRule).filter(CareRule.shop_id == shop.id).order_by(CareRule.id)],
             "pages": [{"id": p.id, "name": p.name or p.page_id} for p in pages]}
 
 
@@ -129,7 +150,7 @@ def add_rule(shop_id: int, body: RuleBody, org: Organization = Depends(get_shop_
     _fill_rule(db, shop, r, body)
     db.add(r)
     db.commit()
-    return {"rule": _rule(r)}
+    return {"rule": _rule(r, _facts(db, shop, r))}
 
 
 @router.put("/shops/{shop_id}/care/rules/{rid}")
@@ -139,7 +160,7 @@ def edit_rule(shop_id: int, rid: int, body: RuleBody, org: Organization = Depend
     r = _own(db, shop, CareRule, rid)
     _fill_rule(db, shop, r, body)
     db.commit()
-    return {"rule": _rule(r)}
+    return {"rule": _rule(r, _facts(db, shop, r))}
 
 
 @router.delete("/shops/{shop_id}/care/rules/{rid}")
@@ -164,9 +185,11 @@ def try_rule(shop_id: int, body: RuleTry, org: Organization = Depends(get_shop_o
     r = CareRule(shop_id=shop.id)
     _fill_rule(db, shop, r, body.rule)
     if not matches(r, body.message):
-        return {"matched": False, "public_text": "", "dm_text": ""}
-    values = {"ten": text.customer_name(body.name), "shop": shop.name}
-    return {"matched": True, "public_text": text.render(r.public_text, values), "dm_text": text.render(r.dm_text, values)}
+        return {"matched": False, "public_text": "", "dm_text": "", "buttons": [], "unlisted_amounts": []}
+    values = {"ten": text.customer_name(body.name), "shop": _facts(db, shop, r).get("shop_name") or shop.name}
+    return {"matched": True, "public_text": text.render(r.public_text, values), "dm_text": text.render(r.dm_text, values),
+            "buttons": [b["title"] for b in buttons.load(r.buttons_json)],
+            "unlisted_amounts": guardrails.unlisted_amounts(_facts(db, shop, r), r.public_text, r.dm_text)}
 
 
 # ------------------------------------------------------------------------------- saved replies
@@ -251,6 +274,7 @@ class AppointmentsConf(BaseModel):
 class SettingsBody(BaseModel):
     orders: OrdersConf | None = None
     appointments: AppointmentsConf | None = None
+    lead_confirm_reply: bool | None = None
 
 
 @router.get("/shops/{shop_id}/care/settings")
@@ -272,6 +296,8 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
         if any(m < 10 or m > 7 * 24 * 60 for m in before):
             raise _bad("Nhắc trước từ 10 phút đến 7 ngày")
         data["appointments"]["remind"]["before_minutes"] = sorted(set(before), reverse=True)
+    if body.lead_confirm_reply is not None:
+        data["lead_confirm_reply"] = body.lead_confirm_reply
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():
@@ -412,6 +438,8 @@ def _sequence(db: Session, s: CareSequence) -> dict[str, Any]:
 def _fill_sequence(s: CareSequence, body: SequenceBody, now: datetime) -> None:
     if body.trigger == "tag" and not body.tag.strip():
         raise _bad("Nhập thẻ bắt đầu chuỗi")
+    if body.trigger == "tag" and audience.has_tag(list(leads.TAGS.values()), body.tag):
+        raise _bad("NARNA tự gắn thẻ này khi khách để lại liên hệ, nên không dùng để tự động nhắn khách")
     steps = sorted(({"after_minutes": x.after_minutes, "text": _check(x.text)} for x in body.steps), key=lambda x: x["after_minutes"])
     if len({x["after_minutes"] for x in steps}) < len(steps):
         raise _bad("Hai tin trong chuỗi không thể gửi cùng lúc")
@@ -535,7 +563,7 @@ def cancel_campaign(shop_id: int, cid: int, org: Organization = Depends(get_shop
 def history(shop_id: int, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     """What was sent or left out, newest first, with the reason."""
     shop = _shop(db, org, shop_id)
-    rows = db.query(CareJob).filter(CareJob.shop_id == shop.id).order_by(CareJob.updated_at.desc(), CareJob.id.desc()).limit(100).all()
+    rows = db.query(CareJob).filter(CareJob.shop_id == shop.id, CareJob.kind != "followup").order_by(CareJob.updated_at.desc(), CareJob.id.desc()).limit(100).all()
     names = dict(db.query(ShopConversation.id, ShopConversation.customer_name).filter(
         ShopConversation.id.in_([j.conversation_id for j in rows if j.conversation_id])))
     return {"history": [{"id": j.id, "kind": j.kind, "ref_id": j.ref_id, "conversation_id": j.conversation_id,

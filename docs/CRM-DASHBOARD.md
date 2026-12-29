@@ -41,6 +41,9 @@ All paths below are relative to `/v1/shop/shops/{shop_id}`.
 | PATCH | `/crm/orders/{order_id}` | Record payment / shipping facts for an order |
 | GET | `/crm/followups` | Who to message next: one reason per customer, products asked about, suggested text, whether the chat can still be messaged |
 | POST | `/crm/followups/send` | Send the owner-approved text once through the customer's chat (`customer_id`, `key`, `text`) |
+| POST | `/crm/followups/send-batch` | Send up to 20 approved texts one after another (`items: [{customer_id, key, text}]`); returns `sent` / `skipped` / `failed` per row |
+| GET | `/crm/followups/history` | Send log: who approved, manual or automatic, result, platform error |
+| GET / PUT | `/crm/followup-settings` | `auto_on`: automatic follow-ups, off by default; owner or manager only |
 | POST | `/crm/followups/done` | Drop a suggestion that was handled another way |
 | GET | `/crm/export/customers.csv` | CSV export of customers |
 | GET | `/crm/export/orders.csv` | CSV export of orders |
@@ -121,7 +124,7 @@ Query: `from`, `to` (`YYYY-MM-DD`, Vietnam time, inclusive; default = last 30 da
 
 ### `GET /crm/followups`
 
-Built from stored chats and orders only; nothing is sent without the owner pressing send. Reasons, in the order they
+Built from stored chats and orders only; this call sends nothing. Reasons, in the order they
 are checked: `waiting` (handed to a person, no answer yet), `draft` (order started, 2 hours to 7 days quiet), `asked`
 (asked, no order in 30 days), `unpaid` (1 to 30 days), `aftercare` (delivered, ordered 3 to 14 days ago), `rebuy`
 (30 days after the last order, or the customer's own rhythm from three orders on).
@@ -129,6 +132,21 @@ are checked: `waiting` (handed to a person, no answer yet), `draft` (order start
 Left out: customers tagged `Không nhắn`, customers who asked the shop to stop, those who said they no longer want to
 buy (for `draft` and `asked`), and marketplace orders. A handled suggestion returns only when a newer message or order
 creates a new `key`. Sending a follow-up does not pause the bot, except for `waiting`.
+
+Rules checked again right before every send, by hand or automatic:
+
+* Standard messages inside the free window only (Messenger / Instagram 24 h, Zalo 48 h after the customer's last
+  direct message; a comment does not open it). Message tags and paid Zalo messages are never used here.
+* One follow-up per customer per 24 hours, shared with the follow-up steps, bulk messages and vouchers of
+  `app/shop/care`. Answers to `waiting` customers are not follow-ups: they are neither held back nor counted. The steps
+  of one care sequence keep the owner's own timing among themselves.
+* Batches pause 0.5 s between messages; automatic messages of one shop go at least 10 s apart.
+
+Automatic sending (`crm/autofollow.py`, `auto_on`) covers `draft` and `asked` only, for customers who wrote after it was
+switched on: one per conversation for good, never while a person handles the chat, never 21:00-08:00 Vietnam time (it
+waits for the morning if the window is still open then, otherwise it is dropped and logged). The text is the suggested
+one, filled from the shop's own data without a model call. It goes out as the AI, so it uses one AI reply when it is
+delivered and stops when the quota is used up. A failed one is not retried; the suggestion stays for the owner.
 
 ### `GET /crm/customers`
 

@@ -17,13 +17,15 @@
       }
     ],
     "configured": true,
-    "description": "Đẩy thông báo đơn mới và hội thoại cần người xử lý về Telegram của chủ shop.",
+    "description": "Đẩy thông báo đơn mới, khách để lại số điện thoại và hội thoại cần người xử lý về Telegram của chủ shop.",
     "enabled": true,
     "events": [
       "new_order",
+      "comment_order",
       "handoff",
       "quota_warning",
-      "quota_exhausted"
+      "quota_exhausted",
+      "lead_captured"
     ],
     "implemented": true,
     "key": "telegram",

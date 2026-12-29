@@ -10,6 +10,8 @@ import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
 const SEG_TONE: Record<string, "ok" | "warn" | "bad" | "info" | "muted"> = { new: "info", returning: "ok", vip: "warn", unpaid: "bad", inactive: "muted", lead: "muted" };
 const SEGMENTS = ["new", "returning", "vip", "unpaid", "inactive", "lead"] as const;
+/** Tags NARNA adds itself when a customer leaves a phone or email (crm/leads.py). */
+const LEAD_TAGS = ["Đã để lại SĐT", "Đã để lại email"];
 const EV_ICON: Record<string, string> = { message: "💬", order: "🧾", payment: "💰", shipment: "🚚", note: "📝", reminder: "⏰" };
 
 function Segments({ seg, lang = "en" }: { seg: string[]; lang?: Lang }) {
@@ -75,11 +77,11 @@ function Detail({ shop, cid, back, onChanged, onGone, others, lang }: { shop: Sh
         <div><span>{en ? "Outstanding" : "Còn nợ"}</span><strong className={c.outstanding ? "crm-danger" : ""}>{money(c.outstanding)}</strong></div>
       </div>
       <p className="shop-muted">
-        {c.phone || (en ? "No phone" : "Chưa có SĐT")} · {en ? "First seen" : "Xuất hiện"} {fmtTime(c.first_seen_at, lang)} · {en ? "Last active" : "Gần nhất"} {fmtTime(c.last_activity_at, lang)}
+        {c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : en ? "No phone" : "Chưa có SĐT"}{c.email && <> · <a href={`mailto:${c.email}`}>{c.email}</a></>} · {en ? "First seen" : "Xuất hiện"} {fmtTime(c.first_seen_at, lang)} · {en ? "Last active" : "Gần nhất"} {fmtTime(c.last_activity_at, lang)}
       </p>
       <div className="crm-tags">
         {c.identities.map((i) => (
-          <Badge key={i.id}>{i.kind === "phone" ? `${en ? "Phone" : "SĐT"} ${i.value}` : `${channelLabel(i.channel || "", lang)}: ${i.value}`}</Badge>
+          <Badge key={i.id}>{i.kind === "phone" ? `${en ? "Phone" : "SĐT"} ${i.value}` : i.kind === "email" ? `Email ${i.value}` : `${channelLabel(i.channel || "", lang)}: ${i.value}`}</Badge>
         ))}
       </div>
 
@@ -292,7 +294,7 @@ export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary;
       >
         <div className="crm-toolbar">
           <form className="crm-search" onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
-            <input type="search" aria-label={en ? "Search customers" : "Tìm khách hàng"} placeholder={en ? "Search by name, phone, or tag…" : "Tìm theo tên, SĐT, thẻ…"} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input type="search" aria-label={en ? "Search customers" : "Tìm khách hàng"} placeholder={en ? "Search by name, phone, email, or tag…" : "Tìm theo tên, SĐT, email, thẻ…"} value={q} onChange={(e) => setQ(e.target.value)} />
             <select aria-label={en ? "Sort" : "Sắp xếp"} value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="ltv">{en ? "Highest spend" : "Chi tiêu cao nhất"}</option>
               <option value="recent">{en ? "Most recent" : "Hoạt động gần nhất"}</option>
@@ -342,6 +344,7 @@ export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary;
                   </span>
                   <span className="crm-card-meta">
                     <span>{c.phone || (en ? "No phone" : "Chưa có SĐT")}</span>
+                    {c.email && <span className="shop-clip">{c.email}</span>}
                     <span>{c.orders} {en ? "orders" : "đơn"}</span>
                     <span>{c.channels.map((ch) => channelLabel(ch, lang)).join(" · ")}</span>
                     <span>{fmtTime(c.last_activity_at, lang)}</span>
@@ -349,7 +352,7 @@ export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary;
                   <span className="crm-tags">
                     <Segments seg={c.segments} lang={lang} />
                     {c.tags.map((t) => (
-                      <Badge key={t} tone="muted">{t}</Badge>
+                      <Badge key={t} tone={LEAD_TAGS.includes(t) ? "ok" : "muted"}>{t}</Badge>
                     ))}
                     {c.due_reminders > 0 && <Badge tone="bad">⏰ {c.due_reminders} {en ? "reminders" : "nhắc việc"}</Badge>}
                   </span>

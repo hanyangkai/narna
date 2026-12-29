@@ -77,6 +77,20 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
 `planned.py`. Router, webhook, manifest and Page subscription pick it up automatically
 (`test_new_service_plugs_in_without_touching_core` proves the contract).
 
+## Orders from Facebook comments
+
+`comment_orders.py`. A comment that orders something ("chốt 2 cái", "lấy 1 size M", or a phone number) is saved in
+`shop_comment_orders` before anything is sent. A second comment by the same person on the same post within 24 hours joins
+the first. The person gets one private reply per comment, within 7 days, which repeats what was understood and asks for
+what is missing. The draft goes into the Messenger conversation, so the normal engine makes the order once they answer.
+
+* Status: `lead` (saved, not messaged), `waiting_customer`, `needs_human`, `converted`. Add-on event: `comment_order`.
+* `GET /shops/{id}/comments/orders?status=&page_pk=`; `PATCH /shops/{id}/pages/{page_pk}/comment-settings` with
+  `hide_phone_comments` (needs `pages_manage_engagement`) and `order_public_reply`. Both are off by default.
+* An owner's keyword rule for comments still answers first; the order is saved and reported all the same.
+* `is_live` is true only if the webhook payload says so. Meta documents no such marker for `feed`, so false means unknown.
+* Facebook Pages only. Instagram and Threads comments keep the shared comment flow.
+
 ## Channels (Facebook · Instagram · Zalo OA · Threads)
 
 Every platform is a `ChannelAdapter` (`channels/base.py`): **verify webhook**, **parse inbound** message/comment into a
@@ -168,6 +182,20 @@ python -m app.shop.page_profiles restore-demo --shop-id <id> --file demo.json
 
 A reply to a comment tries the private message first (`POST /{page-id}/messages` with `recipient.comment_id`) and
 mentions an inbox only when it was delivered. Failures keep Graph's code and subcode in `shop_comments.note`.
+
+## Keyword replies, buttons and the Messenger menu (`care/`)
+
+* Keyword rules (`shop_care_rules`) match without accents or case and run before any model call. Order: complaint /
+  handoff rule / "gặp nhân viên" → keyword rule → redirect rules, FAQ, AI. A handoff always wins over a keyword.
+* **Quota:** a keyword reply (message or comment), a tapped button and the Get Started reply are the owner's words, not
+  AI replies. They use no AI message and still go out when the quota is used up.
+* Buttons (`care/buttons.py`): up to 13 quick replies, or up to 3 template buttons (the only kind that opens a URL),
+  titles up to 20 characters. A button leads to another rule, a URL or staff. An unknown payload, or one whose rule was
+  deleted or switched off, is read as a normal message with the button's title. Channels other than Messenger get text.
+* Amounts in a rule that no product has are flagged in the UI (`unlisted_amounts`); the text is sent as written.
+* Greeting, Get Started and menu (`care/messenger_menu.py`, table `shop_messenger_profiles`) are per Page:
+  `GET|PUT /shops/{id}/pages/{page_pk}/messenger-profile` only touch NARNA; `POST …/apply` and `POST …/remove` are the only
+  calls to Meta's Messenger Profile API. Remove takes off only what NARNA applied. Graph's code and message are stored and shown.
 
 ## Safety guarantees (enforced in code, covered by tests)
 
