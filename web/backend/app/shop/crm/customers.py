@@ -139,8 +139,8 @@ def load_ctx(db: Session, shop_id: int, *, sync: bool = True) -> Ctx:
     return Ctx(customers, identities, convs_by_customer, orders, stats, idx)
 
 
-def _phone_of(ctx: Ctx, cid: int) -> str:
-    return next((i.value for i in ctx.identities.get(cid, []) if i.kind == "phone"), "")
+def _phone_of(ctx: Ctx, cid: int, kind: str = "phone") -> str:
+    return next((i.value for i in ctx.identities.get(cid, []) if i.kind == kind), "")
 
 
 def _open_reminders(db: Session, shop_id: int) -> dict[int, list[CrmReminder]]:
@@ -158,6 +158,7 @@ def customer_summary(ctx: Ctx, cid: int, now: datetime, reminders: dict[int, lis
     phone = _phone_of(ctx, cid)
     return {
         "id": cid, "display_name": c.display_name or phone or f"Khách #{cid}", "phone": phone,
+        "email": _phone_of(ctx, cid, "email"),
         "channels": sorted(st.channels), "tags": loads_list(c.tags_json),
         "segments": segments_for(st, now, vip_min, inactive_days, new_days),
         "orders": st.orders, "canceled_orders": st.canceled, "ltv": st.ltv, "avg_order_value": st.aov,
@@ -184,7 +185,7 @@ def list_customers(db: Session, shop_id: int, *, segment: str = "", tag: str = "
     if q.strip():
         nq, dq = normalize(q), "".join(ch for ch in q if ch.isdigit())
         rows = [r for r in rows if (nq and nq in normalize(r["display_name"])) or (dq and dq in r["phone"])
-                or any(nq and nq in normalize(i.value) for i in ctx.identities.get(r["id"], []) if i.kind == "handle")
+                or any(nq and nq in normalize(i.value) for i in ctx.identities.get(r["id"], []) if i.kind != "phone")
                 or any(nq and nq == normalize(t) for t in r["tags"])]
     keys = {
         "ltv": lambda r: (-r["ltv"], r["id"]),

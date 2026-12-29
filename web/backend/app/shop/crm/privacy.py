@@ -7,12 +7,12 @@ from typing import Any, Callable
 from sqlalchemy.orm import Session
 
 from ..models import ShopOrder
-from .models import CrmCustomer, CrmFollowupDone, CrmIdentity, CrmNote, CrmReminder
+from .models import CrmCustomer, CrmFollowupDone, CrmIdentity, CrmLead, CrmNote, CrmReminder
 from .records import norm_phone
 
 
 def purge_customers(db: Session, customer_ids: set[int]) -> dict[str, Any]:
-    """Delete profiles, identities, notes and reminders. Returns the handles/phones that were linked.
+    """Delete profiles, identities, leads, notes and reminders. Returns the handles/phones that were linked.
 
     Does not commit; the caller commits once.
     """
@@ -20,8 +20,10 @@ def purge_customers(db: Session, customer_ids: set[int]) -> dict[str, Any]:
     if not customer_ids:
         return out
     for i in db.query(CrmIdentity).filter(CrmIdentity.customer_id.in_(customer_ids)):
-        out["phones" if i.kind == "phone" else "handles"].add((i.shop_id, i.value))
+        if i.kind != "email":  # nothing outside the profile is keyed by email
+            out["phones" if i.kind == "phone" else "handles"].add((i.shop_id, i.value))
     db.query(CrmIdentity).filter(CrmIdentity.customer_id.in_(customer_ids)).delete(synchronize_session=False)
+    db.query(CrmLead).filter(CrmLead.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     db.query(CrmNote).filter(CrmNote.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     db.query(CrmFollowupDone).filter(CrmFollowupDone.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     db.query(CrmReminder).filter(CrmReminder.customer_id.in_(customer_ids)).delete(synchronize_session=False)

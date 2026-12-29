@@ -160,6 +160,7 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
             <Kpi lang={lang} label={en ? "Orders" : "Số đơn"} value={k.orders.toLocaleString(en ? "en-US" : "vi-VN")} delta={k.delta_pct.orders} />
             <Kpi lang={lang} label={en ? "Average order" : "Giá trị đơn TB"} value={money(k.avg_order_value)} delta={k.delta_pct.avg_order_value} />
             <Kpi lang={lang} label={en ? "Orders / conversations" : "Chốt đơn / hội thoại"} value={`${k.conversion_rate}%`} delta={k.delta_pct.conversion_rate} />
+            <Kpi lang={lang} label={en ? "Phone numbers collected" : "SĐT thu được"} value={k.phones_captured.toLocaleString(en ? "en-US" : "vi-VN")} hint={k.emails_captured ? `+ ${k.emails_captured} email` : en ? "from chats" : "từ tin nhắn của khách"} />
             <Kpi lang={lang} label={en ? "To collect (unpaid + COD)" : "Cần thu (nợ + COD)"} value={money(d.receivables.total_outstanding)} hint={`${d.receivables.unpaid_orders + d.receivables.cod_orders} ${en ? "orders" : "đơn"}`} tone={d.receivables.total_outstanding ? "alert" : undefined} />
             <Kpi lang={lang} label={en ? "Received via VietQR" : "Tiền về qua VietQR"} value={money(d.payments.vietqr_received_amount)} hint={`${d.payments.vietqr_received_count} ${en ? "payments" : "giao dịch"}`} />
           </div>

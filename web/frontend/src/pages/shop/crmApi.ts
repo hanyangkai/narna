@@ -55,6 +55,8 @@ export type Kpis = {
   returning_revenue: number;
   repeat_rate: number;
   new_contacts: number;
+  phones_captured: number;
+  emails_captured: number;
   delta_pct: Record<string, Delta>;
 };
 export type SeriesPoint = { bucket: string; revenue: number; orders: number; by_channel: Record<string, { revenue: number; orders: number }> };
@@ -87,6 +89,7 @@ export type CustomerRow = {
   id: number;
   display_name: string;
   phone: string;
+  email: string;
   channels: string[];
   tags: string[];
   segments: string[];

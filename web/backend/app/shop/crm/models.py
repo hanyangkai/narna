@@ -29,7 +29,7 @@ class CrmCustomer(Base):
 
 
 class CrmIdentity(Base):
-    """A way to recognise a customer: `phone` (channel "") or `handle` (channel + platform id)."""
+    """A way to recognise a customer: `phone` or `email` (channel "") or `handle` (channel + platform id)."""
 
     __tablename__ = "shop_crm_identities"
     __table_args__ = (UniqueConstraint("shop_id", "kind", "channel", "value", name="uq_shop_crm_identity"),)
@@ -76,6 +76,23 @@ class CrmFollowupDone(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("shop_crm_customers.id"), index=True)
     key: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class CrmLead(Base):
+    """A phone or email a customer left. One row per value per shop: it is reported and counted once."""
+
+    __tablename__ = "shop_crm_leads"
+    __table_args__ = (UniqueConstraint("shop_id", "kind", "value", name="uq_shop_crm_lead"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("shop_crm_customers.id"), index=True)
+    conversation_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # no foreign key: erasing a chat never blocks
+    kind: Mapped[str] = mapped_column(String(8))  # phone | email
+    value: Mapped[str] = mapped_column(String(128))
+    channel: Mapped[str] = mapped_column(String(24), default="")
+    source: Mapped[str] = mapped_column(String(16), default="message")  # message | comment
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
 
 
 class CrmOrderExt(Base):

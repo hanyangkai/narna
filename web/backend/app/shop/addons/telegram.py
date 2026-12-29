@@ -10,6 +10,7 @@ from ..textutil import format_vnd
 from .base import Addon
 
 TOPUP_CLOSED = "Đang tạm dừng nhận nạp, đầu tháng sau shop lại có tin tặng."
+CHANNEL_NAMES = {"messenger": "Messenger", "instagram": "Instagram", "zalo": "Zalo OA"}
 OUTBOX: list[dict[str, Any]] = []  # mock-mode delivery log (inspected by tests / dry runs)
 _transport: Transport | None = None
 
@@ -33,6 +34,13 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"🙋 [{shop}] CẦN NGƯỜI TRẢ LỜI\nKhách: {p.get('customer_name') or p.get('psid')}\n"
             f"Lý do: {p.get('reason')}\nTin nhắn: {p.get('text', '')[:300]}"
         )
+    if event == "lead_captured":
+        phone = f"\nSĐT: {p['phone']}" if p.get("phone") else ""
+        email = f"\nEmail: {p['email']}" if p.get("email") else ""
+        return (
+            f"📞 [{shop}] KHÁCH ĐỂ LẠI {'SĐT' if phone else 'EMAIL'}\nKhách: {p.get('customer_name') or '-'}{phone}{email}\n"
+            f"Kênh: {CHANNEL_NAMES.get(p.get('channel', ''), p.get('channel'))} · Hội thoại #{p.get('conversation_id')}"
+        )
     if event == "quota_warning":
         more = "Nạp thêm ở Bán hàng › Nạp tin nhắn để bot không dừng." if config.topup_open() else TOPUP_CLOSED
         return f"⚠️ [{shop}] Sắp hết tin nhắn AI: còn {p.get('remaining')} tin. {more}"
@@ -45,7 +53,7 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
 class TelegramAddon(Addon):
     key = "telegram"
     title = "Cảnh báo Telegram tức thì"
-    description = "Đẩy thông báo đơn mới và hội thoại cần người xử lý về Telegram của chủ shop."
+    description = "Đẩy thông báo đơn mới, khách để lại số điện thoại và hội thoại cần người xử lý về Telegram của chủ shop."
     plan_feature = None  # owner alerts are part of the core loop: every plan
     config_fields = (
         {"name": "bot_token", "label": "Bot token", "secret": True},

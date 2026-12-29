@@ -192,6 +192,7 @@ function Rules({ shop, lang }: Props) {
           ))}
         </ul>
       </Card>
+      <LeadReply shop={shop} lang={lang} />
     </div>
   );
 }
@@ -204,6 +205,24 @@ export function Remove({ s, busy, onYes, label }: { s: Say; busy: boolean; onYes
       <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onYes}>{s("Chắc chắn", "Yes")} {(label ?? s("Xóa", "Delete")).toLowerCase()}</button>
       <button type="button" className="shop-link" onClick={() => setAsk(false)}>{s("Không", "No")}</button>
     </>
+  );
+}
+
+function LeadReply({ shop, lang }: Props) {
+  const s = say(lang);
+  const conf = useAsync(() => api<SettingsAnswer>(`/shops/${shop.id}/care/settings`), [shop.id]);
+  const { act, busy, notice } = useAct();
+  return (
+    <Card title={s("Khách để lại số điện thoại", "Customers who leave a phone number")}>
+      {notice}
+      {conf.error && <Notice kind="error">{conf.error}</Notice>}
+      <p className="shop-muted">{s("Khách nhắn số điện thoại hoặc email thì NARNA lưu vào hồ sơ khách, gắn thẻ và báo qua Telegram nếu anh/chị đã bật.", "When a customer sends a phone number or email, NARNA saves it to their profile, tags them and alerts you on Telegram if you turned that on.")}</p>
+      {conf.data && (
+        <Check on={conf.data.settings.lead_confirm_reply} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { lead_confirm_reply: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
+          {s("Thêm một câu vào tin trả lời: “Dạ shop đã nhận được số điện thoại của mình rồi ạ.”", "Add one line to the reply saying the shop has received the number")}
+        </Check>
+      )}
+    </Card>
   );
 }
 
@@ -254,6 +273,7 @@ type Msg = { on: boolean; text: string };
 type Settings = {
   orders: Record<"confirmed" | "shipping" | "completed" | "canceled", Msg>;
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
+  lead_confirm_reply: boolean;
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

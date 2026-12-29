@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from ...database import get_db
 from ...models import Organization
 from ..access import get_shop_org
+from ..crm import leads
 from ..models import Shop, ShopConversation, ShopPage
 from ..orders import clean_phone
 from ..plans import aware
@@ -251,6 +252,7 @@ class AppointmentsConf(BaseModel):
 class SettingsBody(BaseModel):
     orders: OrdersConf | None = None
     appointments: AppointmentsConf | None = None
+    lead_confirm_reply: bool | None = None
 
 
 @router.get("/shops/{shop_id}/care/settings")
@@ -272,6 +274,8 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
         if any(m < 10 or m > 7 * 24 * 60 for m in before):
             raise _bad("Nhắc trước từ 10 phút đến 7 ngày")
         data["appointments"]["remind"]["before_minutes"] = sorted(set(before), reverse=True)
+    if body.lead_confirm_reply is not None:
+        data["lead_confirm_reply"] = body.lead_confirm_reply
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():
@@ -412,6 +416,8 @@ def _sequence(db: Session, s: CareSequence) -> dict[str, Any]:
 def _fill_sequence(s: CareSequence, body: SequenceBody, now: datetime) -> None:
     if body.trigger == "tag" and not body.tag.strip():
         raise _bad("Nhập thẻ bắt đầu chuỗi")
+    if body.trigger == "tag" and audience.has_tag(list(leads.TAGS.values()), body.tag):
+        raise _bad("NARNA tự gắn thẻ này khi khách để lại liên hệ, nên không dùng để tự động nhắn khách")
     steps = sorted(({"after_minutes": x.after_minutes, "text": _check(x.text)} for x in body.steps), key=lambda x: x["after_minutes"])
     if len({x["after_minutes"] for x in steps}) < len(steps):
         raise _bad("Hai tin trong chuỗi không thể gửi cùng lúc")

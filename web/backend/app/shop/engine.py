@@ -16,6 +16,7 @@ from .addons import emit
 from .care import rules as care_rules
 from .channels import windows
 from .knowledge import build_system_prompt, load_knowledge, match_products
+from .crm import leads
 from .loyalty import chat as loyalty_chat
 from .loyalty import vouchers as loyalty_vouchers
 from .llm import ReplyRequest, get_provider
@@ -51,6 +52,7 @@ class EngineResult:
     reason: str = ""
     order_id: int | None = None
     counted: bool = False
+    order_created: bool = False
 
 
 def _now() -> datetime:
@@ -199,7 +201,22 @@ def handle_customer_message(
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
     force_handoff: str | None = None, account_id: str = "",
 ) -> EngineResult:
+    """Answer one customer message, then keep the phone or email in it even when no order came out of it."""
     now = now or _now()
+    contacts = leads.unsaved(db, shop, channel, psid, text)
+    res = _handle_message(db, shop, page=page, psid=psid, text=text, mid=mid, send=send, now=now, channel=channel,
+                          customer_name=customer_name, force_handoff=force_handoff, account_id=account_id,
+                          lead_line=leads.confirm_line(db, shop, contacts))
+    if contacts and res.conversation_id and res.status != "duplicate":
+        leads.capture(db, shop, res.conversation_id, contacts, now, order_created=res.order_created)
+    return res
+
+
+def _handle_message(
+    db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
+    send: Sender, now: datetime, channel: str, customer_name: str,
+    force_handoff: str | None, account_id: str, lead_line: str,
+) -> EngineResult:
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
         return EngineResult("duplicate")
 
@@ -237,6 +254,8 @@ def handle_customer_message(
 
     def answer(reply: str, why: str, meta: dict[str, Any]) -> EngineResult:
         """Send a reply that needed no model call."""
+        if lead_line and why != "keyword_rule":  # the owner's own words go out exactly as written
+            reply = f"{reply}\n{lead_line}"
         sent = _deliver(db, conv, send, reply, now, meta)
         row, crossed = consume(db, shop, now)
         db.commit()
@@ -323,6 +342,7 @@ def handle_customer_message(
     if result.handoff or not result.reply_text.strip():
         res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, reply=noted, meta=trace)
         res.order_id = order_obj.id if order_obj else None
+        res.order_created = created
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
@@ -340,10 +360,13 @@ def handle_customer_message(
         logger.warning("reply check blocked a reply (%s)", bad)
         res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted, meta={**trace, "blocked_reply": result.reply_text[:1000]})
         res.order_id = order_obj.id if order_obj else None
+        res.order_created = created
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
     extra = loyal_note or loyalty_chat.notice(db, shop, conv, now)
+    if lead_line and order_obj is None:  # an order reply already repeats the phone
+        extra = f"{extra}\n{lead_line}".strip()
     if extra:
         result.reply_text = f"{result.reply_text}\n{extra}"
     sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent, **trace})
@@ -360,7 +383,7 @@ def handle_customer_message(
         emit(db, shop, "quota_warning", quota_status(db, shop, now))
     _emit_order(db, shop, order_obj, created and conv.channel != "playground")
     return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
-                        order_id=order_obj.id if order_obj else None, counted=counted)
+                        order_id=order_obj.id if order_obj else None, counted=counted, order_created=created)
 
 
 def _emit_order(db: Session, shop: Shop, order: ShopOrder | None, created: bool) -> None:
