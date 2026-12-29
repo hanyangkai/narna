@@ -266,7 +266,7 @@ export const vi: Record<TranslationKey, string> = {
   "company.socialLoading": "Đang tải kênh…",
   "company.socialConnected": "Đã kết nối",
   "company.socialDisconnected": "Chưa kết nối",
-  "company.socialServerMissing": "Máy chủ còn thiếu:",
+  "company.socialSoon": "Sắp ra mắt",
   "company.socialReconnect": "Kết nối lại",
   "company.connect": "Kết nối",
   "company.pageId": "Page ID",

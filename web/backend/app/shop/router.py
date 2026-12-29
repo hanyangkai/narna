@@ -82,7 +82,8 @@ def install_shop(app: FastAPI) -> None:
 
     @app.exception_handler(ShopSecretMissing)
     async def _shop_secret(_: Request, exc: ShopSecretMissing) -> JSONResponse:
-        return JSONResponse(status_code=503, content={"detail": str(exc), "code": exc.code})
+        logger.error("shop secret missing: %s", exc)
+        return JSONResponse(status_code=503, content={"detail": "Chưa kết nối được lúc này. Bạn liên hệ hỗ trợ Nana nhé.", "code": exc.code})
 
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router

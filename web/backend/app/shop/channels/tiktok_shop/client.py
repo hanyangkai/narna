@@ -285,7 +285,8 @@ class LiveTikTokClient(TikTokClient):
         now_fn: Callable[[], float] = time.time, api_base: str | None = None, auth_base: str | None = None,
     ) -> None:
         if not app_key or not app_secret:
-            raise TikTokNotConfigured("NANA_TIKTOK_APP_KEY / NANA_TIKTOK_APP_SECRET are not configured")
+            config.report_missing("tiktok_shop", config.missing_config())
+            raise TikTokNotConfigured(config.CHANNEL_SOON)
         self._key, self._secret = app_key, app_secret
         self._transport = transport or urllib_bytes_transport
         self._now = now_fn

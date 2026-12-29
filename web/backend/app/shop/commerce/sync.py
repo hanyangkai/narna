@@ -139,7 +139,6 @@ def health_dashboard(db: Session, shop: Shop) -> dict[str, Any]:
                 "consecutive_failures": state.consecutive_failures if state else 0,
                 "quota": loads(state.quota_json, {}) if state else {},
             },
-            "missing_credentials": health.missing_credentials,
             "capabilities": {k: v.as_dict() for k, v in c.capabilities().items()},
         })
     dlq = (db.query(CommerceDeadLetter)
