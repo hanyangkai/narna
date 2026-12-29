@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 VARIABLES: dict[str, tuple[str, ...]] = {
     "base": ("ten", "shop"),
     "order": ("ten", "shop", "ma_don", "tong", "san_pham", "ma_van_don"),
+    "voucher": ("ten", "shop", "uu_dai", "ma", "han", "link"),
     "appointment": ("ten", "shop", "dich_vu", "gio", "ngay"),
 }
 _VAR = re.compile(r"\{([^{}]*)\}")

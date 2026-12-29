@@ -121,6 +121,12 @@ def _values(db: Session, shop: Shop, job: CareJob, conv: ShopConversation | None
         hour, day = text.clock(shop, aware(appt.start_at))
         return {**base, "ten": text.customer_name(appt.customer_name or base["ten"]), "dich_vu": appt.service or "hẹn",
                 "gio": hour, "ngay": day}, None
+    if job.kind == "voucher":
+        from ..loyalty import vouchers
+
+        v = db.get(vouchers.LoyaltyVoucher, job.ref_id)
+        why = vouchers.problem(db, v, now) if v else "Voucher đã xóa"
+        return ({**base, **vouchers.values(shop, v)} if v else base), why
     if job.kind == "sequence":
         seq = db.get(CareSequence, job.ref_id)
         if seq is None or not seq.enabled:
@@ -166,7 +172,7 @@ def send_job(db: Session, job: CareJob, now: datetime | None = None) -> str:
     now = now or _now()
     shop = db.get(Shop, job.shop_id)
     conv = db.get(ShopConversation, job.conversation_id) if job.conversation_id else None
-    promo = job.kind in ("sequence", "campaign")
+    promo = job.kind in ("sequence", "campaign", "voucher")
     values, drop = _values(db, shop, job, conv, now)
     if drop is None and promo:
         morning = audience.quiet_until(shop, now)
@@ -188,6 +194,10 @@ def send_job(db: Session, job: CareJob, now: datetime | None = None) -> str:
     try:
         _deliver(db, shop, conv, body, job, now)
         job.status, job.detail, job.sent_text = "sent", "", body
+        if job.kind == "voucher":
+            from ..loyalty.models import LoyaltyVoucher
+
+            db.query(LoyaltyVoucher).filter(LoyaltyVoucher.id == job.ref_id).update({"told_at": now})
     except Exception as e:  # noqa: BLE001 - one customer must not stop the others
         logger.warning("care job %s failed: %s", job.id, e)
         job.status, job.detail = "failed", f"Nền tảng không nhận tin: {str(e)[:MAX_ERROR]}"

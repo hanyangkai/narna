@@ -105,6 +105,9 @@ def install_shop(app: FastAPI) -> None:
     from .care.router import router as care_router
 
     app.include_router(care_router)
+    from .loyalty.router import router as loyalty_router
+
+    app.include_router(loyalty_router)
     app.include_router(skills_router)
     app.include_router(workspace_router)
     from .workspace.spec_router import router as spec_router

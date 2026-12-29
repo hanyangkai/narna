@@ -19,8 +19,9 @@ _TOOLS = {
     "social_draft_create",
     "social_schedule",
     "social_reply",
+    "social_voucher",
 }
-_WRITE = {"social_schedule", "social_reply"}
+_WRITE = {"social_schedule", "social_reply", "social_voucher"}
 _SAFE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _PROCESSOR: Callable[[Path, str], dict[str, Any]] | None = None
 

@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from ...database import SessionLocal
+from ..loyalty import points
 from . import jobs, plan
 
 log = logging.getLogger("nana-shop")
@@ -23,6 +24,7 @@ def plan_once(now: datetime | None = None) -> None:
     try:
         plan.enroll_due(db, now)
         plan.start_due_campaigns(db, now)
+        points.sync_all(db)
     finally:
         db.close()
 

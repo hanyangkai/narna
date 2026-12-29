@@ -27,5 +27,6 @@ describe("care helpers", () => {
   it("has its own place in the menu", () => {
     expect(canonicalSocialTab("care-campaigns")).toBe("care-campaigns");
     expect(socialGroupFor("care-rules").id).toBe("care");
+    expect(socialGroupFor("care-vouchers").id).toBe("care");
   });
 });

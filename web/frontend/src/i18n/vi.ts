@@ -607,6 +607,8 @@ export const vi: Record<TranslationKey, string> = {
   "social.approvals": "Duyệt",
   "social.care": "Chăm khách",
   "social.careRules": "Từ khóa",
+  "social.careVouchers": "Voucher",
+  "social.carePoints": "Tích điểm",
   "social.careQuick": "Trả lời nhanh",
   "social.careAppointments": "Lịch hẹn",
   "social.careOrders": "Tin theo đơn",

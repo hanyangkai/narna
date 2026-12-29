@@ -146,6 +146,17 @@ def _apply(db, workspace: Path, shop: Shop, tool: str, args: dict[str, Any]) -> 
             "draftId": published.id,
             "shopId": shop.id,
         }
+    if tool == "social_voucher":
+        from datetime import datetime, timezone
+
+        from .shop.loyalty import commands as loyalty_commands
+
+        command = str(args.get("command") or "").strip()[:2000]
+        out = loyalty_commands.handle(db, shop, command, datetime.now(timezone.utc), may_send=False) if command else None
+        if out is None:
+            return {"ok": False, "error": "the command is not about vouchers or points"}
+        failed = out["action"] in {"voucher_failed", "voucher_help", "voucher_ask"}
+        return {"ok": not failed, "reply": out["reply"], "action": out["action"], "shopId": shop.id, **({"error": out["reply"]} if failed else {})}
     if tool == "social_reply":
         platform = str(args.get("platform") or "").strip().lower()
         if platform in {"shopee", "shp"}:

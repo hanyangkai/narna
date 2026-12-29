@@ -7,3 +7,4 @@
 .care-form .crm-row input:not([type="checkbox"]) { flex: 1 1 200px; }
 .care-quick { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .care-quick button { text-align: left; }
+.care-chat .shop-chat { height: 440px; min-height: 0; max-width: none; margin-top: 10px; }
