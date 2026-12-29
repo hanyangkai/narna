@@ -70,6 +70,17 @@ class FacebookGraph(ABC):
     @abstractmethod
     def send_message(self, token: str, psid: str, text: str) -> dict[str, Any]: ...
 
+    def send_buttons(self, token: str, psid: str, text: str, style: str, buttons: list[dict[str, Any]]) -> dict[str, Any]:
+        """Reply with buttons. `style`: quick | template; `buttons`: ready Graph objects."""
+        raise GraphError("send_buttons is not supported")
+
+    def set_messenger_profile(self, token: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Changes what the Page shows in Messenger: only ever called when the owner asks for it."""
+        raise GraphError("messenger_profile is not supported")
+
+    def delete_messenger_profile(self, token: str, fields: list[str]) -> dict[str, Any]:
+        raise GraphError("messenger_profile is not supported")
+
     @abstractmethod
     def private_reply(self, token: str, page_id: str, comment_id: str, text: str) -> dict[str, Any]: ...
 
@@ -149,6 +160,7 @@ class MockGraph(FacebookGraph):
         self.calls: list[dict[str, Any]] = []
         self.fail_next: str | None = None
         self.fail_with: GraphError | None = None  # the error `fail_next` raises, when it matters
+        self.fail_code: int | None = None
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
         self.conversations: list[dict[str, Any]] = []
@@ -159,7 +171,7 @@ class MockGraph(FacebookGraph):
     def _rec(self, op: str, **kw: Any) -> None:
         if self.fail_next == op:
             self.fail_next = None
-            raise self.fail_with or GraphError(f"mock failure for {op}")
+            raise self.fail_with or GraphError(f"mock failure for {op}", code=self.fail_code)
         kw.pop("token", None)
         self.calls.append({"op": op, **kw})
 
@@ -173,6 +185,18 @@ class MockGraph(FacebookGraph):
     def send_message(self, token, psid, text):
         self._rec("send_message", psid=psid, text=text)
         return {"recipient_id": psid, "message_id": self._id("m")}
+
+    def send_buttons(self, token, psid, text, style, buttons):
+        self._rec("send_buttons", psid=psid, text=text, style=style, buttons=buttons)
+        return {"recipient_id": psid, "message_id": self._id("m")}
+
+    def set_messenger_profile(self, token, fields):
+        self._rec("set_messenger_profile", fields=fields)
+        return {"result": "success"}
+
+    def delete_messenger_profile(self, token, fields):
+        self._rec("delete_messenger_profile", fields=fields)
+        return {"result": "success"}
 
     def private_reply(self, token, page_id, comment_id, text):
         self._rec("private_reply", page_id=page_id, comment_id=comment_id, text=text)
@@ -282,6 +306,18 @@ class LiveGraph(FacebookGraph):
         return self._call("POST", "me/messages", token, {
             "recipient": {"id": psid}, "message": {"text": text[:2000]}, "messaging_type": "RESPONSE",
         })
+
+    def send_buttons(self, token, psid, text, style, buttons):
+        message = {"text": text[:2000], "quick_replies": buttons} if style == "quick" else {
+            "attachment": {"type": "template", "payload": {"template_type": "button", "text": text, "buttons": buttons}}}
+        return self._call("POST", "me/messages", token, {
+            "recipient": {"id": psid}, "message": message, "messaging_type": "RESPONSE"})
+
+    def set_messenger_profile(self, token, fields):
+        return self._call("POST", "me/messenger_profile", token, fields)
+
+    def delete_messenger_profile(self, token, fields):
+        return self._call("DELETE", "me/messenger_profile", token, {"fields": fields})
 
     def private_reply(self, token, page_id, comment_id, text):
         # The older POST /{comment-id}/private_replies is deprecated. One message per comment, within 7 days, and with

@@ -28,6 +28,7 @@ class WebhookExportAddon(_Stub):
     key = "webhook_export"
     title = "Webhook / Google Sheets"
     description = "Xuất đơn hàng ra webhook hoặc Google Sheets (sắp ra mắt)."
+    events = ("new_order",)  # leads stay in NARNA: only orders leave through an export
     config_fields = (
         {"name": "url", "label": "Webhook URL", "secret": False},
         {"name": "secret", "label": "Secret", "secret": True, "required": False},

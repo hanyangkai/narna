@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from datetime import date, datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..access import get_shop_org
+from ..access import get_shop_org, member_from_request
 from ...database import get_db
 from ...models import Organization
 from .. import config, deletion
 from ..models import Shop, ShopConversation, ShopOrder
 from ..plans import aware
 from . import customers as cust
-from . import export, followups, mock_data, privacy
+from . import autofollow, export, followup_log, followups, mock_data, privacy
 from .dashboard import build_dashboard, resolve_range
 from .identity import merge_customers, sync_shop
 from .models import CrmCustomer, CrmNote, CrmOrderExt, CrmReminder
@@ -26,6 +28,10 @@ from .records import (PAYMENT_STATUSES, SHIPPING_STATUSES, active_tz, norm_payme
                       norm_shipping_status, use_shop_timezone)
 
 router = APIRouter(prefix="/v1/shop", tags=["shop-crm"])
+logger = logging.getLogger("nana-shop")
+
+MAX_BATCH = 20
+BATCH_PAUSE_S = 0.5  # between two messages of one batch
 
 FromQ = Query(None, alias="from", description="YYYY-MM-DD (Vietnam time), inclusive")
 ToQ = Query(None, alias="to", description="YYYY-MM-DD (Vietnam time), inclusive")
@@ -260,7 +266,12 @@ def list_reminders(shop_id: int, status: str = Query("open", pattern="^(open|due
 def get_followups(shop_id: int, limit: int = Query(50, ge=1, le=200), org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     """Customers worth a message now, with the reason and a suggested text. Sends nothing."""
-    return followups.list_followups(db, _shop(db, org, shop_id), limit=limit)
+    shop = _shop(db, org, shop_id)
+    out = followups.list_followups(db, shop, limit=limit)
+    planned = autofollow.waiting_jobs(db, shop.id)
+    for row in out["followups"]:
+        row["auto_at"] = planned.get(row["key"])
+    return out
 
 
 class FollowupBody(BaseModel):
@@ -272,22 +283,30 @@ class FollowupSend(FollowupBody):
     text: str = Field(min_length=1, max_length=2000)
 
 
+class FollowupBatch(BaseModel):
+    items: list[FollowupSend] = Field(min_length=1, max_length=MAX_BATCH)
+
+
 def _followup(db: Session, shop: Shop, body: FollowupBody) -> dict[str, Any]:
     _customer(db, shop, body.customer_id)
-    rows = followups.list_followups(db, shop, only_customer=body.customer_id)["followups"]
+    opted_out: set[int] = set()
+    rows = followups.list_followups(db, shop, only_customer=body.customer_id, opted_out=opted_out)["followups"]
     row = next((r for r in rows if r["key"] == body.key), None)
     if row is None:
-        raise HTTPException(status_code=409, detail="Khách này vừa được xử lý hoặc vừa nhắn lại. Tải lại danh sách nhé.")
+        raise HTTPException(status_code=409, detail="Khách không muốn nhận tin" if body.customer_id in opted_out else
+                            "Khách này vừa được xử lý hoặc vừa nhắn lại. Tải lại danh sách nhé.")
     return row
 
 
-@router.post("/shops/{shop_id}/crm/followups/send")
-def send_followup(shop_id: int, body: FollowupSend, org: Organization = Depends(get_shop_org),
-                  db: Session = Depends(get_db)) -> dict[str, Any]:
-    """Send the text the owner approved, once, through the customer's own chat."""
+def _approver(request: Request, db: Session) -> str:
+    member = member_from_request(request, db)
+    return (member.name or f"Nhân viên #{member.id}") if member is not None else "Chủ shop"
+
+
+def _send_followup(db: Session, org: Organization, shop: Shop, body: FollowupSend, by: str) -> None:
+    """Check everything again, then send once. Raises HTTPException: 502 when the platform refused, otherwise not sent."""
     from ..router import ReplyBody, reply_conversation
 
-    shop = _shop(db, org, shop_id)
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="Chưa có nội dung tin nhắn")
@@ -296,19 +315,84 @@ def send_followup(shop_id: int, body: FollowupSend, org: Organization = Depends(
         raise HTTPException(status_code=409, detail=row["send"]["why"])
     conv = db.get(ShopConversation, row["conversation_id"])
     paused, until = conv.bot_paused, conv.paused_until
+    log = followup_log.reserve(db, shop.id, body.customer_id, conv.id, body.key, row["reason"], mode="manual",
+                               approved_by=by, text=text, now=datetime.now(timezone.utc))
+    if log is None:
+        raise HTTPException(status_code=409, detail=followups.CAPPED)
     if not followups.mark_done(db, shop.id, body.customer_id, body.key):
+        followup_log.finish(db, log, "skipped", "Tin này đã được gửi rồi")
         raise HTTPException(status_code=409, detail="Tin này đã được gửi rồi")
     try:
         reply_conversation(shop.id, conv.id, ReplyBody(text=text), org, db)
-    except Exception:
+    except Exception as e:
         db.rollback()
         followups.unmark(db, shop.id, body.customer_id, body.key)
+        refused = isinstance(e, HTTPException) and e.status_code == 409
+        followup_log.finish(db, log, "skipped" if refused else "failed", str(getattr(e, "detail", "") or e or type(e).__name__))
         raise
+    followup_log.finish(db, log, "sent")
     if row["reason"] != "waiting":
         # An owner reply pauses the bot. A follow-up invites an answer, so the bot stays as it was.
         conv.bot_paused, conv.paused_until = paused, until
         db.commit()
+
+
+@router.post("/shops/{shop_id}/crm/followups/send")
+def send_followup(shop_id: int, body: FollowupSend, request: Request, org: Organization = Depends(get_shop_org),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Send the text the owner approved, once, through the customer's own chat."""
+    _send_followup(db, org, _shop(db, org, shop_id), body, _approver(request, db))
     return {"ok": True}
+
+
+@router.post("/shops/{shop_id}/crm/followups/send-batch")
+def send_followups(shop_id: int, body: FollowupBatch, request: Request, org: Organization = Depends(get_shop_org),
+                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Send the texts the owner selected and approved, one after another. A row that cannot go is reported, not fatal."""
+    shop, by = _shop(db, org, shop_id), _approver(request, db)
+    results: list[dict[str, Any]] = []
+    tried = False
+    for item in body.items:
+        if tried:
+            time.sleep(BATCH_PAUSE_S)
+        db.expire_all()  # the customer may have written, or been tagged, while the earlier ones were sent
+        tried, status, detail = True, "sent", ""
+        try:
+            _send_followup(db, org, shop, item, by)
+        except HTTPException as e:
+            status, detail = "failed" if e.status_code >= 500 else "skipped", str(e.detail)
+            tried = status == "failed"
+        except Exception as e:  # noqa: BLE001 - one customer must not stop the others
+            logger.exception("follow-up to customer %s failed", item.customer_id)
+            db.rollback()
+            status, detail = "failed", str(e)[:255] or type(e).__name__
+        results.append({"customer_id": item.customer_id, "key": item.key, "status": status, "detail": detail})
+    return {"results": results, **{s: sum(1 for r in results if r["status"] == s) for s in ("sent", "skipped", "failed")}}
+
+
+@router.get("/shops/{shop_id}/crm/followups/history")
+def followup_history(shop_id: int, limit: int = Query(30, ge=1, le=200), org: Organization = Depends(get_shop_org),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What was sent from the queue, by whom, and what the platform answered."""
+    shop = _shop(db, org, shop_id)
+    return {"history": followup_log.history(db, shop.id, datetime.now(timezone.utc), limit)}
+
+
+# Not under /crm/followups/: staff may send there, but only the owner or a manager may switch automatic sending on.
+@router.get("/shops/{shop_id}/crm/followup-settings")
+def get_followup_settings(shop_id: int, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
+    return autofollow.settings(db, _shop(db, org, shop_id).id)
+
+
+class FollowupSettingsBody(BaseModel):
+    auto_on: bool
+
+
+@router.put("/shops/{shop_id}/crm/followup-settings")
+def put_followup_settings(shop_id: int, body: FollowupSettingsBody, request: Request, org: Organization = Depends(get_shop_org),
+                          db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    return autofollow.set_auto(db, shop.id, body.auto_on, _approver(request, db), datetime.now(timezone.utc))
 
 
 @router.post("/shops/{shop_id}/crm/followups/done")

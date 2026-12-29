@@ -10,6 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ...database import Base
 
 
+PROMO_KINDS = ("sequence", "campaign", "voucher")  # jobs that invite a customer to buy
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -42,9 +45,25 @@ class CareRule(Base):
     once: Mapped[bool] = mapped_column(Boolean, default=True)  # one answer per person per post
     tag: Mapped[str] = mapped_column(String(32), default="")
     handoff: Mapped[bool] = mapped_column(Boolean, default=False)
+    button_style: Mapped[str] = mapped_column(String(8), default="quick")  # quick | template (see care.buttons)
+    buttons_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"title", "type": rule|url|human, "rule_id"|"url"}]
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = _created()
+
+
+class MessengerProfile(Base):
+    """Greeting, Get Started and menu of one Page: what the owner saved and what was last put on Facebook."""
+
+    __tablename__ = "shop_messenger_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = _shop()
+    page_pk: Mapped[int] = mapped_column(ForeignKey("shop_pages.id"), unique=True)
+    draft_json: Mapped[str] = mapped_column(Text, default="{}")
+    applied_json: Mapped[str] = mapped_column(Text, default="{}")
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_json: Mapped[str] = mapped_column(Text, default="{}")  # last answer from Graph when it refused
 
 
 class CareQuickReply(Base):
@@ -118,7 +137,7 @@ class CareJob(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     shop_id: Mapped[int] = _shop()
     key: Mapped[str] = mapped_column(String(96))
-    kind: Mapped[str] = mapped_column(String(12))  # order | appointment | sequence | campaign | voucher
+    kind: Mapped[str] = mapped_column(String(12))  # order | appointment | sequence | campaign | voucher | followup
     ref_id: Mapped[int] = mapped_column(Integer, index=True)
     conversation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     text: Mapped[str] = mapped_column(Text, default="")  # template; variables are filled in when it is sent

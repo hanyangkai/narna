@@ -239,8 +239,8 @@ def product_price_line(p: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def allowed_amounts(k: dict[str, Any]) -> set[int]:
-    """Every price the bot is permitted to quote: derived only from the knowledge base."""
+def product_amounts(k: dict[str, Any]) -> set[int]:
+    """Every amount in the product list."""
     allowed: set[int] = set()
     for p in k.get("products", []):
         for key in ("price", "old_price"):
@@ -249,6 +249,12 @@ def allowed_amounts(k: dict[str, Any]) -> set[int]:
         for c in p.get("combos", []):
             allowed.add(int(c["price"]))
         allowed |= extract_amounts(p.get("note", ""))
+    return allowed
+
+
+def allowed_amounts(k: dict[str, Any]) -> set[int]:
+    """Every price the bot is permitted to quote: derived only from the knowledge base."""
+    allowed = product_amounts(k)
     texts = list(k.get("promos", []))
     texts += [k.get(f, "") for f in TEXT_FIELDS]
     for f in k.get("faq", []):

@@ -13,7 +13,7 @@ from ..plans import aware, effective_plan
 from ..usage import quota_status
 from . import metrics as m
 from .customers import load_ctx
-from .models import CrmReminder
+from .models import CrmLead, CrmReminder
 from ..commerce.locale import shop_locale
 from .records import active_tz, active_tz_name, load_conv_recs, load_msg_recs, to_local, use_shop_timezone
 
@@ -66,6 +66,8 @@ def build_dashboard(db: Session, shop: Shop, start: date, end: date, granularity
                                                          "new_customers", "returning_customers")}
     active = m.active_conversations(convs, msgs, start, end)
     new_contacts = sum(1 for st in ctx.stats.values() if st.first_seen and m.in_range(st.first_seen, start, end))
+    leads = [kind for kind, at in db.query(CrmLead.kind, CrmLead.created_at).filter(
+        CrmLead.shop_id == shop.id, CrmLead.created_at >= _utc(start), CrmLead.created_at < _utc(end, True))]
     bot = m.bot_stats(msgs, start, end)
     conv_rows = db.query(ShopConversation.status, ShopConversation.created_at).filter(
         ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground").all()
@@ -85,7 +87,8 @@ def build_dashboard(db: Session, shop: Shop, start: date, end: date, granularity
         "range": {"from": start.isoformat(), "to": end.isoformat(), "days": (end - start).days + 1,
                   "granularity": granularity, "previous": {"from": pstart.isoformat(), "to": pend.isoformat()}},
         "is_empty": not orders and not convs,
-        "kpis": {**cur, "new_contacts": new_contacts, "previous": prev, "delta_pct": deltas},
+        "kpis": {**cur, "new_contacts": new_contacts, "phones_captured": leads.count("phone"),
+                 "emails_captured": leads.count("email"), "previous": prev, "delta_pct": deltas},
         "series": m.revenue_series(orders, start, end, granularity),
         "by_channel": m.by_channel(orders, convs, active, start, end),
         "conversion": m.conversion(orders, active, start, end),
