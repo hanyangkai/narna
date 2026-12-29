@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Daily backup of NARNA production (installed as /usr/local/sbin/narna-backup, run by narna-backup.timer).
+#
+#   narna-backup run          make a backup, check it, then delete old ones
+#   narna-backup status       show the backups; exit 1 when the newest good one is too old
+#   narna-backup test [DIR]   restore the database into a throwaway container and count its rows
+#
+# One backup is one folder, $NARNA_BACKUP_DIR/auto/<UTC time>:
+#   db.dump         pg_dump custom format of uap_cloud
+#   tenants.tar.gz  files of the narna_tenants volume
+#   env             server .env. It holds NANA_SHOP_SECRET_KEY: without it the channel tokens in the
+#                   database cannot be decrypted, so a database dump alone is not a full backup.
+#   SHA256SUMS      written last
+# Only folders this script made, under auto/, are ever deleted. Manual backups next to it are left alone.
+# How to restore: docs/BACKUP.md
+set -euo pipefail
+umask 077
+
+CONF="${NARNA_BACKUP_CONF:-/etc/narna-backup.conf}"
+# shellcheck disable=SC1090
+if [ -f "$CONF" ]; then . "$CONF"; fi
+
+ROOT="${NARNA_BACKUP_DIR:-/root/backups/narna}/auto"
+PG="${NARNA_BACKUP_PG_CONTAINER:-selfhost-postgres-1}"
+DB_USER="${NARNA_BACKUP_DB_USER:-uap}"
+DB_NAME="${NARNA_BACKUP_DB_NAME:-uap_cloud}"
+VOLUME="${NARNA_BACKUP_TENANT_VOLUME:-selfhost_narna_tenants}"
+ENV_FILE="${NARNA_BACKUP_ENV_FILE:-/opt/narna/web/deploy/selfhost/.env}"
+KEEP_DAILY="${NARNA_BACKUP_KEEP_DAILY:-7}"
+KEEP_WEEKLY="${NARNA_BACKUP_KEEP_WEEKLY:-4}"
+MIN_FREE_MB="${NARNA_BACKUP_MIN_FREE_MB:-4096}"
+MAX_AGE_HOURS="${NARNA_BACKUP_MAX_AGE_HOURS:-26}"
+LOCK="${NARNA_BACKUP_LOCK:-/var/lock/narna-backup.lock}"
+
+NAME_RE='^[0-9]{8}T[0-9]{6}Z$'
+
+log() { echo "narna-backup: $*"; }
+die() { echo "narna-backup: ERROR: $*" >&2; exit 1; }
+
+# Finished backups, newest first. A folder still being written is named .partial-* and never listed.
+list() {
+  [ -d "$ROOT" ] || return 0
+  find "$ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | { grep -E "$NAME_RE" || true; } | sort -r
+}
+
+free_mb() { df -Pm "$ROOT" | awk 'NR==2 {print $4}'; }
+
+# Keep the newest KEEP_DAILY days plus the newest backup of each of the last KEEP_WEEKLY weeks.
+prune() {
+  local name day week days=" " weeks=" " nd=0 nw=0 keep
+  for name in $(list); do
+    keep=0
+    day="${name:0:8}"
+    week="$(date -u -d "$day" +%G%V)"
+    if [[ "$days" != *" $day "* ]] && [ "$nd" -lt "$KEEP_DAILY" ]; then
+      days+="$day "; nd=$((nd + 1)); keep=1
+    fi
+    if [[ "$weeks" != *" $week "* ]] && [ "$nw" -lt "$KEEP_WEEKLY" ]; then
+      weeks+="$week "; nw=$((nw + 1)); keep=1
+    fi
+    if [ "$keep" = 0 ]; then
+      log "delete old backup $name"
+      rm -rf -- "${ROOT:?}/$name"
+    fi
+  done
+}
+
+run() {
+  exec 9>"$LOCK"
+  flock -n 9 || die "another backup is running"
+  mkdir -p "$ROOT"
+  chmod 700 "$ROOT"
+  # Left behind by a run that was cut short; the lock proves no run is using them.
+  find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name '.partial-*' -exec rm -rf -- {} +
+
+  local last need free
+  last="$(list | head -n 1)"
+  need="$MIN_FREE_MB"
+  if [ -n "$last" ]; then need=$((need + $(du -sm "$ROOT/$last" | cut -f1))); fi
+  free="$(free_mb)"
+  [ "$free" -ge "$need" ] || die "only ${free} MB free, need ${need} MB; no backup made, old backups kept"
+
+  local name tmp src
+  name="$(date -u +%Y%m%dT%H%M%SZ)"
+  tmp="$ROOT/.partial-$name"
+  mkdir "$tmp"
+  # shellcheck disable=SC2064
+  trap "rm -rf -- '$tmp'" EXIT
+
+  log "database"
+  docker exec "$PG" pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc > "$tmp/db.dump"
+  # Reads the whole file, so a cut-off dump fails here.
+  docker exec -i "$PG" pg_restore -f /dev/null < "$tmp/db.dump"
+
+  log "tenant files"
+  src="$(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME")"
+  [ -d "$src" ] || die "volume $VOLUME not found at $src"
+  local rc=0
+  # The app keeps writing while tar reads: exit code 1 is "file changed as we read it", 2 is a real error.
+  tar -C "$src" --numeric-owner --warning=no-file-changed -czf "$tmp/tenants.tar.gz" . || rc=$?
+  [ "$rc" -le 1 ] || die "tar failed ($rc)"
+  gzip -t "$tmp/tenants.tar.gz"
+
+  log "settings"
+  [ -s "$ENV_FILE" ] || die "$ENV_FILE is missing or empty"
+  cp "$ENV_FILE" "$tmp/env"
+
+  (cd "$tmp" && sha256sum db.dump tenants.tar.gz env > SHA256SUMS)
+  mv "$tmp" "$ROOT/$name"
+  trap - EXIT
+  log "done: $ROOT/$name ($(du -sh "$ROOT/$name" | cut -f1))"
+  prune
+}
+
+status() {
+  local last stamp age name
+  last="$(list | head -n 1)"
+  [ -n "$last" ] || die "no backup yet"
+  for name in $(list); do echo "$name  $(du -sh "$ROOT/$name" | cut -f1)"; done
+  stamp="${last:0:8} ${last:9:2}:${last:11:2}:${last:13:2}"
+  age=$((($(date -u +%s) - $(date -u -d "$stamp" +%s)) / 3600))
+  echo "newest: ${age}h old, disk free: $(free_mb) MB"
+  [ "$age" -le "$MAX_AGE_HOURS" ] || die "newest backup is ${age}h old"
+}
+
+test_restore() {
+  local dir="${1:-}" image box tables rows i ready=0
+  if [ -z "$dir" ]; then dir="$ROOT/$(list | head -n 1)"; fi
+  [ -f "$dir/db.dump" ] || die "no backup at $dir"
+  (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "checksum mismatch in $dir"
+  tar -tzf "$dir/tenants.tar.gz" > /dev/null
+  image="$(docker inspect -f '{{.Config.Image}}' "$PG")"
+  box="narna-restore-test-$$"
+  # Same Postgres version, no network and no published port; its data goes away with the container.
+  docker run -d --rm --name "$box" --network none --memory 512m \
+    -e POSTGRES_USER="$DB_USER" -e POSTGRES_DB="$DB_NAME" -e POSTGRES_HOST_AUTH_METHOD=trust \
+    "$image" > /dev/null
+  # shellcheck disable=SC2064
+  trap "docker rm -fv '$box' > /dev/null 2>&1 || true" EXIT
+  # Asked over TCP: the server that runs during first-time setup answers on the socket only.
+  for i in $(seq 1 60); do
+    if docker exec "$box" pg_isready -q -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME"; then ready=1; break; fi
+    sleep 1
+  done
+  [ "$ready" = 1 ] || die "test database did not start"
+  docker exec -i "$box" pg_restore -U "$DB_USER" -d "$DB_NAME" --exit-on-error --no-owner < "$dir/db.dump"
+  tables="$(docker exec "$box" psql -U "$DB_USER" -d "$DB_NAME" -Atc \
+    "select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
+  rows="$(docker exec "$box" psql -U "$DB_USER" -d "$DB_NAME" -Atc \
+    "select coalesce(sum((xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text::bigint), 0) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'")"
+  [ "$tables" -gt 0 ] || die "restored database has no tables"
+  log "restore test ok: $(basename "$dir"), $tables tables, $rows rows"
+}
+
+case "${1:-}" in
+  run) run ;;
+  status) status ;;
+  test) test_restore "${2:-}" ;;
+  *) echo "usage: narna-backup run | status | test [DIR]" >&2; exit 64 ;;
+esac
