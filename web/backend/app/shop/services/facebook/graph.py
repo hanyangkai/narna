@@ -76,6 +76,10 @@ class FacebookGraph(ABC):
     @abstractmethod
     def reply_comment(self, token: str, comment_id: str, text: str) -> dict[str, Any]: ...
 
+    def hide_comment(self, token: str, comment_id: str) -> dict[str, Any]:
+        """Hide a comment from everyone but its author and their friends."""
+        raise GraphError("hide_comment is not supported")
+
     @abstractmethod
     def publish_post(
         self, token: str, page_id: str, message: str, scheduled_unix: int | None = None
@@ -180,6 +184,10 @@ class MockGraph(FacebookGraph):
         self._rec("reply_comment", comment_id=comment_id, text=text)
         return {"id": self._id("c")}
 
+    def hide_comment(self, token, comment_id):
+        self._rec("hide_comment", comment_id=comment_id)
+        return {"success": True}
+
     def publish_post(self, token, page_id, message, scheduled_unix=None):
         self._rec("publish_post", page_id=page_id, message=message, scheduled_unix=scheduled_unix)
         return {"id": f"{page_id}_{self._id('p')}"}
@@ -279,6 +287,9 @@ class LiveGraph(FacebookGraph):
 
     def reply_comment(self, token, comment_id, text):
         return self._call("POST", f"{comment_id}/comments", token, {"message": text[:8000]})
+
+    def hide_comment(self, token, comment_id):
+        return self._call("POST", comment_id, token, {"is_hidden": True})
 
     def publish_post(self, token, page_id, message, scheduled_unix=None):
         payload: dict[str, Any] = {"message": message}
