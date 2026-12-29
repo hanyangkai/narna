@@ -1271,7 +1271,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .app-workflow-guide li, .app-workflow-stage h3 {
@@ -1503,11 +1503,43 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 720px) { .app-run-counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .app-starters { gap: 8px; } .app-starters .app-starter button { padding: 10px 12px; font-size: 14px; } }
 @media (prefers-reduced-motion: reduce) { .app-run-counters a:hover { transform: none; } }
-.app-starters > a:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .app-panel .app-work-card { max-width: none; }
 .app-kanban section { min-width: 0; }
 .app-kanban-card { overflow-wrap: anywhere; }
 .app-kanban-card > span { color: var(--app-muted); font-size: 13px; }
-.app-kanban-card .app-card-actions { flex-wrap: wrap; gap: 6px; }
-.app-kanban-card .app-card-action { margin: 0; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.app-kanban-card select { justify-self: start; max-width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid var(--app-line); border-radius: 8px; background: var(--app-surface); color: var(--app-text); font: inherit; font-size: 13px; }
 .app-cards li:has(> a) { padding: 0; border: 0; background: transparent; }
+
+/* Even spacing: the browser's own paragraph margins stacked on top of the grid gaps. Any class still wins over this. */
+:where(.narna-app .app-panel, .narna-app .app-company-shell, .narna-app .app-composer, .narna-app .app-social) :where(p) { margin: 0 0 12px; }
+:where(.narna-app .app-company-body, .narna-app .app-workflow, .narna-app .app-company-header, .narna-app .app-card, .narna-app .app-cards, .narna-app .app-connect-card) :where(p) { margin: 0; }
+:where(.narna-app .app-panel) :where(button + form, button + label, form + button, label + button) { margin-top: 14px; }
+.app-welcome p { max-width: 520px; margin: 0 auto; color: var(--app-muted); text-wrap: balance; }
+.app-welcome-mark { display: block; margin: 0 auto; }
+.app-setup-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.app-setup-links a { padding: 7px 14px; border: 1px solid var(--app-line); border-radius: 999px; background: var(--app-surface); font-size: 14px; text-decoration: none; }
+.app-setup-links a:hover { border-color: var(--app-accent); color: var(--app-accent); }
+.app-composer .app-composer-note { margin: 0; padding: 4px 8px 0; font-size: 13px; }
+
+/* Company pages: the page is the work, so the chat box below it is one row and the sections are one line. */
+.app-company-identity h2 { overflow-wrap: anywhere; }
+.app-company-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.app-company-nav button { flex: 0 0 auto; }
+.app-company-body .app-task-search { max-width: 340px; }
+.app-main:has(.app-company-shell) .app-composer-box { max-width: 1080px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px; }
+.app-main:has(.app-company-shell) .app-composer-box > :not(textarea):not(.app-composer-actions):not(.fx-beam) { grid-column: 1 / -1; }
+.app-main:has(.app-company-shell) .app-composer textarea { padding: 10px 8px; }
+.app-composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-company-nav { gap: 2px; }
+.app-company-nav button { padding: 6px 9px; font-size: 13.5px; }
+.app-company-body p + .app-dash-kpis { margin-top: 12px; }
+.app-kanban-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.app-workflow > p > a { color: var(--app-accent); font-weight: 600; }
+@media (max-width: 520px) { .app-kanban section { min-height: 0; } .app-company-body .app-task-search { max-width: none; } }
+.app-company-body > h3 + p { margin-top: -14px; }
+.app-plan-card { min-width: 0; }
+.app-plan-price { font-size: 1.05rem; }
+.app-plan-pane { margin-bottom: 16px; }
+.app-connect-filters .app-connect-check input { flex: 0 0 auto; width: auto; }
+@media (max-width: 520px) { .app-plan-price { font-size: 0.93rem; } .app-plan-card { padding-left: 12px; padding-right: 12px; } }
+.app-welcome h2 { margin-top: 18px; }

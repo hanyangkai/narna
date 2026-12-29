@@ -32,7 +32,7 @@ export default function ChannelHub({ lang, channels }: { lang: Lang; channels: {
     <figure className="biz-hub">
       <div className="biz-hub-stage" ref={box}>
         {channels.map((channel, i) => (
-          <AnimatedBeam key={channel.key} containerRef={box} fromRef={from[i]} toRef={node} idle={channel.status !== "live"} curvature={(channels.length / 2 - i) * 8} />
+          <AnimatedBeam key={channel.key} containerRef={box} fromRef={from[i]} toRef={node} idle={channel.status !== "live"} />
         ))}
         {text.outcomes.map((outcome, i) => (
           <AnimatedBeam key={outcome} containerRef={box} fromRef={node} toRef={to[i]} delay={0.8 + i * 0.5} />
@@ -43,7 +43,7 @@ export default function ChannelHub({ lang, channels }: { lang: Lang; channels: {
         <div className="biz-hub-node" ref={node}>
           <Suspense fallback={null}><GlassButton large light={false} label={text.open} onClick={open}>Nana</GlassButton></Suspense>
         </div>
-        <ul>
+        <ul className="biz-hub-outcomes">
           {text.outcomes.map((outcome, i) => <li key={outcome} ref={to[i]}>{outcome}</li>)}
         </ul>
       </div>

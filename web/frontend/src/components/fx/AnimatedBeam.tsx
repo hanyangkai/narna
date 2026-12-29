@@ -4,11 +4,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { EASE } from "./easing";
 
 /** A line between two elements with light running along it. All refs must sit inside the container. */
-export function AnimatedBeam({ containerRef, fromRef, toRef, curvature = 0, duration = 4, delay = 0, reverse = false, idle = false }: {
+export function AnimatedBeam({ containerRef, fromRef, toRef, duration = 4, delay = 0, reverse = false, idle = false }: {
   containerRef: RefObject<HTMLElement>;
   fromRef: RefObject<HTMLElement>;
   toRef: RefObject<HTMLElement>;
-  curvature?: number;
   duration?: number;
   delay?: number;
   reverse?: boolean;
@@ -28,18 +27,20 @@ export function AnimatedBeam({ containerRef, fromRef, toRef, curvature = 0, dura
       const area = container.getBoundingClientRect();
       const a = fromRef.current.getBoundingClientRect();
       const b = toRef.current.getBoundingClientRect();
-      const x1 = a.left - area.left + a.width / 2;
+      // From the right edge of one box to the left edge of the next, so no line runs behind a label.
+      const x1 = a.right - area.left;
       const y1 = a.top - area.top + a.height / 2;
-      const x2 = b.left - area.left + b.width / 2;
+      const x2 = b.left - area.left;
+      const middle = (x1 + x2) / 2;
       const y2 = b.top - area.top + b.height / 2;
       setBox({ width: area.width, height: area.height });
-      setPath(`M ${x1},${y1} Q ${(x1 + x2) / 2},${y1 - curvature} ${x2},${y2}`);
+      setPath(`M ${x1},${y1} C ${middle},${y1} ${middle},${y2} ${x2},${y2}`);
     };
     const observer = new ResizeObserver(update);
     observer.observe(container);
     update();
     return () => observer.disconnect();
-  }, [containerRef, fromRef, toRef, curvature]);
+  }, [containerRef, fromRef, toRef]);
 
   const run = reverse
     ? { x1: ["90%", "-10%"], x2: ["100%", "0%"], y1: ["0%", "0%"], y2: ["0%", "0%"] }

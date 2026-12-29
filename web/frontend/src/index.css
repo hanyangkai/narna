@@ -4886,7 +4886,9 @@ table.data-table th {
 .biz-hub-stage {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 200px) 84px minmax(0, 230px);
+  max-width: 860px;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 190px) 84px minmax(0, 220px);
   justify-content: space-between;
   align-items: center;
 }
@@ -4914,6 +4916,9 @@ table.data-table th {
   color: #a9cbd5;
   font-weight: 500;
 }
+.biz-hub .biz-hub-outcomes {
+  gap: 34px;
+}
 .biz-hub-node {
   position: relative;
   z-index: 1;
@@ -4921,7 +4926,8 @@ table.data-table th {
   height: 84px;
 }
 .biz-hub figcaption {
-  margin-top: 20px;
+  max-width: 860px;
+  margin: 22px auto 0;
   color: #a9cbd5;
   font-size: 0.88rem;
 }

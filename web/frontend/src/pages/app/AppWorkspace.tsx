@@ -1014,7 +1014,7 @@ export default function AppWorkspace() {
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "project" ? t("page.projects") : t(navItem.label)}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "project" ? t("page.projects") : t(navItem.label)}</h1>
           </div>
           <div className="app-top-actions">
             <button type="button" className="app-theme-btn" onClick={() => setLang(lang === "en" ? "vi" : "en")} aria-label={lang === "en" ? t("header.toVi") : t("header.toEn")}>
@@ -1478,15 +1478,15 @@ function ChatPane(props: {
                     <button type="button" onClick={() => { props.setInput(t(starter as TranslationKey)); inputRef.current?.focus(); }}>{t(starter as TranslationKey)}</button>
                   </SpotlightCard>
                 ))}
-                {props.shopSetup ? (
-                  <>
+              </motion.div>
+            )}
+            {props.page === "chat" && props.shopSetup ? (
+              <motion.div className="app-setup-links" variants={RISE}>
                     <Link to="/social-business?tab=channels">{t("chat.setupFacebook")}</Link>
                     <Link to="/social-business?tab=sc-products">{t("chat.setupProducts")}</Link>
                     <Link to="/workflows">{t("chat.setupRoutines")}</Link>
-                  </>
-                ) : null}
               </motion.div>
-            )}
+            ) : null}
           </motion.div>
         )}
         {props.items.map((item, index) => (
@@ -1608,11 +1608,8 @@ function ChatPane(props: {
             {props.skillMarkdown && <p>{skillSummary(props.skillMarkdown, props.selectedSkill.name)}</p>}
           </div>
         )}
-        {props.selectedCompany && props.mode === "company" && props.page !== "chat" && (
-          <p className="app-muted">{t("chat.delegating")} {props.selectedCompany.name}. {t("chat.delegatingNote")}</p>
-        )}
-        {props.signedIn && !props.liveAvailable && props.catalogStatus === "ready" && (
-          <p className="app-muted">{t("chat.noLiveNote")}</p>
+        {props.signedIn && props.page !== "company" && !props.liveAvailable && props.catalogStatus === "ready" && (
+          <p className="app-muted app-composer-note">{t("chat.noLiveNote")}</p>
         )}
         {props.files.length > 0 && (
           <ul className="app-files">
@@ -1629,7 +1626,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
+          placeholder={props.page === "company" && props.selectedCompany ? t("chat.assignTo").replace("{name}", props.selectedCompany.name) : props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {

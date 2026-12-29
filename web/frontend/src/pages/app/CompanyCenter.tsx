@@ -34,6 +34,14 @@ import { Num } from "../../components/fx/Num";
 
 const Kanban = lazy(() => import("../../components/dnd/Kanban")) as typeof import("../../components/dnd/Kanban").default;
 
+/** Delegated tasks carry the prompt written for the agent. It is not text for people. */
+const AGENT_BRIEF = /objective obj_/;
+
+/** The sections sit on one line that scrolls, so the open one is brought into view. */
+function showSection(node: HTMLButtonElement | null) {
+  node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 export const COMPANY_SECTIONS = [
   ["overview", "company.overview"],
   ["ceo", "company.ceo"],
@@ -347,7 +355,6 @@ export function CompanyCommand({
         <div className="app-company-identity">
           <span className="app-company-avatar" aria-hidden="true">{(company.name || "C").slice(0, 1)}</span>
           <div>
-            <p className="app-kicker">{t("company.kicker")}</p>
             <h2>{company.name}</h2>
             <p className="app-muted">{company.ceo?.name || t("company.ceo")} · {latest?.status === "blocked" || latest?.status === "failed" ? t("company.statusBlocked") : working ? t("company.statusWorking") : statusWords(company.status, t)}</p>
           </div>
@@ -361,9 +368,8 @@ export function CompanyCommand({
       </header>
       <nav className="app-company-nav" aria-label={t("company.kicker")}>
         {COMPANY_SECTIONS.map(([id, label]) => (
-          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>
+          <button key={id} type="button" ref={section === id ? showSection : undefined} className={section === id ? "active" : ""} onClick={() => onSection(id)}>
             {t(label)}
-            {id === "workflows" ? <span className="app-muted"> · {t("workflow.kicker")}</span> : null}
           </button>
         ))}
       </nav>
@@ -679,9 +685,8 @@ function TasksBoard({
   return (
     <div className="app-company-body">
       <h3>{t("company.tasksProjects")}</h3>
-      <p className="app-muted">{t("company.taskLead")}</p>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.searchTasks")} aria-label={t("company.searchTasks")} />
       <p className="app-muted">{t("company.dragTasks")}</p>
+      <input className="app-task-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.searchTasks")} aria-label={t("company.searchTasks")} />
       <Suspense fallback={<div className="app-kanban" />}>
         <Kanban
           columns={TASK_COLUMNS.map(([id, label]) => ({ id, label: t(label) }))}
@@ -693,12 +698,10 @@ function TasksBoard({
             <>
               <strong>{task.title}</strong>
               <span>{assigneeName(task.assignee) || t("company.unassigned")}</span>
-              {statusOf(task) === "blocked" ? <p>{t("company.taskBlocked")}</p> : task.detail ? <p>{task.detail}</p> : null}
-              <div className="app-card-actions">
-                {TASK_COLUMNS.filter(([next]) => next !== statusOf(task)).map(([next, nextLabel]) => (
-                  <button key={next} type="button" className="app-card-action" onClick={() => move(task.taskId, next)}>{t(nextLabel)}</button>
-                ))}
-              </div>
+              {statusOf(task) === "blocked" ? <p>{t("company.taskBlocked")}</p> : task.detail && !AGENT_BRIEF.test(task.detail) ? <p>{task.detail}</p> : null}
+              <select value={statusOf(task)} onChange={(event) => move(task.taskId, event.target.value)} aria-label={`${t("company.taskStatus")}: ${task.title}`}>
+                {TASK_COLUMNS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
+              </select>
             </>
           )}
         />
