@@ -50,6 +50,7 @@ def log_graph_failure(where: str, exc: BaseException, *, extra: dict[str, Any] |
     elif hasattr(exc, "graph_code"):
         info["code"] = getattr(exc, "graph_code", None)
         info["subcode"] = getattr(exc, "graph_subcode", None)
+        info["http_status"] = getattr(exc, "http_status", None)
         info["message"] = redact(str(getattr(exc, "graph_message", "") or str(exc)))[:300]
     else:
         info["message"] = redact(str(exc))[:300]
@@ -65,6 +66,13 @@ def log_graph_failure(where: str, exc: BaseException, *, extra: dict[str, Any] |
         info.get("message"),
     )
     return info
+
+
+def describe(exc: BaseException) -> str:
+    """Meta's code and subcode with the message, short enough for a note the owner or support reads."""
+    parts = [f"{name}={value}" for name, value in (("code", getattr(exc, "code", None)), ("subcode", getattr(exc, "subcode", None)))
+             if isinstance(value, int)]
+    return " ".join([*parts, redact(str(exc))[:140]])
 
 
 def is_token_invalid(code: int | None, message: str = "") -> bool:

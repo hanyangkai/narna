@@ -147,7 +147,7 @@ class FacebookAdapter(ChannelAdapter):
         return get_graph().send_message(ref.token, recipient_id, text)
 
     def private_reply(self, ref: ChannelAccountRef, comment_id: str, text: str) -> dict[str, Any]:
-        return get_graph().private_reply(ref.token, comment_id, text)
+        return get_graph().private_reply(ref.token, ref.external_id, comment_id, text)
 
     def reply_comment(self, ref: ChannelAccountRef, comment_id: str, text: str) -> dict[str, Any]:
         return get_graph().reply_comment(ref.token, comment_id, text)

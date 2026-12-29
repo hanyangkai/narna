@@ -12,14 +12,13 @@ from typing import Any
 
 from ... import comment_orders, security
 from ...channels.comments import (  # noqa: F401  (re-exported for backwards compatibility)
-    DEFAULT_PUBLIC_REPLY,
     MAX_AUTOMATIONS_PER_USER_PER_HOUR,
     CommentOps,
     build_comment_dm,
     process_comment,
 )
-from ...knowledge import load_knowledge
 from ...models import ShopComment
+from ...page_profiles import load_for_page
 from .registry import AVAILABLE, FacebookService, ServiceSpec, WebhookContext, registry
 
 logger = logging.getLogger("nana-shop")
@@ -68,13 +67,14 @@ class FeedService(FacebookService):
         ops = self._ops(ctx, row, _age(ctx, v))
         if nested:  # people talking under a comment are left alone, but a phone number is still saved and hidden
             row.note = "nested_reply"
-            comment_orders.on_phone(ctx.db, ctx.shop, ctx.page, row, ops, load_knowledge(ctx.db, ctx.shop.id))
+            comment_orders.on_phone(ctx.db, ctx.shop, ctx.page, row, ops, load_for_page(ctx.db, ctx.shop, ctx.page))
             ctx.db.commit()
             return {"status": "ignored", "reason": "nested_reply"}
         return process_comment(ctx.db, ctx.shop, ctx.page, row, ops, ctx.now)
 
     def _ops(self, ctx: WebhookContext, row: ShopComment, age: timedelta) -> CommentOps:
         from .graph import GraphError
+        from .graph_errors import log_graph_failure
         from .pages import note_graph_error
 
         token = security.decrypt(ctx.page.token_enc)
@@ -83,8 +83,9 @@ class FeedService(FacebookService):
             if age > PRIVATE_REPLY_WITHIN:
                 raise GraphError("comment is older than 7 days")
             try:
-                return ctx.graph.private_reply(token, row.comment_id, text)
+                return ctx.graph.private_reply(token, ctx.page.page_id, row.comment_id, text)
             except GraphError as e:
+                log_graph_failure("private_reply", e, extra={"page_id": ctx.page.page_id, "comment_id": row.comment_id})
                 note_graph_error(ctx.db, ctx.page, e)
                 raise
 

@@ -213,7 +213,8 @@ def _understood(draft: dict[str, Any]) -> str:
 
 
 def _sells_goods(k: dict[str, Any]) -> bool:
-    return (k.get("business_type") or "retail") == "retail"
+    """A Page whose owner has confirmed no profile yet is not known to sell anything."""
+    return (k.get("business_type") or "retail") == "retail" and not k.get("unconfirmed")
 
 
 def private_text(k: dict[str, Any], draft: dict[str, Any], ambiguous: list[str], asked_more: bool) -> str:
@@ -239,8 +240,12 @@ def private_text(k: dict[str, Any], draft: dict[str, Any], ambiguous: list[str],
     return "\n".join(lines)
 
 
-def public_text(row: ShopComment, draft: dict[str, Any], sent: bool) -> str:
+def public_text(k: dict[str, Any], row: ShopComment, draft: dict[str, Any], sent: bool) -> str:
     """Names the person and the goods, never the phone. It mentions a private message only when one arrived."""
+    if not _sells_goods(k):
+        page, who = k.get("shop_name") or "Page", row.from_name or "bạn"
+        return (f"Dạ {page} đã nhận thông tin của {who} và gửi tin nhắn riêng rồi ạ." if sent
+                else f"Dạ {page} đã nhận thông tin của {who}. Bạn nhắn tin cho Page để được hỗ trợ nhé ạ!")
     name = f" {row.from_name}" if row.from_name else ""
     items = ", ".join(f"{i.get('qty') or 1} x {i['name']}" for i in draft.get("items") or [])
     got = f" {items}" if items else ""
@@ -362,7 +367,7 @@ def answer(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops
     draft = json.loads(lead.draft_json)
     recent = db.query(ShopComment.id).filter(
         ShopComment.shop_id == shop.id, ShopComment.from_id == row.from_id, ShopComment.id != row.id,
-        (ShopComment.status == "replied") | (ShopComment.dm_text != ""),
+        (ShopComment.reply_text != "") | (ShopComment.dm_text != ""),
         ShopComment.created_at >= now - timedelta(hours=1)).count() if row.from_id else 0
     if recent >= comments.MAX_AUTOMATIONS_PER_USER_PER_HOUR:
         return _hold(db, row, lead, "skipped_spam", "rate_limit")
@@ -379,7 +384,7 @@ def answer(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops
         dm = guardrails.detect_redirect(k, row.message) or private_text(k, draft, ambiguous, asked_more=bool(reason))
         out = comments._answer_privately(db, shop, page, row, replace(ops, public_reply=None), dm, now, k, public="")
         settle(db, shop, row, ops, lead, out, k)
-        _public(db, shop, page, row, ops, draft)
+        _public(db, shop, page, row, ops, draft, k)
     notify(db, shop, row, lead)
     return {**out, "comment_order_id": lead.id}
 
@@ -430,10 +435,11 @@ def after_rule(db: Session, shop: Shop, row: ShopComment, ops: Any, lead: Commen
         notify(db, shop, row, lead)
 
 
-def _public(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: Any, draft: dict[str, Any]) -> None:
+def _public(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: Any, draft: dict[str, Any],
+            k: dict[str, Any]) -> None:
     if ops.public_reply is None or not settings_for(db, shop.id, page.id if page else None)["order_public_reply"]:
         return
-    text = public_text(row, draft, bool(row.dm_sent))
+    text = public_text(k, row, draft, bool(row.dm_sent))
     if db.query(ShopComment.id).filter(ShopComment.shop_id == shop.id, ShopComment.post_id == row.post_id,
                                        ShopComment.reply_text == text).first():
         return  # already said under this post

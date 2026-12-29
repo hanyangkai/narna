@@ -1,25 +1,27 @@
 import { useState } from "react";
-import { api, type Knowledge, type ShopSummary } from "./shopApi";
+import { api, type Knowledge, type PageProfile, type ShopSummary } from "./shopApi";
 import { Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
 export type ShopSetup = {
   missing: { key: string; vi: string; en: string }[];
   questions: { text: string; count: number; conversation_id: number }[];
-  pages: { id: number; name: string }[];
+  pages: { id: number; name: string; profile: PageProfile }[];
 };
 type Draft = { knowledge: Knowledge; added: { fields: string[]; products: number; faq: number } };
 type Source = "page" | "website" | "text";
 
 /** Top of the knowledge form: what Nana lacks, a draft from the shop's own words, and questions to answer. */
-export default function SetupCard({ shop, lang, knowledge, savedCount, onDraft }: {
+export default function SetupCard({ shop, lang, knowledge, savedCount, onDraft, pagePk = null }: {
   shop: ShopSummary;
   lang: Lang;
   knowledge: Knowledge;
   savedCount: number;
   onDraft: (k: Knowledge) => void;
+  /** Set when the form is one Page's own profile, not the shop's. */
+  pagePk?: number | null;
 }) {
   const en = lang === "en";
-  const setup = useAsync(() => api<ShopSetup>(`/shops/${shop.id}/setup`), [shop.id, savedCount]);
+  const setup = useAsync(() => api<ShopSetup>(`/shops/${shop.id}/setup${pagePk === null ? "" : `?page_pk=${pagePk}`}`), [shop.id, savedCount, pagePk]);
   const [picked, setPicked] = useState<Source | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const [url, setUrl] = useState("");
@@ -28,7 +30,7 @@ export default function SetupCard({ shop, lang, knowledge, savedCount, onDraft }
   const [msg, setMsg] = useState<{ kind: "ok" | "info" | "error"; text: string } | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
 
-  const pages = setup.data?.pages ?? [];
+  const pages = (setup.data?.pages ?? []).filter((p) => pagePk === null || p.id === pagePk);
   const source: Source = picked ?? (pages.length ? "page" : "text");
   const ready = source === "page" ? pages.length > 0 : source === "website" ? Boolean((url || knowledge.website).trim()) : Boolean(text.trim());
 
@@ -140,11 +142,13 @@ export function SetupNudge({ shop, lang, goto }: { shop: ShopSummary; lang: Lang
   const setup = useAsync(() => api<ShopSetup>(`/shops/${shop.id}/setup`), [shop.id]);
   const missing = setup.data?.missing ?? [];
   const asked = setup.data?.questions.length ?? 0;
-  if (!missing.length && !asked) return null;
+  const waiting = (setup.data?.pages ?? []).filter((p) => p.profile.source !== "own" && (p.profile.source === "none" || p.profile.has_draft));
+  if (!missing.length && !asked && !waiting.length) return null;
   const names = missing.slice(0, 3).map((m) => (en ? m.en : m.vi).toLowerCase()).join(", ");
   return (
     <Card title={en ? "Teach Nana so it can answer customers" : "Dạy Nana để tự trả lời khách"}>
       {missing.length > 0 && <p>{en ? `Still missing: ${names}.` : `Còn thiếu: ${names}.`}</p>}
+      {waiting.length > 0 && <p>{en ? `Check the profile of: ${waiting.map((p) => p.name).join(", ")}. Nana uses it once you confirm.` : `Page chờ bạn duyệt hồ sơ: ${waiting.map((p) => p.name).join(", ")}. Bạn xác nhận thì Nana mới dùng.`}</p>}
       {asked > 0 && <p>{en ? `${asked} customer questions had no answer.` : `${asked} câu khách hỏi mà Nana chưa trả lời được.`}</p>}
       <button type="button" className="btn btn-primary" onClick={() => goto("knowledge")}>{en ? "Fill in now" : "Bổ sung ngay"}</button>
     </Card>

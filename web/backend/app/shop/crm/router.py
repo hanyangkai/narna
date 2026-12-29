@@ -88,7 +88,7 @@ def get_customer(shop_id: int, cid: int, vip_min: int = Query(cust.DEFAULT_VIP_M
     d = cust.customer_detail(db, shop.id, cid, vip_min=vip_min, inactive_days=inactive_days)
     if d is None:
         raise HTTPException(status_code=404, detail="customer not found")
-    d["asked"] = followups.customer_asked(db, cust.load_ctx(db, shop.id, sync=True), shop.id, cid, datetime.now(timezone.utc))
+    d["asked"] = followups.customer_asked(db, cust.load_ctx(db, shop.id, sync=True), shop, cid, datetime.now(timezone.utc))
     return {"customer": d}
 
 

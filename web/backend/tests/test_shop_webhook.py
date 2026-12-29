@@ -1,6 +1,6 @@
 from conftest import fb_post, msg_event
 
-HC_PAGE = "61597278750535"
+HC_PAGE = "1524703890722861"
 
 
 def _setup(make_shop):

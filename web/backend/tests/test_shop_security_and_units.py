@@ -116,8 +116,8 @@ def test_playground_runs_bot_without_touching_facebook(client, make_shop, graph)
 
 def test_overview_exposes_dashboard_numbers(client, make_shop):
     shop = make_shop("huyenco")
-    shop.connect_page("61597278750535")
-    fb_post(client, msg_event("61597278750535", "a", "gặp nhân viên"))
+    shop.connect_page("1524703890722861")
+    fb_post(client, msg_event("1524703890722861", "a", "gặp nhân viên"))
     o = shop.get("").json()
     assert o["needs_human"] == 1 and o["quota"]["used"] == 0 and o["quota"]["limit"] == 3000
     assert o["pages"][0]["status"] == "connected" and o["ad_account"] is None and o["mode"] == "mock"

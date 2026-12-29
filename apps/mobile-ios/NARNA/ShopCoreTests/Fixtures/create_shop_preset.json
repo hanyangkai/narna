@@ -4,6 +4,7 @@
     "currency": "VND",
     "effective_plan": "pro",
     "id": 2,
+    "is_demo": false,
     "language": "vi",
     "name": "Huyền Cơ",
     "plan": "pro",

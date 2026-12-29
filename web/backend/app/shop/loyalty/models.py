@@ -38,7 +38,7 @@ class LoyaltyVoucher(Base):
     max_uses: Mapped[int] = mapped_column(Integer, default=0)  # 0 = unlimited
     per_customer: Mapped[int] = mapped_column(Integer, default=1)  # 0 = unlimited
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    status: Mapped[str] = mapped_column(String(8), default="active")  # active | off
+    status: Mapped[str] = mapped_column(String(8), default="active")  # pending (draft, waits for the owner's yes) | active | off
     listed: Mapped[bool] = mapped_column(Boolean, default=True)  # Nana may offer it to anyone who asks
     source: Mapped[str] = mapped_column(String(10), default="owner")  # owner | points | winback | gift
     # Personal vouchers: one use, for the customer they were made for.

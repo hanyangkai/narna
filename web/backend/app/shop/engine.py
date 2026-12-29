@@ -11,11 +11,11 @@ from typing import Any, Callable
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import config, disclosure, guardrails, order_lookup, reply_check
+from . import config, disclosure, guardrails, order_lookup, reply_check, wording
 from .addons import emit
 from .care import rules as care_rules
 from .channels import windows
-from .knowledge import build_system_prompt, load_knowledge, match_products
+from .knowledge import build_system_prompt, match_products
 from .loyalty import chat as loyalty_chat
 from .loyalty import vouchers as loyalty_vouchers
 from .llm import ReplyRequest, get_provider
@@ -29,6 +29,7 @@ from .orders import (
     order_dict,
     upsert_order_from_draft,
 )
+from .page_profiles import load_for_page
 from .plans import aware
 from .textutil import format_vnd
 from .usage import consume, get_usage, quota_status
@@ -130,10 +131,10 @@ def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> N
     conv.paused_until = now + timedelta(hours=hours) if hours > 0 else None
 
 
-def _deliver(db: Session, conv: ShopConversation, send: Sender, text: str, now: datetime,
+def _deliver(db: Session, conv: ShopConversation, k: dict[str, Any], send: Sender, text: str, now: datetime,
              meta: dict[str, Any]) -> bool:
     if disclosure.META_KEY not in meta and disclosure.needs_intro(db, conv):
-        line = disclosure.intro(load_knowledge(db, conv.shop_id), handoff=bool(meta.get("handoff") or meta.get("quota_exhausted")))
+        line = disclosure.intro(k, handoff=bool(meta.get("handoff") or meta.get("quota_exhausted")))
         text, meta = line + text, {**meta, disclosure.META_KEY: len(line)}
     try:
         send(text)
@@ -151,8 +152,8 @@ def _handoff(db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any],
              text: str, reason: str, now: datetime, *, reply: str = "",
              meta: dict[str, Any] | None = None) -> EngineResult:
     _pause(conv, now, "needs_human", reason)
-    reply = reply or k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
-    _deliver(db, conv, send, reply, now, {**(meta or {}), "handoff": reason})
+    reply = reply or k.get("handoff_message") or (wording.gap_reply(k, text) if wording.is_gap(reason) else DEFAULT_HANDOFF_MESSAGE)
+    _deliver(db, conv, k, send, reply, now, {**(meta or {}), "handoff": reason})
     db.commit()
     if conv.channel != "playground":
         emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
@@ -198,12 +199,13 @@ def handle_customer_message(
     db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
     force_handoff: str | None = None, account_id: str = "",
+    knowledge: dict[str, Any] | None = None,
 ) -> EngineResult:
     now = now or _now()
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
         return EngineResult("duplicate")
 
-    k = load_knowledge(db, shop.id)
+    k = knowledge if knowledge is not None else load_for_page(db, shop, page)
     conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name, account_id)
     msg = add_message(db, conv, "customer", text, mid=mid, now=now)
     conv.last_customer_at = now
@@ -216,7 +218,11 @@ def handle_customer_message(
     reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
     rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
-    loyal = None if force_handoff or asks_if_ai or rule else loyalty_chat.detect(db, shop, conv, text, now)
+    # A demo shop's vouchers are not offers of a Page whose owner has confirmed nothing.
+    foreign = shop.is_demo and k.get("unconfirmed")
+    loyal = None if force_handoff or asks_if_ai or rule or foreign else loyalty_chat.detect(db, shop, conv, msg, text, now)
+    if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or rule or loyal or wording.is_greeting(text)):
+        reason = "no_profile"  # no confirmed facts about this Page: nothing for a model to answer from
     if reason and not ((order_question or rule or loyal) and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
@@ -224,7 +230,7 @@ def handle_customer_message(
     quota = quota_status(db, shop, now)
     if quota["exhausted"]:
         _pause(conv, now, "needs_human", "quota_exhausted")
-        _deliver(db, conv, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
+        _deliver(db, conv, k, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
         notify = not usage.exhausted_notified
         usage.exhausted_notified = True
         db.commit()
@@ -237,7 +243,7 @@ def handle_customer_message(
 
     def answer(reply: str, why: str, meta: dict[str, Any]) -> EngineResult:
         """Send a reply that needed no model call."""
-        sent = _deliver(db, conv, send, reply, now, meta)
+        sent = _deliver(db, conv, k, send, reply, now, meta)
         row, crossed = consume(db, shop, now)
         db.commit()
         if crossed:
@@ -260,6 +266,11 @@ def handle_customer_message(
         if said:
             return answer(said, "loyalty", {"intent": "loyalty", "trace": {"path": "loyalty"}})
 
+    if k.get("unconfirmed") and not order_question:
+        if loyal is None:
+            return answer(wording.greeting(k), "greeting", {"intent": "greeting", "trace": {"path": "rule"}})
+        return _handoff(db, shop, conv, k, send, text, "no_profile", now)  # an order with a code: a person takes it
+
     redirect = guardrails.detect_redirect(k, text)
     if redirect:
         return answer(redirect, "redirect", {"redirect": True, "trace": {"path": "rule"}})
@@ -272,7 +283,7 @@ def handle_customer_message(
         return answer(found, "order_status", {"intent": "order_status", "trace": {"path": "orders"}})
 
     if reply_check.looks_like_injection(text):
-        msg.meta_json = json.dumps({"injection": True})  # left out of what the model sees later
+        msg.meta_json = json.dumps({**json.loads(msg.meta_json or "{}"), "injection": True})  # left out of what the model sees later
         return answer(reply_check.INJECTION_REPLY, "injection", {"trace": {"path": "rule"}})
 
     draft = load_draft(conv)
@@ -326,7 +337,7 @@ def handle_customer_message(
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
-    if (k.get("business_type") == "service" and k.get("redirect_rules")
+    if (k.get("business_type") != "retail" and k.get("redirect_rules")
             and result.intent not in SAFE_SERVICE_INTENTS):
         # Service pages (e.g. Huyền Cơ) may only answer onboarding/FAQ themselves; anything else the
         # model produced is replaced with the redirect so it can never improvise a reading.
@@ -346,7 +357,7 @@ def handle_customer_message(
     extra = loyal_note or loyalty_chat.notice(db, shop, conv, now)
     if extra:
         result.reply_text = f"{result.reply_text}\n{extra}"
-    sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent, **trace})
+    sent = _deliver(db, conv, k, send, result.reply_text, now, {"intent": result.intent, **trace})
     counted = False
     crossed = False
     row = usage

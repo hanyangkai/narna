@@ -6,11 +6,12 @@ import time
 import pytest
 from conftest import comment_event, fb_post, msg_event
 
+from app.database import SessionLocal
 from app.shop import comment_orders
 from app.shop.addons import telegram
 from app.shop.comment_orders import CommentOrder
 from app.shop.crm.models import CrmCustomer, CrmIdentity
-from app.shop.models import ShopComment, ShopConversation, ShopOrder
+from app.shop.models import Shop, ShopComment, ShopConversation, ShopOrder
 
 PAGE = "900000000000001"
 KNOWLEDGE = {
@@ -27,6 +28,9 @@ def shop(make_shop, graph):
 
 def _shop(make_shop, page_id, headers=None):
     s = make_shop("bebe", headers)
+    with SessionLocal() as session:  # a real shop, not the sample one
+        session.get(Shop, s.id).is_demo = False
+        session.commit()
     assert s.put("/knowledge", KNOWLEDGE).status_code == 200
     s.page = s.connect_page(page_id)
     assert s.put("/addons/telegram", {"enabled": True, "config": {"bot_token": "1:a", "chat_id": f"chat{s.id}"}}).status_code == 200
@@ -193,6 +197,16 @@ def test_service_page_is_not_asked_for_goods_and_keeps_its_fixed_text(client, ma
     assert "địa chỉ" not in plain and "sản phẩm" not in plain and "0987654321" in plain
     assert db.query(CommentOrder).count() == 2
     assert {c.order_draft_json for c in db.query(ShopConversation)} == {"{}"}
+
+
+def test_page_without_a_confirmed_profile_never_offers_the_demo_goods(client, make_shop, graph, db):
+    s = make_shop("bebe")
+    s.connect_page(PAGE)
+    say(client, "chốt 2 bịch tã quần size XXL 0912345678")
+    [dm] = graph.of("private_reply")
+    assert "BEBE" not in dm["text"] and "Tã quần" not in dm["text"] and "địa chỉ" not in dm["text"]
+    lead = db.query(CommentOrder).one()
+    assert "items" not in json.loads(lead.draft_json) and lead.status == "waiting_customer"
 
 
 # ------------------------------------------------------------------ private reply fails

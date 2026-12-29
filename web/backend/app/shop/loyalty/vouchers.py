@@ -11,12 +11,16 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from .. import config
+from ..care.audience import customer_of
 from ..care.text import zone
+from ..crm.identity import sync_shop
+from ..crm.models import CrmIdentity
+from ..crm.records import norm_phone
 from ..models import Shop, ShopConversation, ShopOrder
 from ..orders import compute_total, order_dict
 from ..plans import aware
 from ..textutil import format_vnd
-from .models import LoyaltyVoucher
+from .models import LoyaltyPoint, LoyaltyVoucher
 
 CODE = re.compile(r"[A-Z0-9]{4,20}")
 _LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
@@ -43,7 +47,7 @@ def by_code(db: Session, shop_id: int, code: str) -> LoyaltyVoucher | None:
 def create(db: Session, shop: Shop, *, kind: str, value: int = 0, gift: str = "", code: str = "", max_discount: int = 0,
            min_order: int = 0, max_uses: int = 0, per_customer: int = 1, ends_at: datetime | None = None, listed: bool = True,
            source: str = "owner", customer_id: int | None = None, conversation_id: int | None = None,
-           batch_id: int | None = None) -> LoyaltyVoucher:
+           batch_id: int | None = None, status: str = "active") -> LoyaltyVoucher:
     """Validates and adds the voucher. The caller commits."""
     if kind == "percent" and not 1 <= value <= 100:
         raise VoucherError("Phần trăm giảm phải từ 1 đến 100")
@@ -61,21 +65,60 @@ def create(db: Session, shop: Shop, *, kind: str, value: int = 0, gift: str = ""
     if code:
         if not CODE.fullmatch(code):
             raise VoucherError("Mã gồm 4 đến 20 chữ cái không dấu hoặc số, viết liền")
-        if by_code(db, shop.id, code):
+        taken = by_code(db, shop.id, code)
+        if taken is not None and taken.status == "pending":  # a draft holds nothing
+            db.delete(taken)
+            db.flush()
+        elif taken is not None:
             raise VoucherError(f"Mã {code} đã có rồi, anh/chị chọn mã khác nhé")
     personal = source != "owner"
-    if not personal and db.query(LoyaltyVoucher.id).filter(
-            LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.source == "owner", LoyaltyVoucher.status == "active").count() >= MAX_ACTIVE:
-        raise VoucherError(f"Đang có {MAX_ACTIVE} voucher bật, tắt bớt rồi tạo thêm nhé")
+    if not personal:
+        _check_room(db, shop.id)
     v = LoyaltyVoucher(
         shop_id=shop.id, code=code or new_code(db, shop.id), token=secrets.token_urlsafe(12), kind=kind,
         value=value if kind in ("percent", "amount") else 0, gift=gift.strip()[:120] if kind == "gift" else "",
         max_discount=max_discount if kind == "percent" else 0, min_order=min_order, max_uses=1 if personal else max_uses,
-        per_customer=1 if personal else per_customer, ends_at=ends_at, status="active", listed=listed and not personal,
+        per_customer=1 if personal else per_customer, ends_at=ends_at, status=status, listed=listed and not personal,
         source=source, customer_id=customer_id, conversation_id=conversation_id, batch_id=batch_id)
     db.add(v)
     db.flush()
     return v
+
+
+def turn_on(db: Session, v: LoyaltyVoucher) -> None:
+    """Switch a voucher on again. The caller commits."""
+    if db.query(LoyaltyPoint.id).filter(LoyaltyPoint.shop_id == v.shop_id, LoyaltyPoint.key == f"refund:{v.id}").first():
+        raise VoucherError(f"Mã {v.code} đã được hoàn điểm cho khách nên không bật lại được")
+    v.status = "active"
+
+
+def _check_room(db: Session, shop_id: int) -> None:
+    if db.query(LoyaltyVoucher.id).filter(
+            LoyaltyVoucher.shop_id == shop_id, LoyaltyVoucher.source == "owner", LoyaltyVoucher.status == "active").count() >= MAX_ACTIVE:
+        raise VoucherError(f"Đang có {MAX_ACTIVE} voucher bật, tắt bớt rồi tạo thêm nhé")
+
+
+def risk(kind: str, value: int, min_order: int) -> str:
+    """Why this voucher could cost the shop a lot, or "". The owner then has to confirm it by name."""
+    if kind == "percent" and value > 50:
+        return f"giảm tới {value}%"
+    return "không có đơn tối thiểu, đơn nhỏ hơn mức giảm sẽ thành 0đ" if kind == "amount" and not min_order else ""
+
+
+def draft(db: Session, shop: Shop, **fields: Any) -> LoyaltyVoucher:
+    """A voucher nobody can use yet. The shop has one draft at a time. The caller commits."""
+    db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.status == "pending").delete()
+    return create(db, shop, **fields, status="pending")
+
+
+def confirm(db: Session, v: LoyaltyVoucher, now: datetime) -> None:
+    """Make a draft usable, once. The caller commits."""
+    if v.ends_at is not None and aware(v.ends_at) <= now:
+        raise VoucherError("Hạn dùng đã qua, anh/chị ra lệnh lại nhé")
+    if v.source == "owner":
+        _check_room(db, v.shop_id)
+    if not db.query(LoyaltyVoucher).filter(LoyaltyVoucher.id == v.id, LoyaltyVoucher.status == "pending").update({"status": "active"}):
+        raise VoucherError("Voucher này không còn chờ xác nhận")
 
 
 # ------------------------------------------------------------------------------- words
@@ -117,6 +160,25 @@ def _uses(db: Session, v: LoyaltyVoucher, skip_order: int | None = None) -> Any:
     return q.filter(ShopOrder.id != skip_order) if skip_order else q
 
 
+def belongs_to(db: Session, v: LoyaltyVoucher, conversation_id: int | None, phone: str) -> bool:
+    """Whether a personal voucher was made for the customer of this chat or phone number."""
+    if v.customer_id is None or conversation_id is not None and conversation_id == v.conversation_id:
+        return True
+    conv = db.get(ShopConversation, conversation_id) if conversation_id is not None else None
+    if conv is not None:
+        c = customer_of(db, conv)
+        if c is None:
+            db.flush()
+            sync_shop(db, v.shop_id)
+            c = customer_of(db, conv)
+        if c is not None and c.id == v.customer_id:
+            return True
+    number = norm_phone(phone)
+    return bool(number) and db.query(CrmIdentity.id).filter(
+        CrmIdentity.shop_id == v.shop_id, CrmIdentity.kind == "phone", CrmIdentity.value == number,
+        CrmIdentity.customer_id == v.customer_id).first() is not None
+
+
 def problem(db: Session, v: LoyaltyVoucher, now: datetime, *, conversation_id: int | None = None, phone: str = "",
             skip_order: int | None = None) -> str | None:
     """Why the voucher cannot be used, or None."""
@@ -124,6 +186,8 @@ def problem(db: Session, v: LoyaltyVoucher, now: datetime, *, conversation_id: i
         return f"Mã {v.code} đã ngừng áp dụng"
     if v.ends_at is not None and aware(v.ends_at) < now:
         return f"Mã {v.code} đã hết hạn"
+    if (conversation_id is not None or phone) and not belongs_to(db, v, conversation_id, phone):
+        return f"Mã {v.code} tặng riêng cho khách khác"
     uses = _uses(db, v, skip_order)
     if v.max_uses and uses.count() >= v.max_uses:
         return f"Mã {v.code} đã hết lượt dùng"
@@ -160,6 +224,8 @@ def apply(db: Session, order: ShopOrder, v: LoyaltyVoucher, now: datetime) -> No
     db.query(LoyaltyVoucher.id).filter(LoyaltyVoucher.id == v.id).with_for_update().first()
     # A voucher already on the order was promised to the customer: only the order's size can take it off again.
     why = None if order.voucher_id == v.id else problem(db, v, now, conversation_id=order.conversation_id, phone=order.phone)
+    if order.voucher_id != v.id and v.customer_id is not None and order.conversation_id is None and not order.phone:
+        why = why or f"Mã {v.code} tặng riêng một khách, đơn cần có số điện thoại để kiểm tra"
     if why:
         raise VoucherError(why)
     before = subtotal(order)
@@ -210,16 +276,18 @@ def for_chat(db: Session, conv: ShopConversation, now: datetime) -> tuple[list[L
 
 
 def stats(db: Session, vouchers: list[LoyaltyVoucher]) -> dict[int, dict[str, int]]:
-    """Uses, money given away and money brought in, per voucher."""
-    out = {v.id: {"uses": 0, "discount": 0, "revenue": 0} for v in vouchers}
+    """Uses, money given away and money brought in, per voucher. Only completed orders are revenue; the rest is `pending`."""
+    out = {v.id: {"uses": 0, "discount": 0, "revenue": 0, "pending": 0} for v in vouchers}
     if out:
-        rows = db.query(ShopOrder.voucher_id, func.count(ShopOrder.id), func.sum(ShopOrder.discount_amount),
+        rows = db.query(ShopOrder.voucher_id, ShopOrder.status, func.count(ShopOrder.id), func.sum(ShopOrder.discount_amount),
                         func.sum(ShopOrder.total_amount)).filter(
             ShopOrder.shop_id == vouchers[0].shop_id, ShopOrder.voucher_id.isnot(None), ShopOrder.status != "canceled",
-            ShopOrder.source != "playground").group_by(ShopOrder.voucher_id)
-        for vid, n, cut, money in rows:
+            ShopOrder.source != "playground").group_by(ShopOrder.voucher_id, ShopOrder.status)
+        for vid, status, n, cut, money in rows:
             if vid in out:
-                out[vid] = {"uses": n, "discount": int(cut or 0), "revenue": int(money or 0)}
+                out[vid]["uses"] += n
+                out[vid]["discount"] += int(cut or 0)
+                out[vid]["revenue" if status == "completed" else "pending"] += int(money or 0)
     return out
 
 

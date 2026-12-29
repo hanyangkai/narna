@@ -71,7 +71,7 @@ class FacebookGraph(ABC):
     def send_message(self, token: str, psid: str, text: str) -> dict[str, Any]: ...
 
     @abstractmethod
-    def private_reply(self, token: str, comment_id: str, text: str) -> dict[str, Any]: ...
+    def private_reply(self, token: str, page_id: str, comment_id: str, text: str) -> dict[str, Any]: ...
 
     @abstractmethod
     def reply_comment(self, token: str, comment_id: str, text: str) -> dict[str, Any]: ...
@@ -148,6 +148,7 @@ class MockGraph(FacebookGraph):
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.fail_next: str | None = None
+        self.fail_with: GraphError | None = None  # the error `fail_next` raises, when it matters
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
         self.conversations: list[dict[str, Any]] = []
@@ -158,7 +159,7 @@ class MockGraph(FacebookGraph):
     def _rec(self, op: str, **kw: Any) -> None:
         if self.fail_next == op:
             self.fail_next = None
-            raise GraphError(f"mock failure for {op}")
+            raise self.fail_with or GraphError(f"mock failure for {op}")
         kw.pop("token", None)
         self.calls.append({"op": op, **kw})
 
@@ -173,8 +174,8 @@ class MockGraph(FacebookGraph):
         self._rec("send_message", psid=psid, text=text)
         return {"recipient_id": psid, "message_id": self._id("m")}
 
-    def private_reply(self, token, comment_id, text):
-        self._rec("private_reply", comment_id=comment_id, text=text)
+    def private_reply(self, token, page_id, comment_id, text):
+        self._rec("private_reply", page_id=page_id, comment_id=comment_id, text=text)
         out = {"id": self._id("m")}
         if comment_id in self.commenters:
             out["recipient_id"] = self.commenters[comment_id]
@@ -282,8 +283,13 @@ class LiveGraph(FacebookGraph):
             "recipient": {"id": psid}, "message": {"text": text[:2000]}, "messaging_type": "RESPONSE",
         })
 
-    def private_reply(self, token, comment_id, text):
-        return self._call("POST", f"{comment_id}/private_replies", token, {"message": text[:2000]})
+    def private_reply(self, token, page_id, comment_id, text):
+        # The older POST /{comment-id}/private_replies is deprecated. One message per comment, within 7 days, and with
+        # Standard Access to pages_messaging only to people who have a role in the Meta app.
+        # https://developers.facebook.com/documentation/business-messaging/messenger-platform/discovery/private-replies
+        return self._call("POST", f"{page_id}/messages", token, {
+            "recipient": {"comment_id": comment_id}, "message": {"text": text[:2000]},
+        })
 
     def reply_comment(self, token, comment_id, text):
         return self._call("POST", f"{comment_id}/comments", token, {"message": text[:8000]})

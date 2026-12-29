@@ -28,6 +28,7 @@ def purge_customers(db: Session, customer_ids: set[int]) -> dict[str, Any]:
     from ..loyalty.models import LoyaltyPoint, LoyaltyVoucher
 
     db.query(LoyaltyPoint).filter(LoyaltyPoint.customer_id.in_(customer_ids)).delete(synchronize_session=False)
+    db.query(LoyaltyVoucher).filter(LoyaltyVoucher.customer_id.in_(customer_ids), LoyaltyVoucher.status == "pending").delete(synchronize_session=False)
     db.query(LoyaltyVoucher).filter(LoyaltyVoucher.customer_id.in_(customer_ids)).update(
         {"customer_id": None, "conversation_id": None, "status": "off"}, synchronize_session=False)
     out["profiles"] = db.query(CrmCustomer).filter(CrmCustomer.id.in_(customer_ids)).delete(synchronize_session=False)

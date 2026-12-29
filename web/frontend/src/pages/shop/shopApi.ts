@@ -91,7 +91,7 @@ export type Product = { name: string; price: number | null; old_price: number | 
 
 export type Knowledge = {
   shop_name: string;
-  business_type: "retail" | "service";
+  business_type: "retail" | "service" | "creator";
   description: string;
   website: string;
   address: string;
@@ -109,6 +109,18 @@ export type Knowledge = {
   faq: { q: string; a: string }[];
   [k: string]: unknown;
 };
+
+/** Where a Page's answers come from: its own confirmed profile, the shop's, or nothing yet. */
+export type PageProfile = {
+  page_pk: number;
+  name: string;
+  source: "own" | "shop" | "none";
+  has_draft: boolean;
+  draft_status: "" | "building" | "ready" | "failed";
+  draft_note: string;
+  confirmed_at: string | null;
+};
+export type PageProfileData = { profile: PageProfile; knowledge: Knowledge; draft: Knowledge | null };
 
 export type Preset = { key: string; title: string; subtitle: string; page_id: string; page_url: string; primary: boolean };
 
