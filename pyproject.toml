@@ -56,6 +56,8 @@ app = [
   "pywebview>=5.0",
   "pystray>=0.19.5",
   "Pillow>=10.0.0",
+  "comtypes>=1.4.8; sys_platform == 'win32'",
+  "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
 ]
 cloud = [
   "fastapi>=0.115.0",

@@ -977,6 +977,12 @@
     .perm-row strong { display: block; font-size: 13px; font-weight: 600; }
     .perm-row span { display: block; font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
     .perm-row .select-compact, .perm-row .btn { flex-shrink: 0; }
+    .tool-more { margin-top: 12px; }
+    .tool-more summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 6px 0; }
+    .tool-more .perm-row { padding: 8px 0; }
+    .tool-item + .tool-item { margin-top: 12px; }
+    .perm-row input { flex: 1; min-width: 0; }
+    #computerStop { margin-left: auto; }
     .approval-card {
       border: 1px solid var(--border-strong);
       background: var(--bg-elevated);
@@ -1171,6 +1177,7 @@
             <div class="typing" id="typing">
               <span class="typing-dots"><span></span><span></span><span></span></span>
               Thinking…
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="computerStop">Dừng ngay</button>
             </div>
             <div class="composer-wrap">
               <div class="composer">
@@ -1508,6 +1515,35 @@ Sales</textarea></div>
                   <button type="button" class="btn btn-primary" id="computerAdd">Chọn thư mục</button>
                 </div>
                 <p class="status-text" id="computerStatus" role="status" style="margin:10px 0 0"></p>
+              </div>
+              <div class="card">
+                <h3>Ứng dụng NARNA được dùng</h3>
+                <p class="card-desc">NARNA đọc chữ trong cửa sổ, bấm nút và gõ chữ, chỉ trong các ứng dụng ở danh sách này. Ô mật khẩu luôn bị chặn. Trình quản lý mật khẩu, cửa sổ lệnh và phần cài đặt máy không thêm được.</p>
+                <div class="perm-row" id="computerSystem" hidden>
+                  <div><strong>macOS chưa cho phép</strong><span>Bật NARNA trong phần Trợ năng (Accessibility) của macOS để dùng được ứng dụng khác.</span></div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="computerSystemOpen">Mở cài đặt macOS</button>
+                </div>
+                <ul class="list" id="computerApps"><li class="empty-list">Đang tải…</li></ul>
+                <div class="row" style="margin-top:12px">
+                  <button type="button" class="btn btn-primary" id="computerAppFind">Thêm ứng dụng</button>
+                  <select class="select-compact" id="computerAppPick" aria-label="Chọn ứng dụng đang mở" hidden></select>
+                </div>
+                <p class="status-text" id="computerAppStatus" role="status" style="margin:10px 0 0"></p>
+              </div>
+              <div class="card">
+                <h3>Công cụ chạy trên máy</h3>
+                <p class="card-desc">Công cụ là chương trình riêng, chạy với quyền của anh/chị và không bị giới hạn trong các thư mục đã chọn. Mỗi thao tác có quyền riêng, và NARNA hỏi trước trừ khi anh/chị đổi.</p>
+                <div id="computerTools"></div>
+                <div id="computerCatalog"></div>
+                <details class="tool-more">
+                  <summary>Thêm công cụ khác bằng cấu hình MCP</summary>
+                  <div class="field" style="margin-top:10px">
+                    <label for="computerCustom">Dán phần mcpServers từ trang của công cụ</label>
+                    <textarea id="computerCustom" rows="5" spellcheck="false" placeholder='{"mcpServers": {"ten": {"command": "npx", "args": ["-y", "ten-goi@1.0.0"]}}}'></textarea>
+                  </div>
+                  <button type="button" class="btn btn-ghost" id="computerCustomAdd">Cài công cụ này</button>
+                </details>
+                <p class="status-text" id="computerToolStatus" role="status" style="margin:10px 0 0"></p>
               </div>
               <div class="card">
                 <h3>Quyền khác</h3>
@@ -2081,6 +2117,8 @@ Sales</textarea></div>
         '<option value="edit"' + (f.mode === "edit" ? " selected" : "") + ">Xem và sửa</option></select>" +
         '<button type="button" class="btn btn-danger-ghost btn-sm" data-folder-remove="' + escapeHtml(f.id) + '"' + off + ">Thu hồi</button></li>"
       ), "Chưa cấp thư mục nào.");
+      showComputerApps(j, off);
+      showComputerTools(j, off);
       renderList("computerChanges", (j.changes || []).map((c) =>
         '<li class="perm-row"><div><strong>' + escapeHtml(c.text) + "</strong><span>" + escapeHtml(new Date(c.at).toLocaleString("vi-VN")) + "</span></div>" +
         (c.undone ? '<span class="tag">Đã hoàn tác</span>' :
@@ -2100,6 +2138,108 @@ Sales</textarea></div>
         el.onclick = () => changeComputer((api) => api.computer_undo(el.dataset.undo));
       });
     }
+
+    const APP_MODES = [["view", "Chỉ xem"], ["ask", "Hỏi từng bước"], ["smart", "Chỉ hỏi bước quan trọng"]];
+    const TOOL_MODES = [["off", "Tắt"], ["ask", "Hỏi từng lần"], ["auto", "Không hỏi"]];
+    function modeOptions(modes, now) {
+      return modes.map(([value, label]) => '<option value="' + value + '"' + (value === now ? " selected" : "") + ">" + label + "</option>").join("");
+    }
+
+    function showComputerApps(j, off) {
+      const control = j.control || {};
+      const works = control.system === "windows" || control.system === "macos";
+      document.getElementById("computerSystem").hidden = !(control.system === "macos" && !control.ready);
+      document.getElementById("computerSystemOpen").onclick = () => changeComputer((api) => api.computer_system_permission());
+      const find = document.getElementById("computerAppFind");
+      find.disabled = !!off || !works;
+      const pick = document.getElementById("computerAppPick");
+      pick.hidden = true;
+      document.getElementById("computerAppStatus").textContent = works ? "" : "Máy này chưa dùng được phần này. Hiện có trên Windows và macOS.";
+      renderList("computerApps", (j.apps || []).map((a) =>
+        '<li class="perm-row"><div><strong>' + escapeHtml(a.name) + "</strong><span>" + escapeHtml(a.path) + "</span></div>" +
+        '<select class="select-compact" data-app-mode="' + escapeHtml(a.id) + '" aria-label="Quyền với ' + escapeHtml(a.name) + '"' + off + ">" + modeOptions(APP_MODES, a.mode) + "</select>" +
+        '<button type="button" class="btn btn-danger-ghost btn-sm" data-app-remove="' + escapeHtml(a.id) + '"' + off + ">Thu hồi</button></li>"
+      ), "Chưa cho phép ứng dụng nào.");
+      document.querySelectorAll("[data-app-mode]").forEach((el) => {
+        el.onchange = () => changeComputer((api) => api.computer_set_app_mode(el.dataset.appMode, el.value));
+      });
+      document.querySelectorAll("[data-app-remove]").forEach((el) => {
+        el.onclick = () => changeComputer((api) => api.computer_remove_app(el.dataset.appRemove));
+      });
+    }
+
+    document.getElementById("computerAppFind").onclick = async () => {
+      const api = computerBridge();
+      if (!api) return;
+      const status = document.getElementById("computerAppStatus");
+      const pick = document.getElementById("computerAppPick");
+      status.className = "status-text";
+      status.textContent = "Đang xem các ứng dụng đang mở…";
+      const j = await api.computer_open_apps();
+      const apps = j.apps || [];
+      pick.hidden = !apps.length;
+      status.textContent = j.ok ? (apps.length ? "Chọn một ứng dụng đang mở. Không thấy thì mở ứng dụng đó rồi bấm lại." : "Chưa có ứng dụng nào đang mở để thêm.") : (j.error || "Chưa xem được.");
+      pick.innerHTML = '<option value="">Chọn ứng dụng…</option>' + apps.map((a) => '<option value="' + escapeHtml(a.path) + '">' + escapeHtml(a.name) + "</option>").join("");
+      pick.onchange = () => { if (pick.value) changeComputer((bridge) => bridge.computer_add_app(pick.value)); };
+    };
+
+    function showComputerTools(j, off) {
+      const local = j.local || { tools: [], catalog: [] };
+      document.getElementById("computerTools").innerHTML = local.tools.map((s) => {
+        const changed = s.tools.filter((t) => t.changed).length;
+        return '<div class="tool-item"><div class="perm-row"><div><strong>' + escapeHtml(s.name) + "</strong><span>" + escapeHtml(s.command) + "</span>" +
+          (changed ? "<span>" + changed + " thao tác đã đổi và đang tắt. Hãy xem lại.</span>" : "") + "</div>" +
+          '<button type="button" class="btn btn-danger-ghost btn-sm" data-tool-remove="' + escapeHtml(s.id) + '"' + off + ">Gỡ</button></div>" +
+          '<details class="tool-more"' + (changed ? " open" : "") + "><summary>" + s.tools.length + " thao tác</summary>" + s.tools.map((t) =>
+            '<div class="perm-row"><div><strong>' + escapeHtml(t.name) + (t.changed ? " (đã đổi)" : "") + "</strong><span>" + escapeHtml(t.about) + "</span></div>" +
+            '<select class="select-compact" data-tool-mode="' + escapeHtml(s.id) + '" data-tool="' + escapeHtml(t.name) + '" aria-label="Quyền với ' + escapeHtml(t.name) + '"' + off + ">" +
+            modeOptions(TOOL_MODES, t.mode) + "</select></div>").join("") + "</details></div>";
+      }).join("");
+      document.getElementById("computerCatalog").innerHTML = local.catalog.map((c) =>
+        '<div class="perm-row" data-catalog="' + escapeHtml(c.id) + '"><div><strong>' + escapeHtml(c.name) + "</strong><span>" + escapeHtml(c.about) + " Nhà làm: " + escapeHtml(c.maker) + ".</span>" +
+        (c.missing ? '<span>Cần cài ' + escapeHtml(c.missing.name) + " trước: " + escapeHtml(c.missing.url) + "</span>" : c.fields.map((f) =>
+          '<div class="field" style="margin:8px 0 0"><label>' + escapeHtml(f.label) + '</label><input type="' + (f.secret ? "password" : "text") + '" autocomplete="off" data-field="' + escapeHtml(f.name) + '" placeholder="' + escapeHtml(f.hint) + '"' + off + "><span>" + escapeHtml(f.note || "") + "</span></div>").join("")) +
+        '</div><button type="button" class="btn btn-ghost btn-sm" data-catalog-add="' + escapeHtml(c.id) + '"' + (c.missing ? " disabled" : off) + ">Cài</button></div>"
+      ).join("");
+      document.getElementById("computerCustomAdd").disabled = !!off;
+      document.querySelectorAll("[data-tool-mode]").forEach((el) => {
+        el.onchange = () => changeComputer((api) => api.computer_set_tool_mode(el.dataset.toolMode, el.dataset.tool, el.value));
+      });
+      document.querySelectorAll("[data-tool-remove]").forEach((el) => {
+        el.onclick = () => changeComputer((api) => api.computer_remove_tool(el.dataset.toolRemove));
+      });
+      document.querySelectorAll("[data-catalog-add]").forEach((el) => {
+        el.onclick = () => {
+          const values = {};
+          el.closest("[data-catalog]").querySelectorAll("[data-field]").forEach((input) => { values[input.dataset.field] = input.value; });
+          installTool(el, (api) => api.computer_add_tool(el.dataset.catalogAdd, values));
+        };
+      });
+    }
+
+    async function installTool(button, run) {
+      const status = document.getElementById("computerToolStatus");
+      button.disabled = true;
+      status.className = "status-text";
+      status.textContent = "Đang cài. Lần đầu có thể mất vài phút.";
+      try {
+        const api = computerBridge();
+        const j = await run(api);
+        if (j.ok) showComputer(j);
+        status.className = "status-text" + (j.ok ? "" : " err");
+        status.textContent = j.ok ? (j.note || "") : (j.error || "Chưa cài được.");
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    document.getElementById("computerCustomAdd").onclick = (e) =>
+      installTool(e.target, (api) => api.computer_add_custom_tool(document.getElementById("computerCustom").value));
+    document.getElementById("computerStop").onclick = async (e) => {
+      e.target.disabled = true;
+      try { await fetch("/v1/desktop/computer/stop", { method: "POST" }); } finally { e.target.disabled = false; }
+      addMsg("bot", "Đã dừng. NARNA không làm thêm bước nào trên máy.");
+    };
 
     async function loadComputer() {
       try {
