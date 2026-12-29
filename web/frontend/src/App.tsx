@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { MotionConfig } from "motion/react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
@@ -62,7 +63,7 @@ export default function App() {
   const { pathname } = useLocation();
   const accountChrome = ["/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       {accountChrome && <Nav />}
       <main>
         <Suspense fallback={<PageFallback />}>
@@ -123,6 +124,6 @@ export default function App() {
         </Suspense>
       </main>
       {accountChrome && <Footer />}
-    </>
+    </MotionConfig>
   );
 }

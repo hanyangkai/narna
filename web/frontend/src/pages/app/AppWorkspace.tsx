@@ -1,4 +1,5 @@
-import { FormEvent, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { FormEvent, type MouseEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { handVideosToEditor, isVideoFile } from "../shop/videoApi";
 import {
@@ -44,6 +45,12 @@ import {
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { FileDownloads } from "../../components/FileDownloads";
+import { BorderBeam } from "../../components/fx/BorderBeam";
+import { NavIcon } from "../../components/fx/NavIcon";
+import { Num } from "../../components/fx/Num";
+import ShinyText from "../../components/fx/ShinyText";
+import SpotlightCard from "../../components/fx/SpotlightCard";
+import { EASE, scrollToEnd, SPRING } from "../../components/fx/easing";
 import { usePolling } from "../../hooks/usePolling";
 import { copyText } from "../../lib/copyText";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
@@ -77,6 +84,9 @@ import { markShopEntry, homeAfterSignIn } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
+const GlassButton = lazy(() => import("../../components/fx/GlassButton"));
+const NavLink = motion.create(Link);
+
 const KEY = "uap_api_key";
 const THEME_KEY = "narna_app_theme";
 const SIDEBAR_KEY = "narna_app_sidebar";
@@ -90,6 +100,8 @@ function readStoredTheme(): "light" | "dark" {
 const MAX_FILES = 3;
 const MAX_FILE_BYTES = 200_000;
 const TEXT_EXT = /\.(txt|md|csv|json|ya?ml)$/i;
+
+const RISE = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [...EASE] } } } as const;
 
 type Mode = "chat" | "agent" | "company";
 type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: string; status?: string };
@@ -230,30 +242,6 @@ function TrialReply({ text }: { text: string }) {
       <p className="app-trial-note">{TRIAL_NOTE}</p>
       {body ? <AskMarkdown source={body} /> : null}
     </div>
-  );
-}
-
-function NavGlyph({ name }: { name: "chat" | "companies" | "agents" | "projects" | "runs" | "desk" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "settings" | "shop" | "signout" }) {
-  const paths: Record<typeof name, string> = {
-    chat: "M5 6h14v9H9l-4 3V6Z",
-    companies: "M4 20V9l8-5 8 5v11M9 20v-6h6v6",
-    agents: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 19c.8-2.6 2.9-4 5.5-4s4.7 1.4 5.5 4",
-    projects: "M5 7h14v12H5V7Zm3-3h8v3H8V4Z",
-    runs: "M5 12h4l2-5 3 10 2-5h3",
-    desk: "M5 6h14v12H5V6Zm3 4h8M8 14h5",
-    network: "M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Zm8 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8 8v3m8 5v-3M8 11h8",
-    learn: "M5 5h9a3 3 0 0 1 3 3v11H8a3 3 0 0 0-3 3V5Zm9 0v14",
-    workflows: "M5 5h6v6H5V5Zm8 8h6v6h-6v-6ZM11 8h3v4",
-    knowledge: "M7 4h8l3 3v13H7V4Zm8 0v3h3",
-    integrations: "M9 8a3 3 0 0 1 0 6H7a3 3 0 0 1 0-6h2Zm6 2a3 3 0 0 1 0 6h-2a3 3 0 0 1 0-6h2Zm-5 2h4",
-    settings: "M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6ZM12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18",
-    shop: "M6 9h12l-1 10H7L6 9Zm2.2 0V7.5a3.8 3.8 0 0 1 7.6 0V9",
-    signout: "M9 5H6v14h3M11 12h8m-3-3 3 3-3 3",
-  };
-  return (
-    <svg className="app-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -546,10 +534,6 @@ export default function AppWorkspace() {
     listArtifacts(apiKey).then(setArtifacts).catch(() => setArtifacts([]));
     listScopedMemory(apiKey).then((rows) => setMemories(rows.slice(0, 8))).catch(() => setMemories([]));
   }, [apiKey, contextOpen]);
-
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [items, streamText, status]);
 
   useEffect(() => {
     if (!menuId && !dialog) return;
@@ -954,14 +938,18 @@ export default function AppWorkspace() {
       <aside className="app-sidebar">
         <div className="app-brand">
           <button type="button" className="app-icon" onClick={() => { setCollapsed((value) => { localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1"); return !value; }); }} aria-label={t("nav.toggleSidebar")}>☰</button>
-          <Link to="/" className="app-wordmark">NARNA</Link>
+          <Link to="/" className="app-wordmark"><img src="/favicon-192.png" alt="" width={24} height={24} />NARNA</Link>
         </div>
         <button type="button" className="app-new" onClick={() => { setItems([]); setFiles([]); setActiveSessionId(""); setMode("chat"); navigate("/"); setDrawer(false); }} aria-label={t("nav.newTask")}><span className="app-new-short">+</span><span className="app-new-label">{t("nav.newTask")}</span></button>
         <nav className="app-links" aria-label={t("nav.workspace")}>
           {NAV.map((item) => (
-            <Link
+            <NavLink
               key={item.id}
               to={item.path}
+              initial="rest"
+              animate="rest"
+              whileHover="play"
+              whileTap="play"
               className={navItem.id === item.id ? "active" : undefined}
               aria-current={navItem.id === item.id ? "page" : undefined}
               aria-label={item.id === "work" && waitingCount > 0 ? `${t(item.label)}, ${waitingCount} ${t("nav.waiting")}` : t(item.label)}
@@ -973,10 +961,11 @@ export default function AppWorkspace() {
                 setDrawer(false);
               }}
             >
-              <NavGlyph name={item.icon} />
+              {navItem.id === item.id ? <motion.span layoutId="app-nav-pill" className="app-nav-pill" transition={SPRING} /> : null}
+              <NavIcon name={item.icon} />
               <span className="app-nav-label">{t(item.label)}</span>
-              {item.id === "work" && waitingCount > 0 ? <span className="app-nav-count">{waitingCount}</span> : null}
-            </Link>
+              {item.id === "work" && waitingCount > 0 ? <span className="app-nav-count"><Num value={waitingCount} lang={lang} /></span> : null}
+            </NavLink>
           ))}
         </nav>
         <label className="app-search">
@@ -1025,24 +1014,24 @@ export default function AppWorkspace() {
         <div className="app-account">
           {apiKey ? (
             <>
-              <button type="button" aria-label={t("nav.signOut")} onClick={() => { localStorage.removeItem(KEY); setApiKey(""); setPlanName("free"); setItems([]); setActiveSessionId(""); navigate("/"); }}><NavGlyph name="signout" /><span className="app-nav-label">{t("nav.signOut")}</span></button>
+              <motion.button type="button" initial="rest" animate="rest" whileHover="play" aria-label={t("nav.signOut")} onClick={() => { localStorage.removeItem(KEY); setApiKey(""); setPlanName("free"); setItems([]); setActiveSessionId(""); navigate("/"); }}><NavIcon name="signout" /><span className="app-nav-label">{t("nav.signOut")}</span></motion.button>
             </>
           ) : (
             <>
-              <span>{guestRemaining == null ? t("nav.guest") : `${guestRemaining} ${t("nav.freeTurns")}`}</span>
+              <span>{guestRemaining == null ? t("nav.guest") : <><Num value={guestRemaining} lang={lang} /> {t("nav.freeTurns")}</>}</span>
               <button type="button" className="app-signin-btn" aria-label={t("nav.signIn")} onClick={openAccount}>{t("nav.signIn")}</button>
             </>
           )}
         </div>
       </aside>
-      {drawer && <button type="button" className="app-backdrop" aria-label={t("nav.closeNav")} onClick={() => setDrawer(false)} />}
+      {drawer && <motion.button type="button" className="app-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} aria-label={t("nav.closeNav")} onClick={() => setDrawer(false)} />}
 
       <section className="app-main">
         <header className={`app-top${page === "chat" ? "" : " is-compact"}`}>
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
-            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "company" ? (selectedCompany?.name || t("page.company")) : page === "project" ? t("page.projects") : t(navItem.label)}</h1>
+            <h1>{page === "chat" ? (conversationId ? (openSession?.title || t("page.task")) : t("page.newTask")) : page === "agent" ? (selectedSkill?.name || t("page.agent")) : page === "project" ? t("page.projects") : t(navItem.label)}</h1>
           </div>
           <div className="app-top-actions">
             <button type="button" className="app-theme-btn" onClick={() => setLang(lang === "en" ? "vi" : "en")} aria-label={lang === "en" ? t("header.toVi") : t("header.toEn")}>
@@ -1058,7 +1047,7 @@ export default function AppWorkspace() {
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" disabled={busy} onClick={retry}>{t("chat.retry")}</button> : null}</div>}
         {!apiKey && page === "chat" && (
           <div className="app-guest-limit">
-            <p>{guestRemaining === 0 ? t("auth.guestLimit") : guestRemaining == null ? t("auth.guestChat") : `${guestRemaining} ${t("auth.guestWindow")}`}</p>
+            <p>{guestRemaining === 0 ? t("auth.guestLimit") : guestRemaining == null ? t("auth.guestChat") : <><Num value={guestRemaining} lang={lang} /> {t("auth.guestWindow")}</>}</p>
             <button type="button" onClick={openAccount}>{t("nav.signIn")}</button>
           </div>
         )}
@@ -1066,7 +1055,7 @@ export default function AppWorkspace() {
         {apiKey && navTab && (
           <nav className="app-tabs" aria-label={t(navItem.label)}>
             {navItem.tabs.map((tab) => (
-              <Link key={tab.path} to={tab.path} ref={navTab === tab.path ? showTab : undefined} className={navTab === tab.path ? "active" : undefined} aria-current={navTab === tab.path ? "page" : undefined}>{t(tab.label)}</Link>
+              <Link key={tab.path} to={tab.path} ref={navTab === tab.path ? showTab : undefined} className={navTab === tab.path ? "active" : undefined} aria-current={navTab === tab.path ? "page" : undefined}>{t(tab.label)}{navTab === tab.path ? <motion.span layoutId={`app-tab-${navItem.id}`} className="app-tab-line" transition={SPRING} /> : null}</Link>
             ))}
           </nav>
         )}
@@ -1159,6 +1148,7 @@ export default function AppWorkspace() {
             onSignIn={openAccount}
             board={runBoard}
             logRef={logRef}
+            theme={theme}
             starters={STARTERS}
             guestLocked={!apiKey && guestRemaining === 0}
             apiKey={apiKey}
@@ -1233,8 +1223,7 @@ export default function AppWorkspace() {
           active={navItem.id}
           waiting={waitingCount}
           signedIn={Boolean(apiKey)}
-          icon={(name) => <NavGlyph name={name} />}
-          onLocked={openAccount}
+                    onLocked={openAccount}
           onNavigate={() => setDrawer(false)}
         />
       </section>
@@ -1256,8 +1245,9 @@ export default function AppWorkspace() {
           <ul>{memories.map((row) => <li key={row.memoryId}>{row.text}</li>)}</ul>
         </aside>
       )}
+      <AnimatePresence>
       {loginOpen && (
-        <div className="app-login-overlay">
+        <motion.div className="app-login-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
           <LoginScreen
             theme={theme}
             expired={expired}
@@ -1275,11 +1265,13 @@ export default function AppWorkspace() {
               navigate(homeAfterSignIn());
             }}
           />
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
+      <AnimatePresence>
       {dialog && (
-        <div className="app-dialog-backdrop" role="presentation" onClick={() => setDialog(null)}>
-          <div className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" onClick={(event) => event.stopPropagation()}>
+        <motion.div className="app-dialog-backdrop" role="presentation" onClick={() => setDialog(null)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
+          <motion.div initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.98 }} transition={{ duration: 0.26, ease: [...EASE] }} className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" onClick={(event) => event.stopPropagation()}>
             <h2 id="app-dialog-title">{dialog.kind === "rename" ? t("chat.renameTitle") : t("chat.deleteTitle")}</h2>
             {dialog.kind === "rename" ? (
               <input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} aria-label={t("chat.conversationTitle")} />
@@ -1302,9 +1294,10 @@ export default function AppWorkspace() {
                 setDialog(null);
               }}>{dialog.kind === "rename" ? t("chat.save") : t("nav.delete")}</button>
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -1433,6 +1426,7 @@ function ChatPane(props: {
   onSignIn?: () => void;
   board?: RunsBoard | null;
   logRef: RefObject<HTMLDivElement>;
+  theme: "light" | "dark";
   starters: readonly string[];
   guestLocked?: boolean;
   apiKey?: string;
@@ -1442,6 +1436,41 @@ function ChatPane(props: {
   const [copied, setCopied] = useState<{ index: number; done: boolean } | null>(null);
   const { t, lang } = useLang();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pinned = useRef(true);
+  const lastTop = useRef(0);
+  const shown = useRef<{ session?: string; count: number }>({ count: 0 });
+  const [away, setAway] = useState(false);
+
+  const onScroll = () => {
+    const log = props.logRef.current;
+    if (!log) return;
+    const left = log.scrollHeight - log.scrollTop - log.clientHeight;
+    if (left < 80) pinned.current = true;
+    else if (log.scrollTop < lastTop.current) pinned.current = false;
+    lastTop.current = log.scrollTop;
+    setAway(!pinned.current && left > 240);
+  };
+
+  // New text keeps the end in view, unless the person scrolled up to read.
+  useEffect(() => {
+    const log = props.logRef.current;
+    if (!log) return;
+    const last = shown.current;
+    const added = props.items.length - last.count;
+    const sent = added > 0 && props.items[props.items.length - 1]?.role === "user";
+    const opened = last.count === 0 || (added !== 0 && last.session !== props.sessionId);
+    shown.current = { session: props.sessionId, count: props.items.length };
+    if (opened || sent) pinned.current = true;
+    if (!pinned.current) return;
+    if (opened || added <= 0) log.scrollTop = log.scrollHeight;
+    else scrollToEnd(log);
+  }, [props.items, props.streamText, props.status, props.sessionId]);
+
+  // The box grows while the person types and goes back to one row once the text is sent.
+  useEffect(() => {
+    if (!props.input && inputRef.current) inputRef.current.style.height = "";
+  }, [props.input]);
+
   const targetLabel = props.mode === "company"
     ? (props.selectedCompany?.name || t("chat.selectCompany"))
     : (props.selectedSkill ? agentName(props.selectedSkill.name, lang) : t("chat.narnaAgent"));
@@ -1465,31 +1494,33 @@ function ChatPane(props: {
   };
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`} onMouseDown={keepTyping}>
-      <div className="app-log" ref={props.logRef}>
+      <div className="app-log" ref={props.logRef} onScroll={onScroll}>
         {props.loading && <p className="app-muted">{t("chat.loadingConversation")}</p>}
         {empty && props.page !== "company" && (
-          <div className="app-welcome">
-            <p className="app-kicker">NARNA</p>
-            <h2>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : t("chat.welcomeTitle")}</h2>
-            <p>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : t("chat.welcomeLead")}</p>
+          <motion.div className="app-welcome" initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }}>
+            <motion.img variants={RISE} className="app-welcome-mark" src="/favicon-192.png" alt="" width={64} height={64} />
+            <motion.h2 variants={RISE}>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : t("chat.welcomeTitle")}</motion.h2>
+            <motion.p variants={RISE}>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : t("chat.welcomeLead")}</motion.p>
             {props.page === "chat" && (
-              <div className="app-starters">
+              <motion.div className="app-starters" variants={RISE}>
                 {props.starters.map((starter) => (
-                  <button key={starter} type="button" onClick={() => { props.setInput(t(starter as TranslationKey)); inputRef.current?.focus(); }}>{t(starter as TranslationKey)}</button>
+                  <SpotlightCard key={starter} className="app-starter" theme={props.theme} spotlightColor="#00c2d7" intensity={props.theme === "dark" ? 0.22 : 0.6} borderGlow={0.9} spotlightSize={180} proximity={0} style={{ "--spotlight-card-surface": "var(--app-surface)", "--spotlight-card-shadow": "none" } as CSSProperties}>
+                    <button type="button" onClick={() => { props.setInput(t(starter as TranslationKey)); inputRef.current?.focus(); }}>{t(starter as TranslationKey)}</button>
+                  </SpotlightCard>
                 ))}
-                {props.shopSetup ? (
-                  <>
+              </motion.div>
+            )}
+            {props.page === "chat" && props.shopSetup ? (
+              <motion.div className="app-setup-links" variants={RISE}>
                     <Link to="/social-business?tab=channels">{t("chat.setupFacebook")}</Link>
                     <Link to="/social-business?tab=sc-products">{t("chat.setupProducts")}</Link>
                     <Link to="/workflows">{t("chat.setupRoutines")}</Link>
-                  </>
-                ) : null}
-              </div>
-            )}
-          </div>
+              </motion.div>
+            ) : null}
+          </motion.div>
         )}
         {props.items.map((item, index) => (
-          <article key={`${item.role}-${index}`} className={`app-msg ${item.role}`}>
+          <motion.article key={`${item.role}-${index}`} className={`app-msg ${item.role}`} initial={index === props.items.length - 1 ? { opacity: 0, y: 14 } : false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.38, ease: [...EASE] }}>
             <p className="app-msg-role">{item.role === "user" ? t("chat.you") : "NARNA"}</p>
             {item.role === "assistant" && item.meta?.mode === "company" && item.meta.status ? (
               <p className="app-work-head"><strong>{props.companies.find((row) => row.companyId === item.meta?.companyId)?.name || t("page.company")}</strong><span className={`app-work-status is-${item.meta.status}`}>{statusWord(t, item.meta.status)}</span></p>
@@ -1533,10 +1564,10 @@ function ChatPane(props: {
                 <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>
               </div>
             )}
-          </article>
+          </motion.article>
         ))}
         {props.streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(props.streamText)} /></div></article>}
-        {props.status && <p className="app-status">{props.status}</p>}
+        {props.status && <p className="app-status" role="status"><ShinyText color={props.theme === "dark" ? "#8a8a8a" : "#71717a"} shineColor={props.theme === "dark" ? "#a5f3fc" : "#00a9bd"} speed={1.6} delay={0.3}>{props.status}</ShinyText></p>}
         {props.work ? <WorkCard title={props.work.title} who={props.work.who} status={props.work.status} steps={props.work.steps} /> : null}
         {working.slice(0, 3).map((row) => {
           const last = [...(row.toolTrace || [])].reverse().map((step) => stepKey(step.tool || "")).find(Boolean);
@@ -1556,7 +1587,19 @@ function ChatPane(props: {
         ))}
       </div>
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
+        <AnimatePresence>
+          {away ? (
+            <motion.div className="app-to-latest" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={{ duration: 0.2, ease: [...EASE] }}>
+              <Suspense fallback={null}>
+                <GlassButton label={t("chat.toLatest")} light={props.theme === "light"} onClick={() => { pinned.current = true; setAway(false); if (props.logRef.current) scrollToEnd(props.logRef.current, 620); }}>
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+                </GlassButton>
+              </Suspense>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
         <div className={`app-composer-box ${toolsOpen ? "tools-open" : ""}`}>
+        {props.busy ? <BorderBeam size={140} duration={3.6} /> : null}
         {props.page === "chat" && props.mode !== "chat" ? (
           <p className="app-handed">{t("chat.handedTo")} <strong>{targetLabel}</strong><button type="button" onClick={() => props.setMode("chat")}>{t("chat.remove")}</button></p>
         ) : null}
@@ -1595,11 +1638,8 @@ function ChatPane(props: {
             {props.skillMarkdown && <p>{skillSummary(props.skillMarkdown, props.selectedSkill.name)}</p>}
           </div>
         )}
-        {props.selectedCompany && props.mode === "company" && props.page !== "chat" && (
-          <p className="app-muted">{t("chat.delegating")} {props.selectedCompany.name}. {t("chat.delegatingNote")}</p>
-        )}
-        {props.signedIn && !props.liveAvailable && props.catalogStatus === "ready" && (
-          <p className="app-muted">{t("chat.noLiveNote")}</p>
+        {props.signedIn && props.page !== "company" && !props.liveAvailable && props.catalogStatus === "ready" && (
+          <p className="app-muted app-composer-note">{t("chat.noLiveNote")}</p>
         )}
         {props.files.length > 0 && (
           <ul className="app-files">
@@ -1616,7 +1656,7 @@ function ChatPane(props: {
             event.currentTarget.style.height = "auto";
             event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 160)}px`;
           }}
-          placeholder={props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
+          placeholder={props.page === "company" && props.selectedCompany ? t("chat.assignTo").replace("{name}", props.selectedCompany.name) : props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
           rows={1}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {

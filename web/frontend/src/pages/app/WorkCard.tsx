@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { motion } from "motion/react";
+import { EASE } from "../../components/fx/easing";
 import { useT } from "../../i18n";
 import { statusWord } from "../../lib/steps";
 
@@ -18,7 +20,7 @@ export function WorkCard({ title, who, status, steps = [], detail, children }: {
   const t = useT();
   const word = (value: string) => (["open", "active", "done", "blocked"].includes(value) ? t(`task.${value}` as "task.open") : statusWord(t, value));
   return (
-    <section className="app-work-card" aria-label={title}>
+    <motion.section className="app-work-card" aria-label={title} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.36, ease: [...EASE] }}>
       <div className="app-work-head">
         <strong>{title}</strong>
         {status ? <span className={`app-work-status is-${status}`}>{statusWord(t, status)}</span> : null}
@@ -33,6 +35,6 @@ export function WorkCard({ title, who, status, steps = [], detail, children }: {
         </ul>
       ) : null}
       {children ? <div className="app-work-actions">{children}</div> : null}
-    </section>
+    </motion.section>
   );
 }

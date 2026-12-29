@@ -1,4 +1,5 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
+import { EASE } from "../fx/easing";
 import type { ElementType, ReactNode } from "react";
 
 type Props = {
@@ -24,7 +25,7 @@ export default function Reveal({ children, className = "", delay = 0, y = 28, as
       initial={{ opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.65, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.65, delay, ease: [...EASE] }}
     >
       {children}
     </Tag>
@@ -88,7 +89,7 @@ export function RevealItem({
       className={className}
       variants={{
         hidden: { opacity: 0, y: 22 },
-        show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] } },
+        show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [...EASE] } },
       }}
     >
       {children}

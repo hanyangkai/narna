@@ -1,7 +1,12 @@
-import type { ReactNode } from "react";
+import { motion } from "motion/react";
 import { Link } from "react-router-dom";
+import { SPRING } from "../../components/fx/easing";
+import { NavIcon } from "../../components/fx/NavIcon";
+import { Num } from "../../components/fx/Num";
 import { NAV, type NavItem } from "../../lib/nav";
 import { useLang } from "../../i18n";
+
+const NavLink = motion.create(Link);
 
 /**
  * Bottom menu for phones (shown only under 900px by app.css). Same five items as the sidebar,
@@ -11,7 +16,6 @@ export function MobileNav(props: {
   active: NavItem["id"];
   waiting: number;
   signedIn: boolean;
-  icon: (name: NavItem["icon"]) => ReactNode;
   onLocked: () => void;
   onNavigate?: () => void;
 }) {
@@ -22,9 +26,12 @@ export function MobileNav(props: {
         const active = props.active === item.id;
         const count = item.id === "work" ? props.waiting : 0;
         return (
-          <Link
+          <NavLink
             key={item.id}
             to={item.path}
+            initial="rest"
+            animate="rest"
+            whileTap="play"
             className={active ? "active" : undefined}
             aria-current={active ? "page" : undefined}
             aria-label={count > 0 ? `${t(item.label)}, ${count} ${t("nav.waiting")}` : t(item.label)}
@@ -38,11 +45,12 @@ export function MobileNav(props: {
             }}
           >
             <span className="app-mobile-nav-icon">
-              {props.icon(item.icon)}
-              {count > 0 ? <span className="app-mobile-nav-count">{count > 99 ? "99+" : count}</span> : null}
+              {active ? <motion.span layoutId="app-mobile-pill" className="app-mobile-nav-pill" transition={SPRING} /> : null}
+              <NavIcon name={item.icon} />
+              {count > 0 ? <span className="app-mobile-nav-count">{count > 99 ? "99+" : <Num value={count} />}</span> : null}
             </span>
             <span className="app-mobile-nav-label">{t(item.label)}</span>
-          </Link>
+          </NavLink>
         );
       })}
     </nav>

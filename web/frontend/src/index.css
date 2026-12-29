@@ -4876,6 +4876,76 @@ table.data-table th {
 .biz-board-state {
   justify-self: start;
 }
+.biz-hub {
+  margin: 8px 0 28px;
+  padding: 28px;
+  border-radius: 24px;
+  background: radial-gradient(90% 120% at 50% 0%, #125a6f 0%, #0b3444 55%, #071f2a 100%);
+  color: #eafcff;
+}
+.biz-hub-stage {
+  position: relative;
+  display: grid;
+  max-width: 860px;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 190px) 84px minmax(0, 220px);
+  justify-content: space-between;
+  align-items: center;
+}
+.biz-hub ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.biz-hub li {
+  position: relative;
+  padding: 10px 14px;
+  border: 1px solid rgba(165, 243, 252, 0.22);
+  border-radius: 12px;
+  background: #0f4456;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.biz-hub li.is-live {
+  border-color: #00c2d7;
+}
+.biz-hub li.is-early {
+  color: #a9cbd5;
+  font-weight: 500;
+}
+.biz-hub .biz-hub-outcomes {
+  gap: 34px;
+}
+.biz-hub-node {
+  position: relative;
+  z-index: 1;
+  width: 84px;
+  height: 84px;
+}
+.biz-hub figcaption {
+  max-width: 860px;
+  margin: 22px auto 0;
+  color: #a9cbd5;
+  font-size: 0.88rem;
+}
+.biz-cell {
+  display: grid;
+}
+@media (max-width: 640px) {
+  .biz-hub {
+    padding: 18px 12px;
+  }
+  .biz-hub-stage {
+    grid-template-columns: minmax(0, 104px) 84px minmax(0, 104px);
+  }
+  .biz-hub li {
+    padding: 8px;
+    font-size: 0.8rem;
+  }
+}
 .biz-channel-head {
   display: flex;
   align-items: center;

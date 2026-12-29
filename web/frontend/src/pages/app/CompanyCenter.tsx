@@ -1,5 +1,5 @@
 import { displayDepartment } from "../../lib/departments";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
@@ -30,6 +30,17 @@ import {
   type ConnectConnector,
 } from "../../api";
 import { WorkflowBoard } from "./WorkflowBoard";
+import { Num } from "../../components/fx/Num";
+
+const Kanban = lazy(() => import("../../components/dnd/Kanban")) as typeof import("../../components/dnd/Kanban").default;
+
+/** Delegated tasks carry the prompt written for the agent. It is not text for people. */
+const AGENT_BRIEF = /objective obj_/;
+
+/** The sections sit on one line that scrolls, so the open one is brought into view. */
+function showSection(node: HTMLButtonElement | null) {
+  node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
 
 export const COMPANY_SECTIONS = [
   ["overview", "company.overview"],
@@ -344,7 +355,6 @@ export function CompanyCommand({
         <div className="app-company-identity">
           <span className="app-company-avatar" aria-hidden="true">{(company.name || "C").slice(0, 1)}</span>
           <div>
-            <p className="app-kicker">{t("company.kicker")}</p>
             <h2>{company.name}</h2>
             <p className="app-muted">{company.ceo?.name || t("company.ceo")} · {latest?.status === "blocked" || latest?.status === "failed" ? t("company.statusBlocked") : working ? t("company.statusWorking") : statusWords(company.status, t)}</p>
           </div>
@@ -358,9 +368,8 @@ export function CompanyCommand({
       </header>
       <nav className="app-company-nav" aria-label={t("company.kicker")}>
         {COMPANY_SECTIONS.map(([id, label]) => (
-          <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => onSection(id)}>
+          <button key={id} type="button" ref={section === id ? showSection : undefined} className={section === id ? "active" : ""} onClick={() => onSection(id)}>
             {t(label)}
-            {id === "workflows" ? <span className="app-muted"> · {t("workflow.kicker")}</span> : null}
           </button>
         ))}
       </nav>
@@ -414,10 +423,10 @@ function Overview({
         <div className="app-dash-kpis">
           <div className="app-dash-kpi"><span>{t("company.ceo")}</span><strong>{company.ceo?.name || t("company.notAssigned")}</strong></div>
           <div className="app-dash-kpi"><span>{t("company.kpiAgents")}</span><strong>{agentCount(company)}</strong></div>
-          <div className="app-dash-kpi"><span>{t("company.kpiDepartments")}</span><strong>{(company.departments || []).length}</strong></div>
-          <div className="app-dash-kpi"><span>{t("company.openTasks")}</span><strong>{tasks.filter((task) => task.status === "open" || task.status === "active").length}</strong></div>
-          <div className="app-dash-kpi"><span>{t("company.kpiBlockedTasks")}</span><strong>{tasks.filter((task) => task.status === "blocked").length}</strong></div>
-          <div className="app-dash-kpi"><span>{t("company.kpiApprovals")}</span><strong>{approvals.length}</strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiDepartments")}</span><strong><Num value={(company.departments || []).length} /></strong></div>
+          <div className="app-dash-kpi"><span>{t("company.openTasks")}</span><strong><Num value={tasks.filter((task) => task.status === "open" || task.status === "active").length} /></strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiBlockedTasks")}</span><strong><Num value={tasks.filter((task) => task.status === "blocked").length} /></strong></div>
+          <div className="app-dash-kpi"><span>{t("company.kpiApprovals")}</span><strong><Num value={approvals.length} /></strong></div>
           <div className="app-dash-kpi"><span>{t("company.monthCost")}</span><strong>{typeof company.costs?.monthUsd === "number" ? usd(company.costs.monthUsd) : t("company.unavailable")}</strong></div>
         </div>
       </section>
@@ -652,37 +661,51 @@ function TasksBoard({
   const [query, setQuery] = useState("");
   const tasks = (company.tasks || []).filter((task) => !query.trim() || task.title.toLowerCase().includes(query.trim().toLowerCase()));
 
+  const agents = (company.departments || []).flatMap((dept) => dept.agents || []);
+  const assigneeName = (id?: string | null) => agents.find((agent) => agent.skillId === id)?.name || id;
+
+  // A moved card stays where it was dropped while the server saves it, and goes back if the save fails.
+  const [moved, setMoved] = useState<Record<string, string>>({});
+  const statusOf = (task: { taskId: string; status: string }) => moved[task.taskId] || task.status;
+  const drop = (taskId: string) => setMoved((current) => {
+    const { [taskId]: _done, ...rest } = current;
+    return rest;
+  });
+
+  useEffect(() => { setMoved({}); }, [company.tasks]);
+
   const move = (taskId: string, status: string) => {
     onError(null);
+    setMoved((current) => ({ ...current, [taskId]: status }));
     void updateAgentTask(taskId, { status }, apiKey)
       .then(() => onCompany(company))
-      .catch((err) => onError(paneError(err)));
+      .catch((err) => { drop(taskId); onError(paneError(err)); });
   };
 
   return (
     <div className="app-company-body">
       <h3>{t("company.tasksProjects")}</h3>
-      <p className="app-muted">{t("company.taskLead")}</p>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.searchTasks")} aria-label={t("company.searchTasks")} />
-      <div className="app-kanban">
-        {TASK_COLUMNS.map(([status, label]) => (
-          <section key={status}>
-            <h4>{t(label)}</h4>
-            {tasks.filter((task) => task.status === status).map((task) => (
-              <article key={task.taskId} className="app-kanban-card">
-                <strong>{task.title}</strong>
-                <span>{task.assignee || t("company.unassigned")}</span>
-                {task.status === "blocked" ? <p>{t("company.taskBlocked")}</p> : task.detail ? <p>{task.detail}</p> : null}
-                <div className="app-card-actions">
-                  {TASK_COLUMNS.filter(([next]) => next !== status).map(([next, nextLabel]) => (
-                    <button key={next} type="button" className="app-card-action" onClick={() => move(task.taskId, next)}>{t(nextLabel)}</button>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </section>
-        ))}
-      </div>
+      <p className="app-muted">{t("company.dragTasks")}</p>
+      <input className="app-task-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("company.searchTasks")} aria-label={t("company.searchTasks")} />
+      <Suspense fallback={<div className="app-kanban" />}>
+        <Kanban
+          columns={TASK_COLUMNS.map(([id, label]) => ({ id, label: t(label) }))}
+          items={tasks}
+          idOf={(task) => task.taskId}
+          columnOf={statusOf}
+          onMove={move}
+          render={(task) => (
+            <>
+              <strong>{task.title}</strong>
+              <span>{assigneeName(task.assignee) || t("company.unassigned")}</span>
+              {statusOf(task) === "blocked" ? <p>{t("company.taskBlocked")}</p> : task.detail && !AGENT_BRIEF.test(task.detail) ? <p>{task.detail}</p> : null}
+              <select value={statusOf(task)} onChange={(event) => move(task.taskId, event.target.value)} aria-label={`${t("company.taskStatus")}: ${task.title}`}>
+                {TASK_COLUMNS.map(([id, label]) => <option key={id} value={id}>{t(label)}</option>)}
+              </select>
+            </>
+          )}
+        />
+      </Suspense>
       <form className="app-form" onSubmit={(event) => {
         event.preventDefault();
         if (!title.trim()) return;

@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Link } from "react-router-dom";
 import { cancelWorkRun, decideRunApproval, deleteAgentJob, listRuns, type RunsBoard } from "../../api";
+import { EASE } from "../../components/fx/easing";
+import { Num } from "../../components/fx/Num";
 import { usePolling } from "../../hooks/usePolling";
 import { useT } from "../../i18n";
 import { approvalText, statusWord } from "../../lib/steps";
@@ -10,6 +13,19 @@ function when(value?: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString();
+}
+
+function RunList({ children }: { children: ReactNode }) {
+  return <ul className="app-run-list"><AnimatePresence initial={false}>{children}</AnimatePresence></ul>;
+}
+
+/** Rows slide to their new place when work moves on, so a change is seen and not guessed. */
+function RunRow({ children }: { children: ReactNode }) {
+  return (
+    <motion.li layout="position" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }} transition={{ duration: 0.3, ease: [...EASE] }}>
+      {children}
+    </motion.li>
+  );
 }
 
 export function RunsPane({ apiKey }: { apiKey: string }) {
@@ -41,62 +57,84 @@ export function RunsPane({ apiKey }: { apiKey: string }) {
   const waiting = (board?.groups.decide || []).length > 0;
   const working = (board?.groups.working || []).filter((run) => !waiting || run.status !== "waiting_approval");
 
+  const fail = (err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError"));
+  const decide = board?.groups.decide || [];
+  const upcoming = board?.groups.upcoming || [];
+  const finished = board?.groups.finished || [];
+  const answer = (item: (typeof decide)[number], approve: boolean) => {
+    void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve } : undefined, approve ? "approve" : "deny").then(load).catch(fail);
+  };
+  const counters = [
+    { id: "runs-decide", label: t("runs.decide"), count: decide.length, tone: "warn" },
+    { id: "runs-working", label: t("runs.working"), count: working.length, tone: "live" },
+    { id: "runs-upcoming", label: t("runs.upcoming"), count: upcoming.length, tone: "" },
+    { id: "runs-finished", label: t("runs.finished"), count: finished.length, tone: "" },
+  ];
+
   return (
     <div className="app-panel">
-      <div className="app-panel-inner">
-        <h2>{t("runs.title")}</h2>
+      <div className="app-panel-inner app-panel-wide app-runs">
         <p className="app-muted">{t("runs.lead")} <Link to="/notifications">{t("runs.notify")}</Link></p>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
-        <section>
+        <div className="app-run-counters">
+          {counters.map((row) => (
+            <a key={row.id} href={`#${row.id}`} className={row.count > 0 && row.tone ? `is-${row.tone}` : undefined}>
+              <strong><Num value={row.count} /></strong>
+              <span>{row.label}</span>
+            </a>
+          ))}
+        </div>
+        <section id="runs-decide">
           <h3>{t("runs.decide")}</h3>
-          {(board?.groups.decide || []).length === 0 && <p className="app-muted">{t("runs.emptyDecide")}</p>}
-          <ul>
-            {(board?.groups.decide || []).map((item) => (
-              <li key={`${item.source}-${item.approvalId}`}>
-                <p><strong>{sourceLabel(String(item.source))}</strong> · {approvalText(t, item)}</p>
+          {decide.length === 0 && <p className="app-muted">{t("runs.emptyDecide")}</p>}
+          <RunList>
+            {decide.map((item) => (
+              <RunRow key={`${item.source}-${item.approvalId}`}>
+                <div><p>{approvalText(t, item)}</p><small className="app-muted">{sourceLabel(String(item.source))}</small></div>
+                <div className="app-card-actions">
+                  <button type="button" className="app-card-action app-card-action-primary" onClick={() => answer(item, true)}>{t("runs.approve")}</button>
+                  <button type="button" className="app-card-action" onClick={() => answer(item, false)}>{t("runs.deny")}</button>
+                </div>
                 {item.detail ? <p className="app-approval-detail">{item.detail}</p> : null}
-                <button type="button" className="app-card-action" onClick={() => {
-                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: true } : undefined, "approve")
-                    .then(load)
-                    .catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
-                }}>{t("runs.approve")}</button>
-                <button type="button" className="app-card-action" onClick={() => {
-                  void decideRunApproval(String(item.approvalId), apiKey, item.source === "shop" ? { shopId: item.shopId, approve: false } : undefined, "deny")
-                    .then(load)
-                    .catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
-                }}>{t("runs.deny")}</button>
-              </li>
+              </RunRow>
             ))}
-          </ul>
+          </RunList>
         </section>
-        <section>
+        <section id="runs-working">
           <h3>{t("runs.working")}</h3>
           {working.length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{working.map((run) => (
-            <li key={run.runId}>
-              <p>{run.title || run.goal} · {statusLabel(run.status)}</p>
-              <button type="button" className="app-card-action" onClick={() => {
-                void cancelWorkRun(run.runId, apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
-              }}>{t("runs.cancel")}</button>
-            </li>
-          ))}</ul>
+          <RunList>
+            {working.map((run) => (
+              <RunRow key={run.runId}>
+                <div><p>{run.title || run.goal}</p><small className={`app-run-state is-${run.status}`}>{statusLabel(run.status)}</small></div>
+                <button type="button" className="app-card-action" onClick={() => { void cancelWorkRun(run.runId, apiKey).then(load).catch(fail); }}>{t("runs.cancel")}</button>
+              </RunRow>
+            ))}
+          </RunList>
         </section>
-        <section>
+        <section id="runs-upcoming">
           <h3>{t("runs.upcoming")}</h3>
-          {(board?.groups.upcoming || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.upcoming || []).map((job) => (
-            <li key={job.jobId}>
-              <p>{job.prompt}{job.nextRunAt ? ` · ${when(job.nextRunAt)}` : ""}</p>
-              {job.jobId && <button type="button" className="app-card-action" onClick={() => {
-                void deleteAgentJob(job.jobId || "", apiKey).then(load).catch((err: unknown) => setError(err instanceof Error ? err.message : t("runs.loadError")));
-              }}>{t("runs.cancel")}</button>}
-            </li>
-          ))}</ul>
+          {upcoming.length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
+          <RunList>
+            {upcoming.map((job) => (
+              <RunRow key={job.jobId}>
+                <div><p>{job.prompt}</p>{job.nextRunAt ? <small className="app-muted">{when(job.nextRunAt)}</small> : null}</div>
+                {job.jobId && <button type="button" className="app-card-action" onClick={() => { void deleteAgentJob(job.jobId || "", apiKey).then(load).catch(fail); }}>{t("runs.cancel")}</button>}
+              </RunRow>
+            ))}
+          </RunList>
         </section>
-        <section>
+        <section id="runs-finished">
           <h3>{t("runs.finished")}</h3>
-          {(board?.groups.finished || []).length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
-          <ul>{(board?.groups.finished || []).map((run) => <li key={run.runId}>{run.title || run.goal} · {statusLabel(run.status)}</li>)}</ul>
+          {finished.length === 0 && <p className="app-muted">{t("runs.empty")}</p>}
+          <RunList>
+            {finished.map((run) => (
+              <RunRow key={run.runId}>
+                <div><p>{run.title || run.goal}</p></div>
+                <small className={`app-run-state is-${run.status}`}>{statusLabel(run.status)}</small>
+              </RunRow>
+            ))}
+          </RunList>
         </section>
       </div>
     </div>

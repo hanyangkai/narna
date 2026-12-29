@@ -3,8 +3,15 @@ import { markShopEntry } from "../../shopAccount";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { DEFAULT_META, DEFAULT_SEO, FB_SHOP_PATH } from "../facebookShop/seo";
+import Reveal, { RevealItem, RevealStagger } from "../../components/effects/Reveal";
+import ShinyText from "../../components/fx/ShinyText";
+import SpotlightCard from "../../components/fx/SpotlightCard";
+import ChannelHub from "./ChannelHub";
 import { BIZ_CONTENT } from "./content";
 import { BIZ_OG_IMAGE, BIZ_PATH, BIZ_SEO, bizUrl, type Lang } from "./seo";
+
+/** The cyan light that follows the pointer over a card. */
+const GLOW = { theme: "light", spotlightColor: "#00c2d7", intensity: 0.6, borderGlow: 1, proximity: 0 } as const;
 
 const MANAGED = "data-biz-seo";
 
@@ -128,7 +135,7 @@ function Page({ lang }: { lang: Lang }) {
             <h1 className="fbs-h1">
               {c.hero.title}
               <br />
-              <span className="fbs-h1-accent">{c.hero.accent}</span>
+              <ShinyText className="fbs-h1-accent" color="#22d3ee" shineColor="#ecfeff" speed={2.4} delay={3}>{c.hero.accent}</ShinyText>
             </h1>
             <p className="fbs-lede">{c.hero.lede}</p>
             <div className="fbs-cta">
@@ -144,15 +151,15 @@ function Page({ lang }: { lang: Lang }) {
 
           <figure className="fbs-demo" aria-label={c.hero.boardLabel}>
             <figcaption className="fbs-demo-label">{c.hero.boardLabel}</figcaption>
-            <ul className="biz-board">
+            <RevealStagger as="ul" className="biz-board" stagger={0.14}>
               {c.hero.board.map((row) => (
-                <li key={row.channel + row.text} className="biz-board-row">
+                <RevealItem as="li" key={row.channel + row.text} className="biz-board-row">
                   <span className="biz-board-channel">{row.channel}</span>
                   <span className="biz-board-text">{row.text}</span>
                   <span className="fbs-order-badge biz-board-state">{row.state}</span>
-                </li>
+                </RevealItem>
               ))}
-            </ul>
+            </RevealStagger>
           </figure>
         </div>
       </section>
@@ -161,14 +168,14 @@ function Page({ lang }: { lang: Lang }) {
         <div className="layout-wide">
           <p className="section-label">{c.problem.label}</p>
           <h2 className="fbs-h2">{c.problem.title}</h2>
-          <ul className="fbs-trust-grid">
+          <RevealStagger as="ul" className="fbs-trust-grid">
             {c.problem.items.map((p) => (
-              <li key={p.title}>
+              <RevealItem as="li" key={p.title}>
                 <h3>{p.title}</h3>
                 <p>{p.body}</p>
-              </li>
+              </RevealItem>
             ))}
-          </ul>
+          </RevealStagger>
         </div>
       </section>
 
@@ -177,9 +184,10 @@ function Page({ lang }: { lang: Lang }) {
           <p className="section-label">{c.channels.label}</p>
           <h2 className="fbs-h2">{c.channels.title}</h2>
           <p className="fbs-sub">{c.channels.lede}</p>
+          <Reveal><ChannelHub lang={lang} channels={c.channels.items} /></Reveal>
           <ul className="fbs-feature-grid biz-channels">
             {c.channels.items.map((ch) => (
-              <li key={ch.key} className="fbs-feature biz-channel">
+              <li key={ch.key} className="biz-cell"><SpotlightCard {...GLOW} className="fbs-feature biz-channel">
                 <div className="biz-channel-head">
                   <h3>{ch.name}</h3>
                   <span className={`biz-status biz-status-${ch.status}`}>{c.statusLabel[ch.status]}</span>
@@ -190,7 +198,7 @@ function Page({ lang }: { lang: Lang }) {
                   ))}
                 </ul>
                 {ch.limit ? <p className="biz-limit">{ch.limit}</p> : null}
-              </li>
+              </SpotlightCard></li>
             ))}
           </ul>
           <p className="fbs-soon">{c.channels.legend}</p>
@@ -204,13 +212,13 @@ function Page({ lang }: { lang: Lang }) {
           <p className="fbs-sub">{c.agent.lede}</p>
           <ul className="fbs-feature-grid">
             {c.agent.items.map((f) => (
-              <li key={f.title} className="fbs-feature">
+              <li key={f.title} className="biz-cell"><SpotlightCard {...GLOW} className="fbs-feature">
                 <span className="fbs-feature-icon" aria-hidden>
                   {f.icon}
                 </span>
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
-              </li>
+              </SpotlightCard></li>
             ))}
           </ul>
 
@@ -234,15 +242,15 @@ function Page({ lang }: { lang: Lang }) {
         <div className="layout-wide">
           <p className="section-label">{c.how.label}</p>
           <h2 className="fbs-h2">{c.how.title}</h2>
-          <ol className="fbs-steps">
+          <RevealStagger as="ol" className="fbs-steps">
             {c.how.steps.map((s, i) => (
-              <li key={s.title} className="fbs-step">
+              <RevealItem as="li" key={s.title} className="fbs-step">
                 <span className="fbs-step-n">{String(i + 1).padStart(2, "0")}</span>
                 <h3>{s.title}</h3>
                 <p>{s.body}</p>
-              </li>
+              </RevealItem>
             ))}
-          </ol>
+          </RevealStagger>
         </div>
       </section>
 
