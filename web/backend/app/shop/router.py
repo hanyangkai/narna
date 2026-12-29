@@ -742,6 +742,10 @@ def list_conversations(shop_id: int, status: str | None = None, channel: str | N
     return {"conversations": [{**conv_dict(db, c), "account_name": channel_service.account_name(names, c)} for c in rows]}
 
 
+# What the owner may read about a reply. Model and provider names stay in the database and the server log.
+_TRACE_FIELDS = ("path", "level", "tokensIn", "tokensOut", "cachedTokens", "ms")
+
+
 def _reply_log(m: ShopMessage) -> dict[str, Any]:
     """How a bot reply was made, so the owner can trace a wrong answer."""
     if m.role != "bot":
@@ -751,6 +755,8 @@ def _reply_log(m: ShopMessage) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     keys = {"trace": "trace", "handoff": "handoff", "blocked_reply": "blockedReply", "send_error": "sendError"}
+    if isinstance(meta.get("trace"), dict):
+        meta["trace"] = {f: meta["trace"][f] for f in _TRACE_FIELDS if f in meta["trace"]}
     return {name: meta[key] for key, name in keys.items() if meta.get(key)}
 
 

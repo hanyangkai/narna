@@ -6,7 +6,7 @@ import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsy
 
 type Post = { id: number; page_pk: number | null; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
 type Conv = { id: number; platform: string; psid: string; customer_name: string; account_name?: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
-type Trace = { path?: string; level?: string; model?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
+type Trace = { path?: string; level?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
 type Msg = { id: number; role: string; text: string; created_at: string; trace?: Trace; handoff?: string; blockedReply?: string; sendError?: string };
 
 const TRACE_PATH: Record<string, [string, string]> = {
@@ -31,7 +31,6 @@ function ReplyTrace({ m, en }: { m: Msg; en: boolean }) {
   const t = m.trace;
   const parts: string[] = [];
   if (t?.path && TRACE_PATH[t.path]) parts.push(TRACE_PATH[t.path][en ? 1 : 0]);
-  if (t?.model) parts.push(t.model);
   if (t?.tokensIn) parts.push(`${t.tokensIn + (t.tokensOut ?? 0)} token${t.cachedTokens ? ` (${t.cachedTokens} ${en ? "cached" : "dùng lại"})` : ""}`);
   if (t?.ms) parts.push(`${(t.ms / 1000).toFixed(1)} ${en ? "s" : "giây"}`);
   if (!parts.length && !m.blockedReply && !m.sendError) return null;
