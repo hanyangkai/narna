@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, API_BASE, CHANNELS, fmtTime, notifySocialChannels, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
+import { pagesToTick, type PickPage } from "./facebookPages";
 import { fbOAuthErrorMessage } from "./fbOAuthMessages";
 import { tiktokOAuthErrorMessage } from "./tiktokOAuthMessages";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
@@ -712,7 +713,18 @@ function MarketCard({ shop, m, reload, lang }: { shop: ShopSummary; m: Marketpla
   );
 }
 
-function FacebookLoginButton({ shop, connected, disabled, lang }: { shop: ShopSummary; connected: boolean; disabled: boolean; lang: Lang }) {
+/** Facebook remembers the Pages ticked last time and returns only those until the owner edits that choice. */
+function FacebookMorePagesHint({ lang }: { lang: Lang }) {
+  return (
+    <p className="shop-muted">
+      {lang === "en"
+        ? "Missing a Page? Facebook only returns the Pages you ticked last time. In the Facebook window choose Edit settings, tick every Page you need, and keep the ones already in use ticked."
+        : "Thiếu Page? Facebook chỉ trả những Page bạn đã tick lần trước. Ở cửa sổ Facebook, bấm Chỉnh sửa cài đặt, tick mọi Page cần dùng và giữ nguyên tick các Page đang chạy."}
+    </p>
+  );
+}
+
+function FacebookLoginButton({ shop, connected, disabled, lang, label }: { shop: ShopSummary; connected: boolean; disabled: boolean; lang: Lang; label?: string }) {
   const en = lang === "en";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -730,7 +742,7 @@ function FacebookLoginButton({ shop, connected, disabled, lang }: { shop: ShopSu
   return (
     <>
       <button type="button" className="btn btn-primary" disabled={busy || disabled} onClick={() => void start()}>
-        {connected ? (en ? "Add or reconnect a Page" : "Thêm hoặc kết nối lại Page") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
+        {label ?? (connected ? (en ? "Add or reconnect a Page" : "Thêm hoặc kết nối lại Page") : en ? "Connect with Facebook" : "Kết nối bằng Facebook")}
       </button>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
     </>
@@ -776,40 +788,87 @@ function FacebookDeveloperConnect({ shop, lang, onDone }: { shop: ShopSummary; l
 
 function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; pick: string; lang: Lang; onDone: () => void }) {
   const en = lang === "en";
-  const pages = useAsync(() => api<{ pages: { page_id: string; name: string }[] }>(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`), [shop.id, pick]);
+  const pages = useAsync(() => api<{ pages: PickPage[] }>(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`), [shop.id, pick]);
+  const [ticked, setTicked] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const [done, setDone] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const choose = async (pageId: string) => {
-    setBusy(pageId);
-    setError(null);
-    try {
-      await api(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`, { method: "POST", json: { page_id: pageId } });
-      notifySocialChannels();
-      const connected = [...done, pageId];
-      setDone(connected);
-      if (connected.length >= (pages.data?.pages.length ?? 0)) onDone();
-    } catch (e) {
-      setError(errMsg(e));
-    } finally {
-      setBusy("");
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const list = pages.data?.pages ?? [];
+  const waiting = pagesToTick(list, done);
+  const allTicked = waiting.length > 0 && waiting.every((id) => ticked.includes(id));
+
+  const connectTicked = async () => {
+    const ids = list.map((p) => p.page_id).filter((id) => ticked.includes(id));
+    const errors: Record<string, string> = {};
+    const connected = [...done];
+    setFailed({});
+    // One at a time: every connection rewrites the same saved list, and one failure must not stop the rest.
+    for (const id of ids) {
+      setBusy(id);
+      try {
+        await api(`/shops/${shop.id}/facebook/oauth/pages?pick=${encodeURIComponent(pick)}`, { method: "POST", json: { page_id: id } });
+        connected.push(id);
+        setDone([...connected]);
+      } catch (e) {
+        errors[id] = errMsg(e);
+        setFailed({ ...errors });
+      }
     }
+    setBusy("");
+    setTicked(Object.keys(errors));
+    notifySocialChannels();
+    if (Object.keys(errors).length === 0) onDone();
+  };
+
+  const status = (page: PickPage) => {
+    if (busy === page.page_id) return <Badge tone="warn">{en ? "Connecting…" : "Đang kết nối…"}</Badge>;
+    if (done.includes(page.page_id) || page.state === "connected") return <Badge tone="ok">{en ? "Connected" : "Đã kết nối"}</Badge>;
+    if (page.state === "reconnect") return <Badge tone="warn">{en ? "Reconnect" : "Cần kết nối lại"}</Badge>;
+    if (page.state === "taken") return <Badge tone="warn">{en ? "Used by another shop" : "Đang ở shop khác"}</Badge>;
+    return null;
   };
   return (
     <Card title={en ? "Choose your Facebook Pages" : "Chọn Page Facebook"}>
-      <p className="shop-muted">{en ? "You can connect several. Nana drafts a profile for each Page from its introduction, posts and website. Check and confirm it under Knowledge." : "Bạn nối được nhiều Page. Nana soạn sẵn hồ sơ riêng cho từng Page từ phần giới thiệu, bài viết và trang web. Bạn vào mục Kiến thức kiểm tra rồi xác nhận."}</p>
+      <p className="shop-muted">{en ? "Tick every Page you want, then connect them together. Nana drafts a profile for each Page from its introduction, posts and website. Check and confirm it under Knowledge." : "Tick các Page muốn dùng rồi nối một lượt. Nana soạn sẵn hồ sơ riêng cho từng Page từ phần giới thiệu, bài viết và trang web. Bạn vào mục Kiến thức kiểm tra rồi xác nhận."}</p>
       {pages.error && <Notice kind="error">{pages.error}</Notice>}
-      {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
-      {pages.data?.pages.map((page) => (
-        <div key={page.page_id} className="shop-post-actions">
-          <span><strong>{page.name}</strong> <span className="shop-muted">{page.page_id}</span></span>
-          <button type="button" className="btn btn-primary" disabled={Boolean(busy) || done.includes(page.page_id)} onClick={() => void choose(page.page_id)}>
-            {done.includes(page.page_id) ? (en ? "Connected" : "Đã kết nối") : busy === page.page_id ? (en ? "Connecting…" : "Đang kết nối…") : en ? "Connect this Page" : "Kết nối Page này"}
+      {waiting.length > 1 && (
+        <label className="shop-check">
+          <input type="checkbox" checked={allTicked} disabled={Boolean(busy)} onChange={() => setTicked(allTicked ? [] : waiting)} /> {en ? `Select all (${waiting.length})` : `Chọn tất cả (${waiting.length})`}
+        </label>
+      )}
+      {list.length > 0 && (
+        <ul className="shop-list">
+          {list.map((page) => (
+            <li key={page.page_id}>
+              <span>
+                <label className="shop-check">
+                  <input
+                    type="checkbox"
+                    checked={ticked.includes(page.page_id)}
+                    disabled={Boolean(busy) || page.state === "taken" || done.includes(page.page_id)}
+                    onChange={(e) => setTicked(e.target.checked ? [...ticked, page.page_id] : ticked.filter((id) => id !== page.page_id))}
+                  />{" "}
+                  <strong>{page.name}</strong>
+                </label>
+                <div className="shop-muted">ID {page.page_id}</div>
+                {failed[page.page_id] && <div className="shop-err-text">{failed[page.page_id]}</div>}
+              </span>
+              {status(page)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {pages.data && list.length === 0 && <p className="shop-muted">{en ? "No Page was returned." : "Facebook không trả Page nào."}</p>}
+      {pages.data && <FacebookMorePagesHint lang={lang} />}
+      <div className="shop-post-actions">
+        {list.length > 0 && (
+          <button type="button" className="btn btn-primary" disabled={Boolean(busy) || ticked.length === 0} onClick={() => void connectTicked()}>
+            {busy ? (en ? "Connecting…" : "Đang kết nối…") : en ? `Connect ${ticked.length} selected` : `Kết nối ${ticked.length} Page đã chọn`}
           </button>
-        </div>
-      ))}
-      {done.length > 0 && <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={onDone}>{en ? "Done" : "Xong"}</button>}
-      {pages.data && pages.data.pages.length === 0 && <p className="shop-muted">{en ? "No Page was returned." : "Facebook không trả Page nào."}</p>}
+        )}
+        {done.length > 0 && <button type="button" className="btn btn-secondary" disabled={Boolean(busy)} onClick={onDone}>{en ? "Done" : "Xong"}</button>}
+        {(pages.data || pages.error) && <FacebookLoginButton shop={shop} connected disabled={Boolean(busy)} lang={lang} label={en ? "Choose Pages on Facebook again" : "Chọn lại Page trên Facebook"} />}
+      </div>
     </Card>
   );
 }

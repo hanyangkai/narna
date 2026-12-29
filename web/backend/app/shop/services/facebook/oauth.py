@@ -22,7 +22,7 @@ from ... import config, security
 from ...channels.facebook import FacebookAdapter
 from ...channels.store import consume_state, create_state
 from ...http import HttpError, urllib_transport
-from ...models import Shop, ShopFacebookOAuthPending
+from ...models import Shop, ShopFacebookOAuthPending, ShopPage
 from ...plans import aware
 from .graph_errors import log_graph_failure
 
@@ -70,6 +70,9 @@ def start_login(db: Session, shop: Shop) -> dict[str, str]:
         "state": state,
         "scope": ",".join(PERMISSIONS),
         "response_type": "code",
+        # Facebook reuses the Pages ticked last time. Ask it to show the Page choice and declined permissions again.
+        "auth_type": "rerequest",
+        "enable_profile_selector": "true",
     })
     return {"authorize_url": url, "state": state, "mode": "live"}
 
@@ -102,7 +105,22 @@ def finish_login(db: Session, state: str, code: str) -> str:
 
 def list_pending_pages(db: Session, shop: Shop, pick_token: str) -> list[dict[str, str]]:
     row = _pending(db, shop, pick_token)
-    return [{"page_id": page["page_id"], "name": page["name"]} for page in _pages(row)]
+    listed = _pages(row)
+    known = {page.page_id: page for page in db.query(ShopPage).filter(
+        ShopPage.page_id.in_([page["page_id"] for page in listed]))}
+    return [{"page_id": page["page_id"], "name": page["name"], "state": _state(shop, known.get(page["page_id"]))}
+            for page in listed]
+
+
+def _state(shop: Shop, page: ShopPage | None) -> str:
+    """What the picker shows: new, connected, reconnect (token expired or revoked) or taken by another shop."""
+    if page is None:
+        return "new"
+    if page.shop_id != shop.id:
+        return "taken"
+    if page.status == "connected":
+        return "connected"
+    return "new" if page.status == "disabled" else "reconnect"
 
 
 def connect_pending_page(db: Session, shop: Shop, pick_token: str, page_id: str, graph: Any):
