@@ -25,6 +25,7 @@ from . import page_profiles
 from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
+from .channels.comments import owner_result
 from .channels.router import channels_router, install_channel_errors
 from .disclosure import without_intro
 from .engine import handle_customer_message, owner_reply, set_takeover
@@ -680,7 +681,7 @@ def list_comments(shop_id: int, channel: str | None = None, org: Organization = 
     out = [{
         "id": c.id, "comment_id": c.comment_id, "post_id": c.post_id, "from_name": c.from_name, "message": c.message,
         "channel": _comment_platform(c.comment_id),
-        "status": c.status, "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent, "note": c.note,
+        **owner_result(c), "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent,
         "created_at": _iso(c.created_at)} for c in rows]
     if channel:
         out = [c for c in out if c["channel"] == channel][:100]

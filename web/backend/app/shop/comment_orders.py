@@ -384,7 +384,8 @@ def answer(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops
         dm = guardrails.detect_redirect(k, row.message) or private_text(k, draft, ambiguous, asked_more=bool(reason))
         out = comments._answer_privately(db, shop, page, row, replace(ops, public_reply=None), dm, now, k, public="")
         settle(db, shop, row, ops, lead, out, k)
-        _public(db, shop, page, row, ops, draft, k)
+        if row.status != comments.GONE:  # no line can be posted under a deleted comment
+            _public(db, shop, page, row, ops, draft, k)
     notify(db, shop, row, lead)
     return {**out, "comment_order_id": lead.id}
 
@@ -437,6 +438,8 @@ def after_rule(db: Session, shop: Shop, row: ShopComment, ops: Any, lead: Commen
 
 def _public(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: Any, draft: dict[str, Any],
             k: dict[str, Any]) -> None:
+    from .channels.comments import _failed
+
     if ops.public_reply is None or not settings_for(db, shop.id, page.id if page else None)["order_public_reply"]:
         return
     text = public_text(k, row, draft, bool(row.dm_sent))
@@ -447,8 +450,7 @@ def _public(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, op
         ops.public_reply(text)
         row.reply_text = text
     except Exception as e:  # noqa: BLE001
-        logger.warning("public reply failed for %s: %s", row.comment_id, e)
-        row.note = ((row.note + "; " if row.note else "") + f"public_reply_failed: {str(e)[:120]}")[:255]
+        _failed(row, "public", e)
     db.commit()
 
 

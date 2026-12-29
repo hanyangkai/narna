@@ -49,7 +49,7 @@ function ReplyTrace({ m, en }: { m: Msg; en: boolean }) {
   );
 }
 
-type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; created_at: string };
+type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; note_en: string; created_at: string };
 
 const POST_STATUS: Record<string, { label: string; en: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
   draft: { label: "Nháp", en: "Draft", tone: "muted" },
@@ -64,6 +64,7 @@ const COMMENT_STATUS: Record<string, { label: string; en: string; tone: "info" |
   skipped_spam: { label: "Spam", en: "Spam", tone: "warn" },
   skipped_quota: { label: "Hết hạn mức", en: "Quota used up", tone: "bad" },
   needs_human: { label: "Cần người", en: "Needs a person", tone: "warn" },
+  skipped_gone: { label: "Bỏ qua - bình luận không còn tồn tại", en: "Skipped - comment no longer exists", tone: "muted" },
   error: { label: "Lỗi gửi", en: "Send failed", tone: "bad" },
 };
 
@@ -418,7 +419,7 @@ function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                 <td>{c.message}</td>
                 <td>
                   <Badge tone={COMMENT_STATUS[c.status]?.tone ?? "muted"}>{c.channel === "threads" && c.status === "replied" ? (en ? "Public reply sent" : "Đã trả lời công khai") : (en ? (COMMENT_STATUS[c.status]?.en ?? c.status) : (COMMENT_STATUS[c.status]?.label ?? c.status))}</Badge>
-                  {c.note && <div className="shop-muted">{c.note}</div>}
+                  {c.note && <div className="shop-muted">{en ? c.note_en : c.note}</div>}
                 </td>
                 <td className="shop-pre">{c.dm_sent ? c.dm_text : c.channel === "threads" && c.status === "replied" ? (en ? "Public reply" : "Trả lời công khai") : "—"}</td>
               </tr>
