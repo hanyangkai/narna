@@ -9,7 +9,7 @@ const SUGGESTIONS = [
   "Hội thoại nào cần người xử lý?",
   "Soạn bài đăng giới thiệu shop",
   "Hiệu quả quảng cáo 7 ngày qua",
-  "Còn bao nhiêu tin nhắn AI tháng này?",
+  "Hạn mức AI phiên này và tuần này còn bao nhiêu?",
 ];
 
 export default function AssistantTab({ shop, lang = "en", examples, intro, onDone }: {
@@ -21,7 +21,7 @@ export default function AssistantTab({ shop, lang = "en", examples, intro, onDon
 }) {
   const en = lang === "en";
   const suggestions = examples ?? (en
-    ? ["Summarize today's orders", "Which conversations need a person?", "Draft a post introducing the shop", "Ad results for the last 7 days", "How many AI messages are left this month?"]
+    ? ["Summarize today's orders", "Which conversations need a person?", "Draft a post introducing the shop", "Ad results for the last 7 days", "How much AI usage is left this session and this week?"]
     : SUGGESTIONS);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");

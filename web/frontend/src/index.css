@@ -4731,9 +4731,12 @@ table.data-table th {
     grid-column: span 2;
   }
 
-  .fbs-steps,
-  .fbs-plans {
+  .fbs-steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fbs-plans {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .fbs-trust-grid {
