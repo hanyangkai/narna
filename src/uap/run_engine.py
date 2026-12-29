@@ -108,7 +108,7 @@ def resume_approval(
     else:
         from . import computer_access
 
-        if tool in computer_access.COMPUTER_TOOLS:
+        if computer_access.is_computer_tool(tool):
             result = (
                 computer_access.run_tool(root, tool, args)
                 if computer_access.allowed_for(root, str((run or {}).get("channel") or ""))

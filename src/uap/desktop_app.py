@@ -317,7 +317,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
                 print("WINDOW_OK", file=sys.stderr, flush=True)
                 import tempfile
 
-                from .computer_access import self_check
+                from .computer_access import control_check, self_check
 
                 try:
                     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -325,6 +325,10 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
                     print("FILES_OK", file=sys.stderr, flush=True)
                 except Exception as exc:
                     print(f"FILES_FAILED {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                try:
+                    print(f"APPS_OK {control_check()} open", file=sys.stderr, flush=True)
+                except Exception as exc:
+                    print(f"APPS_FAILED {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 time.sleep(1)
                 window.destroy()
 

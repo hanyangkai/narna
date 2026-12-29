@@ -28,7 +28,9 @@ def install_desktop_os(app: FastAPI, ws: Path) -> None:
         waiting = ApprovalStore(ws).get(approval_id) or {}
         if str(waiting.get("tool") or "").startswith("computer_") and not from_this_computer(request):
             raise HTTPException(status_code=403, detail="only on this computer")
+        from uap import computer_access
 
+        computer_access.begin_request()
         try:
             resumed = resume_approval(ws, approval_id, agent=make_agent(ws))
         except KeyError as e:

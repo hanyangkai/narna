@@ -83,6 +83,11 @@ class DesktopTray:
             except Exception as e:
                 logger.warning("tray open failed: %s", e)
 
+        def stop_item(icon: Any, item: Any) -> None:  # noqa: ARG001
+            from . import computer_access
+
+            computer_access.stop()
+
         def quit_item(icon: Any, item: Any) -> None:  # noqa: ARG001
             self.stop()
             try:
@@ -92,6 +97,7 @@ class DesktopTray:
 
         menu = pystray.Menu(
             Item("Open NARNA", open_item, default=True),
+            Item("Dừng điều khiển máy", stop_item),
             Item("Quit", quit_item),
         )
         self._icon = pystray.Icon("NARNA", _icon_image(), "NARNA", menu)

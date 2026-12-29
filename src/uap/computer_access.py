@@ -1,5 +1,7 @@
 """Folders on the person's own computer that they let the desktop agent use.
 
+Also the one door to the other local tools: apps (``computer_apps``) and programs (``local_tools``).
+
 Only the desktop app turns this on, by calling ``activate`` for its workspace. The hosted
 service never does, so the tools do not exist there, whatever a request says.
 
@@ -18,6 +20,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +33,7 @@ from .text_fold import fold
 READ_TOOLS = frozenset({"computer_folders", "computer_list", "computer_find", "computer_read"})
 CHANGE_TOOLS = frozenset({"computer_write", "computer_organize"})
 COMPUTER_TOOLS = READ_TOOLS | CHANGE_TOOLS
+PREFIX = "computer_"
 # These can carry file content out of the computer to an address that the file itself may have named.
 _OUTBOUND = frozenset(
     {
@@ -56,7 +60,7 @@ _LIST_PAGE = 60
 _MAX_MOVES = 500
 _MAX_SCAN = 20_000
 
-DEFAULTS: dict[str, Any] = {"folders": [], "askBeforeChange": True, "commands": "ask", "browser": "on"}
+DEFAULTS: dict[str, Any] = {"folders": [], "apps": [], "askBeforeChange": True, "commands": "ask", "browser": "on"}
 
 TOOL_SPECS: list[dict[str, Any]] = [
     {
@@ -109,7 +113,13 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 _active: Path | None = None
+_stopped_at = 0.0
+_request = threading.local()
 _lock = threading.RLock()
+_apps_lock = threading.Lock()  # one pair of hands: two tasks never work the screen at the same time
+
+
+STOPPED = "The person pressed stop. Do nothing more on the computer, and tell them what is done so far."
 
 
 class AccessError(ValueError):
@@ -136,6 +146,32 @@ def allowed_for(workspace: str | Path, channel: str | None) -> bool:
     return channel == "desktop" and active(workspace)
 
 
+def is_computer_tool(tool: str) -> bool:
+    """Every name that starts this way exists only here, so no other place may answer to it."""
+    return str(tool or "").startswith(PREFIX)
+
+
+def stop() -> None:
+    """The person's stop button. Takes no lock, so that it works while a step is running."""
+    global _stopped_at
+    from . import local_tools
+
+    _stopped_at = time.monotonic()
+    local_tools.close_all()
+
+
+def begin_request() -> None:
+    """Called when the person asks for something new or approves a step, never by the agent.
+
+    Counts for this thread only, so that work they stopped does not go on because of the new request.
+    """
+    _request.began = time.monotonic()
+
+
+def stopped() -> bool:
+    return _stopped_at > getattr(_request, "began", 0.0)
+
+
 # ---- Stored choices -------------------------------------------------------
 
 
@@ -144,7 +180,9 @@ def _path(workspace: str | Path) -> Path:
 
 
 def load(workspace: str | Path) -> dict[str, Any]:
-    data = {**DEFAULTS, "folders": []}
+    from .computer_apps import clean_rows
+
+    data = {**DEFAULTS, "folders": [], "apps": []}
     try:
         raw = json.loads(_path(workspace).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -154,6 +192,7 @@ def load(workspace: str | Path) -> dict[str, Any]:
     data["askBeforeChange"] = raw.get("askBeforeChange") is not False
     data["commands"] = "off" if raw.get("commands") == "off" else "ask"
     data["browser"] = "off" if raw.get("browser") == "off" else "on"
+    data["apps"] = clean_rows(raw.get("apps"))
     for row in raw.get("folders") or []:
         if isinstance(row, dict) and row.get("path") and row.get("id"):
             data["folders"].append(
@@ -173,6 +212,14 @@ def _save(workspace: str | Path, data: dict[str, Any]) -> None:
     write_text_atomic(_path(workspace), json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+def update(workspace: str | Path, change: Any) -> Any:
+    with _lock:
+        data = load(workspace)
+        result = change(data)
+        _save(workspace, data)
+    return result
+
+
 def _audit(workspace: str | Path, kind: str, payload: dict[str, Any]) -> None:
     from .audit_chain import AuditChain
 
@@ -181,10 +228,17 @@ def _audit(workspace: str | Path, kind: str, payload: dict[str, Any]) -> None:
 
 def state(workspace: str | Path) -> dict[str, Any]:
     """What the permission page shows."""
+    from . import app_control, local_tools
+
     data = load(workspace)
     for row in data["folders"]:
         row["found"] = Path(row["path"]).is_dir()
-    return {**data, "changes": [_public_change(row) for row in reversed(_changes(workspace)[-20:])]}
+    try:
+        ready = app_control.backend.ready()
+    except Exception:  # noqa: BLE001 - the page must open even when the system service is missing
+        ready = False
+    control = {"system": app_control.backend.name, "ready": ready}
+    return {**data, "control": control, "local": local_tools.state(workspace), "changes": [_public_change(row) for row in reversed(_changes(workspace)[-20:])]}
 
 
 def _inside(path: Path, parent: Path) -> bool:
@@ -303,17 +357,50 @@ def with_file_tools(allowed: set[str]) -> set[str]:
     return allowed | extra
 
 
+def specs(workspace: str | Path) -> list[dict[str, Any]]:
+    from . import computer_apps, local_tools
+
+    apps = computer_apps.TOOL_SPECS if load(workspace)["apps"] else computer_apps.TOOL_SPECS[:1]
+    return [*TOOL_SPECS, *apps, *local_tools.tool_specs(workspace)]
+
+
+def wanted(workspace: str | Path, message: str) -> list[str]:
+    """Tools to offer because the message names an app or a program from the person's lists."""
+    from . import computer_apps, local_tools
+
+    text = fold(message)
+    named = any(fold(word) in text for row in load(workspace)["apps"] for word in [row["name"], row["name"].split()[-1]])
+    return [*(spec["name"] for spec in computer_apps.TOOL_SPECS if named), *local_tools.wanted(workspace, message)]
+
+
+def must_ask(tool: str, args: dict[str, Any]) -> bool:
+    """Steps in apps and programs that wait for the person, whatever the general approval settings say."""
+    from . import computer_apps, local_tools
+
+    return (tool == computer_apps.ACT_TOOL or tool.startswith(local_tools.PREFIX)) and computer_apps.must_ask(args)
+
+
 def outbound_needs_approval(tool: str, tool_trace: list[dict[str, Any]]) -> bool:
     """After a file was read in this task, a step that could send its content elsewhere is asked first."""
-    if tool not in _OUTBOUND and not tool.startswith("mcp_"):
+    from .local_tools import PREFIX as LOCAL
+
+    if tool not in _OUTBOUND | {"computer_act"} and not tool.startswith(("mcp_", LOCAL)):
         return False
+    # Working in the app that was just read is the normal case. Its own rules ask before anything is sent.
+    sources = READ_TOOLS - {"computer_folders"} | ({"computer_screen"} if tool != "computer_act" else set())
     return any(
-        row.get("tool") in READ_TOOLS - {"computer_folders"} and (row.get("result") or {}).get("ok")
+        (row.get("tool") in sources or (str(row.get("tool")).startswith(LOCAL) and row.get("tool") != tool)) and (row.get("result") or {}).get("ok")
         for row in tool_trace
     )
 
 
 def prompt_note(workspace: str | Path) -> str:
+    from .computer_apps import prompt_note as apps_note
+
+    return _folders_note(workspace) + apps_note(workspace)
+
+
+def _folders_note(workspace: str | Path) -> str:
     folders = load(workspace)["folders"]
     if not folders:
         return (
@@ -819,6 +906,16 @@ def undo(workspace: str | Path, change_id: str) -> str:
 
 def prepare_change(workspace: str | Path, tool: str, args: dict[str, Any]) -> dict[str, Any]:
     """Check a change before the person is asked, and fix what exactly they approve."""
+    from . import computer_apps, local_tools
+
+    if stopped():
+        raise AccessError(STOPPED)
+    if tool == computer_apps.ACT_TOOL:
+        return computer_apps.prepare(workspace, args)
+    if tool.startswith(local_tools.PREFIX):
+        return local_tools.prepare(workspace, tool, args)
+    if tool not in CHANGE_TOOLS:
+        return args
     root = Path(workspace)
     folders = _Folders(root)
     if tool == "computer_write":
@@ -850,11 +947,24 @@ _RUN = {
 def run_tool(workspace: str | Path, tool: str, args: dict[str, Any]) -> dict[str, Any]:
     from .secret_scrub import scrub
 
-    if not active(workspace) or tool not in _RUN:
+    from . import computer_apps, local_tools
+
+    if not active(workspace):
         return {"ok": False, "error": f"unknown tool: {tool}"}
+    if stopped():
+        return {"ok": False, "error": STOPPED}
+    args = dict(args or {})
     try:
-        with _lock:
-            result = _RUN[tool](Path(workspace), dict(args or {}))
+        if tool in _RUN:
+            with _lock:
+                result = _RUN[tool](Path(workspace), args)
+        elif tool in computer_apps.APP_TOOLS:
+            with _apps_lock:
+                result = computer_apps.run(Path(workspace), tool, args)
+        elif tool.startswith(local_tools.PREFIX):
+            result = local_tools.run(Path(workspace), tool, args)
+        else:
+            return {"ok": False, "error": f"unknown tool: {tool}"}
     except AccessError as exc:
         return {"ok": False, "error": str(exc)}
     except Exception as exc:  # noqa: BLE001 - a broken file must not end the conversation
@@ -872,3 +982,11 @@ def self_check(folder: Path) -> None:
         if "Áo thun" not in file_text(path):
             raise RuntimeError(f"{kind} could not be read back")
     import pypdf  # noqa: F401
+
+
+def control_check() -> int:
+    """Read the open apps once. Proves that the packaged app carries the accessibility libraries."""
+    from . import app_control
+
+    app_control.backend.ready()
+    return len(app_control.call(app_control.backend.running))
