@@ -10,6 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from ...database import Base
 
 
+PROMO_KINDS = ("sequence", "campaign", "voucher")  # jobs that invite a customer to buy
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -118,7 +121,7 @@ class CareJob(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     shop_id: Mapped[int] = _shop()
     key: Mapped[str] = mapped_column(String(96))
-    kind: Mapped[str] = mapped_column(String(12))  # order | appointment | sequence | campaign | voucher
+    kind: Mapped[str] = mapped_column(String(12))  # order | appointment | sequence | campaign | voucher | followup
     ref_id: Mapped[int] = mapped_column(Integer, index=True)
     conversation_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     text: Mapped[str] = mapped_column(Text, default="")  # template; variables are filled in when it is sent

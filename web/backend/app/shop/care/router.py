@@ -541,7 +541,7 @@ def cancel_campaign(shop_id: int, cid: int, org: Organization = Depends(get_shop
 def history(shop_id: int, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     """What was sent or left out, newest first, with the reason."""
     shop = _shop(db, org, shop_id)
-    rows = db.query(CareJob).filter(CareJob.shop_id == shop.id).order_by(CareJob.updated_at.desc(), CareJob.id.desc()).limit(100).all()
+    rows = db.query(CareJob).filter(CareJob.shop_id == shop.id, CareJob.kind != "followup").order_by(CareJob.updated_at.desc(), CareJob.id.desc()).limit(100).all()
     names = dict(db.query(ShopConversation.id, ShopConversation.customer_name).filter(
         ShopConversation.id.in_([j.conversation_id for j in rows if j.conversation_id])))
     return {"history": [{"id": j.id, "kind": j.kind, "ref_id": j.ref_id, "conversation_id": j.conversation_id,

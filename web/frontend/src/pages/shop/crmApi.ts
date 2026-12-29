@@ -136,8 +136,27 @@ export type Followup = {
   last_customer_at: string | null;
   order: { id: number; created_at: string; items: string; total: number; outstanding: number } | null;
   suggested_text: string;
-  send: { allowed: boolean; why: string | null; until: string | null };
+  send: { allowed: boolean; why: string | null; until: string | null; capped?: boolean };
+  auto_at?: string | null;
 };
+export type FollowupResult = { customer_id: number; key: string; status: "sent" | "skipped" | "failed"; detail: string };
+export type FollowupSent = { id: number; customer_id: number; name: string; reason: Followup["reason"]; mode: "auto" | "manual"; approved_by: string; text: string; status: "sending" | "sent" | "skipped" | "failed" | "unknown"; detail: string; at: string };
+export type FollowupSettings = { auto_on: boolean; changed_by: string; changed_at: string | null };
+
+/** How long the messaging window stays open: "còn 3 giờ 20 phút". */
+export function timeLeft(until: string, now: number, lang: "vi" | "en"): string {
+  const min = Math.floor((new Date(until).getTime() - now) / 60000);
+  if (min <= 0) return lang === "en" ? "window closed" : "đã hết hạn";
+  const h = Math.floor(min / 60), m = min % 60;
+  const parts = lang === "en" ? [h && `${h}h`, m && `${m}m`] : [h && `${h} giờ`, m && `${m} phút`];
+  const text = parts.filter(Boolean).join(" ");
+  return lang === "en" ? `${text} left` : `còn ${text}`;
+}
+
+/** Splits what the owner approved into requests the server accepts. */
+export function chunks<T>(items: T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+}
 export type FollowupList = { total: number; counts: Record<Followup["reason"], number>; sendable: number; no_contact_tag: string; followups: Followup[] };
 export type CustomerDetail = CustomerRow & {
   asked?: string[];

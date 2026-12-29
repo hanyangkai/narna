@@ -16,7 +16,7 @@ from ..plans import aware
 from ..textutil import format_vnd
 from . import audience, text
 from . import settings as care_settings
-from .models import CareAppointment, CareCampaign, CareJob, CareSequence, CareSettings
+from .models import PROMO_KINDS, CareAppointment, CareCampaign, CareJob, CareSequence, CareSettings
 
 logger = logging.getLogger("nana-shop")
 
@@ -172,7 +172,11 @@ def send_job(db: Session, job: CareJob, now: datetime | None = None) -> str:
     now = now or _now()
     shop = db.get(Shop, job.shop_id)
     conv = db.get(ShopConversation, job.conversation_id) if job.conversation_id else None
-    promo = job.kind in ("sequence", "campaign", "voucher")
+    if job.kind == "followup":
+        from ..crm import autofollow
+
+        return autofollow.send(db, job, shop, conv, now)
+    promo = job.kind in PROMO_KINDS
     values, drop = _values(db, shop, job, conv, now)
     if drop is None and promo:
         morning = audience.quiet_until(shop, now)
@@ -193,7 +197,7 @@ def send_job(db: Session, job: CareJob, now: datetime | None = None) -> str:
     body = text.render(job.text, values)
     try:
         _deliver(db, shop, conv, body, job, now)
-        job.status, job.detail, job.sent_text = "sent", "", body
+        job.status, job.detail, job.sent_text, job.updated_at = "sent", "", body, now
         if job.kind == "voucher":
             from ..loyalty.models import LoyaltyVoucher
 
