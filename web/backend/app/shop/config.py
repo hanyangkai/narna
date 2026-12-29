@@ -163,3 +163,8 @@ def usd_vnd_rate_env() -> int | None:
     except ValueError:
         return None
     return rate if rate > 0 else None
+
+
+def agent_mode_env() -> str:
+    """Per-shop tool-calling agent. Empty = off unless care settings.agent_mode; see agent.flags."""
+    return env("NANA_AGENT_MODE")

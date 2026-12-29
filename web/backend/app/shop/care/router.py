@@ -275,6 +275,7 @@ class SettingsBody(BaseModel):
     orders: OrdersConf | None = None
     appointments: AppointmentsConf | None = None
     lead_confirm_reply: bool | None = None
+    agent_mode: bool | None = None
 
 
 @router.get("/shops/{shop_id}/care/settings")
@@ -298,6 +299,8 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
         data["appointments"]["remind"]["before_minutes"] = sorted(set(before), reverse=True)
     if body.lead_confirm_reply is not None:
         data["lead_confirm_reply"] = body.lead_confirm_reply
+    if body.agent_mode is not None:
+        data["agent_mode"] = body.agent_mode
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():

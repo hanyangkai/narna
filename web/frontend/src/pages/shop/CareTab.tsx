@@ -205,6 +205,7 @@ function Rules({ shop, lang }: Props) {
         </ul>
       </Card>
       <LeadReply shop={shop} lang={lang} />
+      <AgentMode shop={shop} lang={lang} />
     </div>
   );
 }
@@ -232,6 +233,27 @@ function LeadReply({ shop, lang }: Props) {
       {conf.data && (
         <Check on={conf.data.settings.lead_confirm_reply} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { lead_confirm_reply: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
           {s("Thêm một câu vào tin trả lời: “Dạ shop đã nhận được số điện thoại của mình rồi ạ.”", "Add one line to the reply saying the shop has received the number")}
+        </Check>
+      )}
+    </Card>
+  );
+}
+
+function AgentMode({ shop, lang }: Props) {
+  const s = say(lang);
+  const conf = useAsync(() => api<SettingsAnswer>(`/shops/${shop.id}/care/settings`), [shop.id]);
+  const { act, busy, notice } = useAct();
+  return (
+    <Card title={s("Agent AI (gọi tool)", "AI agent (tool calling)")}>
+      {notice}
+      {conf.error && <Notice kind="error">{conf.error}</Notice>}
+      <p className="shop-muted">{s(
+        "Khi bật, NARNA dùng vòng lặp gọi tool (tra giá, lên đơn, voucher…) thay vì một lần gọi LLM. Tắt = cách cũ. Có thể ép bằng biến môi trường NANA_AGENT_MODE.",
+        "When on, NARNA runs a tool-calling loop (lookup price, create order, vouchers…) instead of one LLM call. Off = legacy path. Override with NANA_AGENT_MODE.",
+      )}</p>
+      {conf.data && (
+        <Check on={!!conf.data.settings.agent_mode} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { agent_mode: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
+          {s("Bật agent gọi tool cho chat khách của shop này", "Enable tool-calling agent for this shop’s customer chat")}
         </Check>
       )}
     </Card>
@@ -286,6 +308,7 @@ type Settings = {
   orders: Record<"confirmed" | "shipping" | "completed" | "canceled", Msg>;
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
   lead_confirm_reply: boolean;
+  agent_mode?: boolean;
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

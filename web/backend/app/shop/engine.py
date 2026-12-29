@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import config, disclosure, guardrails, order_lookup, reply_check, wording
 from .addons import emit
+from .agent import agent_mode_enabled, run_agent
 from .care import buttons as care_buttons
 from .care import rules as care_rules
 from .channels import windows
@@ -349,12 +350,33 @@ def _handle_message(
     kept = reply_cache.get(cache_key)
     if kept:
         return answer(kept[0], "", {"intent": kept[1], "trace": {"path": "cache"}})
+
+    provider = get_provider()
+    if agent_mode_enabled(db, shop):
+        agent = run_agent(
+            db, shop, conv, knowledge=k, history=history, user_text=text, provider=provider,
+            now=now, draft=draft,
+        )
+        if not agent.fallback:
+            return _finish_model_reply(
+                db, shop, conv, k, send, text, now, history=history, lead_line=lead_line,
+                loyal_note=agent.loyal_note or loyal_note,
+                reply_text=agent.reply_text, intent=agent.intent, handoff=agent.handoff,
+                handoff_reason=agent.handoff_reason, order_obj=agent.order, created=agent.order_created,
+                extra_allowed=set(agent.allowed_amounts),
+                trace={"trace": agent.trace},
+                cache_key=None,  # agent replies depend on tools; do not cache
+                noted_from_tools=True,
+                send_buttons=send_buttons, buttons=agent.buttons, button_style=agent.button_style,
+                prefer_shop_handoff=True,
+            )
+
     req = ReplyRequest(
         system_prompt=system_prompt, history=history, user_text=text, knowledge=k, order_draft=draft,
         hard=is_hard(text, draft),
     )
     try:
-        result = get_provider().generate_reply(req)
+        result = provider.generate_reply(req)
     except Exception as e:  # noqa: BLE001
         logger.warning("provider failed: %s", e)
         return _handoff(db, shop, conv, k, send, text, "provider_error", now)
@@ -379,53 +401,125 @@ def _handle_message(
         if order_obj is not None:
             loyal_note = loyalty_vouchers.on_order(db, conv, order_obj, now) or loyal_note
 
-    noted = _order_noted(k, order_obj) if order_obj is not None and any((result.order or {}).values()) else ""
+    return _finish_model_reply(
+        db, shop, conv, k, send, text, now, history=history, lead_line=lead_line,
+        loyal_note=loyal_note,
+        reply_text=result.reply_text, intent=result.intent, handoff=result.handoff,
+        handoff_reason=result.handoff_reason, order_obj=order_obj, created=created,
+        extra_allowed=extra_allowed, trace=trace, cache_key=cache_key,
+        noted_from_tools=False, had_order_extract=bool(result.order and any(result.order.values())),
+    )
+
+
+def _safe_customer_text(
+    k: dict[str, Any], text: str, *, customer_facts: str, extra_allowed: set[int], intent: str,
+) -> tuple[str, str, str | None]:
+    """Apply service-page guard + reply_check. Returns (text, intent, block_reason)."""
+    if (k.get("business_type") != "retail" and k.get("redirect_rules")
+            and intent not in SAFE_SERVICE_INTENTS):
+        logger.warning("service-page guard replaced a free-form model reply (intent=%s)", intent)
+        text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
+        intent = "redirect"
+    bad = reply_check.reply_problem(k, text, customer_facts=customer_facts, extra_allowed=extra_allowed)
+    return text, intent, bad
+
+
+def _finish_model_reply(
+    db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any], send: Sender, text: str,
+    now: datetime, *, history: list[dict[str, str]], lead_line: str, loyal_note: str,
+    reply_text: str, intent: str, handoff: bool, handoff_reason: str,
+    order_obj: ShopOrder | None, created: bool, extra_allowed: set[int], trace: dict[str, Any],
+    cache_key: str | None, noted_from_tools: bool = False, had_order_extract: bool = False,
+    send_buttons: care_buttons.ButtonSender | None = None,
+    buttons: list[dict[str, Any]] | None = None, button_style: str = "quick",
+    prefer_shop_handoff: bool = False,
+) -> EngineResult:
+    """Shared post-model path: order note, service guard, reply_check, deliver, consume once."""
+    noted = ""
+    if order_obj is not None and (noted_from_tools or had_order_extract):
+        noted = _order_noted(k, order_obj)
     if noted and loyal_note:
         noted = f"{noted}\n{loyal_note}"
+    elif loyal_note and not noted:
+        noted = loyal_note
 
-    if result.handoff or not result.reply_text.strip():
-        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, reply=noted, meta=trace)
+    said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
+
+    out_send = send
+    safe_buttons: list[dict[str, Any]] = []
+    if buttons:
+        # Only owner-defined / schema-valid buttons; drop anything that fails care validation.
+        max_items = care_buttons.MAX_BUTTONS.get(button_style, care_buttons.MAX_BUTTONS[care_buttons.QUICK])
+        cleaned, why = care_buttons.check(
+            db, shop, buttons, conv.page_pk, max_items=max_items, max_title=care_buttons.MAX_TITLE,
+            urls=(button_style == care_buttons.TEMPLATE),
+        )
+        if why:
+            logger.warning("agent buttons rejected: %s", why)
+            cleaned = []
+        for b in cleaned:
+            title_bad = reply_check.reply_problem(
+                k, b.get("title") or "", customer_facts=said, extra_allowed=extra_allowed)
+            if title_bad:
+                logger.warning("agent button title blocked (%s)", title_bad)
+                continue
+            safe_buttons.append(b)
+        safe_buttons = care_buttons.usable(db, shop, safe_buttons, conv.page_pk)
+        if safe_buttons and send_buttons is not None:
+            out_send = care_buttons.with_buttons(send, send_buttons, button_style, safe_buttons)
+            trace = {**trace, "buttons": [b["title"] for b in safe_buttons]}
+
+    shop_handoff = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
+
+    if handoff or not (reply_text or "").strip():
+        # Prefer the shop's configured handoff copy; never show unchecked model handoff text.
+        handoff_body = noted or shop_handoff
+        if prefer_shop_handoff:
+            handoff_body = noted or shop_handoff
+        elif reply_text.strip():
+            checked, _, bad = _safe_customer_text(
+                k, reply_text, customer_facts=said, extra_allowed=extra_allowed, intent=intent or "handoff")
+            handoff_body = noted or (checked if not bad else shop_handoff)
+        res = _handoff(
+            db, shop, conv, k, out_send, text, handoff_reason or "model_handoff", now,
+            reply=handoff_body, meta=trace,
+        )
         res.order_id = order_obj.id if order_obj else None
         res.order_created = created
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
-    if (k.get("business_type") != "retail" and k.get("redirect_rules")
-            and result.intent not in SAFE_SERVICE_INTENTS):
-        # Service pages (e.g. Huyền Cơ) may only answer onboarding/FAQ themselves; anything else the
-        # model produced is replaced with the redirect so it can never improvise a reading.
-        logger.warning("service-page guard replaced a free-form model reply (intent=%s)", result.intent)
-        result.reply_text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
-        result.intent = "redirect"
-
-    said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
-    bad = reply_check.reply_problem(k, result.reply_text, customer_facts=said, extra_allowed=extra_allowed)
+    reply_text, intent, bad = _safe_customer_text(
+        k, reply_text, customer_facts=said, extra_allowed=extra_allowed, intent=intent)
     if bad:
         logger.warning("reply check blocked a reply (%s)", bad)
-        res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted, meta={**trace, "blocked_reply": result.reply_text[:1000]})
+        res = _handoff(db, shop, conv, k, out_send, text, bad, now, reply=noted or shop_handoff,
+                       meta={**trace, "blocked_reply": reply_text[:1000]})
         res.order_id = order_obj.id if order_obj else None
         res.order_created = created
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
     extra = loyal_note or loyalty_chat.notice(db, shop, conv, now)
-    if lead_line and order_obj is None:  # an order reply already repeats the phone
+    if lead_line and order_obj is None:
         extra = f"{extra}\n{lead_line}".strip()
-    if extra:
-        result.reply_text = f"{result.reply_text}\n{extra}"
-    sent = _deliver(db, conv, k, send, result.reply_text, now, {"intent": result.intent, **trace}, shop=shop)
+    if extra and extra not in reply_text:
+        reply_text = f"{reply_text}\n{extra}"
+    model_trace = (trace.get("trace") or {}) if isinstance(trace.get("trace"), dict) else {}
+    source = "agent" if model_trace.get("path") == "agent" else "model"
+    sent = _deliver(db, conv, k, out_send, reply_text, now, {"intent": intent, **trace}, shop=shop)
     counted = False
     crossed = False
     if sent:
-        if not result.order and not extra:
-            reply_cache.put(cache_key, result.reply_text, result.intent)
-        _row, crossed = consume(db, shop, now, trace=result.trace, source="model")
+        if cache_key and not order_obj and not extra:
+            reply_cache.put(cache_key, reply_text, intent)
+        _, crossed = consume(db, shop, now, trace=model_trace, source=source)
         counted = True
     db.commit()
     if crossed:
         emit(db, shop, "quota_warning", quota_status(db, shop, now))
     _emit_order(db, shop, order_obj, created and conv.channel != "playground")
-    return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
+    return EngineResult("replied" if sent else "send_failed", conv.id, reply_text,
                         order_id=order_obj.id if order_obj else None, counted=counted, order_created=created)
 
 

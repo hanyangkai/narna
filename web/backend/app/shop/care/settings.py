@@ -23,6 +23,8 @@ DEFAULTS: dict[str, Any] = {
         "remind": {"on": False, "text": "Dạ {shop} nhắc {ten} có lịch {dich_vu} lúc {gio} ngày {ngay}. Hẹn gặp {ten} ạ!", "before_minutes": [120]},
     },
     "lead_confirm_reply": False,  # the bot adds one line when a customer leaves a phone or email
+    # Tool-calling agent for customer chat. Off by default; enable per shop or via NANA_AGENT_MODE.
+    "agent_mode": False,
 }
 
 
@@ -33,6 +35,7 @@ def parse(raw: str | None) -> dict[str, Any]:
     except json.JSONDecodeError:
         return out
     out["lead_confirm_reply"] = bool(saved.get("lead_confirm_reply"))
+    out["agent_mode"] = bool(saved.get("agent_mode"))
     for group in ("orders", "appointments"):
         items = out[group]
         for key, item in items.items():
