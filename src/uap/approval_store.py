@@ -160,6 +160,16 @@ class ApprovalStore:
         )
         return row
 
+    def claim(self, approval_id: str, request_id: str) -> bool:
+        """Tie an approval to the one request it is spent on. False when another request already used it."""
+        path = self._path(approval_id).with_suffix(".used")
+        try:
+            with path.open("x", encoding="utf-8") as f:
+                f.write(str(request_id))
+            return True
+        except FileExistsError:
+            return path.read_text(encoding="utf-8") == str(request_id)
+
     def mark_executed(self, approval_id: str, result: dict[str, Any]) -> dict[str, Any] | None:
         row = self.get(approval_id)
         if not row:

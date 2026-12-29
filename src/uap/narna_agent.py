@@ -1019,7 +1019,7 @@ class NarnaAgent:
                 if not args:
                     args = {k: v for k, v in call.items() if k not in {"tool", "id"}}
                 # Only the person approves. A model, or a text it read, must not be able to say so.
-                args = {k: v for k, v in args.items() if k != "approved"}
+                args = {k: v for k, v in args.items() if k not in {"approved", "approvalId"}}
                 refused = None
                 if name in computer_access.COMPUTER_TOOLS and not on_computer:
                     refused = f"unknown tool: {name}"

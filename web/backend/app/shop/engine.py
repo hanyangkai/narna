@@ -216,7 +216,7 @@ def handle_customer_message(
     reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
     rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
-    loyal = None if force_handoff or asks_if_ai or rule else loyalty_chat.detect(db, shop, conv, text, now)
+    loyal = None if force_handoff or asks_if_ai or rule else loyalty_chat.detect(db, shop, conv, msg, text, now)
     if reason and not ((order_question or rule or loyal) and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
@@ -272,7 +272,7 @@ def handle_customer_message(
         return answer(found, "order_status", {"intent": "order_status", "trace": {"path": "orders"}})
 
     if reply_check.looks_like_injection(text):
-        msg.meta_json = json.dumps({"injection": True})  # left out of what the model sees later
+        msg.meta_json = json.dumps({**json.loads(msg.meta_json or "{}"), "injection": True})  # left out of what the model sees later
         return answer(reply_check.INJECTION_REPLY, "injection", {"trace": {"path": "rule"}})
 
     draft = load_draft(conv)
