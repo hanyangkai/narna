@@ -73,7 +73,7 @@ def main() -> int:
     if TEXT not in note.read_text(encoding="utf-8-sig"):
         raise SystemExit(f"the file was not saved: {note.read_text(encoding='utf-8-sig')!r}")
     shown = run("computer_screen", find="File")["screen"]
-    run("computer_act", steps=f"click {number_of(shown, '] menu', 'File')}\nkey esc")
+    run("computer_act", steps=f"click {number_of(shown, '] menu', '\"File\"')}\nkey esc")
     print("APP CONTROL OK")
     return 0
 
