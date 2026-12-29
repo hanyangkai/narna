@@ -4,7 +4,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { API_BASE } from "../shop/shopApi";
 import { CONTENT } from "./content";
-import { featuresForPaymentsState, pricingForPaymentsState, pricingWithLivePlans, type LivePlan } from "./topupCopy";
+import { applyLiveCatalogue, featuresForPaymentsState, pricingForPaymentsState, type LiveCatalogue } from "./topupCopy";
 import {
   DEFAULT_META,
   DEFAULT_SEO,
@@ -107,33 +107,31 @@ function LangSwitch({ lang }: { lang: Lang }) {
 
 function Page({ lang }: { lang: Lang }) {
   const base = CONTENT[lang];
-  const [paymentsOpen, setPaymentsOpen] = useState(false);
-  const [livePlans, setLivePlans] = useState<LivePlan[] | null>(null);
+  const [catalogue, setCatalogue] = useState<LiveCatalogue | null>(null);
   useFacebookShopSeo(lang);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`${API_BASE}/v1/shop/plans`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body: { payments_open?: boolean; plans?: LivePlan[] } | null) => {
+      .then((body: LiveCatalogue | null) => {
         if (cancelled || !body) return;
-        if (body.payments_open) setPaymentsOpen(true);
-        if (Array.isArray(body.plans)) setLivePlans(body.plans);
+        setCatalogue(body);
       })
       .catch(() => {
-        /* keep paused checkout copy when plans cannot be loaded */
+        /* keep placeholder copy when plans cannot be loaded */
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const priced = pricingWithLivePlans(base.pricing, livePlans, lang === "vi");
-  const gated = { ...base, pricing: priced };
+  const paymentsOpen = !!catalogue?.payments_open;
+  const live = applyLiveCatalogue(base, catalogue);
   const c = {
-    ...base,
-    features: featuresForPaymentsState(base, paymentsOpen),
-    pricing: pricingForPaymentsState(gated, paymentsOpen),
+    ...live,
+    features: featuresForPaymentsState(live, paymentsOpen),
+    pricing: pricingForPaymentsState(live, paymentsOpen, catalogue),
   };
 
   return (

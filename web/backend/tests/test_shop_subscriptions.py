@@ -58,6 +58,9 @@ def test_plans_catalogue_is_usd_subscriptions(client, db):
     assert by["free"]["max_staff"] == 1 and by["pro"]["max_staff"] == 3
     assert by["free"]["features"]["branded_footer"] is True
     assert by["pro"]["features"]["vouchers"] is True and by["free"]["features"]["posts"] is False
+    assert by["free"]["usage_mult"] == 1 and by["pro"]["usage_mult"] == 10 and by["business"]["usage_mult"] == 35
+    assert by["pro"]["session_hours"] == 5
+    assert body["trial_days"] == 7 and body["session_hours"] == 5 and body["yearly_months_charged"] == 10
     assert body["topup"]["retired"] is True
     assert body["fx"]["usd_vnd"] >= 1000
 

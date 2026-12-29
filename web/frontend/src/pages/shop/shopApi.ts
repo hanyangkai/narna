@@ -76,12 +76,15 @@ export type QuotaWindow = {
   percent: number;
   reset_at: string | null;
   exhausted: boolean;
+  key?: string;
 };
 
 export type Quota = {
   plan: string;
-  session: QuotaWindow;
-  week: QuotaWindow & { key: string };
+  /** Present only when the backend returns Claude-style session metering. */
+  session?: QuotaWindow;
+  /** Present only when the backend returns weekly metering. */
+  week?: QuotaWindow;
   percent: number;
   exhausted: boolean;
   warned: boolean;
@@ -96,6 +99,11 @@ export type Quota = {
   credits?: number;
 };
 
+/** True when the API returned a real session/week window (not legacy monthly %). */
+export function hasQuotaWindow(window: QuotaWindow | null | undefined): window is QuotaWindow {
+  return !!window && typeof window.percent === "number" && "reset_at" in window && "exhausted" in window;
+}
+
 export type ShopPlan = {
   key: string;
   name: string;
@@ -103,6 +111,8 @@ export type ShopPlan = {
   price_usd_year: number;
   max_pages: number;
   max_staff: number;
+  usage_mult?: number;
+  session_hours?: number;
   features: {
     ads: boolean;
     addons: boolean;
@@ -123,6 +133,8 @@ export type PlansCatalogue = {
   payments_open: boolean;
   extra_usage_open: boolean;
   trial_days: number;
+  session_hours?: number;
+  yearly_months_charged?: number;
   topup?: { open: boolean; retired?: boolean };
 };
 

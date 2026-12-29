@@ -1,4 +1,4 @@
-import { api, fmtTime, usageTone, type Overview, type QuotaWindow } from "./shopApi";
+import { api, fmtTime, hasQuotaWindow, usageTone, type Overview, type QuotaWindow } from "./shopApi";
 import { Badge, Card, useAsync } from "./ui";
 
 type Service = {
@@ -33,14 +33,18 @@ export default function OverviewTab({ overview, goto, lang = "en" }: { overview:
   const q = overview.quota;
   const page = overview.pages.find((p) => p.status === "connected");
   const en = lang === "en";
-  const session = q.session ?? { percent: q.percent, reset_at: null, exhausted: q.exhausted };
-  const week = q.week ?? { percent: q.percent, reset_at: null, exhausted: q.exhausted, key: q.period || "" };
-  const sessionLabel = en
-    ? `Current session: ${Math.round(session.percent)}% — resets at ${fmtTime(session.reset_at, lang)}`
-    : `Phiên hiện tại: ${Math.round(session.percent)}% — làm mới lúc ${fmtTime(session.reset_at, lang)}`;
-  const weekLabel = en
-    ? `This week: ${Math.round(week.percent)}% — resets ${fmtTime(week.reset_at, lang)}`
-    : `Tuần này: ${Math.round(week.percent)}% — làm mới ${fmtTime(week.reset_at, lang)}`;
+  const session = hasQuotaWindow(q.session) ? q.session : null;
+  const week = hasQuotaWindow(q.week) ? q.week : null;
+  const sessionLabel = session
+    ? (en
+      ? `Current session: ${Math.round(session.percent)}% — resets at ${fmtTime(session.reset_at, lang)}`
+      : `Phiên hiện tại: ${Math.round(session.percent)}% — làm mới lúc ${fmtTime(session.reset_at, lang)}`)
+    : "";
+  const weekLabel = week
+    ? (en
+      ? `This week: ${Math.round(week.percent)}% — resets ${fmtTime(week.reset_at, lang)}`
+      : `Tuần này: ${Math.round(week.percent)}% — làm mới ${fmtTime(week.reset_at, lang)}`)
+    : "";
 
   return (
     <>
@@ -53,8 +57,14 @@ export default function OverviewTab({ overview, goto, lang = "en" }: { overview:
             ? (en ? ` · renews ${fmtTime(q.renewal_at || overview.shop.plan_expires_at, lang)}` : ` · gia hạn ${fmtTime(q.renewal_at || overview.shop.plan_expires_at, lang)}`)
             : ""}
         </p>
-        <UsageBar label={sessionLabel} window={session} lang={lang} />
-        <UsageBar label={weekLabel} window={week} lang={lang} />
+        {session && week ? (
+          <>
+            <UsageBar label={sessionLabel} window={session} lang={lang} />
+            <UsageBar label={weekLabel} window={week} lang={lang} />
+          </>
+        ) : (
+          <p className="shop-muted">{en ? `Usage ${Math.round(q.percent)}%` : `Hạn mức ${Math.round(q.percent)}%`}</p>
+        )}
         <p className="shop-muted">
           {q.exhausted ? (en ? "The bot paused automatic replies — " : "Bot đã tạm dừng trả lời tự động — ") : q.percent >= 80 ? (en ? "Usage is getting high — " : "Hạn mức sắp đầy — ") : ""}
           <button type="button" className="shop-link" onClick={() => goto("billing")}>

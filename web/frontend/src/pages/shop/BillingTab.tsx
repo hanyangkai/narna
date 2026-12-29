@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, fmtTime, usd, usageTone, vnd, type Overview, type PlansCatalogue, type QuotaWindow, type ShopPlan, type ShopSummary } from "./shopApi";
+import { api, fmtTime, hasQuotaWindow, usd, usageTone, vnd, type Overview, type PlansCatalogue, type QuotaWindow, type ShopPlan, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 
 type Invoice = {
@@ -105,14 +105,15 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
   };
 
   const q = overview.quota;
-  const session = q.session ?? { percent: q.percent, reset_at: null, exhausted: q.exhausted };
-  const week = q.week ?? { percent: q.percent, reset_at: null, exhausted: q.exhausted, key: q.period || "" };
+  const session = hasQuotaWindow(q.session) ? q.session : null;
+  const week = hasQuotaWindow(q.week) ? q.week : null;
   const catalogue = pricing.data;
   const paymentsOpen = !!catalogue?.payments_open;
   const currentKey = overview.shop.effective_plan || overview.plan.key;
   const renewal = q.renewal_at || overview.shop.plan_expires_at;
   const paid = (history.data?.invoices ?? []).filter((i) => i.status === "paid");
   const plans = catalogue?.plans ?? [];
+  const yearlyMonths = catalogue?.yearly_months_charged ?? 10;
 
   const planPrice = (p: ShopPlan) => (period === "year" ? p.price_usd_year : p.price_usd_month);
 
@@ -136,16 +137,26 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
               : `Bạn đang dùng thử Pro ${catalogue.trial_days} ngày. Nâng cấp khi bạn sẵn sàng — Nana tiếp tục giúp bạn sau dùng thử nếu bạn chọn gói trả phí.`}
           </p>
         ) : null}
-        <UsageBar kind="session" window={session} lang={lang} />
-        <UsageBar kind="week" window={week} lang={lang} />
+        {session && week ? (
+          <>
+            <UsageBar kind="session" window={session} lang={lang} />
+            <UsageBar kind="week" window={week} lang={lang} />
+          </>
+        ) : (
+          <p className="shop-muted">
+            {en
+              ? `Usage ${Math.round(q.percent)}%${q.exhausted ? " — automatic replies paused" : ""}.`
+              : `Hạn mức ${Math.round(q.percent)}%${q.exhausted ? " — bot đã tạm dừng trả lời tự động" : ""}.`}
+          </p>
+        )}
         <p className="shop-muted">
           {en ? "Usage is shared by every shop in your account." : "Hạn mức dùng chung cho mọi shop trong tài khoản của bạn."}
-          {q.has_extra ? (en ? " Extra usage is active this week." : " Tuần này bạn đang có hạn mức thêm.") : ""}
+          {q.has_extra && week ? (en ? " Extra usage is active this week." : " Tuần này bạn đang có hạn mức thêm.") : ""}
         </p>
-        {q.exhausted && (
+        {q.exhausted && session && week && (
           <Notice kind="error">{en ? "The bot has paused automatic replies because this session or week is used up. It resumes when the bar resets, or sooner if you upgrade." : "Hết hạn mức phiên hoặc tuần, bot đã tạm dừng trả lời tự động. Hạn mức làm mới theo lịch, hoặc chạy lại sớm hơn khi bạn nâng cấp."}</Notice>
         )}
-        {q.warned && !q.exhausted && (
+        {q.warned && !q.exhausted && week && (
           <Notice kind="info">{en ? "You are nearing this week's usage. Upgrade if you want Nana to keep answering without a pause." : "Bạn sắp hết hạn mức tuần này. Nâng cấp nếu muốn Nana tiếp tục trả lời giúp bạn."}</Notice>
         )}
       </Card>
@@ -161,8 +172,8 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
       <Card title={en ? "Plans" : "Các gói"}>
         <p className="shop-muted">
           {en
-            ? "Prices are in USD. Yearly billing is 10× the monthly price. Checkout locks the VietQR amount in VND."
-            : "Giá niêm yết bằng USD. Gói năm bằng 10 lần giá tháng. Khi thanh toán, Nana khóa số tiền VietQR theo VND."}
+            ? `Prices are in USD. Yearly billing is ${yearlyMonths}× the monthly price. Checkout locks the VietQR amount in VND.`
+            : `Giá niêm yết bằng USD. Gói năm bằng ${yearlyMonths} lần giá tháng. Khi thanh toán, Nana khóa số tiền VietQR theo VND.`}
         </p>
         <div className="shop-subtabs" role="tablist" aria-label={en ? "Billing period" : "Kỳ thanh toán"}>
           <button type="button" role="tab" aria-selected={period === "month"} className={`shop-subtab${period === "month" ? " active" : ""}`} onClick={() => setPeriod("month")}>

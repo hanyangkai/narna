@@ -539,12 +539,16 @@ def plans_catalogue(db: Session | None = None) -> dict[str, Any]:
         d["price_vnd_month"] = usd_to_vnd(price_usd_cents(key, "month"), rate) if key != "free" else 0
         d["price_vnd_year"] = usd_to_vnd(price_usd_cents(key, "year"), rate) if key != "free" else 0
         plans.append(d)
+    from .plans import SESSION_HOURS, TRIAL_DAYS, YEARLY_MONTHS_CHARGED
+
     return {
         "plans": plans,
         "fx": {"usd_vnd": rate, "round_to": VND_ROUND_TO},
         "payments_open": payments_open(),
         "extra_usage_open": config.extra_usage_open(),
-        "trial_days": 7,
+        "trial_days": TRIAL_DAYS,
+        "session_hours": SESSION_HOURS,
+        "yearly_months_charged": YEARLY_MONTHS_CHARGED,
         # Legacy key so older frontends that read topup.open keep working until updated.
         "topup": {"open": False, "retired": True},
     }

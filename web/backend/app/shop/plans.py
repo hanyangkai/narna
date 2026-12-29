@@ -190,6 +190,16 @@ def downgrade_if_expired(shop: Any, now: datetime | None = None) -> bool:
     return True
 
 
+def usage_multiplier(key: str) -> int:
+    """Weekly/session allowance relative to Free (1 / PRO_USAGE_MULT / BUSINESS_USAGE_MULT)."""
+    k = normalize_plan(key)
+    if k == "pro":
+        return PRO_USAGE_MULT
+    if k == "business":
+        return BUSINESS_USAGE_MULT
+    return 1
+
+
 def public_plan_dict(key: str) -> dict[str, Any]:
     """API shape: prices in USD only (no VND list prices)."""
     k = normalize_plan(key)
@@ -201,6 +211,8 @@ def public_plan_dict(key: str) -> dict[str, Any]:
         "price_usd_year": p["price_usd_year"],
         "max_pages": p["max_pages"],
         "max_staff": p["max_staff"],
+        "usage_mult": usage_multiplier(k),
+        "session_hours": SESSION_HOURS,
         "features": dict(p["features"]),
         "perks": list(p["perks"]),
     }

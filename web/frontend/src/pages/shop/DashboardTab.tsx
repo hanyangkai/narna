@@ -5,7 +5,7 @@ import {
   channelColor, channelLabel, downloadCsv, fmtDuration, methodLabel, shippingLabel, shopDaysAgo, shopToday,
   type Dashboard, type Delta, type Granularity,
 } from "./crmApi";
-import { api, fmtTime, usageTone, type Overview, type ShopSummary } from "./shopApi";
+import { api, fmtTime, hasQuotaWindow, usageTone, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 import { formatMoney } from "./shopApi";
 
@@ -328,31 +328,35 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
           <div className="crm-two">
             <Card title={en ? "AI usage" : "Hạn mức AI"}>
               {(() => {
-                const session = d.quota.session ?? { percent: d.quota.percent, reset_at: null, exhausted: d.quota.exhausted };
-                const week = d.quota.week ?? { percent: d.quota.percent, reset_at: null, exhausted: d.quota.exhausted, key: d.quota.period || "" };
-                const sessionLabel = en
-                  ? `Current session: ${Math.round(session.percent)}% — resets at ${fmtTime(session.reset_at, lang)}`
-                  : `Phiên hiện tại: ${Math.round(session.percent)}% — làm mới lúc ${fmtTime(session.reset_at, lang)}`;
-                const weekLabel = en
-                  ? `This week: ${Math.round(week.percent)}% — resets ${fmtTime(week.reset_at, lang)}`
-                  : `Tuần này: ${Math.round(week.percent)}% — làm mới ${fmtTime(week.reset_at, lang)}`;
+                const session = hasQuotaWindow(d.quota.session) ? d.quota.session : null;
+                const week = hasQuotaWindow(d.quota.week) ? d.quota.week : null;
                 return (
                   <>
                     <p className="shop-muted">{overview.plan.name}{d.quota.renewal_at ? (en ? ` · renews ${fmtTime(d.quota.renewal_at, lang)}` : ` · gia hạn ${fmtTime(d.quota.renewal_at, lang)}`) : ""}</p>
-                    <div className="shop-quota-nums">
-                      <span>{sessionLabel}</span>
-                      <Badge tone={usageTone(session.percent)}>{Math.round(session.percent)}%</Badge>
-                    </div>
-                    <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(session.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
-                      <div className={`shop-bar-fill shop-bar-${usageTone(session.percent)}`} style={{ width: `${Math.min(session.percent, 100)}%` }} />
-                    </div>
-                    <div className="shop-quota-nums">
-                      <span>{weekLabel}</span>
-                      <Badge tone={usageTone(week.percent)}>{Math.round(week.percent)}%</Badge>
-                    </div>
-                    <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(week.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
-                      <div className={`shop-bar-fill shop-bar-${usageTone(week.percent)}`} style={{ width: `${Math.min(week.percent, 100)}%` }} />
-                    </div>
+                    {session && week ? (
+                      <>
+                        <div className="shop-quota-nums">
+                          <span>{en
+                            ? `Current session: ${Math.round(session.percent)}% — resets at ${fmtTime(session.reset_at, lang)}`
+                            : `Phiên hiện tại: ${Math.round(session.percent)}% — làm mới lúc ${fmtTime(session.reset_at, lang)}`}</span>
+                          <Badge tone={usageTone(session.percent)}>{Math.round(session.percent)}%</Badge>
+                        </div>
+                        <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(session.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
+                          <div className={`shop-bar-fill shop-bar-${usageTone(session.percent)}`} style={{ width: `${Math.min(session.percent, 100)}%` }} />
+                        </div>
+                        <div className="shop-quota-nums">
+                          <span>{en
+                            ? `This week: ${Math.round(week.percent)}% — resets ${fmtTime(week.reset_at, lang)}`
+                            : `Tuần này: ${Math.round(week.percent)}% — làm mới ${fmtTime(week.reset_at, lang)}`}</span>
+                          <Badge tone={usageTone(week.percent)}>{Math.round(week.percent)}%</Badge>
+                        </div>
+                        <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(week.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
+                          <div className={`shop-bar-fill shop-bar-${usageTone(week.percent)}`} style={{ width: `${Math.min(week.percent, 100)}%` }} />
+                        </div>
+                      </>
+                    ) : (
+                      <p className="shop-muted">{en ? `Usage ${Math.round(d.quota.percent)}%` : `Hạn mức ${Math.round(d.quota.percent)}%`}</p>
+                    )}
                     <button type="button" className="shop-link" onClick={() => goto("billing")}>{en ? "Upgrade" : "Nâng cấp"}</button>
                   </>
                 );
