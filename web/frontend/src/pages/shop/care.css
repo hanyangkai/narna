@@ -1,0 +1,9 @@
+.care-form { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; align-items: stretch; }
+.care-form > .btn, .care-form > .crm-row > .btn { align-self: flex-start; }
+.care-item { border: 1px solid var(--shop-line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; list-style: none; }
+.care-text { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.care-preview { border-left: 3px solid var(--shop-line); padding: 6px 12px; }
+.care-preview p { margin: 4px 0; overflow-wrap: anywhere; }
+.care-form .crm-row input:not([type="checkbox"]) { flex: 1 1 200px; }
+.care-quick { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.care-quick button { text-align: left; }

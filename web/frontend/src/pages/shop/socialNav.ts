@@ -1,6 +1,6 @@
 import type { TranslationKey } from "../../i18n";
 
-export type SocialGroupId = "start" | "overview" | "teach" | "inbox" | "content" | "affiliate" | "commerce" | "channels";
+export type SocialGroupId = "start" | "overview" | "teach" | "inbox" | "care" | "content" | "affiliate" | "commerce" | "channels";
 
 export type SocialView = {
   tab: string;
@@ -47,6 +47,19 @@ export const SOCIAL_GROUPS: SocialGroup[] = [
       { tab: "sc-inbox", label: "social.inboxUnified" },
       { tab: "comments", label: "social.comments" },
       { tab: "approvals", label: "social.approvals" },
+    ],
+  },
+  {
+    id: "care",
+    label: "social.care",
+    home: "care-rules",
+    views: [
+      { tab: "care-rules", label: "social.careRules" },
+      { tab: "care-quick", label: "social.careQuick" },
+      { tab: "care-appointments", label: "social.careAppointments" },
+      { tab: "care-orders", label: "social.careOrders" },
+      { tab: "care-followup", label: "social.careFollowup" },
+      { tab: "care-campaigns", label: "social.careCampaigns" },
     ],
   },
   {

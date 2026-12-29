@@ -102,6 +102,9 @@ def install_shop(app: FastAPI) -> None:
 
     if dispatch_automation not in EXTRA_DISPATCHERS:
         EXTRA_DISPATCHERS.append(dispatch_automation)
+    from .care.router import router as care_router
+
+    app.include_router(care_router)
     app.include_router(skills_router)
     app.include_router(workspace_router)
     from .workspace.spec_router import router as spec_router
@@ -626,20 +629,24 @@ def _comment_platform(stored_id: str) -> str:
 
 # --------------------------------------------------------------------------- inbox
 @router.get("/shops/{shop_id}/conversations")
-def list_conversations(shop_id: int, status: str | None = None, channel: str | None = None,
+def list_conversations(shop_id: int, status: str | None = None, channel: str | None = None, view: str | None = None,
                        org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     """Unified inbox: every channel except the owner's playground.
 
     `channel` filter: facebook|instagram|zalo|threads|tiktok_shop (and marketplace sources when present).
+    `view`: unanswered (the customer spoke last) | has_phone (the customer gave a phone number).
     """
+    from .care.audience import filter_inbox
+
     shop = _shop(db, org, shop_id)
     q = db.query(ShopConversation).filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground")
     if channel:
         q = q.filter(ShopConversation.channel.in_(channel_registry.stored_channels(channel)))
     if status:
         q = q.filter(ShopConversation.status == status)
-    rows = q.order_by(ShopConversation.last_message_at.desc()).limit(100).all()
+    rows = q.order_by(ShopConversation.last_message_at.desc()).limit(500 if view else 100).all()
+    rows = filter_inbox(db, rows, view)[:100] if view else rows
     names = channel_service.account_names(db, shop)
     return {"conversations": [{**conv_dict(db, c), "account_name": channel_service.account_name(names, c)} for c in rows]}
 

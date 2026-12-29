@@ -12,6 +12,7 @@ import CommerceWorkspace from "./CommerceWorkspace";
 import VideoTab from "./VideoTab";
 import WorkspaceHome from "./WorkspaceHome";
 import ContentTab, { Inbox, Posts } from "./ContentTab";
+import CareTab from "./CareTab";
 import CustomersTab from "./CustomersTab";
 import DashboardTab from "./DashboardTab";
 import KnowledgeTab from "./KnowledgeTab";
@@ -993,6 +994,7 @@ function EmbeddedSocialPage({
   if (tab === "start") return <ShopStart goto={goto} lang={lang} />;
   if (tab === "overview") return <SocialHome shop={shop} overview={overview} goto={goto} />;
   if (tab === "sc-inbox") return <Inbox shop={shop} lang={lang} />;
+  if (tab.startsWith("care-")) return <CareTab key={`${shop.id}-${tab}`} shop={shop} lang={lang} tab={tab} />;
   if (tab === "sc-studio") return <div className="shop-stack"><CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} /><Posts shop={shop} overview={overview} lang={lang} /></div>;
   if (EMBEDDED_COMMERCE.has(tab)) return <CommerceWorkspace shop={shop} tab={tab} goto={goto} lang={lang} />;
   if (tab.startsWith("af-")) return <AffiliatePane shop={shop} tab={tab} goto={goto} lang={lang} canAdmin={canAdmin} />;

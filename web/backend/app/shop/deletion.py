@@ -38,6 +38,7 @@ def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
     Also purges the CRM profile owning this id, including other channel handles and phones merged
     into it, so no customer data survives in the CRM.
     """
+    from .care.jobs import purge_conversation as care_purge
     from .crm.privacy import erase_linked, purge_profiles
 
     purged = purge_profiles(db, psid, shop_id)
@@ -46,6 +47,7 @@ def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
         q = q.filter(ShopConversation.shop_id == shop_id)
     convs = q.all()
     for c in convs:
+        care_purge(db, c.id)
         db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id).delete()
         for o in db.query(ShopOrder).filter(ShopOrder.conversation_id == c.id):
             o.customer_name, o.phone, o.address, o.notes, o.conversation_id = "[đã xóa]", "", "", "", None
