@@ -222,7 +222,7 @@ class ShopComment(Base):
     from_id: Mapped[str] = mapped_column(String(128), default="")
     from_name: Mapped[str] = mapped_column(String(255), default="")
     message: Mapped[str] = mapped_column(Text, default="")
-    # replied | ignored | skipped_spam | skipped_quota | needs_human | error
+    # replied | ignored | skipped_spam | skipped_quota | skipped_gone (comment deleted) | needs_human | error
     status: Mapped[str] = mapped_column(String(16), default="ignored", index=True)
     reply_text: Mapped[str] = mapped_column(Text, default="")
     dm_text: Mapped[str] = mapped_column(Text, default="")
