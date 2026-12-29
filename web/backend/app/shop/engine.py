@@ -375,6 +375,7 @@ def _handle_message(
                 extra_allowed_links=set(agent.allowed_links),
                 payment_qr_url=agent.payment_qr_url,
                 payment_qr_amount=agent.payment_qr_amount,
+                payment_qr_order_id=agent.payment_qr_order_id,
                 trace={"trace": agent.trace},
                 cache_key=None,  # agent replies depend on tools; do not cache
                 noted_from_tools=True,
@@ -409,8 +410,10 @@ def _handle_message(
     order_obj: ShopOrder | None = None
     created = False
     extra_allowed: set[int] = set()
-    # Service/creator pages: never create orders from the legacy JSON path.
-    if result.order and k.get("business_type") == "retail":
+    # When agent mode is off, keep previous legacy order extraction for all business types.
+    # When the agent fell back on a service/creator page, do not create orders from JSON.
+    allow_legacy_orders = (k.get("business_type") == "retail") or (not agent_fallback)
+    if result.order and allow_legacy_orders:
         new = dict(result.order)
         if new.get("items"):
             new["items"] = _resolve_items(k, new["items"])
@@ -433,9 +436,7 @@ def _handle_message(
         handoff_reason=result.handoff_reason, order_obj=order_obj, created=created,
         extra_allowed=extra_allowed, trace=trace, cache_key=cache_key,
         noted_from_tools=False,
-        had_order_extract=bool(
-            result.order and any(result.order.values()) and k.get("business_type") == "retail"
-        ),
+        had_order_extract=bool(result.order and any(result.order.values()) and allow_legacy_orders),
     )
 
 
@@ -458,43 +459,56 @@ def _safe_customer_text(
 
 def _fresh_payment_qr(
     db: Session, shop: Shop, order_obj: ShopOrder | None,
-    payment_qr_url: str, payment_qr_amount: int,
+    payment_qr_url: str, payment_qr_amount: int, payment_qr_order_id: int = 0,
 ) -> tuple[str, int]:
-    """Recompute VietQR against the current order; drop if ineligible or amount drifted."""
+    """Verify VietQR against the exact order id/total it was minted for; drop if mismatched."""
     if not payment_qr_url:
         return "", 0
-    if order_obj is None:
-        logger.warning("dropping payment QR — no order on the reply path")
+    oid = int(payment_qr_order_id or 0) or (order_obj.id if order_obj is not None else 0)
+    if not oid:
+        logger.warning("dropping payment QR — no order id recorded at mint time")
+        return "", 0
+    if order_obj is not None and order_obj.id != oid:
+        logger.warning("dropping payment QR — reply order %s ≠ QR order %s", order_obj.id, oid)
         return "", 0
     from . import payout as shop_payout
 
-    # Reload so voucher / draft edits after create_payment_qr are visible.
-    order = db.get(ShopOrder, order_obj.id) or order_obj
+    order = db.get(ShopOrder, oid)
+    if order is None or order.shop_id != shop.id:
+        logger.warning("dropping payment QR — order %s missing", oid)
+        return "", 0
     payout = shop_payout.load_payout(db, shop.id)
     ok, _reason, amount, _note = shop_payout.order_payment_eligibility(db, order, payout)
     if not ok or amount <= 0:
         logger.warning("dropping payment QR — order no longer eligible (order=%s)", order.id)
         return "", 0
+    if payment_qr_amount and amount != payment_qr_amount:
+        logger.warning(
+            "dropping payment QR — amount drifted (%s → %s) for order %s",
+            payment_qr_amount, amount, order.id,
+        )
+        return "", 0
     try:
         fresh = shop_payout.shop_vietqr_url(payout, amount, f"DH{order.id}")
     except ValueError:
         return "", 0
-    if payment_qr_amount and payment_qr_amount != amount:
-        logger.warning(
-            "payment QR amount stale (%s → %s); regenerating", payment_qr_amount, amount,
-        )
     return fresh, amount
 
 
 def _merge_qr_button(
     model_buttons: list[dict[str, Any]], pay_btn: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Keep the server QR button; if the template is full, drop model buttons rather than the QR."""
+    """Keep the server QR button; drop model buttons that clash on URL/title or fill the template."""
     max_n = care_buttons.MAX_BUTTONS.get(care_buttons.TEMPLATE, 3)
-    others = [
-        b for b in model_buttons
-        if not (b.get("type") == "url" and (b.get("url") or "").strip() == pay_btn.get("url"))
-    ]
+    pay_url = (pay_btn.get("url") or "").strip()
+    pay_title = (pay_btn.get("title") or "").strip().casefold()
+    others: list[dict[str, Any]] = []
+    for b in model_buttons:
+        if b.get("type") == "url" and (b.get("url") or "").strip() == pay_url:
+            continue
+        if (b.get("title") or "").strip().casefold() == pay_title:
+            continue  # title clash — keep QR, drop model
+        others.append(b)
     if len(others) + 1 > max_n:
         return [pay_btn]
     return [*others, pay_btn]
@@ -504,8 +518,12 @@ def _filter_buttons(
     db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any], *,
     buttons: list[dict[str, Any]], button_style: str, said: str,
     extra_allowed: set[int], extra_allowed_links: set[str],
+    qr_url: str = "",
 ) -> tuple[list[dict[str, Any]], str]:
-    """Validate button titles + URLs (shop-own hosts or exact order QR only)."""
+    """Validate button titles + URLs (shop-own hosts or exact order QR only).
+
+    If model buttons are invalid as a set, keep the exact QR button alone rather than dropping all.
+    """
     style = button_style
     # URL buttons need template style
     if any(b.get("type") == "url" for b in buttons) and style != care_buttons.TEMPLATE:
@@ -517,15 +535,26 @@ def _filter_buttons(
     )
     if why:
         logger.warning("agent buttons rejected: %s", why)
-        return [], style
+        cleaned = []
+        if qr_url:
+            for b in buttons:
+                if b.get("type") == "url" and (b.get("url") or "").strip() == qr_url:
+                    cleaned = [dict(b)]
+                    style = care_buttons.TEMPLATE
+                    break
     safe: list[dict[str, Any]] = []
+    qr_kept: dict[str, Any] | None = None
     for b in cleaned:
+        is_qr = bool(qr_url) and b.get("type") == "url" and (b.get("url") or "").strip() == qr_url
         title_bad = reply_check.reply_problem(
             k, b.get("title") or "", customer_facts=said, extra_allowed=extra_allowed,
             extra_allowed_links=extra_allowed_links,
         )
         if title_bad:
             logger.warning("agent button title blocked (%s)", title_bad)
+            if is_qr:
+                # Server QR title is fixed/safe — still keep it if somehow flagged.
+                qr_kept = b
             continue
         url = (b.get("url") or "").strip()
         if url:
@@ -535,8 +564,24 @@ def _filter_buttons(
             )
             if url_bad:
                 logger.warning("agent button url blocked (%s)", url_bad)
+                if is_qr:
+                    qr_kept = b
                 continue
+        if is_qr:
+            qr_kept = b
         safe.append(b)
+    # Prefer QR over a full/invalid model set.
+    if qr_url and qr_kept is None:
+        for b in buttons:
+            if b.get("type") == "url" and (b.get("url") or "").strip() == qr_url:
+                qr_kept = b
+                break
+    if qr_kept is not None and not any(
+        (b.get("url") or "").strip() == qr_url for b in safe if b.get("type") == "url"
+    ):
+        # Model buttons invalid/clashing — keep QR alone.
+        safe = [qr_kept]
+        style = care_buttons.TEMPLATE
     return care_buttons.usable(db, shop, safe, conv.page_pk), style
 
 
@@ -552,6 +597,7 @@ def _finish_model_reply(
     extra_allowed_links: set[str] | None = None,
     payment_qr_url: str = "",
     payment_qr_amount: int = 0,
+    payment_qr_order_id: int = 0,
 ) -> EngineResult:
     """Shared post-model path: order note, service guard, reply_check, deliver, consume once."""
     noted = ""
@@ -565,9 +611,9 @@ def _finish_model_reply(
     said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
     allowed_links = set(extra_allowed_links or set())
 
-    # Re-verify QR against the current order right before send — drop stale amounts after voucher/edit.
+    # Verify QR against the exact order id/total recorded at mint time.
     payment_qr_url, payment_qr_amount = _fresh_payment_qr(
-        db, shop, order_obj, payment_qr_url, payment_qr_amount,
+        db, shop, order_obj, payment_qr_url, payment_qr_amount, payment_qr_order_id,
     )
 
     # Server attaches the exact generated QR — never rely on the model to paste it.
@@ -608,6 +654,7 @@ def _finish_model_reply(
             safe_btns, style = _filter_buttons(
                 db, shop, conv, k, buttons=[pay_btn], button_style=care_buttons.TEMPLATE,
                 said=said, extra_allowed=extra_allowed, extra_allowed_links=allowed_links,
+                qr_url=payment_qr_url,
             )
             if safe_btns and send_buttons is not None:
                 out_send = care_buttons.with_buttons(send, send_buttons, style, safe_btns)
@@ -656,6 +703,7 @@ def _finish_model_reply(
         safe_buttons, style = _filter_buttons(
             db, shop, conv, k, buttons=buttons, button_style=button_style, said=said,
             extra_allowed=extra_allowed, extra_allowed_links=allowed_links,
+            qr_url=payment_qr_url,
         )
     out_send = send
     if safe_buttons and send_buttons is not None:

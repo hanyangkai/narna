@@ -245,8 +245,7 @@ class ToolTrace:
     ok: bool = True
 
 
-# Service / creator pages: no order writes or payment QR.
-# capture_lead is NOT included by default — added only when the owner enabled leads.
+# Service / creator pages: no order writes, payment QR, or lead capture.
 SERVICE_READ_TOOLS = frozenset({
     "search_products", "get_product", "get_shipping_fee", "lookup_order_status",
     "check_voucher", "get_points", "handoff_to_human", "send_buttons",
@@ -274,6 +273,7 @@ class ToolContext:
     button_style: str = "quick"
     payment_qr_url: str = ""
     payment_qr_amount: int = 0
+    payment_qr_order_id: int = 0  # order id the QR was minted for
     stop: bool = False  # handoff or hard stop
     allowed_tool_names: frozenset[str] | None = None  # None = all handlers
 
@@ -386,6 +386,7 @@ def _invalidate_payment_qr(ctx: ToolContext) -> None:
         ctx.allowed_links.discard(ctx.payment_qr_url)
     ctx.payment_qr_url = ""
     ctx.payment_qr_amount = 0
+    ctx.payment_qr_order_id = 0
 
 
 def create_or_update_order_draft(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -610,6 +611,7 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     ctx.order = order
     ctx.payment_qr_url = url
     ctx.payment_qr_amount = amount
+    ctx.payment_qr_order_id = order.id
     ctx.allowed_links.add(url)
     return {
         "ok": True,

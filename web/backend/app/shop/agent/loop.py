@@ -36,6 +36,7 @@ class AgentOutcome:
     allowed_links: set[str] = field(default_factory=set)
     payment_qr_url: str = ""
     payment_qr_amount: int = 0
+    payment_qr_order_id: int = 0
     loyal_note: str = ""
     buttons: list[dict[str, Any]] = field(default_factory=list)
     button_style: str = "quick"
@@ -52,6 +53,7 @@ def _outcome_from_ctx(ctx: ToolContext, **kwargs: Any) -> AgentOutcome:
         allowed_links=set(ctx.allowed_links),
         payment_qr_url=ctx.payment_qr_url,
         payment_qr_amount=ctx.payment_qr_amount,
+        payment_qr_order_id=ctx.payment_qr_order_id,
         loyal_note=ctx.loyal_note,
         buttons=list(ctx.buttons),
         button_style=ctx.button_style,
@@ -122,14 +124,10 @@ def run_agent(
         {"role": "user", "content": customer_block(user_text)},
     ]
     # All non-retail (service/creator) pages: read-only tools only.
+    # capture_lead stays off on service pages — lead_confirm_reply is manager-editable and only
+    # controls a confirmation line, so it must not unlock lead capture here.
     service_page = knowledge.get("business_type") != "retail"
-    allowed_tools: frozenset[str] | None = None
-    if service_page:
-        allowed = set(SERVICE_READ_TOOLS)
-        from ..care import settings as care_settings
-        if care_settings.load(db, shop.id).get("lead_confirm_reply"):
-            allowed.add("capture_lead")
-        allowed_tools = frozenset(allowed)
+    allowed_tools = SERVICE_READ_TOOLS if service_page else None
     tools = openai_tools_schema(allowed_tools)
     ctx = ToolContext(
         db=db, shop=shop, conv=conv, knowledge=knowledge, now=now, user_text=user_text,

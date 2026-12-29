@@ -354,7 +354,8 @@ def test_all_service_pages_get_readonly_tools(shop_row, db):
         assert any("not_allowed" in (t.get("result") or "") or t.get("ok") is False for t in tools)
 
 
-def test_capture_lead_only_when_owner_enabled_leads(shop_row, db):
+def test_capture_lead_off_on_service_even_with_lead_confirm_reply(shop_row, db):
+    """lead_confirm_reply only controls a confirmation line — it must not unlock capture_lead on service."""
     k = normalize_knowledge({
         "shop_name": "Spa", "business_type": "service",
         "handoff_message": "Dạ chuyển NV ạ.",
@@ -373,20 +374,51 @@ def test_capture_lead_only_when_owner_enabled_leads(shop_row, db):
     tools = [t["name"] for t in (out.trace.get("tools") or [])]
     assert "capture_lead" in tools
     lead_tool = next(t for t in out.trace["tools"] if t["name"] == "capture_lead")
-    assert lead_tool["ok"] is True or "not_allowed" not in (lead_tool.get("result") or "")
+    assert lead_tool["ok"] is False
+    assert "not_allowed" in (lead_tool.get("result") or "")
 
 
-def test_legacy_path_does_not_create_orders_for_service(shop_row, db, monkeypatch):
+def test_legacy_path_creates_orders_for_service_when_agent_off(shop_row, db, monkeypatch):
+    """Agent-off shops keep pre-agent legacy order extraction for all business types."""
     monkeypatch.delenv("NANA_AGENT_MODE", raising=False)
     care_settings.save(db, shop_row.id, {**care_settings.load(db, shop_row.id), "agent_mode": False})
     k = normalize_knowledge({
         "shop_name": "Spa", "business_type": "service",
         "handoff_message": "Dạ chuyển NV ạ.",
-        "redirect_rules": [{"keywords": ["đặt"], "reply": "Dạ inbox để đặt lịch ạ."}],
         "products": [{"name": "Gội đầu", "price": 100000}],
     })
     save_knowledge(db, shop_row.id, k)
     provider = ScriptedAgent([], reply=ReplyResult(
+        reply_text="Dạ đặt lịch giúp shop nhé",
+        intent="order",
+        order={"phone": "0912345678", "customer_name": "Lan",
+               "items": [{"name": "Gội đầu", "qty": 1}]},
+    ))
+    set_provider(provider)
+    before = db.query(ShopOrder).filter_by(shop_id=shop_row.id).count()
+    handle_customer_message(
+        db, shop_row, page=None, psid="svc-ord", text="đặt gội đầu", mid="m-svc-ord",
+        send=lambda t: None, channel="playground", knowledge=k,
+    )
+    after = db.query(ShopOrder).filter_by(shop_id=shop_row.id).count()
+    assert after == before + 1
+
+
+def test_agent_fallback_blocks_orders_on_service(shop_row, db, monkeypatch):
+    """When the agent falls back on a service page, do not create orders from legacy JSON."""
+    monkeypatch.delenv("NANA_AGENT_MODE", raising=False)
+
+    class NoTools(ScriptedAgent):
+        supports_tools = False
+
+    care_settings.save(db, shop_row.id, {**care_settings.load(db, shop_row.id), "agent_mode": True})
+    k = normalize_knowledge({
+        "shop_name": "Spa", "business_type": "service",
+        "handoff_message": "Dạ chuyển NV ạ.",
+        "products": [{"name": "Gội đầu", "price": 100000}],
+    })
+    save_knowledge(db, shop_row.id, k)
+    provider = NoTools([], reply=ReplyResult(
         reply_text="Dạ đặt lịch giúp shop nhé",
         intent="order",
         order={"phone": "0912345678", "items": [{"name": "Gội đầu", "qty": 1}]},
@@ -394,7 +426,7 @@ def test_legacy_path_does_not_create_orders_for_service(shop_row, db, monkeypatc
     set_provider(provider)
     before = db.query(ShopOrder).filter_by(shop_id=shop_row.id).count()
     handle_customer_message(
-        db, shop_row, page=None, psid="svc-ord", text="đặt gội đầu", mid="m-svc-ord",
+        db, shop_row, page=None, psid="svc-fb", text="đặt gội đầu", mid="m-svc-fb",
         send=lambda t: None, channel="playground", knowledge=k,
     )
     after = db.query(ShopOrder).filter_by(shop_id=shop_row.id).count()
@@ -408,18 +440,18 @@ def test_stale_qr_dropped_when_order_total_changes(shop_row, db):
     ctx = ToolContext(db=db, shop=shop_row, conv=conv, knowledge=KNOWLEDGE,
                       now=datetime.now(timezone.utc), user_text="qr")
     out = create_payment_qr(ctx, {})
-    assert out["ok"] and ctx.payment_qr_url
-    old_url, old_amount = ctx.payment_qr_url, ctx.payment_qr_amount
+    assert out["ok"] and ctx.payment_qr_url and ctx.payment_qr_order_id == order.id
+    old_url, old_amount, old_oid = ctx.payment_qr_url, ctx.payment_qr_amount, ctx.payment_qr_order_id
 
-    # Mutate order total (simulating voucher / edit)
+    # Mutate order total (simulating voucher / edit) — must drop, not resend a new amount under the old mint.
     order.total_amount = 100000
     db.commit()
     db.refresh(order)
 
-    fresh_url, fresh_amount = _fresh_payment_qr(db, shop_row, order, old_url, old_amount)
-    assert fresh_amount == 100000
-    assert fresh_url != old_url
-    assert "amount=100000" in fresh_url
+    fresh_url, fresh_amount = _fresh_payment_qr(
+        db, shop_row, order, old_url, old_amount, old_oid,
+    )
+    assert fresh_url == "" and fresh_amount == 0
 
 
 def test_invalidate_qr_on_draft_update(shop_row, db):
@@ -428,10 +460,11 @@ def test_invalidate_qr_on_draft_update(shop_row, db):
     ctx = ToolContext(db=db, shop=shop_row, conv=conv, knowledge=KNOWLEDGE,
                       now=datetime.now(timezone.utc), user_text="qr")
     assert create_payment_qr(ctx, {})["ok"]
-    assert ctx.payment_qr_url
+    assert ctx.payment_qr_url and ctx.payment_qr_order_id
     create_or_update_order_draft(ctx, {"items": [{"name": "Sữa rửa mặt", "qty": 2}]})
     assert ctx.payment_qr_url == ""
     assert ctx.payment_qr_amount == 0
+    assert ctx.payment_qr_order_id == 0
 
 
 def test_fresh_qr_dropped_when_paid(shop_row, db):
@@ -445,7 +478,22 @@ def test_fresh_qr_dropped_when_paid(shop_row, db):
     db.add(CrmOrderExt(shop_id=shop_row.id, order_id=order.id, payment_status="paid",
                        paid_amount=order.total_amount))
     db.commit()
-    url, amount = _fresh_payment_qr(db, shop_row, order, ctx.payment_qr_url, ctx.payment_qr_amount)
+    url, amount = _fresh_payment_qr(
+        db, shop_row, order, ctx.payment_qr_url, ctx.payment_qr_amount, ctx.payment_qr_order_id,
+    )
+    assert url == "" and amount == 0
+
+
+def test_fresh_qr_dropped_when_order_id_mismatches(shop_row, db):
+    conv = _conv(db, shop_row)
+    order_a = _order(db, shop_row, conv, price=150000)
+    order_b = _order(db, shop_row, _conv(db, shop_row, "u-other"), price=150000)
+    ctx = ToolContext(db=db, shop=shop_row, conv=conv, knowledge=KNOWLEDGE,
+                      now=datetime.now(timezone.utc), user_text="qr")
+    assert create_payment_qr(ctx, {})["ok"]
+    url, amount = _fresh_payment_qr(
+        db, shop_row, order_b, ctx.payment_qr_url, ctx.payment_qr_amount, order_a.id,
+    )
     assert url == "" and amount == 0
 
 
@@ -463,3 +511,15 @@ def test_merge_qr_button_drops_model_when_full():
     # When there is room, keep model + QR
     merged2 = _merge_qr_button(model[:1], pay)
     assert pay in merged2 and len(merged2) == 2
+
+
+def test_merge_qr_button_keeps_qr_on_title_clash():
+    pay = {"title": "Thanh toán QR", "type": "url", "url": "https://img.vietqr.io/x"}
+    model = [
+        {"title": "thanh toán qr", "type": "url", "url": "https://nanatest.example/phish"},
+        {"title": "Xem shop", "type": "url", "url": "https://nanatest.example/"},
+    ]
+    merged = _merge_qr_button(model, pay)
+    assert pay in merged
+    assert not any((b.get("url") or "").endswith("/phish") for b in merged)
+    assert any(b.get("title") == "Xem shop" for b in merged)

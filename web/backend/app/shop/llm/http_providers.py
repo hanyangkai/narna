@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from .. import config
-from ..http import Transport, transport_with_timeout, urllib_transport
+from ..http import Transport, transport_call, urllib_transport
 from .base import (
     AgentTurn,
     LLMProvider,
@@ -157,13 +157,15 @@ class GeminiProvider(LLMProvider):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
-    def _generate(self, system: str, contents: list[dict[str, Any]]) -> tuple[str, dict[str, int]]:
+    def _generate(
+        self, system: str, contents: list[dict[str, Any]], *, timeout_s: float | None = None,
+    ) -> tuple[str, dict[str, int]]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        out = self._t("POST", url, {
+        out = transport_call(self._t, "POST", url, {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": contents,
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3, "maxOutputTokens": 600},
-        }, {"x-goog-api-key": self.api_key})
+        }, {"x-goog-api-key": self.api_key}, timeout=timeout_s)
         meta = out.get("usageMetadata") or {}
         usage = _usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount"))
         try:
@@ -182,13 +184,17 @@ class GeminiProvider(LLMProvider):
         return _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents))
 
     def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
         budget = max(0.01, float(timeout_s))
         deadline = time.monotonic() + budget
-        prev, self._t = self._t, transport_with_timeout(self._t, budget)
-        try:
-            res = self.generate_reply(req)
-        finally:
-            self._t = prev
+        contents = [
+            {"role": "user", "parts": [{"text": customer_block(m["text"])}]} if m["role"] == "customer"
+            else {"role": "model", "parts": [{"text": m["text"]}]}
+            for m in req.history
+        ]
+        contents.append({"role": "user", "parts": [{"text": customer_block(req.user_text)}]})
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents, timeout_s=budget))
         if time.monotonic() > deadline:
             raise TimeoutError("gemini_reply_late")
         return res
@@ -209,8 +215,7 @@ class GeminiProvider(LLMProvider):
         if decls:
             body["tools"] = [{"functionDeclarations": decls}]
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        transport = transport_with_timeout(self._t, timeout_s)
-        out = transport("POST", url, body, {"x-goog-api-key": self.api_key})
+        out = transport_call(self._t, "POST", url, body, {"x-goog-api-key": self.api_key}, timeout=timeout_s)
         meta = out.get("usageMetadata") or {}
         usage = {
             **_usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount")),
@@ -250,11 +255,11 @@ class OpenAICompatProvider(LLMProvider):
         self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
         self._t = transport or urllib_transport
 
-    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
-        out = self._t("POST", f"{self.base_url}/chat/completions", {
+    def _chat(self, messages: list[dict[str, str]], *, timeout_s: float | None = None) -> tuple[str, dict[str, int]]:
+        out = transport_call(self._t, "POST", f"{self.base_url}/chat/completions", {
             "model": self.model, "messages": messages, "temperature": 0.3,
             "response_format": {"type": "json_object"}, "max_tokens": 600,
-        }, {"Authorization": f"Bearer {self.api_key}"})
+        }, {"Authorization": f"Bearer {self.api_key}"}, timeout=timeout_s)
         raw = out.get("usage") or {}
         cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
         usage = _usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached)
@@ -268,13 +273,11 @@ class OpenAICompatProvider(LLMProvider):
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
     def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
         budget = max(0.01, float(timeout_s))
         deadline = time.monotonic() + budget
-        prev, self._t = self._t, transport_with_timeout(self._t, budget)
-        try:
-            res = self.generate_reply(req)
-        finally:
-            self._t = prev
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._chat(chat_messages(req), timeout_s=budget))
         if time.monotonic() > deadline:
             raise TimeoutError("openai_reply_late")
         return res
@@ -295,9 +298,10 @@ class OpenAICompatProvider(LLMProvider):
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
-        transport = transport_with_timeout(self._t, timeout_s)
-        out = transport("POST", f"{self.base_url}/chat/completions", payload,
-                        {"Authorization": f"Bearer {self.api_key}"})
+        out = transport_call(
+            self._t, "POST", f"{self.base_url}/chat/completions", payload,
+            {"Authorization": f"Bearer {self.api_key}"}, timeout=timeout_s,
+        )
         raw = out.get("usage") or {}
         cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
         usage = {**_usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached), "model": self.model}
@@ -325,15 +329,15 @@ class ClaudeProvider(LLMProvider):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
-    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
+    def _chat(self, messages: list[dict[str, str]], *, timeout_s: float | None = None) -> tuple[str, dict[str, int]]:
         turns = [m for m in messages[1:] if m["content"].strip()]
         while turns and turns[0]["role"] != "user":  # the conversation has to open with the customer
             turns.pop(0)
-        out = self._t("POST", "https://api.anthropic.com/v1/messages", {
+        out = transport_call(self._t, "POST", "https://api.anthropic.com/v1/messages", {
             "model": self.model, "max_tokens": CLAUDE_MAX_TOKENS, "output_config": {"effort": "low"},
             "system": [{"type": "text", "text": messages[0]["content"], "cache_control": {"type": "ephemeral"}}],
             "messages": turns,
-        }, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        }, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"}, timeout=timeout_s)
         raw = out.get("usage") or {}
         cached = int(raw.get("cache_read_input_tokens") or 0)
         tokens_in = int(raw.get("input_tokens") or 0) + int(raw.get("cache_creation_input_tokens") or 0) + cached
@@ -347,13 +351,11 @@ class ClaudeProvider(LLMProvider):
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
     def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
         budget = max(0.01, float(timeout_s))
         deadline = time.monotonic() + budget
-        prev, self._t = self._t, transport_with_timeout(self._t, budget)
-        try:
-            res = self.generate_reply(req)
-        finally:
-            self._t = prev
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._chat(chat_messages(req), timeout_s=budget))
         if time.monotonic() > deadline:
             raise TimeoutError("claude_reply_late")
         return res

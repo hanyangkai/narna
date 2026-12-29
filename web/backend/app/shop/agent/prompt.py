@@ -15,12 +15,14 @@ _GOALS = {
         "và confirm_order khi đủ thông tin."
     ),
     "service": (
-        "Mục tiêu: tư vấn dịch vụ trong kiến thức, thu thập họ tên + SĐT để shop gọi lại "
-        "(capture_lead). Không lên đơn bán lẻ trừ khi kiến thức có."
+        "Mục tiêu: tư vấn dịch vụ trong kiến thức; hỏi họ tên + SĐT khi khách muốn được gọi lại "
+        "và chuyển nhân viên nếu cần. Không lên đơn bán lẻ trừ khi kiến thức có. "
+        "Không dùng tool thu thập lead trên page dịch vụ."
     ),
     "creator": (
-        "Mục tiêu: trả lời theo kiến thức Page, thu thập SĐT khi khách muốn liên hệ "
-        "(capture_lead). Không bịa lịch livestream hay giá ngoài kiến thức."
+        "Mục tiêu: trả lời theo kiến thức Page; hỏi SĐT khi khách muốn liên hệ "
+        "và chuyển nhân viên nếu cần. Không bịa lịch livestream hay giá ngoài kiến thức. "
+        "Không dùng tool thu thập lead trên page sáng tạo."
     ),
 }
 

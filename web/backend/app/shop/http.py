@@ -65,3 +65,21 @@ def transport_with_timeout(base: Transport, timeout: float) -> Transport:
         return out
 
     return _guarded
+
+
+def transport_call(
+    transport: Transport,
+    method: str,
+    url: str,
+    payload: dict[str, Any] | None,
+    headers: dict[str, str],
+    *,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    """Call a transport optionally under a wall-clock deadline.
+
+    Never mutates the caller's transport reference — safe for shared singleton providers.
+    """
+    if timeout is None:
+        return transport(method, url, payload, headers)
+    return transport_with_timeout(transport, float(timeout))(method, url, payload, headers)
