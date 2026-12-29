@@ -234,7 +234,8 @@ def test_dashboard_contract_and_range_validation(client, make_shop, db):
     assert set(d) >= {"range", "kpis", "series", "by_channel", "conversion", "top_products", "customers", "receivables",
                       "payments", "shipping", "bot", "quota", "quota_history", "followups", "is_empty", "mode"}
     assert d["range"]["days"] == 30 and len(d["series"]) == 30 and d["kpis"]["orders"] == 1
-    assert d["quota"]["limit"] == 3000 and d["quota"]["used"] == 0
+    assert "session" in d["quota"] and "week" in d["quota"]
+    assert d["quota"]["exhausted"] is False and d["quota"]["session"]["percent"] == 0
     w = shop.get("/dashboard", params={"granularity": "week"}).json()
     assert 4 <= len(w["series"]) <= 6
     m = shop.get("/dashboard", params={"granularity": "month", "from": "2026-01-15", "to": "2026-03-02"}).json()
@@ -258,7 +259,8 @@ def test_dashboard_reflects_real_bot_traffic_and_quota(client, make_shop, db):
     assert d["bot"]["auto_rate"] == 100.0 and d["bot"]["response_time"]["bot"]["n"] >= 1
     assert d["conversion"] == {"conversations": 1, "converted": 1, "conversion_rate": 100.0}
     assert d["kpis"]["orders"] == 1 and d["kpis"]["new_customers"] == 1
-    assert d["quota"]["used"] >= 1 and d["by_channel"][0]["channel"] == "messenger"
+    assert d["quota"]["session"]["percent"] > 0 and d["quota"]["week"]["percent"] > 0
+    assert d["by_channel"][0]["channel"] == "messenger"
     assert d["top_products"] and d["is_empty"] is False
 
 
@@ -356,7 +358,8 @@ def test_demo_data_mock_mode_seeds_dashboard_and_is_clearly_fake(client, make_sh
     assert d["is_empty"] is False and d["kpis"]["orders"] > 10 and d["kpis"]["revenue"] > 0
     assert len(d["by_channel"]) >= 4 and d["top_products"] and d["receivables"]["total_outstanding"] > 0
     assert d["payments"]["vietqr_received_amount"] > 0 and len(d["shipping"]["counts"]) >= 2
-    assert d["bot"]["bot_replies"] > 0 and d["bot"]["human_replies"] > 0 and d["quota"]["used"] > 0
+    assert d["bot"]["bot_replies"] > 0 and d["bot"]["human_replies"] > 0
+    assert "session" in d["quota"] and "week" in d["quota"]
     assert sum(s["revenue"] for s in d["series"]) == d["kpis"]["revenue"]
     assert sum(c["revenue"] for c in d["by_channel"]) == d["kpis"]["revenue"]
     assert sum(s["orders"] for s in d["series"]) == d["kpis"]["orders"]

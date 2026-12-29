@@ -1,12 +1,11 @@
 """Channel abstraction: registry/capabilities endpoint, adapter contract, unified inbox/orders, shared quota."""
 
 import json
-from datetime import datetime, timezone
 
 import pytest
 from channel_helpers import *  # noqa: F401,F403
 from channel_helpers import PAGE, THREADS_SECRET, ZALO_APP_ID, ZALO_OA_SECRET, connect_instagram, connect_threads, connect_zalo, post_json
-from conftest import APP_SECRET, fb_post, msg_event, sign
+from conftest import APP_SECRET, exhaust_usage, fb_post, msg_event, sign
 
 from app.shop import config
 from app.shop.channels import fixtures, registry
@@ -14,8 +13,7 @@ from app.shop.channels.base import ChannelAdapter, UnsupportedCapability
 from app.shop.channels.instagram import InstagramAdapter, LiveInstagramClient, MockInstagramClient, get_ig_client, set_ig_client
 from app.shop.channels.threads import LiveThreadsClient, get_threads_client, set_threads_client
 from app.shop.channels.zalo import LiveZaloClient, get_zalo_client, set_zalo_client
-from app.shop.models import Shop, ShopConversation, ShopUsageMonthly
-from app.shop.usage import period_of
+from app.shop.models import ShopConversation
 
 KEYS = ["facebook", "instagram", "zalo", "threads"]
 OA = "388613280878808645"
@@ -177,7 +175,9 @@ def test_unified_inbox_orders_and_comments_across_channels(client, make_shop, gr
         assert only and {c["platform"] for c in only} == {p}
     assert shop.get("/conversations", params={"channel": "threads"}).json()["conversations"] == []
     q = shop.get("").json()["quota"]
-    assert q["used"] == 5  # 3 DMs + Instagram comment + Threads reply: ONE shared counter
+    assert "session" in q and "week" in q
+    assert q["session"]["percent"] > 0 and q["week"]["percent"] > 0  # shared session/week bars
+    assert q["exhausted"] is False
 
     comments = shop.get("/comments").json()["comments"]
     assert {c["channel"] for c in comments} == {"instagram", "threads"}
@@ -201,11 +201,8 @@ def test_orders_from_every_channel_share_one_list(client, make_shop, graph, ig, 
 
 def test_quota_exhaustion_is_enforced_across_channels(client, make_shop, graph, ig, zl, th, db):
     shop, ig_id = all_channels(client, make_shop)
-    shop.set_plan(db, "free")  # 300 / month
-    db.add(ShopUsageMonthly(shop_id=shop.id, period=period_of(datetime.now(timezone.utc)), ai_replies=299))
-    db.commit()
-    ok = ig_post(client, fixtures.instagram_message(ig_id, "iguser", "Tã quần size XXL giá bao nhiêu?")).json()["results"][0]
-    assert ok["status"] == "replied"
+    shop.set_plan(db, "free")
+    exhaust_usage(db, shop)
     over = zalo_post(client, fixtures.zalo_event(OA, "zuser", "Tã quần size XXL giá bao nhiêu?")).json()["results"][0]
     assert over["status"] == "quota_exhausted"
     assert "nhân viên" in zl.of("send_cs_text")[-1]["text"]

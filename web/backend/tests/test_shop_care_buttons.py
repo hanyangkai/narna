@@ -68,7 +68,9 @@ def last(graph):
 
 def used(db, shop):
     db.expire_all()
-    return quota_status(db, db.get(Shop, shop.id))["used"]
+    q = quota_status(db, db.get(Shop, shop.id))
+    db.commit()  # quota_status may flush a billing row; release the SQLite write lock
+    return q["session"]["percent"]
 
 
 # ------------------------------------------------------------------------------- keyword rules
@@ -79,7 +81,7 @@ def test_rule_matches_with_or_without_accents_without_the_ai_or_quota(client, sh
         assert last(graph)["text"].endswith("Bảng giá của shop đây ạ")
     assert ai.asked == [] and used(db, shop) == 0
     say(client, "c9", "shop có gì hay không")
-    assert len(ai.asked) == 1 and used(db, shop) == 1
+    assert len(ai.asked) == 1 and used(db, shop) > 0
 
 
 def test_comment_rule_uses_no_quota(client, shop, db, graph, ai):

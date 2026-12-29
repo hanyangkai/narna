@@ -175,6 +175,30 @@ def make_shop(client, owner):
     return _make
 
 
+def exhaust_usage(db, shop, *, session=True, week=False):
+    """Fill the Claude-style session and/or weekly usage windows so quota_status is exhausted."""
+    from datetime import datetime, timezone
+
+    from app.shop.models import Shop
+    from app.shop.plans import plan_spec
+    from app.shop.usage import get_billing
+
+    if hasattr(shop, "org_id"):
+        s = shop
+    else:
+        s = db.get(Shop, shop.id if hasattr(shop, "id") else shop)
+    row = get_billing(db, s)
+    now = datetime.now(timezone.utc)
+    spec = plan_spec(s, now)
+    if session:
+        row.session_started_at = now
+        row.session_used_micros = int(spec["session_micros"])
+    if week:
+        row.week_used_micros = int(spec["weekly_micros"]) + max(row.extra_usage_micros, 0)
+    db.commit()
+    return row
+
+
 def sign(body: bytes, secret: str = APP_SECRET) -> str:
     return security.meta_signature(secret, body)
 

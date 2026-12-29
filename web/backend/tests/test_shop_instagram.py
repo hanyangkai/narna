@@ -103,7 +103,8 @@ def test_quota_is_shared_across_messenger_and_instagram(client, make_shop, ig, g
     fb_post(client, msg_event(PAGE, "psid1", "Tã quần size XXL giá bao nhiêu?"))
     ig_hook(client, fixtures.instagram_message(ig_id, "igsid1", "Tã quần size XXL giá bao nhiêu?"))
     q = shop.get("").json()["quota"]
-    assert q["used"] == 2
+    assert q["session"]["percent"] > 0 and q["week"]["percent"] > 0
+    assert q["exhausted"] is False
     assert {c.channel for c in db.query(ShopConversation)} == {"messenger", "instagram"}
 
 
@@ -197,7 +198,8 @@ def test_private_reply_failure_is_recorded_and_not_counted(client, make_shop, ig
     shop, ig_id = setup(make_shop)
     ig.fail_next = "private_reply"
     res = ig_hook(client, fixtures.instagram_comment(ig_id, "c6", "igsid9", "Tã quần XXL giá?")).json()["results"][0]
-    assert res["status"] == "error" and shop.get("").json()["quota"]["used"] == 0
+    q = shop.get("").json()["quota"]
+    assert res["status"] == "error" and q["session"]["percent"] == 0 and q["week"]["percent"] == 0
 
 
 def test_instagram_login_style_comment_payload_is_understood(client, make_shop, ig):
