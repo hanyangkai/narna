@@ -35,7 +35,7 @@ To provide and secure the service, apply plan limits, process and confirm paymen
 
 ## 5. Where it is stored
 
-NARNA's servers are hosted by Hetzner Online GmbH in a data centre in Helsinki, Finland (EU); AI replies are generated via Google's Gemini API (Google LLC, United States), which processes message content only to generate replies.
+NARNA's servers are hosted by Hetzner Online GmbH (Germany) in a data centre in Helsinki, Finland (EU). AI replies are generated via Google's Gemini API (Google LLC, United States); message content sent to it is processed under Google's Gemini API terms.
 
 ## 6. How long we keep it
 
