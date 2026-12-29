@@ -41,20 +41,50 @@ logger = logging.getLogger("nana-shop.tiktok")
 BytesTransport = Callable[[str, str, "bytes | None", dict[str, str]], dict[str, Any]]
 
 
+def _parse_tiktok_json(raw: str, *, http_status: int | None = None) -> dict[str, Any]:
+    """Parse a TikTok JSON envelope. Empty body → `{}`; invalid JSON → transport error."""
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        detail = f" (HTTP {http_status})" if http_status is not None else ""
+        raise TikTokTransportError(f"TikTok Shop returned non-JSON{detail}") from e
+    return data if isinstance(data, dict) else {}
+
+
 def urllib_bytes_transport(method: str, url: str, body: bytes | None, headers: dict[str, str]) -> dict[str, Any]:
-    """JSON-over-HTTPS transport that sends exactly the bytes that were signed."""
+    """JSON-over-HTTPS transport that sends exactly the bytes that were signed.
+
+    TikTok often returns business errors as HTTP 4xx/5xx *with* a JSON body
+    (`code`, `message`, `request_id`). Those must surface as `TikTokApiError` via
+    `_unwrap`, not as opaque `tiktok_unreachable`.
+    """
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - fixed https hosts
-            raw = resp.read().decode()
+            return _parse_tiktok_json(resp.read().decode())
     except urllib.error.HTTPError as e:
+        try:
+            raw = e.read().decode(errors="replace")
+        finally:
+            e.close()
+        data = _parse_tiktok_json(raw, http_status=e.code)
+        # TikTok JSON envelope on an HTTP error: return it so `_unwrap` raises TikTokApiError
+        # with the real `code` / `message` / `request_id` (never treat as unreachable).
+        if "code" in data:
+            logger.warning(
+                "tiktok http_error status=%s api_code=%s message=%s request_id=%s path_hint=%s",
+                e.code,
+                data.get("code"),
+                str(data.get("message") or "")[:200],
+                str(data.get("request_id") or ""),
+                "/".join(url.split("?", 1)[0].rstrip("/").rsplit("/", 2)[-2:]),  # path tail only; no query/secrets
+            )
+            return data
         raise TikTokTransportError(f"HTTP {e.code} from TikTok Shop") from e
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise TikTokTransportError(f"cannot reach TikTok Shop: {type(e).__name__}") from e
-    try:
-        return json.loads(raw) if raw else {}
-    except json.JSONDecodeError as e:
-        raise TikTokTransportError("TikTok Shop returned non-JSON") from e
 
 
 @dataclass
@@ -235,7 +265,7 @@ class MockTikTokClient(TikTokClient):
         if self.send_error is not None:
             raise self.send_error
         mid = f"mock-msg-{next(self._seq)}"
-        self._rec("send_message", conversation_id=conversation_id, text=text, sender_role=sender_role,
+        self._rec("send_message", cipher=cipher, conversation_id=conversation_id, text=text, sender_role=sender_role,
                   message_id=mid)
         self.messages.setdefault(conversation_id, []).append({
             "id": mid, "type": "TEXT", "content": json.dumps({"content": text}, ensure_ascii=False),
@@ -268,6 +298,11 @@ class LiveTikTokClient(TikTokClient):
         code = data.get("code", 0)
         if code not in (0, "0"):
             msg, rid = str(data.get("message") or ""), str(data.get("request_id") or "")
+            # Never log secrets; api_code / message / request_id are safe diagnostics.
+            logger.warning(
+                "tiktok api_error auth=%s api_code=%s message=%s request_id=%s",
+                auth, code, msg[:200], rid,
+            )
             if auth:
                 raise TikTokAuthError(f"TikTok authorization failed ({code}): {msg}")
             raise TikTokApiError(code, msg, rid)
@@ -275,6 +310,7 @@ class LiveTikTokClient(TikTokClient):
         return out if isinstance(out, dict) else {}
 
     def _token_call(self, path: str, extra: dict[str, str]) -> TokenSet:
+        # Auth host: app_secret is a query param (TikTok's token API). Not signed.
         query = {"app_key": self._key, "app_secret": self._secret, **extra}
         data = self._transport("GET", f"{self._auth}{path}?{urlencode(query)}", None, {})
         return token_set_from_response(self._unwrap(data, auth=True))
@@ -283,12 +319,19 @@ class LiveTikTokClient(TikTokClient):
         self, method: str, path: str, access_token: str, *, cipher: str = "", query: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Signed Open API call (v2 / 202309+).
+
+        Query: `app_key`, `timestamp`, optional `shop_cipher` + endpoint params, `sign`.
+        Header: `x-tts-access-token` (not signed), `content-type: application/json`.
+        GET bodies are omitted from both the wire request and the HMAC base string.
+        """
         q: dict[str, str] = {"app_key": self._key, "timestamp": str(int(self._now()))}
         if cipher:
             q["shop_cipher"] = cipher
         for k, v in (query or {}).items():
             if v not in (None, ""):
                 q[k] = str(v)
+        # Sign the exact UTF-8 body bytes we will send (None for GET / no-body calls).
         raw = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode("utf-8") if body is not None else None
         q["sign"] = sign_request(self._secret, path, q, raw)
         headers = {"content-type": "application/json", "x-tts-access-token": access_token}

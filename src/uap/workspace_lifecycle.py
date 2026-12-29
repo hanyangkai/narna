@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_tasks import TaskStore
 from .agent_workflows import WorkflowStore
 from .knowledge_docs import KnowledgeDocStore
@@ -49,7 +50,7 @@ class ModelPolicyStore:
             raise ValueError("defaultMode must be cheap, quality, or critical")
         providers = [str(item).strip().lower() for item in allowed_providers if str(item).strip()][:12]
         row = {"defaultMode": mode, "allowedProviders": providers, "updatedAt": _now()}
-        self.path.write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(row, indent=2) + "\n", encoding="utf-8")
         return row
 
 
@@ -102,12 +103,12 @@ def workspace_insights(workspace: str | Path) -> list[dict[str, str]]:
 
     budget = OrgProfileStore(root).get().get("budgetUsd")
     if budget is not None:
-        spent = float(CostLedger(root).summary().get("estimatedUsd") or 0)
+        spent = CostLedger(root).month_spent()
         if spent > float(budget):
             insights.append(
                 {
                     "kind": "budget",
-                    "text": f"Chi phí ước tính ${spent} đã vượt ngưỡng ${budget}",
+                    "text": f"Chi phí ước tính tháng này ${spent} đã vượt ngưỡng ${budget}",
                 }
             )
     return insights

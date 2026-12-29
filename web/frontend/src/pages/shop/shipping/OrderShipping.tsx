@@ -52,7 +52,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 /** Cell content for the "Vận chuyển" column of the orders table. */
 export default function OrderShipping({
-  shop, order, shipment, onChanged, lang = "vi",
+  shop, order, shipment, onChanged, lang = "en",
 }: {
   shop: ShopSummary;
   order: OrderLite;

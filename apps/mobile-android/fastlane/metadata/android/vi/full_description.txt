@@ -1,0 +1,12 @@
+Nana Shop là ứng dụng cho chủ shop online dùng NARNA. Nana là nhân viên AI trả lời tin nhắn khách, ghi đơn, và chuyển cho bạn những câu cần người xử lý.
+
+Trong ứng dụng có 5 mục, giống bản web:
+• Chat: hỏi Nana về đơn hôm nay, khách đang chờ, hoặc nhờ soạn bài đăng.
+• Việc: duyệt những việc AI đề xuất trước khi làm, quản lý công việc và giao việc cho nhân viên AI.
+• Đội AI: xem và bật/tắt các nhân viên AI của shop.
+• Bán hàng: hộp thư khách, đơn hàng, sản phẩm, tồn kho, khách hàng và số liệu bán hàng.
+• Cài đặt: kiến thức shop (giờ mở cửa, giao hàng, đổi trả), thành viên, kết nối, hạn mức tin nhắn AI.
+
+Kênh đang chạy thật: Facebook Messenger và bình luận Facebook. Instagram, Zalo OA, TikTok Shop và các sàn khác đang chờ nền tảng duyệt, sẽ bật khi được duyệt.
+
+Bạn cần tài khoản NARNA (tạo miễn phí ngay trong ứng dụng). Nhân viên của shop đăng nhập bằng email và mật khẩu chủ shop cấp. Bạn có thể xóa tài khoản ngay trong ứng dụng ở mục Cài đặt.

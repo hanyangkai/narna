@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 from .workspace_crypto import open_text, seal_text
 
@@ -52,7 +53,7 @@ class ScopedMemoryStore:
         return rows
 
     def _write(self, rows: list[dict[str, Any]]) -> None:
-        self.path.write_text(json.dumps(rows[-400:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(rows[-400:], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def remember(
         self,
@@ -113,3 +114,42 @@ class ScopedMemoryStore:
             rows.append(row)
         rows.reverse()
         return rows
+
+    def _owned(self, memory_id: str, principal: str) -> tuple[list[dict[str, Any]], int]:
+        rows: list[dict[str, Any]] = []
+        if self.path.exists():
+            try:
+                data = json.loads(self.path.read_text(encoding="utf-8"))
+                rows = [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+            except Exception:
+                rows = []
+        for index, row in enumerate(rows):
+            if row.get("memoryId") != memory_id:
+                continue
+            if row.get("visibility") != "tenant" and row.get("principal") != principal:
+                break
+            return rows, index
+        raise KeyError("memory not found")
+
+    def update(self, memory_id: str, *, principal: str, text: str) -> dict[str, Any]:
+        body = " ".join(str(text or "").split())
+        if not body:
+            raise ValueError("text is required")
+        rows, index = self._owned(memory_id, principal)
+        sealed = seal_text(body[:4000])
+        row = dict(rows[index])
+        row["text"] = "" if sealed.get("encrypted") else body[:4000]
+        row["ciphertext"] = sealed.get("ciphertext")
+        row["encrypted"] = bool(sealed.get("encrypted"))
+        row["updatedAt"] = _now()
+        rows[index] = row
+        self._write(rows)
+        opened = dict(row)
+        if opened.get("encrypted"):
+            opened["text"] = body[:4000]
+        return opened
+
+    def forget(self, memory_id: str, *, principal: str) -> None:
+        rows, index = self._owned(memory_id, principal)
+        del rows[index]
+        self._write(rows)

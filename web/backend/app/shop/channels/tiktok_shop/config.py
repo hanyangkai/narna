@@ -104,4 +104,4 @@ def webhook_address() -> str:
 
 
 def redirect_after_connect() -> str:
-    return f"{shop_config.public_base_url()}/shop"
+    return f"{shop_config.workspace_url()}/social-business"

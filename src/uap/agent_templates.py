@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .agent_skills import SkillStore
+from .online_sales_roles import ONLINE_SALES_ROLES
 
 TEMPLATES: list[dict[str, Any]] = [
     {
@@ -339,6 +340,7 @@ TEMPLATES: list[dict[str, Any]] = [
         "tools": ["knowledge_search", "calculator", "artifact_save"],
         "successMetrics": ["Numbers come from documents", "Gaps are listed"],
     },
+    *ONLINE_SALES_ROLES,
 ]
 
 
@@ -358,6 +360,7 @@ def list_templates() -> list[dict[str, Any]]:
             ),
         }
         for row in TEMPLATES
+        if not row.get("companyOnly")
     ]
 
 
@@ -373,6 +376,7 @@ def template_skill_body(template: dict[str, Any]) -> str:
     objectives = "\n".join(f"- {item}" for item in template["objectives"])
     tools = ", ".join(template["tools"])
     metrics = "\n".join(f"- {item}" for item in template["successMetrics"])
+    method = "\n".join(f"{index}. {item}" for index, item in enumerate(template.get("instructions") or [], 1))
     return (
         f"# {template['name']}\n\n"
         f"{template['summary']}\n\n"
@@ -381,7 +385,8 @@ def template_skill_body(template: dict[str, Any]) -> str:
         "Prepare work, show evidence, and wait for approval before consequential actions.\n\n"
         "## Objectives\n"
         f"{objectives}\n\n"
-        "## Preferred tools\n"
+        + (f"## How to work\n{method}\n\n" if method else "")
+        + "## Preferred tools\n"
         f"{tools}\n\n"
         "## Success metrics\n"
         f"{metrics}\n\n"
@@ -418,5 +423,7 @@ def ensure_all_templates(workspace: str | Path) -> list[dict[str, Any]]:
     """Install every catalog role into the workspace on first use (idempotent)."""
     rows: list[dict[str, Any]] = []
     for template in TEMPLATES:
+        if template.get("companyOnly"):
+            continue
         rows.append(install_template(workspace, str(template["templateId"])))
     return rows

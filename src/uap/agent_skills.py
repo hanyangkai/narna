@@ -22,6 +22,7 @@ def _lock_for(path: Path) -> threading.Lock:
             _LOCKS[key] = lock
         return lock
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 
@@ -79,9 +80,7 @@ class SkillStore:
         return rebuilt
 
     def _write_index(self, data: dict[str, Any]) -> None:
-        tmp = self.index.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.index)
+        write_text_atomic(self.index, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def list_skills(self) -> list[dict[str, Any]]:
         return list(self._read_index().get("skills") or [])
@@ -156,9 +155,7 @@ class SkillStore:
             "standard": "NGS-0029-skills",
         }
         target = self.root / f"{sid}.json"
-        tmp = target.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(target)
+        write_text_atomic(target, json.dumps(row, indent=2) + "\n", encoding="utf-8")
         idx = self._read_index()
         skills = [s for s in (idx.get("skills") or []) if s.get("skillId") != sid]
         skills.append(
@@ -201,7 +198,7 @@ class SkillStore:
             return
         row["uses"] = int(row.get("uses") or 0) + 1
         row["updatedAt"] = _now()
-        (self.root / f"{skill_id}.json").write_text(
+        write_text_atomic((self.root / f"{skill_id}.json"),
             json.dumps(row, indent=2) + "\n", encoding="utf-8"
         )
 

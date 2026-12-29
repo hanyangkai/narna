@@ -17,13 +17,12 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from .. import guardrails
+from .. import disclosure, guardrails
 from ..addons import emit
 from ..engine import add_message, get_or_create_conversation
 from ..knowledge import load_knowledge, match_products, product_price_line
 from ..models import Shop, ShopComment, ShopPage
-from ..plans import plan_spec
-from ..usage import consume, get_usage
+from ..usage import consume, get_usage, quota_status
 
 logger = logging.getLogger("nana-shop")
 
@@ -58,6 +57,7 @@ class CommentOps:
     public_reply: Callable[[str], Any] | None
     conv_channel: str = "messenger"
     max_public_chars: int | None = None
+    account_id: str = ""  # set for channels without a Page
 
 
 def _fit_public(text: str, limit: int | None) -> str:
@@ -107,14 +107,14 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         return {"status": "needs_human", "reason": reason}
 
     usage = get_usage(db, shop, now)
-    limit = plan_spec(shop, now)["monthly_replies"]
-    if usage.ai_replies >= limit:
+    quota = quota_status(db, shop, now)
+    if quota["exhausted"]:
         row.status = "skipped_quota"
         notify = not usage.exhausted_notified
         usage.exhausted_notified = True
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
+            emit(db, shop, "quota_exhausted", quota)
         return {"status": "skipped_quota"}
     bad = guardrails.invalid_amounts(k, dm)
     if bad:
@@ -123,13 +123,15 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         return {"status": "needs_human", "reason": "unverified_price"}
 
     if ops.private_reply is None:
-        return _answer_publicly(db, shop, row, ops, dm, usage, limit, now)
-    return _answer_privately(db, shop, page, row, ops, dm, usage, limit, now, k)
+        return _answer_publicly(db, shop, row, ops, dm, now)
+    return _answer_privately(db, shop, page, row, ops, dm, now, k)
 
 
 def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
-                      dm: str, usage: Any, limit: int, now: datetime, k: dict[str, Any]) -> dict[str, Any]:
+                      dm: str, now: datetime, k: dict[str, Any]) -> dict[str, Any]:
     reply_text = k.get("comment_reply_template") or DEFAULT_PUBLIC_REPLY
+    line = disclosure.intro(k)
+    dm = line + dm
     row.reply_text, row.dm_text = reply_text, dm
     recipient = row.from_id
     try:
@@ -149,22 +151,23 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
     row.status = "replied" if row.dm_sent else "error"
 
     if row.dm_sent and recipient:
-        conv = get_or_create_conversation(db, shop, page, recipient, ops.conv_channel, row.from_name)
+        conv = get_or_create_conversation(db, shop, page, recipient, ops.conv_channel, row.from_name, ops.account_id)
         add_message(db, conv, "customer", row.message, meta={"source": "comment", "comment_id": row.comment_id}, now=now)
-        add_message(db, conv, "bot", dm, meta={"source": "private_reply"}, now=now)
+        add_message(db, conv, "bot", dm, meta={"source": "private_reply", disclosure.META_KEY: len(line)}, now=now)
         conv.last_customer_at = now
         _, crossed = consume(db, shop, now)
         db.commit()
         if crossed:
-            emit(db, shop, "quota_warning", {"used": usage.ai_replies, "limit": limit})
+            emit(db, shop, "quota_warning", quota_status(db, shop, now))
     else:
         db.commit()
     return {"status": row.status, "dm_sent": row.dm_sent}
 
 
-def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps, answer: str, usage: Any,
-                     limit: int, now: datetime) -> dict[str, Any]:
-    text = _fit_public(answer, ops.max_public_chars)
+def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps, answer: str,
+                     now: datetime) -> dict[str, Any]:
+    note = f"\n{disclosure.PUBLIC_NOTE}"
+    text = _fit_public(answer, ops.max_public_chars and ops.max_public_chars - len(note)) + note
     row.reply_text = text
     ok = False
     try:
@@ -181,5 +184,5 @@ def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps,
         _, crossed = consume(db, shop, now)
     db.commit()
     if crossed:
-        emit(db, shop, "quota_warning", {"used": usage.ai_replies, "limit": limit})
+        emit(db, shop, "quota_warning", quota_status(db, shop, now))
     return {"status": row.status, "dm_sent": False, "public_reply": ok}

@@ -130,7 +130,7 @@ def test_capabilities_are_public_and_honest():
 # =========================================================================== authorization
 def test_authorize_callback_connects_vn_shop_and_encrypts_tokens(client, owner, shop, db, mock):
     loc = connect(client, owner, shop)
-    assert loc == f"https://shop.test/shop?tab=channels&tiktok=connected&shop_id={shop}"
+    assert loc == f"https://narna.org/social-business?tab=channels&tiktok=connected&shop_id={shop}"
     st = api(client, owner, "GET", shop, "/status").json()
     assert st["mode"] == "mock" and len(st["connections"]) == 1
     c = st["connections"][0]
@@ -161,10 +161,35 @@ def test_state_is_single_use_and_required(client, owner, shop):
 def test_bad_code_and_denied_authorization_do_not_connect(client, owner, shop, db):
     state = api(client, owner, "POST", shop, "/authorize").json()["state"]
     r = client.get(f"{BASE}/oauth/callback?code=garbage&state={state}", follow_redirects=False)
-    assert "tiktok=error" in r.headers["location"] and "reauth_required" in r.headers["location"]
+    assert "tiktok=error" in r.headers["location"] and "token_exchange_failed" in r.headers["location"]
     s2 = api(client, owner, "POST", shop, "/authorize").json()["state"]
     r2 = client.get(f"{BASE}/oauth/callback?error=access_denied&state={s2}", follow_redirects=False)
     assert "authorization_denied" in r2.headers["location"]
+    assert db.query(TikTokConnection).count() == 0
+
+
+def test_authorized_shops_api_error_surfaces_shops_fetch_failed(client, owner, shop, db, mock, monkeypatch):
+    from app.shop.channels.tiktok_shop.errors import TikTokApiError
+
+    def boom(_token):
+        raise TikTokApiError(36009003, "Invalid signature", "req-shops-1")
+
+    monkeypatch.setattr(mock, "authorized_shops", boom)
+    loc = connect(client, owner, shop)
+    assert "tiktok=error" in loc and "reason=shops_fetch_failed" in loc
+    assert f"shop_id={shop}" in loc
+    assert db.query(TikTokConnection).count() == 0
+
+
+def test_authorized_shops_transport_error_surfaces_tiktok_unreachable(client, owner, shop, db, mock, monkeypatch):
+    from app.shop.channels.tiktok_shop.errors import TikTokTransportError
+
+    def down(_token):
+        raise TikTokTransportError("cannot reach TikTok Shop: URLError")
+
+    monkeypatch.setattr(mock, "authorized_shops", down)
+    loc = connect(client, owner, shop)
+    assert "tiktok=error" in loc and "reason=tiktok_unreachable" in loc
     assert db.query(TikTokConnection).count() == 0
 
 
@@ -183,6 +208,44 @@ def test_authorize_is_tenant_scoped(client, owner, other_owner, shop):
     assert client.post(f"{BASE}/shops/{shop}/authorize", headers=other_owner["headers"]).status_code == 404
     assert client.get(f"{BASE}/shops/{shop}/status", headers=other_owner["headers"]).status_code == 404
     assert client.post(f"{BASE}/shops/{shop}/authorize").status_code in (401, 403)
+
+
+def test_two_tiktok_shops_answer_and_sync_each_from_its_own_account(client, owner, connected, db, mock, monkeypatch):
+    second = {**fixtures.MOCK_SHOP, "id": "7490000000000000002", "cipher": "CIPHER_2", "name": "Shop Hai"}
+    monkeypatch.setattr(mock, "authorized_shops", lambda token: [second])
+    assert "tiktok=connected" in connect(client, owner, connected)
+    conns = api(client, owner, "GET", connected, "/status").json()["connections"]
+    assert [c["status"] for c in conns] == ["connected", "connected"]
+
+    api(client, owner, "POST", connected, "/sync/products")
+    msg = new_message("Bỉm Bobby size L giá bao nhiêu?", conv="conv-shop-2")
+    hook(client, {**msg, "shop_id": second["id"]})
+    assert mock.of("send_message")[-1]["cipher"] == "CIPHER_2"
+    conv = next(c for c in client.get(f"/v1/shop/shops/{connected}/conversations", headers=owner["headers"]).json()["conversations"]
+                if c["psid"] == "conv-shop-2")
+    assert conv["account_name"] == "Shop Hai"
+    for path in (f"{BASE}/shops/{connected}/conversations/{conv['id']}/reply", f"/v1/shop/shops/{connected}/conversations/{conv['id']}/reply"):
+        assert client.post(path, json={"text": "Dạ shop đây ạ"}, headers=owner["headers"]).status_code == 200
+        assert mock.of("send_message")[-1]["cipher"] == "CIPHER_2"
+
+    r = api(client, owner, "DELETE", connected, f"/connection?connection_id={conns[1]['id']}")
+    assert r.json()["connection"]["tiktok_shop_id"] == second["id"]
+    # its chat is not answered from the other shop, which keeps working
+    assert api(client, owner, "POST", connected, f"/conversations/{conv['id']}/reply", json={"text": "x"}).status_code == 409
+    assert api(client, owner, "POST", connected, "/sync/orders").status_code == 200
+    assert api(client, owner, "POST", connected, f"/sync/orders?connection_id={conns[1]['id']}").status_code == 409
+
+
+def test_one_expired_tiktok_shop_does_not_stop_the_other(client, owner, connected, db, mock, monkeypatch):
+    monkeypatch.setattr(mock, "authorized_shops", lambda token: [{**fixtures.MOCK_SHOP, "id": "7490000000000000002"}])
+    connect(client, owner, connected)
+    db.expire_all()
+    first = db.query(TikTokConnection).order_by(TikTokConnection.id).first()
+    first.refresh_expires_at = first.access_expires_at = 1
+    db.commit()
+    assert api(client, owner, "POST", connected, "/sync/orders").status_code == 200
+    db.expire_all()
+    assert [c.status for c in db.query(TikTokConnection).order_by(TikTokConnection.id)] == ["reauth_required", "connected"]
 
 
 def test_disconnect_forgets_tokens(client, owner, connected, db):

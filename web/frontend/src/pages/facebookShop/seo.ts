@@ -50,7 +50,7 @@ export const FB_SHOP_SEO: Record<
     ogLocale: "en_US",
     title: "Nana — Messenger and comment auto-reply plus order capture for Facebook shops",
     description:
-      "Nana watches your Facebook Page for you: auto-replies to Messenger and comments from your shop info, drafts orders for your approval, schedules posts, and summarises ad performance. Free plan with 300 AI replies per month.",
+      "Nana watches your Facebook Page for you: auto-replies to Messenger and comments from your shop info, drafts orders for your approval, schedules posts, and summarises ad performance. 300 free AI replies every month.",
     ogTitle: "Nana — an online assistant that runs your Facebook shop",
     ogDescription:
       "Auto-reply to Messenger and comments, collect orders for your approval, schedule Page posts. Ads are always created paused. Try it free.",

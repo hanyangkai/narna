@@ -1,0 +1,28 @@
+{
+  "order": 3,
+  "id": "write-instructions",
+  "version": 1,
+  "title": "Viết hướng dẫn",
+  "titleEn": "Write instructions",
+  "minutes": 12,
+  "level": "beginner",
+  "steps": {
+    "example": "Hướng dẫn nói việc được làm và việc phải hỏi trước.",
+    "practice": "Mở Tùy chỉnh, sửa hướng dẫn, xuất bản.",
+    "check": "Hệ thống xem hướng dẫn đã xuất bản đủ dài.",
+    "keep": "Giữ hướng dẫn trên nhân viên."
+  },
+  "practice": {
+    "screen": "/agents/{employeeId}/customize",
+    "sampleLabel": "mẫu",
+    "sample": "Hướng dẫn mẫu: trả lời bằng tiếng Việt, không bịa giá."
+  },
+  "check": {
+    "kind": "instructions"
+  },
+  "sources": [
+    "Employee profile instructions"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

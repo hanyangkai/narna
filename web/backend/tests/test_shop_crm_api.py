@@ -341,7 +341,12 @@ def test_owner_erase_endpoints_purge_crm(client, make_shop, db):
     assert db.query(ShopOrder).filter(ShopOrder.phone != "").count() == 0
 
 
-def test_demo_data_mock_mode_seeds_dashboard_and_is_clearly_fake(client, make_shop, db):
+def test_demo_data_mock_mode_seeds_dashboard_and_is_clearly_fake(client, make_shop, db, monkeypatch):
+    # Orders count back from now, so a second seed moments later can move one across midnight.
+    from app.shop.crm import mock_data
+
+    seed, now = mock_data.seed_demo, datetime.now(timezone.utc)
+    monkeypatch.setattr(mock_data, "seed_demo", lambda *args, **kwargs: seed(*args, **{"now": now, **kwargs}))
     shop = make_shop("huyenco")
     assert shop.get("/dashboard").json()["is_empty"] is True
     r = shop.post("/crm/demo-data")

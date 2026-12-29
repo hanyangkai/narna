@@ -1,3 +1,4 @@
+import CustomersTab from "./CustomersTab";
 import { useMemo, useState } from "react";
 import { api, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync } from "./ui";
@@ -98,7 +99,7 @@ function pair(map: Record<string, [string, string]>, key: string, lang: Lang) {
   return found ? t(lang, found[0], found[1]) : key;
 }
 
-export default function CommerceWorkspace({ shop, tab, goto, lang = "vi" }: Props) {
+export default function CommerceWorkspace({ shop, tab, goto, lang = "en" }: Props) {
   if (tab === "sc-command") return <CommandPane shop={shop} lang={lang} />;
   if (tab === "sc-accounts" || tab === "sc-integrations" || tab === "sc-stores") {
     return <ConnectorsPane shop={shop} mode={tab} lang={lang} />;
@@ -108,10 +109,10 @@ export default function CommerceWorkspace({ shop, tab, goto, lang = "vi" }: Prop
   if (tab === "sc-inbox") return <InboxPane shop={shop} lang={lang} />;
   if (tab === "sc-listening") return <ListeningPane shop={shop} lang={lang} />;
   if (tab === "sc-campaigns") return <CampaignsPane shop={shop} lang={lang} />;
-  if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} />;
+  if (tab === "sc-products") return <ProductsPane shop={shop} lang={lang} goto={goto} />;
   if (tab === "sc-orders") return <OrdersPane shop={shop} lang={lang} />;
   if (tab === "sc-inventory") return <InventoryPane shop={shop} lang={lang} />;
-  if (tab === "sc-customers") return <CustomersPane shop={shop} lang={lang} />;
+  if (tab === "sc-customers") return <CustomersTab shop={shop} lang={lang} />;
   if (tab === "sc-analytics") return <AnalyticsPane shop={shop} lang={lang} />;
   if (tab === "sc-agents") return <AgentsPane shop={shop} lang={lang} />;
   return <OverviewPane shop={shop} goto={goto} lang={lang} />;
@@ -392,13 +393,19 @@ function CalendarPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
+const INBOX_LIMITATIONS_EN: Record<string, string> = {
+  "Shopee không cho bên thứ ba đọc chat người mua.": "Shopee does not allow third parties to read buyer chat.",
+  "Threads không có tin nhắn trực tiếp.": "Threads has no direct messages.",
+  "Nền tảng đang pending không xuất hiện như đã kết nối.": "A pending platform is not shown as connected.",
+};
+
 function InboxPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inbox`), [shop.id]);
+  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/inbox`), [shop.id, lang]);
   if (!data.data) return <p className="shop-muted">{t(lang, "Đang tải…", "Loading…")}</p>;
   return (
     <div className="shop-stack">
       <Card title={`${t(lang, "Hộp thư chung", "Shared inbox")} · ${data.data.unanswered} ${t(lang, "tin chờ", "waiting")}`}>
-        {(data.data.limitations || []).map((l: string) => <p key={l} className="shop-muted">{l}</p>)}
+        {(data.data.limitations || []).map((l: string) => <p key={l} className="shop-muted">{lang === "en" ? (INBOX_LIMITATIONS_EN[l] || l) : l}</p>)}
         <ul className="shop-list">
           {(data.data.conversations || []).map((c: any) => (
             <li key={c.id}>
@@ -459,18 +466,27 @@ function CampaignsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-function ProductsPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+function ProductsPane({ shop, lang, goto }: { shop: ShopSummary; lang: Lang; goto: (tab: string) => void }) {
   const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/products`), [shop.id]);
   const pricing = useAsync(() => api<any>(`/shops/${shop.id}/commerce/pricing`), [shop.id]);
+  const products = data.data?.products || [];
   return (
     <div className="shop-stack">
-      <Card title={t(lang, "Danh mục thống nhất", "Unified catalog")}>
+      <Card
+        title={t(lang, "Danh mục thống nhất", "Unified catalog")}
+        actions={
+          <button type="button" className="btn btn-primary" onClick={() => goto("knowledge")}>
+            {products.length === 0 ? t(lang, "Thêm sản phẩm", "Add product") : t(lang, "Sửa trong Kiến thức", "Edit in knowledge")}
+          </button>
+        }
+      >
         <p className="shop-muted">{t(lang, "Giá và tồn do chủ shop sửa vẫn nằm trong kiến thức. SKU chỉ có trên sàn được đọc từ hồ sơ chung khi đã đồng bộ.", "Owner-edited price and stock stay in shop knowledge. A marketplace-only SKU is read from the canonical record after sync.")}</p>
+        {data.data && products.length === 0 && <p className="shop-muted">{t(lang, "Chưa có sản phẩm. Thêm trong Kiến thức Shop để bot báo giá.", "No products yet. Add them in Shop knowledge so the bot can quote a price.")}</p>}
         <div className="shop-table-wrap">
           <table className="shop-table">
             <thead><tr><th>SKU</th><th>{t(lang, "Tên", "Name")}</th><th>{t(lang, "Giá", "Price")}</th><th>{t(lang, "Tồn", "Stock")}</th><th>{t(lang, "Hồ sơ chung", "Canonical record")}</th></tr></thead>
             <tbody>
-              {(data.data?.products || []).map((p: any) => (
+              {products.map((p: any) => (
                 <tr key={p.sku}><td>{p.sku}</td><td>{p.name}</td><td>{money(shop, lang, p.price)}</td><td>{p.stock ?? "—"}</td><td>{(p.listings || []).map((row: any) => row.canonical_id).filter(Boolean).join(", ") || "—"}</td></tr>
               ))}
             </tbody>
@@ -532,20 +548,6 @@ function InventoryPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
         </ul>
       </Card>
     </div>
-  );
-}
-
-function CustomersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
-  const data = useAsync(() => api<any>(`/shops/${shop.id}/commerce/customers`), [shop.id]);
-  return (
-    <Card title={t(lang, "Hồ sơ khách", "Customer records")}>
-      <p className="shop-muted">{t(lang, "Chỉ gộp khi trùng số điện thoại hoặc cùng tài khoản trên cùng một kênh.", "Records merge only on the same phone number or the same account on the same channel.")}</p>
-      <ul className="shop-list">
-        {(data.data?.customers || []).map((c: any) => (
-          <li key={c.id}><span>{c.name || t(lang, "Khách", "Customer")} · {c.orders} {t(lang, "đơn", "orders")}</span><strong>{c.lifetime_value == null ? "—" : money(shop, lang, c.lifetime_value)}</strong></li>
-        ))}
-      </ul>
-    </Card>
   );
 }
 

@@ -16,6 +16,7 @@ import {
   type CompanySnapshot,
 } from "../../api";
 import { AskMarkdown } from "../../components/AskMarkdown";
+import { FileDownloads } from "../../components/FileDownloads";
 import { errMsg, Notice } from "./ui";
 
 type Goto = (tab: string, extra?: Record<string, string>) => void;
@@ -335,12 +336,19 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
           {items.map((item, index) => (
             <article key={`${item.role}-${index}`} className={`shop-workspace-msg shop-workspace-${item.role}`}>
               {item.role === "assistant" ? <AskMarkdown source={item.text} /> : <p>{item.text}</p>}
+              <FileDownloads files={item.meta?.files} apiKey={apiKey()} />
               {item.meta?.mockMode && <small>Chưa kết nối mô hình trực tiếp. Đây là câu trả lời thử.</small>}
               {(item.meta?.pendingApprovals || []).map((approval) => (
                 <div key={approval.approvalId} className="shop-workspace-approve">
                   <span>Cần duyệt {approval.approvalId}</span>
-                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "approve", apiKey())}>Duyệt</button>
-                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "deny", apiKey())}>Từ chối</button>
+                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "approve", apiKey()).then((result) => {
+                    const answer = result.ask?.answer || result.run?.answer;
+                    if (answer) setItems((prev) => [...prev, { role: "assistant", text: answer, meta: result.ask as AgentAskResponse | undefined }]);
+                  })}>Duyệt</button>
+                  <button type="button" onClick={() => approval.approvalId && void decideApproval(approval.approvalId, "deny", apiKey()).then((result) => {
+                    const answer = result.ask?.answer || result.run?.answer;
+                    if (answer) setItems((prev) => [...prev, { role: "assistant", text: answer }]);
+                  })}>Từ chối</button>
                 </div>
               ))}
             </article>

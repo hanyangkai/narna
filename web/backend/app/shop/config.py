@@ -18,8 +18,16 @@ def is_live() -> bool:
     return shop_mode() == "live"
 
 
+def fb_app_id() -> str:
+    return env("NANA_FB_APP_ID")
+
+
 def fb_app_secret() -> str:
     return env("NANA_FB_APP_SECRET")
+
+
+def fb_oauth_redirect_uri() -> str:
+    return env("NANA_FB_REDIRECT_URI") or f"{api_base_url()}/v1/shop/facebook/oauth/callback"
 
 
 def fb_verify_token() -> str:
@@ -49,7 +57,13 @@ def ads_max_daily_budget() -> int:
 
 
 def public_base_url() -> str:
-    return env("NANA_SHOP_PUBLIC_URL", "https://app.narna.org").rstrip("/")
+    # Default to the main site: shop.narna.org fails HTTPS and must not be linked from Meta App Review.
+    return env("NANA_SHOP_PUBLIC_URL", "https://narna.org").rstrip("/")
+
+
+def workspace_url() -> str:
+    """Site that serves /social-business, where the owner is signed in (not the shop subdomain)."""
+    return env("UAP_SITE_URL", "https://narna.org").rstrip("/")
 
 
 # --------------------------------------------------------------------------- multi-channel
@@ -127,3 +141,8 @@ def channel_posts_per_day_cap() -> int:
 def zalo_zns_mode() -> str:
     """`development` (default: Zalo only delivers to the app/OA admins) or `production`."""
     return "production" if env("NANA_ZALO_ZNS_MODE").lower() == "production" else "development"
+
+
+def topup_open() -> bool:
+    """Off unless set: shops may only be asked for money while the bank feed (Casso or SePay) reports transfers."""
+    return env("NANA_TOPUP_ENABLED").lower() in ("1", "true", "yes", "on")

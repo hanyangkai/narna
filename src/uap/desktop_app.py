@@ -74,7 +74,7 @@ def run_desktop(
         time.sleep(0.5)
     listen_port = int(port or os.environ.get("NARNA_DESKTOP_PORT") or _free_port())
     runtime = DesktopRuntime(ws, gateway=gateway)
-    app = create_app(workspace=ws, runtime=runtime)
+    app = create_app(workspace=ws, runtime=runtime, host=host)
     url = f"http://{host}:{listen_port}/"
     from .narna_config import load_narna_config
     cfg = load_narna_config(ws)
@@ -262,6 +262,7 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
             js_api=bridge,
         )
         bridge._window = window
+        bridge._local_url = f"http://{host}:{port}/"
         quitting = {"value": False}
         tray = None
 
@@ -314,6 +315,16 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
                 # CI check: the native window really opened and loaded the UI.
                 window.events.loaded.wait(30)
                 print("WINDOW_OK", file=sys.stderr, flush=True)
+                import tempfile
+
+                from .computer_access import self_check
+
+                try:
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                        self_check(Path(folder))
+                    print("FILES_OK", file=sys.stderr, flush=True)
+                except Exception as exc:
+                    print(f"FILES_FAILED {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 time.sleep(1)
                 window.destroy()
 

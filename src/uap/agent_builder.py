@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_control import AgentControlStore
 from .agent_skills import SkillStore
 
@@ -64,7 +65,7 @@ class AgentSpecStore:
     def save(self, skill_id: str, spec: dict[str, Any]) -> dict[str, Any]:
         row = dict(spec)
         row["skillId"] = skill_id
-        (self.root / f"{skill_id}.json").write_text(
+        write_text_atomic((self.root / f"{skill_id}.json"),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         return row
@@ -86,7 +87,10 @@ def create_agent_from_description(workspace: str | Path, description: str, spec:
         permission_scope=list(drafted.get("permissionScope") or []),
     )
     saved = AgentSpecStore(workspace).save(skill["skillId"], drafted)
-    return {"skill": skill, "spec": saved}
+    from .employees import ensure_employee_for_skill
+
+    employee = ensure_employee_for_skill(workspace, skill, migrated=False)
+    return {"skill": skill, "spec": saved, "employee": employee}
 
 
 def update_agent_spec(workspace: str | Path, skill_id: str, spec: dict[str, Any]) -> dict[str, Any]:

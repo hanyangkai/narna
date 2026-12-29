@@ -3,6 +3,7 @@
     "category": "Business",
     "connected_at": "2026-01-01T00:00:00+00:00",
     "id": 1,
+    "last_error": "",
     "name": "Page 100069381623482",
     "page_id": "100069381623482",
     "status": "connected",

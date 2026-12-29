@@ -1,1 +1,1 @@
-Remote control for AI agents
+AI staff that answers customers, takes orders and asks you before big steps.

@@ -59,7 +59,7 @@ const TEMPLATE_LABEL: Record<string, [string, string]> = {
   reengage: ["Chăm lại khách cũ", "Re-engage past customers"],
 };
 
-export default function SkillsTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: Lang }) {
+export default function SkillsTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const label = (pair: [string, string] | undefined, fallback: string) => (pair ? (en ? pair[1] : pair[0]) : fallback);
   const data = useAsync(() => api<Payload>(`/shops/${shop.id}/skills?lang=${lang}`), [shop.id, lang]);

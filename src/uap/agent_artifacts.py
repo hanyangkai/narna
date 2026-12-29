@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 _ART_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -36,6 +37,7 @@ class ArtifactStore:
         kind: str = "note",
         session_id: str | None = None,
         project_id: str | None = None,
+        extra_rows: int = 0,
     ) -> dict[str, Any]:
         cleaned = " ".join(str(title or "").split())[:160]
         body = str(text or "")
@@ -43,7 +45,7 @@ class ArtifactStore:
             raise ValueError("title and text are required")
         artifact_id = new_id("art")
         file_path = self.root / f"{artifact_id}.txt"
-        file_path.write_text(body[:100000], encoding="utf-8")
+        write_text_atomic(file_path, body[:100000], encoding="utf-8")
         row = {
             "artifactId": artifact_id,
             "title": cleaned,
@@ -51,11 +53,12 @@ class ArtifactStore:
             "path": str(file_path.relative_to(self.workspace)),
             "sessionId": session_id,
             "projectId": project_id,
+            "extraRows": max(0, int(extra_rows or 0)),
             "bytes": file_path.stat().st_size,
             "createdAt": _now(),
             "updatedAt": _now(),
         }
-        self._meta_path(artifact_id).write_text(
+        write_text_atomic(self._meta_path(artifact_id),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         return row
@@ -99,12 +102,12 @@ class ArtifactStore:
             if not body.strip():
                 raise ValueError("text is required")
             text_path = self.workspace / str(row.get("path") or "")
-            text_path.write_text(body[:100000], encoding="utf-8")
+            write_text_atomic(text_path, body[:100000], encoding="utf-8")
             row["bytes"] = text_path.stat().st_size
             row["text"] = body[:100000]
         row["updatedAt"] = _now()
         stored = {k: v for k, v in row.items() if k != "text"}
-        self._meta_path(artifact_id).write_text(
+        write_text_atomic(self._meta_path(artifact_id),
             json.dumps(stored, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         return row

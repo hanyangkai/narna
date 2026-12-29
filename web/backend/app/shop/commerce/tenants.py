@@ -28,6 +28,6 @@ def workspaces(db: Session, org: Organization) -> dict[str, Any]:
             "multi_shop": True,
             "separate_knowledge": True,
             "shared_agents": True,
-            "billing": "per_shop_plan",
+            "billing": "per_account_balance",
         },
     }

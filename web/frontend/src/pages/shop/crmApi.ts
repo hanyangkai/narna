@@ -5,6 +5,7 @@ const API_BASE = import.meta.env.VITE_API_URL || "";
 export const CHANNEL_LABEL: Record<string, string> = {
   messenger: "Messenger",
   instagram: "Instagram",
+  zalo: "Zalo OA",
   zalo_oa: "Zalo OA",
   threads: "Threads",
   tiktok_shop: "TikTok Shop",
@@ -119,7 +120,24 @@ export type OrderBrief = {
 };
 export type Note = { id: number; text: string; created_at: string };
 export type Reminder = { id: number; customer_id: number; text: string; due_at: string; done_at: string | null; overdue: boolean; customer_name?: string };
+export type Followup = {
+  customer_id: number;
+  name: string;
+  phone: string;
+  channel: string;
+  conversation_id: number | null;
+  reason: "waiting" | "draft" | "asked" | "unpaid" | "aftercare" | "rebuy";
+  key: string;
+  asked: string[];
+  last_customer_message: string;
+  last_customer_at: string | null;
+  order: { id: number; created_at: string; items: string; total: number; outstanding: number } | null;
+  suggested_text: string;
+  send: { allowed: boolean; why: string | null; until: string | null };
+};
+export type FollowupList = { total: number; counts: Record<Followup["reason"], number>; sendable: number; no_contact_tag: string; followups: Followup[] };
 export type CustomerDetail = CustomerRow & {
+  asked?: string[];
   identities: { id: number; kind: string; channel: string | null; value: string }[];
   notes: Note[];
   reminders: Reminder[];

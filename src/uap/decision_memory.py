@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .ids import new_id
 
 
@@ -42,7 +43,7 @@ class DecisionMemory:
 
     def _write_index(self, data: dict[str, Any]) -> None:
         data["tenantId"] = self.tenant_id
-        self.index.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.index, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def _path(self, decision_id: str) -> Path:
         return self.root / f"{decision_id}.json"
@@ -84,7 +85,7 @@ class DecisionMemory:
             row["guardian"] = adqa.get("guardian", guardian)
             row["attributes"] = adqa.get("attributes")
         path = self._path(did)
-        path.write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps(row, indent=2) + "\n", encoding="utf-8")
         idx = self._read_index()
         idx.setdefault("records", []).append(
             {
@@ -133,7 +134,7 @@ class DecisionMemory:
             row["lesson"] = lesson
         if row.get("confidence") is None and score is not None:
             row["confidence"] = float(score)
-        self._path(decision_id).write_text(json.dumps(row, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self._path(decision_id), json.dumps(row, indent=2) + "\n", encoding="utf-8")
         return row
 
     def query(

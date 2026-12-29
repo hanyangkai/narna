@@ -276,8 +276,11 @@ class AgentAskRequest(BaseModel):
     # cheap | quality | critical — multi-model consensus (NGS-0028 modes)
     mode: str | None = None
     skillId: str | None = None
+    projectId: str | None = None
     responseFormat: str | None = None
     thinking: bool = False
+    # Browser time zone, used for a new routine when the workspace has not saved one
+    timezone: str | None = None
 
 
 class AgentOutcomeRequest(BaseModel):
@@ -298,6 +301,7 @@ class AgentJobCreateRequest(BaseModel):
     schedule: str | None = None
     channel: str | None = None
     deliverTo: str | None = None
+    skillId: str | None = None
 
 
 class AgentSkillHubPublishRequest(BaseModel):

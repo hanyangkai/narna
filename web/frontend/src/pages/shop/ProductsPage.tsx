@@ -10,8 +10,8 @@ export default function ProductsPage({ shop, goto }: { shop: ShopSummary; goto: 
       <Card
         title="Sản phẩm"
         actions={
-          <button type="button" className="btn btn-secondary" onClick={() => goto("knowledge")}>
-            Sửa trong Kiến thức
+          <button type="button" className="btn btn-primary" onClick={() => goto("knowledge")}>
+            {products.length === 0 ? "Thêm sản phẩm" : "Sửa trong Kiến thức"}
           </button>
         }
       >

@@ -152,5 +152,11 @@ final class ModuleViewModelTests: XCTestCase {
         let ask = h.transport.bodyJSON(h.transport.requests("POST", "/v1/agent/ask")[0])
         XCTAssertEqual(ask["skillId"] as? String, "sk_1")
         XCTAssertEqual(vm.note, "Lịch họp đã soạn.")
+
+        // A slow answer that fails arrives as 200 with ok false.
+        h.transport.route("POST", "/v1/agent/ask", json: #"  {"ok":false,"error":"Mô hình đang bận.","answer":"Mô hình đang bận."}"#)
+        vm.draft = "Soạn lịch họp"
+        await vm.createFromDraft()
+        XCTAssertEqual(vm.errorMessage, "Mô hình đang bận.")
     }
 }

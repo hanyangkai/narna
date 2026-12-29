@@ -79,11 +79,23 @@ def status_of(db: Session, shop: Shop, adapter: ChannelAdapter) -> dict[str, Any
     out: dict[str, Any] = {"status": "not_connected", "accounts": []}
     if adapter.key == "facebook":
         from ..models import ShopPage
+        from ..services.facebook.pages import ACTIVE_PAGE_STATUSES
 
-        pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").all()
-        out["accounts"] = [{"id": p.id, "channel": "facebook", "external_id": p.page_id, "name": p.name,
-                            "status": p.status, "token_last4": p.token_last4} for p in pages]
-        out["status"] = "connected" if pages else "not_connected"
+        pages = (
+            db.query(ShopPage)
+            .filter(ShopPage.shop_id == shop.id, ShopPage.status.in_(ACTIVE_PAGE_STATUSES))
+            .order_by(ShopPage.id)
+            .all()
+        )
+        out["accounts"] = [{
+            "id": p.id, "channel": "facebook", "external_id": p.page_id, "name": p.name,
+            "status": p.status, "token_last4": p.token_last4,
+            "last_error": getattr(p, "last_error", "") or "",
+        } for p in pages]
+        if any(p.status == "needs_reauth" for p in pages):
+            out["status"] = "needs_reauth"
+        else:
+            out["status"] = "connected" if pages else "not_connected"
     else:
         rows = accounts_of(db, shop.id, adapter.key, include_disabled=False)
         out["accounts"] = [account_dict(r) for r in rows]

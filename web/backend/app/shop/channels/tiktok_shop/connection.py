@@ -12,7 +12,8 @@ from urllib.parse import urlencode
 from sqlalchemy.orm import Session
 
 from ... import security
-from ...models import Shop
+from ...models import Shop, ShopConversation
+from ..store import MAX_ACCOUNTS
 from . import config
 from .client import TikTokClient, TokenSet
 from .errors import TikTokApiError, TikTokAuthError, TikTokError, TikTokNotConfigured
@@ -93,8 +94,40 @@ def _store_tokens(conn: TikTokConnection, ts: TokenSet) -> None:
 
 def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_code: str) -> TikTokConnection:
     """Exchange the redirect `code`, pick the Vietnam shop, persist (encrypted) tokens."""
-    ts = client.exchange_code(auth_code)
-    shops = client.authorized_shops(ts.access_token)
+    try:
+        ts = client.exchange_code(auth_code)
+    except TikTokAuthError as e:
+        # OAuth callback: clearer than generic reauth_required for a failed first exchange.
+        logger.warning("tiktok token exchange failed shop_id=%s detail=%s", shop.id, str(e)[:200])
+        raise TikTokAuthError(str(e), code="token_exchange_failed") from e
+    except TikTokApiError as e:
+        logger.warning(
+            "tiktok token exchange api_error shop_id=%s api_code=%s message=%s request_id=%s",
+            shop.id, e.api_code, (e.api_message or "")[:200], e.request_id or "",
+        )
+        raise TikTokAuthError(
+            f"TikTok token exchange failed ({e.api_code})", code="token_exchange_failed",
+        ) from e
+
+    try:
+        shops = client.authorized_shops(ts.access_token)
+    except TikTokApiError as e:
+        logger.warning(
+            "tiktok authorized_shops failed shop_id=%s api_code=%s message=%s request_id=%s",
+            shop.id, e.api_code, (e.api_message or "")[:200], e.request_id or "",
+        )
+        raise TikTokError(
+            f"TikTok authorized_shops failed ({e.api_code}): {e.api_message}",
+            code="shops_fetch_failed",
+        ) from e
+    except TikTokError as e:
+        # Transport / other: keep the original stable code (e.g. tiktok_unreachable).
+        logger.warning(
+            "tiktok authorized_shops error shop_id=%s code=%s detail=%s",
+            shop.id, getattr(e, "code", type(e).__name__), str(e)[:200],
+        )
+        raise
+
     chosen = next((s for s in shops if str(s.get("region", "")).upper() == SUPPORTED_REGION), None)
     if chosen is None:
         raise TikTokAuthError("no Vietnam (VN) TikTok Shop was authorized", code="no_vn_shop")
@@ -103,9 +136,9 @@ def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_c
     conn = db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == tiktok_id).first()
     if conn is not None and conn.shop_id != shop.id and conn.status != DISCONNECTED:
         raise TikTokError("this TikTok Shop is already connected to another Nana shop", code="shop_taken")
-    other = active_connection(db, shop)
-    if other is not None and other.tiktok_shop_id != tiktok_id:
-        raise TikTokError("this Nana shop already has a different TikTok Shop connected", code="one_shop_per_shop")
+    others = [c for c in connected_shops(db, shop) if c.tiktok_shop_id != tiktok_id]
+    if len(others) >= MAX_ACCOUNTS:
+        raise TikTokError(f"this Nana shop already has {MAX_ACCOUNTS} TikTok Shops connected", code="channel_limit")
     if conn is None:
         conn = TikTokConnection(tiktok_shop_id=tiktok_id, shop_id=shop.id)
         db.add(conn)
@@ -237,10 +270,18 @@ def connections_for_shop(db: Session, shop: Shop) -> list[TikTokConnection]:
     return db.query(TikTokConnection).filter(TikTokConnection.shop_id == shop.id).order_by(TikTokConnection.id).all()
 
 
-def active_connection(db: Session, shop: Shop) -> TikTokConnection | None:
-    return (db.query(TikTokConnection)
-            .filter(TikTokConnection.shop_id == shop.id, TikTokConnection.status == CONNECTED)
-            .order_by(TikTokConnection.id).first())
+def connected_shops(db: Session, shop: Shop) -> list[TikTokConnection]:
+    return [c for c in connections_for_shop(db, shop) if c.status == CONNECTED]
+
+
+def active_connection(db: Session, shop: Shop, connection_id: int | None = None) -> TikTokConnection | None:
+    """The connection asked for, or the shop's first one."""
+    return next((c for c in connected_shops(db, shop) if connection_id is None or c.id == connection_id), None)
+
+
+def connection_for_conversation(db: Session, shop: Shop, conv: ShopConversation) -> TikTokConnection | None:
+    """The TikTok Shop the buyer wrote to. Chats from before accounts were recorded use the first one."""
+    return next((c for c in connected_shops(db, shop) if not conv.account_id or c.tiktok_shop_id == conv.account_id), None)
 
 
 def connection_for_tiktok_shop(db: Session, tiktok_shop_id: str) -> TikTokConnection | None:

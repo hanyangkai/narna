@@ -7,7 +7,7 @@ from typing import Any, Callable
 from sqlalchemy.orm import Session
 
 from ..models import ShopOrder
-from .models import CrmCustomer, CrmIdentity, CrmNote, CrmReminder
+from .models import CrmCustomer, CrmFollowupDone, CrmIdentity, CrmNote, CrmReminder
 from .records import norm_phone
 
 
@@ -23,6 +23,7 @@ def purge_customers(db: Session, customer_ids: set[int]) -> dict[str, Any]:
         out["phones" if i.kind == "phone" else "handles"].add((i.shop_id, i.value))
     db.query(CrmIdentity).filter(CrmIdentity.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     db.query(CrmNote).filter(CrmNote.customer_id.in_(customer_ids)).delete(synchronize_session=False)
+    db.query(CrmFollowupDone).filter(CrmFollowupDone.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     db.query(CrmReminder).filter(CrmReminder.customer_id.in_(customer_ids)).delete(synchronize_session=False)
     out["profiles"] = db.query(CrmCustomer).filter(CrmCustomer.id.in_(customer_ids)).delete(synchronize_session=False)
     return out

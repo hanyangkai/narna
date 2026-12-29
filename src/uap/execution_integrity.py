@@ -21,6 +21,8 @@ def execution_block_reason(result: dict[str, Any] | None) -> str | None:
         return "No live model answered. A trial reply is not a completed business result."
     if models and all("mock" in model for model in models):
         return "No live model answered. A trial reply is not a completed business result."
+    if not answer and payload.get("blockedReason"):
+        return str(payload["blockedReason"])
     if not answer:
         return "The agent returned no result."
     return None

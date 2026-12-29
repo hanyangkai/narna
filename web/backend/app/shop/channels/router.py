@@ -104,7 +104,7 @@ def _oauth_redirect(channel: str, ok: bool, message: str = "") -> RedirectRespon
     q = {"tab": "channels", "channel": channel, "oauth": "ok" if ok else "error"}
     if message:
         q["message"] = message[:200]
-    return RedirectResponse(f"{config.public_base_url()}/shop?{urlencode(q)}", status_code=302)
+    return RedirectResponse(f"{config.workspace_url()}/social-business?{urlencode(q)}", status_code=302)
 
 
 @channels_router.get("/channels/zalo/oauth/callback")
@@ -176,17 +176,22 @@ def oauth_start(shop_id: int, channel: str, org: Organization = Depends(get_shop
 
 
 @channels_router.delete("/shops/{shop_id}/channels/{channel}")
-def channel_disconnect(shop_id: int, channel: str, org: Organization = Depends(get_shop_org),
+def channel_disconnect(shop_id: int, channel: str, account_pk: int | None = None,
+                       org: Organization = Depends(get_shop_org),
                        db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     if channel == "facebook":
         raise HTTPException(status_code=400, detail="Facebook Page được ngắt kết nối ở mục «Page & Nội dung»")
     _adapter(channel)
-    return {"disconnected": disconnect(db, shop, channel)}
+    n = disconnect(db, shop, channel, account_pk)
+    if account_pk is not None and not n:
+        raise HTTPException(status_code=404, detail="account not found")
+    return {"disconnected": n}
 
 
 class ZnsBody(BaseModel):
     enabled: bool
+    account_id: str | None = None
     template_id: str = ""
     param_map: dict[str, str] | None = None
 
@@ -195,7 +200,7 @@ class ZnsBody(BaseModel):
 def zalo_zns(shop_id: int, body: ZnsBody, org: Organization = Depends(get_shop_org),
              db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"zns": zns.configure_zns(db, shop, body.enabled, body.template_id, body.param_map)}
+    return {"zns": zns.configure_zns(db, shop, body.enabled, body.template_id, body.param_map, body.account_id)}
 
 
 class PublishBody(BaseModel):
@@ -246,20 +251,19 @@ def threads_sync(shop_id: int, org: Organization = Depends(get_shop_org),
 
 
 @channels_router.get("/shops/{shop_id}/channels/threads/insights")
-def threads_insights(shop_id: int, org: Organization = Depends(get_shop_org),
+def threads_insights(shop_id: int, account_id: str | None = None, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     adapter = threads.get_adapter()
-    refs = adapter.accounts(db, shop.id)
-    if not refs:
-        raise ChannelStoreError("no_account", "Chưa kết nối Threads")
-    return {"insights": adapter.insights(refs[0]), "account": refs[0].name}
+    ref = service.pick_account(db, shop, adapter, account_id)
+    return {"insights": adapter.insights(ref), "account": ref.name}
 
 
 class SimulateBody(BaseModel):
     kind: str = "message"  # message | comment
     text: str = Field(min_length=1, max_length=2000)
     sender: str = ""
+    account_id: str | None = None
 
 
 @channels_router.post("/shops/{shop_id}/channels/{channel}/simulate")
@@ -267,4 +271,4 @@ def channel_simulate(shop_id: int, channel: str, body: SimulateBody, org: Organi
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     _adapter(channel)
-    return {"results": service.simulate(db, shop, channel, body.kind, body.text, body.sender)}
+    return {"results": service.simulate(db, shop, channel, body.kind, body.text, body.sender, body.account_id)}

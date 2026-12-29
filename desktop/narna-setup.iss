@@ -4,7 +4,7 @@
 ; does not land on the installed DLLs.
 
 #define MyAppName "NARNA"
-#define MyAppVersion "0.3.1"
+#define MyAppVersion "0.4.0"
 #define MyAppPublisher "NARNA"
 #define MyAppURL "https://narna.org"
 #define MyAppExeName "NARNA.exe"

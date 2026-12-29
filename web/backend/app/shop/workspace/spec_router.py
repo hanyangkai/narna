@@ -13,6 +13,7 @@ from ...database import get_db
 from ...models import Organization
 from ..access import get_shop_org, member_from_request
 from ..models import Shop, ShopPost
+from ..services.facebook import pages as pages_service
 from ..skills.catalog import SKILLS
 from . import service, spec_ops
 from .models import (
@@ -395,8 +396,16 @@ def list_approvals(shop_id: int, org: Organization = Depends(get_shop_org), db: 
     shop = _shop(db, org, shop_id)
     rows = db.query(ShopApproval).filter(ShopApproval.shop_id == shop.id).order_by(ShopApproval.id.desc()).limit(80).all()
     drafts = db.query(ShopPost).filter(ShopPost.shop_id == shop.id, ShopPost.status == "draft").order_by(ShopPost.id.desc()).limit(40).all()
+    ids = [row.subject_id for row in rows if row.subject_type == "post"]
+    posts = {post.id: post for post in db.query(ShopPost).filter(ShopPost.shop_id == shop.id, ShopPost.id.in_(ids))}
+
+    def with_post(row: ShopApproval) -> dict[str, Any]:
+        post = posts.get(row.subject_id) if row.subject_type == "post" else None
+        shown = {"id": post.id, "message": post.message, "status": post.status, "error": post.error} if post else None
+        return {**spec_ops.approval_dict(row), "post": shown}
+
     return {
-        "approvals": [spec_ops.approval_dict(row) for row in rows],
+        "approvals": [with_post(row) for row in rows],
         "drafts": [{"id": post.id, "message": post.message, "status": post.status} for post in drafts],
         "require_post_approval": bool(spec_ops.settings_for(db, shop).require_post_approval),
     }
@@ -429,6 +438,10 @@ def decide_approval(shop_id: int, approval_id: int, body: DecisionBody, org: Org
         raise HTTPException(status_code=404, detail="approval not found")
     if body.status not in ("approved", "rejected"):
         raise HTTPException(status_code=422, detail="invalid status")
+    if body.status == "approved" and row.subject_type == "post":
+        post = db.get(ShopPost, row.subject_id)
+        if post is not None and post.shop_id == shop.id:
+            pages_service.check_blanks(post.message)
     row.status = body.status
     row.note = body.note.strip() or row.note
     row.decided_at = datetime.now(timezone.utc)

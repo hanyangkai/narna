@@ -209,10 +209,15 @@ struct ShopAgentsView: View {
                         NavigationLink(destination: ShopTemplatesView(client: vm.client, shopId: vm.shopId)) {
                             Label("Mẫu agent", systemImage: "square.grid.2x2")
                         }
+                        NavigationLink(destination: ShopCommandView(client: vm.client, shopId: vm.shopId)) {
+                            Label("Điều phối", systemImage: "person.3.fill")
+                        }
                     }
                 }
+                ShopModuleSections(shopId: vm.shopId, role: vm.role, tab: .team)
             }
-            .navigationTitle("Agent của tôi")
+            .listStyle(.insetGrouped)
+            .navigationTitle("Đội AI")
             .navigationBarTitleDisplayMode(.inline)
             .shopCloseButton()
             .refreshable { await vm.load() }
@@ -381,7 +386,7 @@ struct ShopTasksView: View {
     }
 
     var body: some View {
-        NavigationView {
+        ShopNavContainer {
             List {
                 if vm.canManage {
                     Section(header: Text("Giao việc")) {

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { markShopEntry } from "../../shopAccount";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { DEFAULT_META, DEFAULT_SEO, FB_SHOP_PATH } from "../facebookShop/seo";
@@ -311,6 +312,7 @@ function Page({ lang }: { lang: Lang }) {
 
 export function BusinessVi() {
   const [params] = useSearchParams();
+  markShopEntry();
   if (params.get("lang") === "en") return <Navigate to={BIZ_PATH.en} replace />;
   return <Page lang="vi" />;
 }

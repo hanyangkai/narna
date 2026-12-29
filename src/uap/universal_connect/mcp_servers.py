@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from ..atomic_file import write_text_atomic
 from .audit import record
 from .provider_api import public_https_url
 from .providers import http_origin
@@ -38,7 +39,7 @@ def _read(workspace: Path) -> dict[str, Any]:
 
 def _write(workspace: Path, data: dict[str, Any]) -> None:
     path = _path(workspace)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
     path.chmod(0o600)
 
 

@@ -1,0 +1,29 @@
+{
+  "order": 6,
+  "id": "run-one-task",
+  "version": 1,
+  "title": "Chạy một việc",
+  "titleEn": "Run one task",
+  "minutes": 12,
+  "level": "beginner",
+  "steps": {
+    "example": "Giao việc cho đúng nhân viên đã Tùy chỉnh.",
+    "practice": "Mở trang nhân viên và giao một việc ngắn.",
+    "check": "Hệ thống xem lần chạy có câu trả lời.",
+    "keep": "Giữ mã lần chạy."
+  },
+  "practice": {
+    "screen": "/agents/{employeeId}",
+    "sampleLabel": "mẫu",
+    "sample": "Việc mẫu: tóm tắt vai trò của bạn trong một câu."
+  },
+  "check": {
+    "kind": "task"
+  },
+  "sources": [
+    "Ask runtime",
+    "Run store"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

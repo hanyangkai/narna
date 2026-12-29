@@ -35,6 +35,10 @@ class Shop(Base):
     preset: Mapped[str] = mapped_column(String(32), default="custom")
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Prepaid AI messages. reply_credits: what the account has left, kept on its first shop only.
+    # replies_bought: how many the account ever bought, copied to each of its shops (more than 0 opens every feature).
+    reply_credits: Mapped[int] = mapped_column(Integer, default=0)
+    replies_bought: Mapped[int] = mapped_column(Integer, default=0)
     language: Mapped[str] = mapped_column(String(8), default="vi")
     currency: Mapped[str] = mapped_column(String(8), default="VND")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
@@ -51,11 +55,30 @@ class ShopPage(Base):
     category: Mapped[str] = mapped_column(String(128), default="")
     token_enc: Mapped[str] = mapped_column(Text, default="")
     token_last4: Mapped[str] = mapped_column(String(8), default="")
-    # awaiting_token | connected | disabled
+    # awaiting_token | connected | needs_reauth | disabled
     status: Mapped[str] = mapped_column(String(24), default="awaiting_token")
+    last_error: Mapped[str] = mapped_column(String(255), default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _dt()
+
+
+class ShopFacebookWebhookEvent(Base):
+    """Durable Facebook Page webhook ledger: ack Meta fast, process once, retry on failure."""
+
+    __tablename__ = "shop_facebook_webhook_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    delivery_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    page_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    # queued | processing | processed | ignored | error
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = _dt()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ShopKnowledge(Base):
@@ -75,6 +98,9 @@ class ShopConversation(Base):
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
     page_pk: Mapped[int | None] = mapped_column(ForeignKey("shop_pages.id"), nullable=True)
     psid: Mapped[str] = mapped_column(String(128), index=True)
+    # Zalo OA / Threads / TikTok Shop account the customer wrote to. Blank on Page chats and on rows from
+    # when a shop had one account per channel.
+    account_id: Mapped[str] = mapped_column(String(64), default="")
     channel: Mapped[str] = mapped_column(String(16), default="messenger")  # messenger|playground
     customer_name: Mapped[str] = mapped_column(String(255), default="")
     # open | needs_human | closed
@@ -289,6 +315,20 @@ class ShopChannelAccount(Base):
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     last_error: Mapped[str] = mapped_column(String(255), default="")
     connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopFacebookOAuthPending(Base):
+    """Pages returned by Facebook Login, held until the owner picks one."""
+
+    __tablename__ = "shop_facebook_oauth_pending"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pick_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    pages_enc: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = _dt()
 
 

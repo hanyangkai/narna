@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..models import Shop, ShopConversation, ShopUsageMonthly
-from ..plans import aware, effective_plan, plan_spec
+from ..plans import aware, effective_plan
+from ..usage import quota_status
 from . import metrics as m
 from .customers import load_ctx
 from .models import CrmReminder
@@ -72,12 +73,7 @@ def build_dashboard(db: Session, shop: Shop, start: date, end: date, granularity
     bot["needs_human_now"] = needs_human
 
     usage = {u.period: u.ai_replies for u in db.query(ShopUsageMonthly).filter(ShopUsageMonthly.shop_id == shop.id)}
-    period = now.astimezone(timezone.utc).strftime("%Y-%m")
-    limit = plan_spec(shop, now)["monthly_replies"]
-    used = usage.get(period, 0)
-    quota = {"period": period, "used": used, "limit": limit, "remaining": max(limit - used, 0),
-             "percent": round(100 * used / limit, 1) if limit else 100.0, "exhausted": used >= limit,
-             "plan": effective_plan(shop, now)}
+    quota = {**quota_status(db, shop, now), "plan": effective_plan(shop, now)}
     history = [{"period": p, "ai_replies": n} for p, n in sorted(usage.items())[-6:]]
 
     rem = db.query(CrmReminder).filter(CrmReminder.shop_id == shop.id, CrmReminder.done_at.is_(None)).all()

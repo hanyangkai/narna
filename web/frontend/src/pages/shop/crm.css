@@ -2,7 +2,7 @@
 .crm-filters { display: flex; flex-direction: column; gap: 10px; }
 .crm-inline { display: flex; align-items: center; gap: 8px; }
 .crm-inline select { min-width: 110px; }
-.crm-chip-on { background: var(--shop-brand); color: #fff; border-color: var(--shop-brand); }
+.shop-chip.crm-chip-on { background: var(--shop-brand); color: #fff; border-color: var(--shop-brand); }
 .crm-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .crm-range { margin: 8px 0 0; }
 .crm-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -68,3 +68,10 @@
   .crm-split-view { grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); align-items: start; }
   .crm-sticky { position: sticky; top: 76px; max-height: calc(100vh - 96px); overflow-y: auto; }
 }
+
+/* who to message next */
+.crm-views { display: flex; gap: 6px; }
+.crm-fu { border: 1px solid var(--shop-line); border-radius: 12px; padding: 12px; background: #fff; display: grid; gap: 8px; }
+.crm-fu p { margin: 0; }
+.crm-fu textarea { width: 100%; resize: vertical; }
+.crm-fu-quote { color: var(--shop-muted); font-size: 14px; word-break: break-word; }

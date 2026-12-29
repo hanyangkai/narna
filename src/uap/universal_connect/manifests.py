@@ -306,6 +306,43 @@ _add(_connector(
     actions=[_action("woocommerce.orders", "woocommerce_orders", "read", "List orders", "woocommerce.read")],
 ))
 _add(_connector(
+    "telegram", "Telegram", "productivity",
+    "Connect a Telegram bot token. Reading updates is available. Sending a message waits for approval.",
+    auth_type="api_key", provider="telegram",
+    read_scopes=["telegram.read"],
+    write_scopes=["telegram.write"],
+    credential_fields=[{"id": "token", "label": "Telegram bot token", "secret": True}],
+    actions=[
+        _action("telegram.me", "telegram_me", "read", "Show the connected bot", "telegram.read"),
+        _action("telegram.updates", "telegram_updates", "read", "List recent bot updates", "telegram.read"),
+        _action("telegram.send", "telegram_send", "write", "Send a Telegram message after approval", "telegram.write"),
+    ],
+))
+_add(_connector(
+    "stripe", "Stripe", "analytics",
+    "Connect a Stripe secret key and read balance and recent charges. This connector does not move money.",
+    auth_type="api_key", provider="stripe",
+    read_scopes=["stripe.read"],
+    credential_fields=[{"id": "secretKey", "label": "Stripe secret key", "secret": True}],
+    actions=[
+        _action("stripe.balance", "stripe_balance", "read", "Read the Stripe balance", "stripe.read"),
+        _action("stripe.charges", "stripe_charges", "read", "List recent charges", "stripe.read"),
+    ],
+))
+_add(_connector(
+    "discord", "Discord", "productivity",
+    "Connect a Discord bot token. Listing servers is available. Sending a message waits for approval.",
+    auth_type="api_key", provider="discord",
+    read_scopes=["discord.read"],
+    write_scopes=["discord.write"],
+    credential_fields=[{"id": "token", "label": "Discord bot token", "secret": True}],
+    actions=[
+        _action("discord.me", "discord_me", "read", "Show the connected bot", "discord.read"),
+        _action("discord.guilds", "discord_guilds", "read", "List servers", "discord.read"),
+        _action("discord.send", "discord_send", "write", "Send a Discord message after approval", "discord.write"),
+    ],
+))
+_add(_connector(
     "meta", "Facebook Pages", "social",
     "Facebook Page connection stays in Social business. This row reports the connected Page, and never copies its token.",
     auth_type="shop", provider="meta",
@@ -342,16 +379,13 @@ for _row in (
     _directory("amazon", "Amazon Seller Central", "commerce", "Amazon Seller Central is not implemented.", auth_type="oauth2", provider="amazon", implemented=False, setup_note="Requires Amazon SP-API approval. No adapter is registered."),
     _directory("pipedrive", "Pipedrive", "business", "Pipedrive is not implemented. HubSpot and Salesforce are the CRM connectors that can run.", auth_type="oauth2", provider="pipedrive", implemented=False, setup_note="No Pipedrive adapter is registered."),
     _directory("zoho", "Zoho CRM", "business", "Zoho CRM is not implemented.", auth_type="oauth2", provider="zoho", implemented=False, setup_note="No Zoho CRM adapter is registered."),
-    _directory("discord", "Discord", "productivity", "Discord is not a Universal Connect adapter.", auth_type="oauth2", provider="discord", implemented=False, setup_note="No Discord adapter is registered."),
-    _directory("telegram", "Telegram", "productivity", "Telegram is not a Universal Connect adapter.", auth_type="api_key", provider="telegram", implemented=False, setup_note="No Telegram adapter is registered."),
     _directory("clickup", "ClickUp", "productivity", "ClickUp is not implemented. Linear, Asana, Trello, and Notion can run.", auth_type="oauth2", provider="clickup", implemented=False, setup_note="No ClickUp adapter is registered."),
     _directory("ga4", "Google Analytics 4", "analytics", "Analytics reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Analytics adapter is registered."),
     _directory("search_console", "Google Search Console", "analytics", "Search Console reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Search Console adapter is registered."),
     _directory("google_ads", "Google Ads", "analytics", "Google Ads reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="Requires a Google Ads developer token. No adapter is registered."),
-    _directory("meta_ads", "Meta Ads", "analytics", "Meta Ads reads are not implemented.", auth_type="oauth2", provider="meta", implemented=False, setup_note="Requires Meta app review. No adapter is registered."),
+    _directory("meta_ads", "Meta Ads", "analytics", "Meta Ads reporting stays in Sales after an ad account is connected. This catalog row does not copy the ad token.", auth_type="shop", provider="meta", implemented=False, managed_in="channels", setup_note="Connect the ad account in Sales. Universal Connect does not run Meta Ads actions."),
     _directory("tiktok_ads", "TikTok Ads", "analytics", "TikTok Ads reads are not implemented.", auth_type="oauth2", provider="tiktok", implemented=False, setup_note="No TikTok Ads adapter is registered."),
     _directory("linkedin_ads", "LinkedIn Ads", "analytics", "LinkedIn Ads reads are not implemented.", auth_type="oauth2", provider="linkedin", implemented=False, setup_note="No LinkedIn Ads adapter is registered."),
-    _directory("stripe", "Stripe", "analytics", "Stripe payments are not a Universal Connect adapter.", auth_type="api_key", provider="stripe", implemented=False, setup_note="No Stripe adapter is registered."),
     _directory("dhl", "DHL", "shipping", "DHL is not implemented in Social business shipping.", auth_type="api_key", provider="dhl", implemented=False, setup_note="No DHL adapter is registered."),
     _directory("fedex", "FedEx", "shipping", "FedEx is not implemented in Social business shipping.", auth_type="api_key", provider="fedex", implemented=False, setup_note="No FedEx adapter is registered."),
     _directory("viettelpost", "Viettel Post", "shipping", "Viettel Post is listed in Social business shipping and every operation is still unavailable.", auth_type="api_key", provider="viettelpost", implemented=False, managed_in=_SHIP, setup_note="The shipping adapter is a planned stub."),

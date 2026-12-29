@@ -1,0 +1,29 @@
+{
+  "order": 1,
+  "id": "meet-employees",
+  "version": 1,
+  "title": "Gặp nhân viên AI",
+  "titleEn": "Meet an AI employee",
+  "minutes": 8,
+  "level": "beginner",
+  "steps": {
+    "example": "Một nhân viên có tên, vai trò và hướng dẫn riêng. Sáu vị trí có sẵn không dùng chung một hồ sơ.",
+    "practice": "Mở danh sách nhân viên và chọn một người.",
+    "check": "Hệ thống xem tài khoản đã có ít nhất một nhân viên.",
+    "keep": "Giữ mã nhân viên để các bài sau dùng lại."
+  },
+  "practice": {
+    "screen": "/agents",
+    "sampleLabel": "mẫu",
+    "sample": "AI CEO (mẫu) nhận mục tiêu và chia việc cho trưởng phòng."
+  },
+  "check": {
+    "kind": "employees"
+  },
+  "sources": [
+    "NARNA architecture section 9",
+    "Employee store"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

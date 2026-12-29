@@ -1,0 +1,47 @@
+/* Affiliate section. Colours come from the shop tokens, so light and dark both follow the workspace. */
+.af { max-width: 920px; display: flex; flex-direction: column; gap: 28px; }
+.af h2 { margin: 0; font-size: 18px; line-height: 1.3; }
+.af p { margin: 0; }
+.af-hero { background: var(--shop-soft); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+.af-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.af-line > input[type="url"], .af-line > input[type="password"] { flex: 1 1 260px; min-width: 0; }
+.af input:not([type="checkbox"]):not([type="radio"]), .af select, .af textarea {
+  font: inherit; min-height: 44px; border: 1px solid var(--shop-line); border-radius: 10px; padding: 8px 12px;
+}
+.af textarea { width: 100%; line-height: 1.6; resize: vertical; }
+.shop-app .af .btn { min-height: 44px; }
+.af-list { display: flex; flex-direction: column; }
+.af-row {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between;
+  padding: 14px 0; border-bottom: 1px solid var(--shop-line);
+}
+.af-row:last-child { border-bottom: 0; }
+.af-row > div:first-child { flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
+.af-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.af-fields input { width: 100%; }
+.af-box { border: 1px solid var(--shop-line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.af-pick {
+  min-height: 44px; border: 1px solid var(--shop-line); border-radius: 10px; padding: 0 16px; font: inherit; font-weight: 600;
+  background: var(--shop-surface); color: var(--shop-ink); cursor: pointer;
+}
+.af-pick[aria-pressed="true"] { background: var(--shop-ink); color: var(--shop-bg); border-color: var(--shop-ink); }
+.af-linkbox { background: var(--shop-soft); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.af-sums { display: flex; flex-wrap: wrap; gap: 16px 44px; align-items: flex-end; }
+.af-sums strong { display: block; font-size: 21px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.af-sums div:first-child strong { font-size: 32px; line-height: 1.2; }
+.af-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.af input[type="checkbox"], .af input[type="radio"] { width: 18px; height: 18px; flex: none; margin: 0; }
+.af input[type="datetime-local"] { width: auto; }
+.shop-app .af .btn-secondary, .shop-app .af .btn-secondary:hover { background: var(--shop-surface); color: var(--shop-ink); border-color: var(--shop-line); }
+.shop-app .af .btn-secondary:hover { background: var(--shop-soft); }
+.af-file { position: relative; cursor: pointer; }
+.af-file:focus-within { outline: 2px solid var(--shop-accent); outline-offset: 2px; }
+.af-check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
+@media (max-width: 620px) {
+  .af-table thead { display: none; }
+  .af-table tr { display: grid; grid-template-columns: repeat(3, 1fr); padding: 10px 0; border-bottom: 1px solid var(--shop-line); }
+  .af-table th, .af-table td { border: 0 !important; padding: 4px 0 !important; }
+  .af-table th[scope="row"] { grid-column: 1 / -1; }
+  .af-num { text-align: left !important; }
+  .af-num::before { content: attr(data-label); display: block; font-size: 12px; color: var(--shop-muted); }
+}

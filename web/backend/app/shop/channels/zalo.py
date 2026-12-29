@@ -89,6 +89,10 @@ class ZaloClient(ABC):
     def send_zns(self, token: str, phone: str, template_id: str, template_data: dict[str, str],
                  tracking_id: str, mode: str) -> dict[str, Any]: ...
 
+    def oa_name(self, token: str) -> str:
+        """Name of the Official Account behind the token; blank when Zalo does not say."""
+        return ""
+
     def list_recent_chats(self, token: str, offset: int = 0, count: int = 10) -> list[dict[str, Any]]:
         return []
 
@@ -204,6 +208,10 @@ class LiveZaloClient(ZaloClient):
         if mode == "development":
             body["mode"] = "development"
         return self._call("POST", ZNS_URL, token, body).get("data") or {}
+
+    def oa_name(self, token):
+        data = self._call("GET", "https://openapi.zalo.me/v2.0/oa/getoa", token).get("data")
+        return str((data or {}).get("name") or "").strip()
 
     def list_recent_chats(self, token, offset=0, count=10):
         # Official OA history API. Each request returns at most 10 messages.
@@ -404,7 +412,7 @@ class ZaloAdapter(ChannelAdapter):
     def accounts(self, db: Session, shop_id: int) -> list[ChannelAccountRef]:
         rows = db.query(ShopChannelAccount).filter(
             ShopChannelAccount.shop_id == shop_id, ShopChannelAccount.channel == "zalo",
-            ShopChannelAccount.status == "connected").all()
+            ShopChannelAccount.status == "connected").order_by(ShopChannelAccount.id).all()
         return [ref_from_row(r) for r in rows]
 
     def _call_with_token(self, ref: ChannelAccountRef, fn: Any) -> Any:
@@ -457,10 +465,15 @@ def complete_oauth(db: Session, state: str, code: str, oa_id: str) -> ShopChanne
         out = get_zalo_client().exchange_code(code, verifier)
     except ChannelError as e:
         raise ChannelStoreError("oauth_failed", f"Không đổi được mã ủy quyền Zalo: {e}") from e
+    try:
+        name = get_zalo_client().oa_name(out["access_token"])
+    except Exception as e:  # noqa: BLE001 - the name is a label, connecting must not fail on it
+        logger.warning("could not read the Zalo OA name: %s", e)
+        name = ""
     return upsert_account(
-        db, shop, "zalo", oa_id, name=f"Zalo OA {oa_id}", token=out["access_token"],
+        db, shop, "zalo", oa_id, name=(name or f"Zalo OA {oa_id}")[:255], token=out["access_token"],
         refresh_token=out.get("refresh_token", ""), expires_at=_expiry(out),
-        refresh_expires_at=_now() + timedelta(days=90), single_per_shop=True)
+        refresh_expires_at=_now() + timedelta(days=90))
 
 
 def zns_settings(row: ShopChannelAccount) -> dict[str, Any]:

@@ -82,10 +82,10 @@ def connect_zalo(client, shop, oa_id: str = "388613280878808645") -> dict:
     return {"oa_id": oa_id, "state": state}
 
 
-def connect_threads(client, shop) -> dict:
+def connect_threads(client, shop, code: str = "abc") -> dict:
     r = shop.post("/channels/threads/oauth/connect-url")
     assert r.status_code == 200, r.text
     state = r.json()["state"]
-    cb = client.get(f"/v1/shop/channels/threads/oauth/callback?code=abc&state={state}", follow_redirects=False)
+    cb = client.get(f"/v1/shop/channels/threads/oauth/callback?code={code}&state={state}", follow_redirects=False)
     assert cb.status_code == 302 and "oauth=ok" in cb.headers["location"], cb.headers.get("location")
     return {"user_id": "17841400000000001"}

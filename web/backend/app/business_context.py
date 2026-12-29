@@ -71,7 +71,59 @@ def ask_files_for_org(
         extra.extend(company_context_files(org_id, account_name=account_name, principal=principal))
     except Exception:
         pass
+    try:
+        extra.append({"name": "shop-30-day.json", "text": json.dumps(company_sales(db, org_id), ensure_ascii=False)})
+    except Exception:
+        pass
+    try:
+        from .shop_routines import refresh_shop_work
+        from .tenants import tenant_workspace
+
+        refresh_shop_work(db, org_id, tenant_workspace(org_id))
+    except Exception:
+        pass
     return merge_ask_files(existing, extra)
+
+
+def company_sales(db: Session, org_id: int) -> dict[str, Any]:
+    """Sum stored shop orders for the last 30 days. Missing shops stay unavailable."""
+    from datetime import date, timedelta
+
+    from .shop.crm.dashboard import build_dashboard
+    from .shop.models import Shop
+
+    shops = db.query(Shop).filter(Shop.org_id == org_id).order_by(Shop.id.asc()).all()
+    if not shops:
+        return {
+            "available": False,
+            "note": "No shop is connected, so orders and revenue are unknown. Say that. Do not report 0.",
+            "shopCount": 0,
+            "orders": 0,
+            "revenue": None,
+            "currency": "",
+            "days": 30,
+        }
+    end = date.today()
+    start = end - timedelta(days=29)
+    orders = 0
+    revenue = 0
+    currency = ""
+    for shop in shops:
+        dashboard = build_dashboard(db, shop, start, end)
+        kpis = dashboard.get("kpis") or {}
+        orders += int(kpis.get("orders") or 0)
+        revenue += int(kpis.get("revenue") or 0)
+        currency = currency or str(dashboard.get("currency") or "")
+    return {
+        "available": True,
+        "shopCount": len(shops),
+        "orders": orders,
+        "revenue": revenue,
+        "currency": currency,
+        "days": 30,
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+    }
 
 
 def business_status(db: Session, org_id: int) -> dict[str, Any]:

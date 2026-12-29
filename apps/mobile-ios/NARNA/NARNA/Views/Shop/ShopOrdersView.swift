@@ -16,7 +16,7 @@ struct ShopOrdersView: View {
     }
 
     var body: some View {
-        NavigationView {
+        ShopNavContainer {
             List {
                 if vm.orders.isEmpty && !vm.isLoading {
                     Text("Chưa có đơn hàng. Khi khách chốt đơn qua Messenger, đơn sẽ hiện ở đây.")

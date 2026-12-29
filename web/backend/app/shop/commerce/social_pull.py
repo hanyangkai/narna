@@ -23,7 +23,8 @@ def _store(db: Session, shop: Shop, ref: Any, channel: str, psid: str, name: str
     body = (text or "").strip() or "[Khách gửi tệp đính kèm]"
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
         return "duplicate"
-    conv = get_or_create_conversation(db, shop, ref.page, psid, channel, name)
+    conv = get_or_create_conversation(db, shop, ref.page, psid, channel, name,
+                                      "" if ref.page else ref.external_id)
     add_message(db, conv, role, body, mid=mid, meta={"source": "history_pull"},
                 now=datetime.now(timezone.utc))
     if role == "customer":

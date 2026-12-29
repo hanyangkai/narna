@@ -107,7 +107,7 @@ class TelegramTests(unittest.TestCase):
             {"answer": "Buy after review", "dqs": 72, "guardian": "caution", "toolsUsed": [{"tool": "web_search"}]}
         )
         self.assertIn("DQS 72", msg)
-        self.assertIn("web_search", msg)
+        self.assertNotIn("web_search", msg)
 
 
 class DiscordDelegateTests(unittest.TestCase):

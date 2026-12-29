@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 
 class MemberBindingStore:
     def __init__(self, root: str | Path) -> None:
@@ -29,7 +31,7 @@ class MemberBindingStore:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     def org_for(self, principal: str) -> int | None:
         raw = (self._read().get("bindings") or {}).get(str(principal or ""))

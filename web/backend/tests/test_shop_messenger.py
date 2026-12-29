@@ -121,13 +121,12 @@ def test_quota_warning_fires_once_at_80_percent(client, make_shop, db):
     assert [m["event"] for m in telegram.OUTBOX].count("quota_warning") == 1
 
 
-def test_human_request_complaint_and_unknown_stock_trigger_handoff(client, make_shop, db, graph):
+def test_human_request_and_complaint_trigger_handoff(client, make_shop, db, graph):
     shop = bebe(make_shop)
     shop.put("/addons/telegram", {"enabled": True, "config": {"bot_token": "123:ABC", "chat_id": "42"}})
     cases = {
         "u_human": ("cho mình gặp nhân viên với", "human_requested"),
         "u_angry": ("shop giao hàng tệ quá, mình muốn khiếu nại", "complaint"),
-        "u_stock": ("tã quần size XXL còn hàng không shop", "unknown_stock"),
     }
     for psid, (text, reason) in cases.items():
         res = say(client, text, psid=psid)
@@ -135,7 +134,16 @@ def test_human_request_complaint_and_unknown_stock_trigger_handoff(client, make_
         conv = db.query(ShopConversation).filter_by(psid=psid).one()
         assert conv.status == "needs_human" and conv.bot_paused and conv.paused_until is not None
     alerts = [m for m in telegram.OUTBOX if m["event"] == "handoff"]
-    assert len(alerts) == 3 and "CẦN NGƯỜI TRẢ LỜI" in alerts[0]["text"]
+    assert len(alerts) == 2 and "CẦN NGƯỜI TRẢ LỜI" in alerts[0]["text"]
+
+
+def test_missing_stock_is_answered_from_the_entered_size(client, make_shop, graph):
+    bebe(make_shop)
+    res = say(client, "tã quần size XXL còn hàng không shop", psid="u_stock")
+    assert res["status"] == "replied", res
+    text = graph.of("send_message")[-1]["text"]
+    assert "139.000đ" in text and "XXL" in text
+    assert "shop xác nhận lại tồn kho" in text
 
 
 def test_bot_stays_silent_while_paused_and_resumes_after_owner_toggle(client, make_shop, db, graph):

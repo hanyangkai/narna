@@ -15,7 +15,13 @@ import pytest
 from app.shop.channels.tiktok_shop import client as tt_client
 from app.shop.channels.tiktok_shop import signing
 from app.shop.channels.tiktok_shop.client import LiveTikTokClient, MockTikTokClient, TokenSet, get_client, set_client
-from app.shop.channels.tiktok_shop.errors import TikTokApiError, TikTokAuthError, TikTokNotConfigured
+from app.shop.channels.tiktok_shop.errors import (
+    TikTokApiError,
+    TikTokAuthError,
+    TikTokNotConfigured,
+    TikTokTransportError,
+    oauth_redirect_reason,
+)
 
 # Published reproducible example ("Webhooks overview" -> Header and signature verification).
 DOC_BODY = (
@@ -189,6 +195,86 @@ def test_api_error_envelope_raises_with_code():
     with pytest.raises(TikTokApiError) as ei:
         _live(rec).send_message("T", "C", "1", "hi")
     assert ei.value.api_code == 45109001 and ei.value.request_id == "r1"
+
+
+def test_http_4xx_json_envelope_is_tiktok_api_error_not_unreachable(monkeypatch):
+    """Production bug: HTTP 4xx from TikTok was swallowed as tiktok_unreachable."""
+    import io
+    import urllib.error
+
+    body = json.dumps({
+        "code": 36009003,
+        "message": "Invalid signature",
+        "request_id": "20261228001",
+        "data": None,
+    }).encode()
+
+    class FakeHTTPError(urllib.error.HTTPError):
+        def __init__(self):
+            # urllib.error.HTTPError requires fp; body is read via .read()
+            super().__init__(
+                url="https://open-api.tiktokglobalshop.com/authorization/202309/shops",
+                code=401,
+                msg="Unauthorized",
+                hdrs={},
+                fp=io.BytesIO(body),
+            )
+
+    def boom(*_a, **_k):
+        raise FakeHTTPError()
+
+    monkeypatch.setattr(tt_client.urllib.request, "urlopen", boom)
+    with pytest.raises(TikTokApiError) as ei:
+        _live(tt_client.urllib_bytes_transport).authorized_shops("TOK")
+    assert ei.value.api_code == 36009003
+    assert ei.value.api_message == "Invalid signature"
+    assert ei.value.request_id == "20261228001"
+    assert ei.value.code == "tiktok_api_error"
+
+
+def test_http_4xx_non_json_stays_transport_error(monkeypatch):
+    import io
+    import urllib.error
+
+    class FakeHTTPError(urllib.error.HTTPError):
+        def __init__(self):
+            super().__init__(
+                url="https://open-api.tiktokglobalshop.com/authorization/202309/shops",
+                code=502,
+                msg="Bad Gateway",
+                hdrs={},
+                fp=io.BytesIO(b"<html>gateway</html>"),
+            )
+
+    def boom(*_a, **_k):
+        raise FakeHTTPError()
+
+    monkeypatch.setattr(tt_client.urllib.request, "urlopen", boom)
+    with pytest.raises(TikTokTransportError) as ei:
+        _live(tt_client.urllib_bytes_transport).authorized_shops("TOK")
+    assert ei.value.code == "tiktok_unreachable"
+
+
+def test_authorized_shops_get_has_no_body_and_valid_v2_signature():
+    rec = Recorder({"code": 0, "data": {"shops": [{"id": "1", "region": "VN", "cipher": "C"}]}})
+    shops = _live(rec).authorized_shops("ACCESS")
+    assert shops[0]["cipher"] == "C"
+    call = rec.calls[0]
+    assert call["method"] == "GET" and call["body"] is None
+    assert call["path"] == "/authorization/202309/shops"
+    assert call["host"] == "https://open-api.tiktokglobalshop.com"
+    assert call["headers"]["content-type"] == "application/json"
+    assert call["headers"]["x-tts-access-token"] == "ACCESS"
+    assert set(call["query"]) >= {"app_key", "timestamp", "sign"}
+    assert "access_token" not in call["query"] and "app_secret" not in call["query"]
+    _verify_sign(call)
+
+
+def test_oauth_redirect_reason_whitelist():
+    assert oauth_redirect_reason(TikTokApiError(1, "x")) == "tiktok_api_error"
+    assert oauth_redirect_reason(TikTokAuthError("nope", code="token_exchange_failed")) == "token_exchange_failed"
+    assert oauth_redirect_reason(TikTokTransportError("down")) == "tiktok_unreachable"
+    assert oauth_redirect_reason(RuntimeError("x")) == "tiktok_error"
 
 
 def test_get_orders_rejects_more_than_50_ids():

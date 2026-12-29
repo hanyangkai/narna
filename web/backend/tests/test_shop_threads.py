@@ -83,7 +83,7 @@ def test_public_answer_is_trimmed_to_500_chars_on_line_boundaries(client, make_s
     shop = setup(client, make_shop)
     th_hook(client, fixtures.threads_reply(OWNER, "r2", "khach2", "Cho mình xin bảng giá với shop"))
     text = th.of("create_container")[-1]["params"]["text"]
-    assert threads_text_len(text) <= 500 and text.startswith("Dạ")
+    assert threads_text_len(text) <= 500 and text.startswith("Dạ") and text.endswith("(Trợ lý AI của shop trả lời tự động)")
 
 
 def test_unknown_question_goes_to_human_not_public_guess(client, make_shop, th):
@@ -178,6 +178,17 @@ def test_insights_endpoint_normalizes_metrics(client, make_shop, th):
     out = shop.get("/channels/threads/insights").json()["insights"]
     assert out == {"views": 1200, "likes": 85, "replies": 12, "reposts": 4, "quotes": 1, "followers_count": 340}
     assert normalize_insights([{"name": "views", "values": [{"value": 5}, {"value": 7}]}]) == {"views": 12}
+
+
+def test_two_threads_accounts_have_their_own_insights(client, make_shop, th):
+    shop = make_shop("bebe")
+    connect_threads(client, shop)
+    connect_threads(client, shop, code="mock-2")
+    listing = {c["key"]: c for c in shop.c.get(f"/v1/shop/shops/{shop.id}/channels", headers=shop.h).json()["channels"]}
+    assert len(listing["threads"]["accounts"]) == 2
+    url = f"/v1/shop/shops/{shop.id}/channels/threads/insights?account_id="
+    assert shop.c.get(url + "17841400000000002", headers=shop.h).status_code == 200
+    assert shop.c.get(url + "nope", headers=shop.h).status_code == 409
 
 
 def test_insights_require_a_connected_account(client, make_shop):

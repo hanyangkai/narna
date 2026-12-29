@@ -49,6 +49,8 @@ class FeedService(FacebookService):
             return {"status": "ignored", "reason": "own_comment"}
         if parent_id and parent_id != post_id:
             return {"status": "ignored", "reason": "nested_reply"}
+        if ctx.page.status == "needs_reauth":
+            return {"status": "ignored", "reason": "page_needs_reauth"}
         if ctx.page.status != "connected":
             return {"status": "ignored", "reason": "page_not_connected"}
         if ctx.db.query(ShopComment.id).filter(ShopComment.comment_id == comment_id).first():
@@ -61,10 +63,28 @@ class FeedService(FacebookService):
         return self._process(ctx, row)
 
     def _process(self, ctx: WebhookContext, row: ShopComment) -> dict[str, Any]:
+        from .graph import GraphError
+        from .pages import note_graph_error
+
         token = security.decrypt(ctx.page.token_enc)
+
+        def _private(text: str):
+            try:
+                return ctx.graph.private_reply(token, row.comment_id, text)
+            except GraphError as e:
+                note_graph_error(ctx.db, ctx.page, e)
+                raise
+
+        def _public(text: str):
+            try:
+                return ctx.graph.reply_comment(token, row.comment_id, text)
+            except GraphError as e:
+                note_graph_error(ctx.db, ctx.page, e)
+                raise
+
         ops = CommentOps(
-            private_reply=lambda text: ctx.graph.private_reply(token, row.comment_id, text),
-            public_reply=lambda text: ctx.graph.reply_comment(token, row.comment_id, text),
+            private_reply=_private,
+            public_reply=_public,
             conv_channel="messenger",
         )
         return process_comment(ctx.db, ctx.shop, ctx.page, row, ops, ctx.now)

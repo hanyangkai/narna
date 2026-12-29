@@ -177,25 +177,31 @@ def adapt_copy(platform: str, product: dict[str, Any], brief: str, brand: Commer
     }
 
 
-def _model_variants(shop: Shop, brief: str, product: dict[str, Any], brand: CommerceBrand,
-                    platforms: list[str], fallback: dict[str, Any]) -> dict[str, Any] | None:
-    """Rewrite template drafts with the shared model when Shop is live. Mock stays a labeled template."""
+def writing_provider():
+    """The model that writes drafts, or None in trial mode and when no model is set up."""
     import os
 
     from .. import config
 
     if not config.is_live():
         return None
-    router = (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower()
+    if (os.environ.get("UAP_ROUTER_PROVIDER") or "mock").lower() not in ("", "mock"):
+        from ..llm.router_provider import RouterProvider
+
+        return RouterProvider()
+    from ..llm.http_providers import get_provider
+
+    provider = get_provider()
+    return None if getattr(provider, "name", "") == "mock" else provider
+
+
+def _model_variants(shop: Shop, brief: str, product: dict[str, Any], brand: CommerceBrand,
+                    platforms: list[str], fallback: dict[str, Any]) -> dict[str, Any] | None:
+    """Rewrite template drafts with the shared model when Shop is live. Mock stays a labeled template."""
     try:
-        if router not in ("", "mock"):
-            from ..llm.router_provider import RouterProvider
-            provider = RouterProvider()
-        else:
-            from ..llm.http_providers import get_provider
-            provider = get_provider()
-            if getattr(provider, "name", "") == "mock":
-                return None
+        provider = writing_provider()
+        if provider is None:
+            return None
         payload = provider.complete_json(
             "Return JSON {\"variants\": {platform: {\"title\": string, \"body\": string}}}. "
             "Use only the product facts given. Do not invent price, stock, reviews, or a live connection.",

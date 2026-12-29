@@ -67,6 +67,39 @@ enum ShopModuleCatalog {
         return pages
     }
 
+    /// The five app tabs, the same as the web workspace menu: Chat, Việc, Đội AI, Bán hàng, Cài đặt.
+    /// Every module page belongs to exactly one tab (Chat has none: it is the assistant chat).
+    enum Tab: String, CaseIterable {
+        case chat, work, team, sales, settings
+    }
+
+    static let tabOfPage: [String: Tab] = [
+        "approvals": .work, "ops": .work, "automations": .work, "projects": .work, "runs": .work,
+        "company": .team, "company_mine": .team, "company_command": .team, "company_ceo": .team,
+        "helpers": .team, "skills": .team,
+        "accounts": .sales, "social": .sales, "calendar": .sales, "inbox": .sales, "comments": .sales,
+        "social_stats": .sales, "stores": .sales, "products": .sales, "inventory": .sales,
+        "customers": .sales, "shipping": .sales, "fulfillment": .sales, "business": .sales,
+        "sales": .sales, "marketing": .sales, "finance": .sales,
+        "faq": .settings, "policies": .settings, "memory": .settings, "documents": .settings,
+        "notifications": .settings, "health": .settings, "channels": .settings, "workspace": .settings,
+        "members": .settings, "team": .settings, "security": .settings,
+    ]
+
+    static func tab(of pageId: String) -> Tab { tabOfPage[pageId] ?? .settings }
+
+    static func page(_ id: String, role: String) -> ShopModulePage? {
+        visible(role: role).first { $0.id == id }
+    }
+
+    /// Module pages of one tab, grouped by their section, for a role.
+    static func sections(role: String, tab: Tab) -> [(String, [ShopModulePage])] {
+        sections(role: role).compactMap { section, pages in
+            let mine = pages.filter { self.tab(of: $0.id) == tab }
+            return mine.isEmpty ? nil : (section, mine)
+        }
+    }
+
     static func sections(role: String) -> [(String, [ShopModulePage])] {
         let visible = visible(role: role)
         var order: [String] = []

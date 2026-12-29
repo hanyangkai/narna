@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
+
 
 class PinStore:
     def __init__(self, workspace: str | Path | None = None) -> None:
@@ -33,5 +35,5 @@ class PinStore:
             current["agents"] = [str(item).strip() for item in agents if str(item).strip()][:20]
         if projects is not None:
             current["projects"] = [str(item).strip() for item in projects if str(item).strip()][:20]
-        self.path.write_text(json.dumps(current, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(current, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return current

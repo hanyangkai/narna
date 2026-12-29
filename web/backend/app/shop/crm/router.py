@@ -15,10 +15,10 @@ from ..access import get_shop_org
 from ...database import get_db
 from ...models import Organization
 from .. import config, deletion
-from ..models import Shop, ShopOrder
+from ..models import Shop, ShopConversation, ShopOrder
 from ..plans import aware
 from . import customers as cust
-from . import export, mock_data, privacy
+from . import export, followups, mock_data, privacy
 from .dashboard import build_dashboard, resolve_range
 from .identity import merge_customers, sync_shop
 from .models import CrmCustomer, CrmNote, CrmOrderExt, CrmReminder
@@ -88,6 +88,7 @@ def get_customer(shop_id: int, cid: int, vip_min: int = Query(cust.DEFAULT_VIP_M
     d = cust.customer_detail(db, shop.id, cid, vip_min=vip_min, inactive_days=inactive_days)
     if d is None:
         raise HTTPException(status_code=404, detail="customer not found")
+    d["asked"] = followups.customer_asked(db, cust.load_ctx(db, shop.id, sync=True), shop.id, cid, datetime.now(timezone.utc))
     return {"customer": d}
 
 
@@ -252,6 +253,72 @@ def list_reminders(shop_id: int, status: str = Query("open", pattern="^(open|due
     names = {c.id: c.display_name for c in db.query(CrmCustomer).filter(CrmCustomer.shop_id == shop.id)}
     return {"reminders": [{**cust.reminder_dict(r, now), "customer_name": names.get(r.customer_id, "")}
                           for r in rows[:limit]]}
+
+
+# --------------------------------------------------------------------------- who to message next
+@router.get("/shops/{shop_id}/crm/followups")
+def get_followups(shop_id: int, limit: int = Query(50, ge=1, le=200), org: Organization = Depends(get_shop_org),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Customers worth a message now, with the reason and a suggested text. Sends nothing."""
+    return followups.list_followups(db, _shop(db, org, shop_id), limit=limit)
+
+
+class FollowupBody(BaseModel):
+    customer_id: int
+    key: str = Field(min_length=1, max_length=64)
+
+
+class FollowupSend(FollowupBody):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+def _followup(db: Session, shop: Shop, body: FollowupBody) -> dict[str, Any]:
+    _customer(db, shop, body.customer_id)
+    rows = followups.list_followups(db, shop, only_customer=body.customer_id)["followups"]
+    row = next((r for r in rows if r["key"] == body.key), None)
+    if row is None:
+        raise HTTPException(status_code=409, detail="Khách này vừa được xử lý hoặc vừa nhắn lại. Tải lại danh sách nhé.")
+    return row
+
+
+@router.post("/shops/{shop_id}/crm/followups/send")
+def send_followup(shop_id: int, body: FollowupSend, org: Organization = Depends(get_shop_org),
+                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Send the text the owner approved, once, through the customer's own chat."""
+    from ..router import ReplyBody, reply_conversation
+
+    shop = _shop(db, org, shop_id)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Chưa có nội dung tin nhắn")
+    row = _followup(db, shop, body)
+    if not row["send"]["allowed"]:
+        raise HTTPException(status_code=409, detail=row["send"]["why"])
+    conv = db.get(ShopConversation, row["conversation_id"])
+    paused, until = conv.bot_paused, conv.paused_until
+    if not followups.mark_done(db, shop.id, body.customer_id, body.key):
+        raise HTTPException(status_code=409, detail="Tin này đã được gửi rồi")
+    try:
+        reply_conversation(shop.id, conv.id, ReplyBody(text=text), org, db)
+    except Exception:
+        db.rollback()
+        followups.unmark(db, shop.id, body.customer_id, body.key)
+        raise
+    if row["reason"] != "waiting":
+        # An owner reply pauses the bot. A follow-up invites an answer, so the bot stays as it was.
+        conv.bot_paused, conv.paused_until = paused, until
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/shops/{shop_id}/crm/followups/done")
+def finish_followup(shop_id: int, body: FollowupBody, org: Organization = Depends(get_shop_org),
+                    db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The owner contacted this customer another way, or does not want to: drop the suggestion."""
+    shop = _shop(db, org, shop_id)
+    _customer(db, shop, body.customer_id)
+    followups.mark_done(db, shop.id, body.customer_id, body.key)
+    return {"ok": True}
 
 
 # --------------------------------------------------------------------------- order payment / shipping facts

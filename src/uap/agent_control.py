@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .agent_jobs import AgentJobStore
 from .agent_session import AgentSessionStore
 from .agent_skills import SkillStore
@@ -35,7 +36,7 @@ class AgentControlStore:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def get(self, skill_id: str) -> dict[str, Any]:
         row = (self._read().get("agents") or {}).get(skill_id) or {}

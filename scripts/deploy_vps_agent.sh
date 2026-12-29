@@ -45,7 +45,10 @@ echo "==> upload + extract on $HOST:$REMOTE_DIR"
 rm -f "$TAR"
 
 echo "==> rebuild api + web (+ gateway profile if token set)"
-"${SSH[@]}" "$HOST" "cd '$REMOTE_DIR/web/deploy/selfhost' && \
+# Same lock as the CI deploy (ops/deploy/narna-ci-deploy): two overlapping rebuilds leave stale containers.
+"${SSH[@]}" "$HOST" "exec 9>/var/lock/narna-ci-deploy.lock && flock -w 900 9 && \
+  cd '$REMOTE_DIR/web/deploy/selfhost' && \
+  bash '$REMOTE_DIR/ops/deploy/remove-stale-containers.sh' selfhost && \
   if grep -qE '^UAP_TELEGRAM_BOT_TOKEN=.+' .env 2>/dev/null; then \
     docker compose -f docker-compose.vps.yml --profile gateway up -d --build api web gateway; \
   else \

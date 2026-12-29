@@ -18,7 +18,7 @@ web/backend/app/shop/
   guardrails.py        deterministic policy: handoff topics, redirects, price guard, spam filter
   knowledge.py         knowledge schema, product matching, system prompt
   orders.py            Vietnamese order extraction + draft merge
-  billing.py           plans, VietQR invoices, SePay + Casso webhooks (idempotent)
+  billing.py           prepaid top-ups (100đ per AI message), VietQR invoices, SePay + Casso webhooks (idempotent)
   owner_assistant.py   "Trợ lý Nana" owner chat commands
   deletion.py          Meta data-deletion callback + customer erasure
   services/facebook/   Facebook Services Registry (see below)
@@ -100,7 +100,8 @@ API (all under `/v1/shop`; per-shop routes need the owner API key):
 * `GET /channels` — public capability catalogue (what iOS renders); `GET /shops/{id}/channels` — same + status per channel
 * `GET|POST /channels/{facebook|instagram|zalo|threads}/webhook` — verified webhooks (Facebook keeps `/facebook/webhook`)
 * `POST /shops/{id}/channels/instagram/connect`; `POST /shops/{id}/channels/{zalo|threads}/oauth/connect-url`;
-  `GET /channels/{zalo|threads}/oauth/callback`; `DELETE /shops/{id}/channels/{key}`
+  `GET /channels/{zalo|threads}/oauth/callback`; `DELETE /shops/{id}/channels/{key}?account_pk=`
+  (one account, or all of them without `account_pk`). A shop can connect up to 50 accounts per channel
 * `POST /shops/{id}/channels/{key}/publish`, `GET /shops/{id}/channels/posts`, `POST …/posts/{id}/refresh` (Reels/Threads processing)
 * `POST /shops/{id}/channels/threads/sync` (poll replies), `GET …/threads/insights`, `PUT …/zalo/zns`
 * `GET /shops/{id}/conversations?channel=`, `/orders?channel=`, `/comments?channel=`
@@ -134,7 +135,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 4. Permissions to grant: send messages/notifications via OA, manage user messages, manage user info, receive message and user events.
 5. The OA admin clicks «Kết nối Zalo OA» in Nana and authorizes. Schedule the token job (`/admin/channels/refresh-tokens`).
 6. ZNS (optional, paid by Zalo per message): register + get a template approved (Zalo gives `template_id`), set
-   `NANA_ZALO_ZNS_ENABLED=1`, Pro plan, test in `development` mode, then `NANA_ZALO_ZNS_MODE=production`.
+   `NANA_ZALO_ZNS_ENABLED=1`, a shop that has topped up, test in `development` mode, then `NANA_ZALO_ZNS_MODE=production`.
 7. Only the official OA API is used. There is **no** personal-Zalo automation.
 
 **Threads**
@@ -168,13 +169,16 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 |---|---|---|
 | `NANA_SHOP_MODE` | – | `mock` (default) or `live` |
 | `NANA_SHOP_SECRET_KEY` | live | Encrypts stored tokens (`openssl rand -base64 32`) |
+| `NANA_FB_APP_ID` | for Facebook Login | Meta app id for Facebook Login (`/dialog/oauth`) |
 | `NANA_FB_APP_SECRET` | live | Meta app secret — webhook signatures + data-deletion callback |
 | `NANA_FB_VERIFY_TOKEN` | live | Webhook verification token (any random string) |
 | `NANA_FB_GRAPH_VERSION` | – | default `v21.0` |
 | `NANA_SHOP_ADMIN_TOKEN` | – | Enables manual invoice confirmation (`X-Admin-Token`) |
-| `NANA_SHOP_PUBLIC_URL` | – | default `https://shop.narna.org` (data-deletion status URL) |
+| `NANA_SHOP_PUBLIC_URL` | – | default `https://narna.org` (data-deletion status URL; do not use `shop.narna.org` — HTTPS fails there) |
 | `NANA_SHOP_HANDOFF_PAUSE_HOURS` | – | auto-resume delay after handoff, default `6` (`0` = until owner resumes) |
 | `NANA_SHOP_LLM_PROVIDER` / `NANA_SHOP_LLM_MODEL` | – | `gemini` (default, `gemini-3.5-flash-lite`), `openai`/`deepseek` or `openrouter` |
+| `NANA_SHOP_LLM_MODEL_HARD` | – | larger model of the same provider for orders, comparisons, long or multi-part questions; the normal model is its backup. Empty = one model for all. With `UAP_ROUTER_PROVIDER`, set `UAP_ROUTER_MODEL_CHEAP` and `UAP_ROUTER_MODEL_REASON` instead |
+| `NANA_ANTHROPIC_API_KEY` | – | Claude for hard questions beside any everyday provider: set this and `NANA_SHOP_LLM_MODEL_HARD=claude-haiku-5-5`. The key alone turns nothing on. Try it first with `python -m app.shop.llm.check` |
 | `NANA_GEMINI_API_KEY` / `NANA_OPENAI_API_KEY` / `NANA_OPENAI_BASE_URL` | live | LLM credentials (no key → rule-based fallback) |
 | `NANA_OPENROUTER_API_KEY` / `NANA_OPENROUTER_MODEL` | live | Optional fallback: used when the primary provider raises (quota, outage) or returns unusable output. Default model `openrouter/free` |
 | `NANA_ADS_MAX_DAILY_BUDGET` | – | cap per draft ad set, default `1000000` |
@@ -192,6 +196,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 | `NANA_THREADS_VERIFY_TOKEN` | live (Threads) | Threads webhook verify token |
 | `NANA_THREADS_REDIRECT_URI` | – | OAuth callback, default `{NANA_SHOP_API_URL}/v1/shop/channels/threads/oauth/callback` |
 | `NANA_VIETQR_BANK_ID` / `NANA_VIETQR_ACCOUNT_NO` / `NANA_VIETQR_ACCOUNT_NAME` | billing | receiving bank account for VietQR |
+| `NANA_TOPUP_ENABLED` | billing | `1` lets shops create top-ups. Leave it empty when Casso / SePay is not reporting transfers: the web then says top-ups are paused, and transfers already on the way are still added |
 | `NANA_SEPAY_API_KEY` | billing | SePay webhook `Authorization: Apikey …` |
 | `NANA_CASSO_SECURE_TOKEN` | billing | Casso webhook `secure-token` |
 | `UAP_CLOUD_CORS_ORIGIN` | web | now comma-separated: `https://narna.org,https://shop.narna.org` |
@@ -222,7 +227,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
    playground in *Kiến thức Shop*. Then test with a **non-role** account — if it never reaches the webhook, the app still needs
    Advanced Access (App Review) for `pages_messaging`.
 8. **Optional alerts.** Create a Telegram bot with @BotFather, then *Tiện ích mở rộng → Telegram* (bot token + chat id → *Gửi thử*).
-9. **Billing.** Plans are in *Gói dịch vụ*; pilot shops are seeded on Pro (no expiry).
+9. **Billing.** Every shop gets 300 free AI messages a month, then spends a prepaid balance at 100đ each (*Bán hàng › Nạp tin nhắn*, from 50.000đ, no expiry; the first top-up opens every feature). Pro and Pro+ are no longer sold; shops that hold one keep it until it ends. One account can hold up to 20 shops (switcher at the top of *Bán hàng*): products, customers and channels are separate, the free messages and the balance are shared. Pilot shops are seeded on Pro (no expiry).
 
 BEBE STORE (secondary demo, Page `100069381623482`) follows the same steps with `--preset bebe`; the owner still has to fill in
 opening hours, shipping/COD, payment, returns, buy-back and consignment rules in *Kiến thức Shop* — until then the bot hands those

@@ -142,6 +142,14 @@ def test_guardrail_units():
     assert invalid_amounts(k, "tã quần 139.000đ nhé") == []
     assert invalid_amounts(k, "tã quần 120k nhé") == [120000]
     assert invalid_amounts(k, "tổng 278.000đ", {278000}) == []
+    located = dict(k)
+    located["faq"] = [{"q": "Shop ở đâu", "a": "Shop ở 25 Nguyễn Văn Linh. Hotline 0906.112.891."}]
+    assert invalid_amounts(
+        located,
+        "Shop ở 25 Nguyễn Văn Linh. Hotline 0906.112.891.",
+        customer_text="Shop ở đâu vậy",
+    ) == []
+    assert invalid_amounts(located, "Dạ giá 25.000đ ạ") == [25000]
     assert detect_handoff(k, "ship bao lâu nhận được") == "unknown_shipping"
     assert detect_handoff(k, "tã quần giá bao nhiêu") is None
     k["shipping_policy"] = "Freeship nội thành Hà Nội"

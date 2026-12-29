@@ -309,7 +309,15 @@ def test_interrupted_company_run_resumes(client):
             "sessionId": "ses_resume",
         }
 
-    resumed = resume_company_jobs(workspace, ask, stale_sec=0)
+    class Grader:
+        def complete(self, **_kwargs):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(
+                content='{"results":[{"n":1,"passed":true,"evidence":"answer:enough detail to review"}]}'
+            )
+
+    resumed = resume_company_jobs(workspace, ask, stale_sec=0, router=Grader())
     assert resumed
     snap = client.get(f"/v1/companies/{company['companyId']}", headers=headers).json()["company"]
     assert snap["delegations"][0]["status"] == "completed"

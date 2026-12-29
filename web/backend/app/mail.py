@@ -182,7 +182,7 @@ def send_shop_welcome_email(*, to: str, name: str) -> bool:
     base = site_url()
     text = f"""Chào {name},
 
-Tài khoản Nana Shop của bạn đã sẵn sàng (gói Free, 300 tin nhắn AI mỗi tháng).
+Tài khoản Nana Shop của bạn đã sẵn sàng (tặng 300 tin nhắn AI mỗi tháng).
 
 Vào Nana: {base}/shop
 Bước tiếp theo: kết nối Facebook Page, dạy Nana sản phẩm, giá và chính sách, rồi nhắn thử như khách.
@@ -194,7 +194,7 @@ Cần hỗ trợ: trả lời email này hoặc viết tới ed@narna.org.
 — Nana
 """
     html = f"""<p>Chào <strong>{name}</strong>,</p>
-<p>Tài khoản Nana Shop của bạn đã sẵn sàng (gói Free, 300 tin nhắn AI mỗi tháng).</p>
+<p>Tài khoản Nana Shop của bạn đã sẵn sàng (tặng 300 tin nhắn AI mỗi tháng).</p>
 <p><a href="{base}/shop" style="display:inline-block;padding:12px 20px;background:#0e7490;color:#fff;border-radius:8px;text-decoration:none">Vào Nana</a></p>
 <p>Bước tiếp theo: kết nối Facebook Page, dạy Nana sản phẩm, giá và chính sách, rồi nhắn thử như khách.</p>
 <p style="color:#666;font-size:13px">Lần sau đăng nhập: mở {base}/shop, chọn «Đăng nhập» và nhập email này. Cần hỗ trợ: ed@narna.org.</p>"""

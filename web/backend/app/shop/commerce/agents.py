@@ -195,6 +195,13 @@ def _model_note(agent_key: str, command: str, task_count: int) -> dict[str, Any]
 def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any = None) -> dict[str, Any]:
     if agent_key not in RUNNERS:
         raise LookupError("agent")
+    try:
+        from uap.commerce_roles import ensure_commerce_employee
+        from ...tenants import tenant_workspace
+
+        employee = ensure_commerce_employee(tenant_workspace(shop.org_id), agent_key)
+    except Exception:
+        employee = None
     from .workforce import checkpoint, finish, open_task
     work = task or open_task(db, shop, agent_key=agent_key, request=command)
     row = CommerceAgentRun(shop_id=shop.id, agent_key=agent_key, command=command, status="running")
@@ -234,6 +241,8 @@ def run_agent(db: Session, shop: Shop, agent_key: str, command: str, task: Any =
     db.commit()
     out = run_dict(row)
     out["workforce_task_id"] = work.id
+    if employee:
+        out["employeeId"] = employee.get("employeeId")
     return out
 
 

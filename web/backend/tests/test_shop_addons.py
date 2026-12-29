@@ -110,12 +110,12 @@ def test_live_telegram_uses_bot_api_via_transport(monkeypatch):
     telegram.set_transport(lambda m, url, payload, headers: calls.append((m, url, payload)) or {"ok": True})
     try:
         res = ADDONS["telegram"].dispatch({"bot_token": "1:T", "chat_id": "5"}, "quota_warning",
-                                          {"shop_name": "S", "used": 240, "limit": 300})
+                                          {"shop_name": "S", "used": 700, "remaining": 100})
     finally:
         telegram.set_transport(None)
     assert res["mode"] == "live"
     assert calls[0][1] == "https://api.telegram.org/bot1:T/sendMessage"
-    assert calls[0][2]["chat_id"] == "5" and "240/300" in calls[0][2]["text"]
+    assert calls[0][2]["chat_id"] == "5" and "còn 100 tin" in calls[0][2]["text"]
 
 
 def test_telegram_test_endpoint(client, make_shop):

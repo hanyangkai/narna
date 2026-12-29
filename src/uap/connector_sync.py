@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .atomic_file import write_text_atomic
 from .oauth_connectors import OAuthTokenStore
 
 _ENDPOINTS = {
@@ -59,7 +60,7 @@ class ConnectorSyncStore:
 
     def save(self, row: dict[str, Any]) -> dict[str, Any]:
         path = self.root / f"{row['connectorId']}.json"
-        path.write_text(json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        write_text_atomic(path, json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         return row
 
 

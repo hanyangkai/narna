@@ -194,13 +194,16 @@ def test_bebe_pilot_full_journey(client, make_shop, db, graph):
         ("sản phẩm lỗi thì đổi trả thế nào", "unknown_returns"),
         ("shop thu mua lại giá bao nhiêu", "unknown_buyback"),
         ("mình muốn ký gửi hàng thì sao", "unknown_consignment"),
-        ("tã quần XXL còn hàng không", "unknown_stock"),
     ]):
         r = chat(client, BEBE_PAGE, q, f"mom_h{i}")
         assert r["status"] == "handoff" and r["reason"] == reason, (q, r)
     hand_msg = graph.of("send_message")[-1]["text"]
     assert "nhân viên" in hand_msg and not any(ch.isdigit() for ch in hand_msg)
-    assert len([m for m in telegram.OUTBOX if m["event"] == "handoff"]) == 7
+    assert len([m for m in telegram.OUTBOX if m["event"] == "handoff"]) == 6
+    stock = chat(client, BEBE_PAGE, "tã quần XXL còn hàng không", "mom_stock")
+    assert stock["status"] == "replied", stock
+    stock_reply = graph.of("send_message")[-1]["text"]
+    assert "139.000đ" in stock_reply and "shop xác nhận lại tồn kho" in stock_reply
 
     # 3. order details -> structured order
     r = chat(client, BEBE_PAGE,

@@ -18,7 +18,7 @@ function rangeFor(p: Preset, custom: { from: string; to: string }, tz: string): 
   return { from: shopDaysAgo(Number(p) - 1, tz), to };
 }
 
-function DeltaTag({ v, invert = false, lang = "vi" }: { v: Delta | undefined; invert?: boolean; lang?: Lang }) {
+function DeltaTag({ v, invert = false, lang = "en" }: { v: Delta | undefined; invert?: boolean; lang?: Lang }) {
   const en = lang === "en";
   if (v === null || v === undefined) return <small className="shop-muted">{en ? "vs previous period: —" : "so với kỳ trước: —"}</small>;
   const good = invert ? v <= 0 : v >= 0;
@@ -29,7 +29,7 @@ function DeltaTag({ v, invert = false, lang = "vi" }: { v: Delta | undefined; in
   );
 }
 
-function Kpi({ label, value, hint, delta, tone, lang = "vi" }: { label: string; value: string; hint?: string; delta?: Delta; tone?: "alert"; lang?: Lang }) {
+function Kpi({ label, value, hint, delta, tone, lang = "en" }: { label: string; value: string; hint?: string; delta?: Delta; tone?: "alert"; lang?: Lang }) {
   return (
     <div className="crm-kpi">
       <span>{label}</span>
@@ -39,7 +39,7 @@ function Kpi({ label, value, hint, delta, tone, lang = "vi" }: { label: string; 
   );
 }
 
-export default function DashboardTab({ shop, overview, goto, lang = "vi" }: { shop: ShopSummary; overview: Overview; goto: (tab: string) => void; lang?: Lang }) {
+export default function DashboardTab({ shop, overview, goto, lang = "en" }: { shop: ShopSummary; overview: Overview; goto: (tab: string) => void; lang?: Lang }) {
   const en = lang === "en";
   const [preset, setPreset] = useState<Preset>("30");
   const tz = shop.timezone || "Asia/Ho_Chi_Minh";
@@ -333,7 +333,7 @@ export default function DashboardTab({ shop, overview, goto, lang = "vi" }: { sh
               <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(d.quota.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
                 <div className={`shop-bar-fill shop-bar-${d.quota.percent >= 100 ? "bad" : d.quota.percent >= 80 ? "warn" : "ok"}`} style={{ width: `${Math.min(d.quota.percent, 100)}%` }} />
               </div>
-              <p className="shop-muted">{en ? `Month ${d.quota.period} · plan ${d.quota.plan}` : `Tháng ${d.quota.period} · gói ${d.quota.plan}`}</p>
+              <p className="shop-muted">{en ? `Month ${d.quota.period} · ${d.quota.remaining} left` : `Tháng ${d.quota.period} · còn ${d.quota.remaining.toLocaleString("vi-VN")} tin`}</p>
               <MiniBars items={d.quota_history.map((h) => ({ label: h.period, value: h.ai_replies }))} />
             </Card>
 

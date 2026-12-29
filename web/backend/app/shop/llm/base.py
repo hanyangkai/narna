@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,6 +15,7 @@ class ReplyRequest:
     user_text: str
     knowledge: dict[str, Any]
     order_draft: dict[str, Any] = field(default_factory=dict)
+    hard: bool = False  # needs the larger model when one is configured
 
 
 @dataclass
@@ -23,6 +25,20 @@ class ReplyResult:
     handoff: bool = False
     handoff_reason: str = ""
     order: dict[str, Any] | None = None  # fields extracted from THIS message only
+    trace: dict[str, Any] = field(default_factory=dict)  # provider, model, tokensIn, tokensOut, cachedTokens, ms
+
+
+def customer_block(text: str) -> str:
+    """Customer words, marked so the model reads them as data. The customer cannot close the mark."""
+    return f"<khach>\n{re.sub(r'(?i)<\s*/?\s*khach\s*>', '', text or '')}\n</khach>"
+
+
+def chat_messages(req: ReplyRequest) -> list[dict[str, str]]:
+    """OpenAI-style messages. The system prompt stays first and unchanged so providers can cache it."""
+    msgs = [{"role": "system", "content": req.system_prompt}]
+    msgs += [{"role": "user", "content": customer_block(m["text"])} if m["role"] == "customer"
+             else {"role": "assistant", "content": m["text"]} for m in req.history]
+    return [*msgs, {"role": "user", "content": customer_block(req.user_text)}]
 
 
 class LLMProvider(ABC):

@@ -93,6 +93,7 @@ def test_manifest_flags_missing_env_in_live_mode(client, make_shop, monkeypatch)
     m = manifest(shop)
     assert m["zalo"]["live_ready"] is False and "NANA_ZALO_OA_SECRET_KEY" in m["zalo"]["missing_env"]
     assert "NANA_THREADS_VERIFY_TOKEN" in m["threads"]["missing_env"]
+    # Facebook Login needs NANA_FB_APP_ID, but pasting a Page token works without it.
     assert m["facebook"]["live_ready"] is True and m["instagram"]["live_ready"] is True
 
 

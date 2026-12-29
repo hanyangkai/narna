@@ -65,6 +65,19 @@ class CrmReminder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
+class CrmFollowupDone(Base):
+    """A follow-up suggestion the owner already handled (sent, or contacted another way)."""
+
+    __tablename__ = "shop_crm_followups_done"
+    __table_args__ = (UniqueConstraint("customer_id", "key", name="uq_shop_crm_followup_done"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("shop_crm_customers.id"), index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class CrmOrderExt(Base):
     """Payment / shipping facts for an order. Native `ShopOrder` attributes of the same name win."""
 

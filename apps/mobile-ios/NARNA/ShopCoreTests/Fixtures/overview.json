@@ -8,6 +8,7 @@
       "category": "Business",
       "connected_at": "2026-01-01T00:00:00+00:00",
       "id": 1,
+      "last_error": "",
       "name": "Page 100069381623482",
       "page_id": "100069381623482",
       "status": "connected",
@@ -25,11 +26,11 @@
       "ads": true
     },
     "key": "pro",
-    "max_pages": 2,
+    "max_pages": 50,
     "monthly_replies": 3000,
     "name": "Pro",
     "perks": [
-      "2 Page",
+      "Nhiều Page",
       "3.000 tin nhắn AI/tháng",
       "Trợ lý Quảng cáo FB",
       "Tiện ích mở rộng (Telegram...)"
@@ -37,7 +38,10 @@
     "price_vnd": 299000
   },
   "quota": {
+    "credits": 0,
     "exhausted": false,
+    "free_limit": 3000,
+    "free_remaining": 2998,
     "limit": 3000,
     "percent": 0.1,
     "period": "2026-12",

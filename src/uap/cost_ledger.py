@@ -20,16 +20,42 @@ ESTIMATE_RATES = {
 }
 
 
+# List prices per model, USD per 1M tokens. They win over the provider rate. Checked 2026-12-25; still an estimate.
+MODEL_RATES = (
+    (":free", (0.0, 0.0)),
+    ("openrouter/free", (0.0, 0.0)),
+    ("gemini-3.5-flash-lite", (0.30, 2.50)),
+    ("claude-haiku-5-5", (0.10, 0.50)),
+    ("claude-haiku-5.5", (0.10, 0.50)),
+)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def estimate_usd(provider: str, prompt_tokens: int, completion_tokens: int) -> float:
-    prompt_rate, completion_rate = ESTIMATE_RATES.get(str(provider or "").lower(), (0.50, 1.50))
+def estimate_usd(provider: str, prompt_tokens: int, completion_tokens: int, model: str = "") -> float:
+    name = str(model or "").lower()
+    by_model = next((rates for part, rates in MODEL_RATES if part in name), None)
+    prompt_rate, completion_rate = by_model or ESTIMATE_RATES.get(str(provider or "").lower(), (0.50, 1.50))
     return round(
         (max(0, prompt_tokens) * prompt_rate + max(0, completion_tokens) * completion_rate) / 1_000_000,
         6,
     )
+
+
+def _spent(rows: list[dict[str, Any]], *, company_id: str | None = None, month: str | None = None) -> float:
+    wanted = month or _now()[:7]
+    total = 0.0
+    for row in rows:
+        if not str(row.get("ts") or "").startswith(wanted):
+            continue
+        owner = row.get("companyId")
+        if company_id and owner and owner != company_id:
+            continue
+        actual = row.get("actualUsd")
+        total += float(actual if actual is not None else row.get("estimatedUsd") or 0)
+    return round(total, 6)
 
 
 class CostLedger:
@@ -50,8 +76,10 @@ class CostLedger:
         actual_usd: float | None = None,
         kind: str = "ask",
         latency_ms: int | None = None,
+        company_id: str | None = None,
+        department: str | None = None,
     ) -> dict[str, Any]:
-        estimated = estimate_usd(provider, int(prompt_tokens or 0), int(completion_tokens or 0))
+        estimated = estimate_usd(provider, int(prompt_tokens or 0), int(completion_tokens or 0), model)
         row = {
             "entryId": new_id("cost"),
             "kind": kind,
@@ -66,11 +94,15 @@ class CostLedger:
             "latencyMs": int(latency_ms) if latency_ms is not None else None,
             "ts": _now(),
         }
+        if company_id:
+            row["companyId"] = company_id
+        if department:
+            row["department"] = department
         with self.path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
         return row
 
-    def list_entries(self, *, limit: int = 50) -> list[dict[str, Any]]:
+    def _rows(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
         rows: list[dict[str, Any]] = []
@@ -84,10 +116,21 @@ class CostLedger:
                 continue
             if isinstance(row, dict):
                 rows.append(row)
-        return rows[-max(1, min(int(limit or 50), 500)) :]
+        return rows
 
-    def summary(self) -> dict[str, Any]:
-        rows = self.list_entries(limit=500)
+    def list_entries(self, *, limit: int = 50) -> list[dict[str, Any]]:
+        return self._rows()[-max(1, min(int(limit or 50), 500)) :]
+
+    def month_spent(self, *, company_id: str | None = None, month: str | None = None) -> float:
+        """USD spent in one calendar month (UTC): the reported price when there is one, otherwise the estimate.
+
+        With company_id, runs of other companies are left out. Chat runs have no company and always count.
+        """
+        return _spent(self._rows(), company_id=company_id, month=month)
+
+    def summary(self, *, company_id: str | None = None) -> dict[str, Any]:
+        every = self._rows()
+        rows = every[-500:]
         estimated = round(sum(float(row.get("estimatedUsd") or 0) for row in rows), 6)
         actual_values = [float(row["actualUsd"]) for row in rows if row.get("actualUsd") is not None]
         return {
@@ -98,6 +141,8 @@ class CostLedger:
             "actualUsd": round(sum(actual_values), 6) if actual_values else None,
             "actualAvailable": bool(actual_values),
             "recent": rows[-12:],
+            "month": _now()[:7],
+            "monthUsd": _spent(every, company_id=company_id),
         }
 
 

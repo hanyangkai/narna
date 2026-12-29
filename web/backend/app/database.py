@@ -161,10 +161,26 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN currency VARCHAR(8) DEFAULT 'VND'")
         if "timezone" not in cols:
             alterations.append("ADD COLUMN timezone VARCHAR(64) DEFAULT 'Asia/Ho_Chi_Minh'")
+        if "reply_credits" not in cols:
+            alterations.append("ADD COLUMN reply_credits INTEGER NOT NULL DEFAULT 0")
+        if "replies_bought" not in cols:
+            alterations.append("ADD COLUMN replies_bought INTEGER NOT NULL DEFAULT 0")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE shops {clause}"))
+
+    if "shop_conversations" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_conversations")}
+        if "account_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE shop_conversations ADD COLUMN account_id VARCHAR(64) DEFAULT ''"))
+
+    if "shop_pages" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_pages")}
+        if "last_error" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE shop_pages ADD COLUMN last_error VARCHAR(255) DEFAULT ''"))
 
     if "api_keys" in tables:
         cols = {c["name"] for c in insp.get_columns("api_keys")}
@@ -184,7 +200,10 @@ def init_db() -> None:
     from .shop import models as shop_models  # noqa: F401
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
+    from .shop.video import models as video_models  # noqa: F401
     from . import workspace_records  # noqa: F401
+    from . import loan_models  # noqa: F401
+    from . import service_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()

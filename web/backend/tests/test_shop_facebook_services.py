@@ -25,14 +25,17 @@ def test_connect_page_stores_token_encrypted_and_subscribes_webhooks(client, mak
     assert sub["fields"] == ["messages", "messaging_postbacks", "feed"]
 
 
-def test_page_cannot_be_claimed_by_another_shop_and_plan_limits_apply(client, make_shop, owner, other_owner, db):
+def test_page_cannot_be_claimed_by_another_shop_and_plan_limits_apply(client, make_shop, owner, other_owner, db, monkeypatch):
+    from app.shop.plans import PLANS
+
+    monkeypatch.setitem(PLANS["free"], "max_pages", 1)
     a = make_shop("bebe")
     a.connect_page(BEBE_PAGE)
     other = client.post("/v1/shop/shops", json={"name": "Shop B"}, headers=other_owner["headers"]).json()["shop"]
     r = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": BEBE_PAGE, "access_token": "t"},
                     headers=other_owner["headers"])
     assert r.status_code == 409 and r.json()["code"] == "page_taken"
-    # free plan: one page only
+    # the cap applies
     r1 = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": "111", "access_token": "t"},
                      headers=other_owner["headers"])
     assert r1.status_code == 200

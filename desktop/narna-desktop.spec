@@ -5,10 +5,12 @@
 
 import sys
 
+from PyInstaller.utils.hooks import collect_data_files
+
 block_cipher = None
 IS_MAC = sys.platform == 'darwin'
 ICON = '../apps/store-assets/icon-1024.png'
-VERSION = '0.3.1'
+VERSION = '0.4.0'
 
 a = Analysis(
     ['run_desktop.py'],
@@ -19,6 +21,9 @@ a = Analysis(
         ('../src/uap/_packages', 'uap/_packages'),
         ('../specs/examples/packages', 'specs/examples/packages'),
         ('../apps/store-assets/icon-1024.png', 'store-assets'),
+        # Blank documents that the Word and PowerPoint libraries start from.
+        *collect_data_files('docx'),
+        *collect_data_files('pptx'),
     ],
     hiddenimports=[
         'uvicorn.logging',
@@ -42,6 +47,11 @@ a = Analysis(
         'uap.model_router',
         'uap.adqa',
         'uap.agent_tools',
+        'uap.computer_access',
+        'openpyxl',
+        'docx',
+        'pptx',
+        'pypdf',
         'yaml',
         'jsonschema',
         'webview',
@@ -104,5 +114,10 @@ if IS_MAC:
             'CFBundleShortVersionString': VERSION,
             'NSHighResolutionCapable': True,
             'LSMinimumSystemVersion': '11.0',
+            'NSDesktopFolderUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
+            'NSDocumentsFolderUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
+            'NSDownloadsFolderUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
+            'NSRemovableVolumesUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
+            'NSNetworkVolumesUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
         },
     )

@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..engine import handle_customer_message
@@ -52,7 +53,8 @@ def process_event(db: Session, adapter: ChannelAdapter, ev: InboundEvent, now: d
 def _known_conversation(db: Session, shop: Shop, ref: ChannelAccountRef, psid: str) -> bool:
     return db.query(ShopConversation.id).filter(
         ShopConversation.shop_id == shop.id, ShopConversation.psid == psid,
-        ShopConversation.page_pk == (ref.page.id if ref.page else None)).first() is not None
+        ShopConversation.page_pk == (ref.page.id if ref.page else None),
+        func.coalesce(ShopConversation.account_id, "").in_(["", ref.external_id])).first() is not None
 
 
 def _message(db: Session, adapter: ChannelAdapter, shop: Shop, ref: ChannelAccountRef, ev: InboundEvent,
@@ -70,6 +72,7 @@ def _message(db: Session, adapter: ChannelAdapter, shop: Shop, ref: ChannelAccou
         db, shop, page=ref.page, psid=ev.sender_id, text=text, mid=mid,
         send=lambda t: adapter.send_text(ref, ev.sender_id, t), now=now,
         channel=adapter.conversation_channel, customer_name=name, force_handoff=force,
+        account_id="" if ref.page else ref.external_id,
     )
     return {"status": res.status, "conversation_id": res.conversation_id, "order_id": res.order_id,
             "reason": res.reason}
@@ -96,6 +99,7 @@ def _comment(db: Session, adapter: ChannelAdapter, shop: Shop, ref: ChannelAccou
         private_reply=(lambda t: adapter.private_reply(ref, ev.comment_id, t)) if caps.private_reply else None,
         public_reply=(lambda t: adapter.reply_comment(ref, ev.comment_id, t)) if caps.reply_comments else None,
         conv_channel=adapter.conversation_channel,
+        account_id="" if ref.page else ref.external_id,
         max_public_chars=caps.max_text_chars if not caps.private_reply else None,
     )
     return process_comment(db, shop, ref.page, row, ops, now)

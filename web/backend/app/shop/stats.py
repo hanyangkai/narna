@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -24,14 +25,40 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from .models import Shop, ShopConversation, ShopMessage, ShopOrder, ShopPage
 
+logger = logging.getLogger("nana-shop")
 router = APIRouter(prefix="/v1/shop", tags=["shop-stats"])
 
 _KEY_PATH = Path(os.getenv("NANA_OS_PUBKEY_PATH", str(Path(__file__).parent / "keys" / "agent-os.pub.pem")))
 _seen: dict[str, float] = {}
+_cached_key = None
+_cached_key_mtime: float | None = None
 
 
 def _public_key():
-    return load_pem_public_key(_KEY_PATH.read_bytes())
+    """Load the Agent OS public key. Raises HTTPException (never FileNotFoundError) when missing."""
+    global _cached_key, _cached_key_mtime
+    path = _KEY_PATH
+    try:
+        mtime = path.stat().st_mtime
+    except FileNotFoundError as e:
+        logger.error("agent-os public key missing at %s", path)
+        raise HTTPException(
+            status_code=503,
+            detail="Agent OS public key not configured (keys/agent-os.pub.pem)",
+        ) from e
+    except OSError as e:
+        logger.error("agent-os public key unreadable at %s: %s", path, type(e).__name__)
+        raise HTTPException(status_code=503, detail="Agent OS public key unreadable") from e
+    if _cached_key is not None and _cached_key_mtime == mtime:
+        return _cached_key
+    try:
+        key = load_pem_public_key(path.read_bytes())
+    except ValueError as e:
+        logger.error("agent-os public key invalid at %s", path)
+        raise HTTPException(status_code=503, detail="Agent OS public key invalid") from e
+    _cached_key = key
+    _cached_key_mtime = mtime
+    return key
 
 
 def verify_os_signature(method: str, path: str, body: bytes, headers: dict[str, str], now: float | None = None) -> None:
@@ -49,6 +76,8 @@ def verify_os_signature(method: str, path: str, body: bytes, headers: dict[str, 
     payload = "\n".join([ts, nonce, method.upper(), path, hashlib.sha256(body).hexdigest()]).encode()
     try:
         _public_key().verify(base64.b64decode(sig), payload)
+    except HTTPException:
+        raise
     except (InvalidSignature, ValueError):
         raise HTTPException(status_code=401, detail="bad signature") from None
     _seen[nonce] = now + 240

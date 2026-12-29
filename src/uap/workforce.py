@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .atomic_file import write_text_atomic
 from .agent_artifacts import ArtifactStore
 from .agent_skills import SkillStore
 from .agent_tasks import TaskStore
@@ -48,7 +49,7 @@ class WorkforceStore:
 
     def _write(self, row: dict[str, Any]) -> None:
         row["updatedAt"] = _now()
-        self._path(str(row["runId"])).write_text(
+        write_text_atomic(self._path(str(row["runId"])),
             json.dumps(row, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         self._save_checkpoint(row)
@@ -65,7 +66,7 @@ class WorkforceStore:
         }
         if outputs:
             checkpoint["stage"] = "specialists" if row.get("status") != "done" else "done"
-        self._checkpoint_path(str(row["runId"])).write_text(
+        write_text_atomic(self._checkpoint_path(str(row["runId"])),
             json.dumps(checkpoint, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         row["checkpoint"] = checkpoint

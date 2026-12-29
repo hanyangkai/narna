@@ -13,6 +13,7 @@ from pathlib import Path
 _TMP = tempfile.mkdtemp(prefix="nana-shop-test-")
 os.environ["UAP_DATABASE_URL"] = f"sqlite:///{_TMP}/shop_test.db"
 os.environ["NARNA_DISABLE_JOB_WORKER"] = "1"
+os.environ["NANA_FB_WEBHOOK_INLINE"] = "1"
 os.environ["UAP_RATE_LIMIT_PER_MIN"] = "1000000"
 os.environ["UAP_TENANT_ROOT"] = _TMP
 for _hosted_key in (
@@ -27,6 +28,7 @@ os.environ.update({
     "NANA_SHOP_MODE": "mock",
     "NANA_FB_APP_SECRET": "test-app-secret",
     "NANA_FB_VERIFY_TOKEN": "test-verify-token",
+    "NANA_TOPUP_ENABLED": "1",
     "NANA_SEPAY_API_KEY": "sepay-test-key",
     "NANA_CASSO_SECURE_TOKEN": "casso-test-token",
     "NANA_SHOP_ADMIN_TOKEN": "admin-test-token",
@@ -81,6 +83,12 @@ def fresh_state():
     telegram.OUTBOX.clear()
     telegram.set_transport(None)
     yield
+    try:
+        from uap.browser_session import close_all_browser_sessions
+
+        close_all_browser_sessions()
+    except Exception:
+        pass
     set_graph(None)
     set_provider(None)
 

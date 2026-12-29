@@ -29,6 +29,7 @@ To provide and secure the service, apply plan limits, process and confirm paymen
 
 - Infrastructure providers that host and run the service for us (servers, networking, email).
 - The AI provider you choose when you use your own key: your prompt goes to that provider under its own terms.
+- Hosted Ask and agent replies when you have not added your own key: the prompt goes to the free model configured for Nana (currently Google Gemini, with OpenRouter as a fallback).
 - Public blockchains, for payments you make.
 - Authorities or advisers when the law requires it.
 

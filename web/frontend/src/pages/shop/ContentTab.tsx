@@ -2,9 +2,51 @@ import { useEffect, useState } from "react";
 import { api, fmtTime, notifySocialChannels, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
-type Post = { id: number; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
-type Conv = { id: number; platform: string; psid: string; customer_name: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
-type Msg = { id: number; role: string; text: string; created_at: string };
+type Post = { id: number; page_pk: number | null; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
+type Conv = { id: number; platform: string; psid: string; customer_name: string; account_name?: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
+type Trace = { path?: string; level?: string; model?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
+type Msg = { id: number; role: string; text: string; created_at: string; trace?: Trace; handoff?: string; blockedReply?: string; sendError?: string };
+
+const TRACE_PATH: Record<string, [string, string]> = {
+  orders: ["Lấy từ đơn hàng của shop", "From the shop's orders"],
+  faq: ["Lấy từ câu hỏi thường gặp", "From the shop's FAQ"],
+  cache: ["Dùng lại câu trả lời đã kiểm tra", "Reused a checked reply"],
+  rule: ["Theo quy tắc của shop", "From a shop rule"],
+};
+
+const BLOCKED: Record<string, [string, string]> = {
+  unverified_price: ["giá không có trong dữ liệu shop", "price not in the shop's data"],
+  unverified_discount: ["mức giảm giá shop không đưa ra", "discount the shop does not offer"],
+  unverified_code: ["mã giảm giá không có thật", "unknown voucher code"],
+  unknown_phone: ["số điện thoại lạ", "unknown phone number"],
+  unknown_email: ["email lạ", "unknown email"],
+  unknown_link: ["đường link lạ", "unknown link"],
+  unverified_action: ["báo đã làm việc chưa xảy ra", "claims an action that did not happen"],
+  internal_text: ["lộ chỉ dẫn nội bộ", "internal instructions"],
+};
+
+function ReplyTrace({ m, en }: { m: Msg; en: boolean }) {
+  const t = m.trace;
+  const parts: string[] = [];
+  if (t?.path && TRACE_PATH[t.path]) parts.push(TRACE_PATH[t.path][en ? 1 : 0]);
+  if (t?.model) parts.push(t.model);
+  if (t?.tokensIn) parts.push(`${t.tokensIn + (t.tokensOut ?? 0)} token${t.cachedTokens ? ` (${t.cachedTokens} ${en ? "cached" : "dùng lại"})` : ""}`);
+  if (t?.ms) parts.push(`${(t.ms / 1000).toFixed(1)} ${en ? "s" : "giây"}`);
+  if (!parts.length && !m.blockedReply && !m.sendError) return null;
+  return (
+    <div className="shop-muted">
+      {parts.join(" · ")}
+      {m.blockedReply && (
+        <div>
+          {en ? "Held back: " : "Đã chặn: "}
+          {(m.handoff && BLOCKED[m.handoff]?.[en ? 1 : 0]) ?? m.handoff}. {en ? "Draft: " : "Câu bị chặn: "}«{m.blockedReply}»
+        </div>
+      )}
+      {m.sendError && <div>{en ? "Not sent: " : "Chưa gửi được: "}{m.sendError}</div>}
+    </div>
+  );
+}
+
 type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; created_at: string };
 
 const POST_STATUS: Record<string, { label: string; en: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
@@ -56,23 +98,45 @@ function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; over
         </p>
       ))}
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
-      <div className="shop-form-row">
-        <Field label="Page ID">
-          <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
-        </Field>
-        <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
-          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
-        </Field>
-        <button type="button" className="btn btn-primary" disabled={busy || !pageId || !token} onClick={submit}>
-          {connected.length ? (en ? "Update or add Page" : "Cập nhật / thêm Page") : en ? "Connect Page" : "Kết nối Page"}
+      <div className="shop-post-actions">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void api<{ authorize_url: string }>(`/shops/${shop.id}/facebook/oauth/login`, { method: "POST", json: {} })
+              .then((out) => window.location.assign(out.authorize_url))
+              .catch((e) => { setError(errMsg(e)); setBusy(false); });
+          }}
+        >
+          {connected.length ? (en ? "Reconnect with Facebook" : "Kết nối lại bằng Facebook") : en ? "Connect with Facebook" : "Kết nối bằng Facebook"}
         </button>
       </div>
+      <details className="shop-details">
+        <summary>{en ? "For developers" : "Cho nhà phát triển"}</summary>
+        <div className="shop-form-row">
+          <Field label="Page ID">
+            <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
+          </Field>
+          <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
+            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />
+          </Field>
+          <button type="button" className="btn btn-secondary" disabled={busy || !pageId || !token} onClick={submit}>
+            {connected.length ? (en ? "Update or add Page" : "Cập nhật / thêm Page") : en ? "Connect Page" : "Kết nối Page"}
+          </button>
+        </div>
+      </details>
     </Card>
   );
 }
 
-function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: Overview; lang: Lang }) {
   const en = lang === "en";
+  const pages = overview.pages.filter((p) => p.status === "connected");
+  const [picked, setPicked] = useState<number | null>(null);
+  const pagePk = pages.some((p) => p.id === picked) ? picked : pages[0]?.id ?? null;
   const posts = useAsync(() => api<{ posts: Post[] }>(`/shops/${shop.id}/posts`), [shop.id]);
   const [text, setText] = useState("");
   const [when, setWhen] = useState<Record<number, string>>({});
@@ -98,13 +162,20 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
       <Field label={en ? "Write a new post" : "Soạn bài mới"}>
         <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Post text…" : "Nội dung bài đăng…"} />
       </Field>
+      {pages.length > 1 && (
+        <Field label={en ? "Publish on Page" : "Đăng lên Page"}>
+          <select value={pagePk ?? ""} onChange={(e) => setPicked(Number(e.target.value))}>
+            {pages.map((p) => <option key={p.id} value={p.id}>{p.name || p.page_id}</option>)}
+          </select>
+        </Field>
+      )}
       <button
         type="button"
         className="btn btn-secondary"
         disabled={!text.trim()}
         onClick={() =>
           run(async () => {
-            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text } });
+            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text, page_pk: pagePk } });
             setText("");
           }, en ? "Draft saved" : "Đã lưu bản nháp")
         }
@@ -118,6 +189,7 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
               <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{en ? (POST_STATUS[p.status]?.en ?? p.status) : (POST_STATUS[p.status]?.label ?? p.status)}</Badge>
               {p.scheduled_at && p.status === "scheduled" && <span className="shop-muted">{en ? "posts at " : "đăng lúc "}{fmtTime(p.scheduled_at, lang)}</span>}
               {p.published_at && <span className="shop-muted">{fmtTime(p.published_at, lang)}</span>}
+              {pages.length > 1 && <span className="shop-muted">{(overview.pages.find((x) => x.id === p.page_pk) ?? pages[0]).name}</span>}
             </div>
             <p className="shop-pre">{p.message}</p>
             {p.error && <p className="shop-err-text">{p.error}</p>}
@@ -150,7 +222,7 @@ function Posts({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const en = lang === "en";
   const [filter, setFilter] = useState("");
   const [channel, setChannel] = useState("");
@@ -161,6 +233,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const [draftBusy, setDraftBusy] = useState(false);
   const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
+  const manyAccounts = new Set(convs.data?.conversations.map((c) => c.account_name).filter(Boolean)).size > 1;
   const thread = useAsync(
     () => (sel ? api<{ conversation: Conv; messages: Msg[] }>(`/shops/${shop.id}/conversations/${sel}`) : Promise.resolve(null)),
     [shop.id, sel],
@@ -229,6 +302,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   <ChannelBadge platform={c.platform} />
                   {c.status === "needs_human" ? <Badge tone="warn">{en ? "Needs a person" : "Cần người"}</Badge> : c.bot_paused ? <Badge tone="info">{en ? "You are chatting" : "Bạn đang chat"}</Badge> : null}
                 </span>
+                {manyAccounts && c.account_name && <span className="shop-muted shop-clip">{en ? "Sent to " : "Nhắn tới "}{c.account_name}</span>}
                 <span className="shop-muted shop-clip">{c.last_text}</span>
               </button>
             </li>
@@ -257,6 +331,7 @@ function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   <div key={m.id} className={`shop-bubble shop-bubble-${m.role === "customer" ? "nana" : "owner"}`}>
                     <small>{m.role === "customer" ? (en ? "Customer" : "Khách") : m.role === "bot" ? "Bot" : en ? "You" : "Bạn"}</small>
                     <div>{m.text}</div>
+                    {m.role === "bot" && <ReplyTrace m={m} en={en} />}
                   </div>
                 ))}
               </div>
@@ -337,7 +412,7 @@ function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   );
 }
 
-export default function ContentTab({ shop, overview, reloadOverview, lang = "vi", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
+export default function ContentTab({ shop, overview, reloadOverview, lang = "en", section = "all" }: { shop: ShopSummary; overview: Overview; reloadOverview: () => void; lang?: Lang; section?: "posts" | "inbox" | "comments" | "all" }) {
   const en = lang === "en";
   const [sub, setSub] = useState<"posts" | "inbox" | "comments">(section === "all" ? "inbox" : section);
   useEffect(() => {
@@ -361,7 +436,7 @@ export default function ContentTab({ shop, overview, reloadOverview, lang = "vi"
         ))}
       </div>
       )}
-      {sub === "posts" && <Posts shop={shop} lang={lang} />}
+      {sub === "posts" && <Posts shop={shop} overview={overview} lang={lang} />}
       {sub === "inbox" && <Inbox shop={shop} lang={lang} />}
       {sub === "comments" && <Comments shop={shop} lang={lang} />}
     </div>

@@ -83,7 +83,7 @@ class Phase4CertificationCompatTest(unittest.TestCase):
             import time
             import urllib.request
 
-            for _ in range(40):
+            for _ in range(150):  # a cold first start can take over 6 seconds
                 try:
                     with urllib.request.urlopen("http://127.0.0.1:8772/v1/health", timeout=1):
                         break

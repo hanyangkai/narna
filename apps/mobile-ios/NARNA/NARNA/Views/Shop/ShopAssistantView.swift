@@ -17,7 +17,7 @@ struct ShopAssistantView: View {
     }
 
     var body: some View {
-        NavigationView {
+        ShopNavContainer {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {

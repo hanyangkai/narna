@@ -184,3 +184,40 @@ struct ShopEntryCard: View {
         .accessibilityHint("Trợ lý bán hàng Facebook: inbox, đơn hàng, bài đăng, quảng cáo")
     }
 }
+
+private struct ShopPushedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True when a screen is pushed inside another tab's navigation stack. Screens that can also be a
+    /// tab use `ShopNavContainer` so they never draw a second navigation bar when pushed.
+    var shopPushed: Bool {
+        get { self[ShopPushedKey.self] }
+        set { self[ShopPushedKey.self] = newValue }
+    }
+}
+
+/// A `NavigationView` when the screen is a tab root; just the content when it is pushed.
+struct ShopNavContainer<Content: View>: View {
+    @Environment(\.shopPushed) private var pushed
+    private let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        if pushed {
+            content()
+        } else {
+            NavigationView { content() }
+                .navigationViewStyle(.stack)
+        }
+    }
+}
+
+extension View {
+    /// Mark a pushed destination so its own `ShopNavContainer` does not nest another navigation bar.
+    func shopPushed() -> some View { environment(\.shopPushed, true) }
+}

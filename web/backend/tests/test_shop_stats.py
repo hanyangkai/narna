@@ -41,6 +41,26 @@ def test_stats_require_a_valid_fresh_signature(client, tmp_path, monkeypatch):
     assert client.get(PATH, headers=h).status_code == 401, "replay"
 
 
+def test_stats_missing_public_key_is_503_not_500(client, tmp_path, monkeypatch):
+    """Production: missing keys/agent-os.pub.pem must not raise FileNotFoundError → HTTP 500."""
+    missing = tmp_path / "does-not-exist" / "agent-os.pub.pem"
+    monkeypatch.setattr(stats, "_KEY_PATH", missing)
+    monkeypatch.setattr(stats, "_cached_key", None)
+    monkeypatch.setattr(stats, "_cached_key_mtime", None)
+    key = Ed25519PrivateKey.generate()
+    r = client.get(PATH, headers=_signed(key))
+    assert r.status_code == 503
+    assert "public key" in r.json()["detail"].lower()
+
+
+def test_packaged_agent_os_pubkey_exists():
+    from pathlib import Path
+
+    packaged = Path(stats.__file__).parent / "keys" / "agent-os.pub.pem"
+    assert packaged.is_file(), "Dockerfile copies this PEM so /stats/summary never hits FileNotFoundError"
+    assert b"BEGIN PUBLIC KEY" in packaged.read_bytes()
+
+
 def test_stats_count_real_customer_conversations_only(client, make_shop, db, tmp_path, monkeypatch):
     key = _use_key(tmp_path, monkeypatch)
     before = client.get(PATH, headers=_signed(key)).json()

@@ -226,6 +226,10 @@ final class ShopModuleViewModel: ShopViewModel {
         let asked = try await client.sendCloudJSON("POST", "/v1/agent/ask", body: .object([
             "message": .string(mission), "skillId": .string(skillId),
         ]))
+        if asked["ok"] == .bool(false) {
+            errorMessage = asked["error"]?.stringValue ?? "Agent chưa trả lời được. Anh/chị gửi lại giúp em."
+            return
+        }
         draft = ""
         note = asked["answer"]?.stringValue ?? "Agent đã nhận việc."
         await load()

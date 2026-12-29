@@ -1,0 +1,28 @@
+{
+  "order": 4,
+  "id": "keep-skill",
+  "version": 1,
+  "title": "Giữ một skill",
+  "titleEn": "Keep a skill",
+  "minutes": 10,
+  "level": "beginner",
+  "steps": {
+    "example": "Skill là quy trình dùng lại. Nhân viên là người làm việc.",
+    "practice": "Lưu một skill tên bắt đầu bằng Học.",
+    "check": "Hệ thống tìm skill đó trong tài khoản.",
+    "keep": "Giữ mã skill."
+  },
+  "practice": {
+    "screen": "/knowledge",
+    "sampleLabel": "mẫu",
+    "sample": "Skill mẫu: Học trả lời tồn kho, hỏi size trước khi báo giá."
+  },
+  "check": {
+    "kind": "skill"
+  },
+  "sources": [
+    "Skill store"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

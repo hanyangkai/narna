@@ -90,7 +90,7 @@ function AddonCard({ shop, addon, reload, lang }: { shop: ShopSummary; addon: Ad
   );
 }
 
-export default function AddonsTab({ shop, lang = "vi" }: { shop: ShopSummary; lang?: Lang }) {
+export default function AddonsTab({ shop, lang = "en" }: { shop: ShopSummary; lang?: Lang }) {
   const en = lang === "en";
   const addons = useAsync(() => api<{ addons: Addon[] }>(`/shops/${shop.id}/addons`), [shop.id]);
   return (

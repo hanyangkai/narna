@@ -99,11 +99,64 @@ def test_oauth_state_is_single_use_and_expires(client, make_shop, zl, db):
     assert "oauth=error" in denied.headers["location"]
 
 
-def test_one_oa_per_shop_and_oa_cannot_be_shared(client, make_shop, other_owner, zl):
+def test_each_customer_is_answered_from_the_oa_they_wrote_to(client, make_shop, zl, db):
+    shop = setup(client, make_shop)
+    connect_zalo(client, shop, "999")
+    tokens = {r.external_id: security.decrypt(r.token_enc) for r in db.query(ShopChannelAccount)}
+    zalo_hook(client, fixtures.zalo_event("999", "u1", "Tã quần size XXL giá?"))
+    zalo_hook(client, fixtures.zalo_event(OA, "u1", "Tã quần size XXL giá?"))
+    convs = {c.account_id: c for c in db.query(ShopConversation)}
+    assert set(convs) == {"999", OA}  # the same person on two OAs is two chats
+    for oa, conv in convs.items():
+        assert shop.post(f"/conversations/{conv.id}/reply", {"text": "Dạ em đây ạ"}).status_code == 200
+        assert zl.of("send_cs_text")[-1]["token"] == tokens[oa]
+
+    first, second = db.query(ShopChannelAccount).order_by(ShopChannelAccount.id).all()
+    url = f"/v1/shop/shops/{shop.id}/channels/zalo"
+    assert shop.c.delete(f"{url}?account_pk={second.id}", headers=shop.h).json() == {"disconnected": 1}
+    assert shop.c.delete(f"{url}?account_pk={second.id}", headers=shop.h).status_code == 404
+    assert shop.post(f"/conversations/{convs['999'].id}/reply", {"text": "x"}).status_code == 409
+    assert shop.post(f"/conversations/{convs[OA].id}/reply", {"text": "x"}).status_code == 200
+
+
+def test_chat_from_before_accounts_were_recorded_stays_one_chat(client, make_shop, zl, db):
+    shop = setup(client, make_shop)
+    zalo_hook(client, fixtures.zalo_event(OA, "u1", "Tã quần size XXL giá?"))
+    conv = db.query(ShopConversation).one()
+    conv.account_id = ""
+    db.commit()
+    assert shop.post(f"/conversations/{conv.id}/reply", {"text": "Dạ"}).status_code == 200
+    zalo_hook(client, fixtures.zalo_event(OA, "u1", "Còn hàng không?"))
+    db.expire_all()
+    assert db.query(ShopConversation).one().account_id == OA
+
+
+def test_account_cap_per_channel(client, make_shop, zl, monkeypatch):
+    from app.shop.channels import store
+
+    monkeypatch.setattr(store, "MAX_ACCOUNTS", 1)
     shop = setup(client, make_shop)
     state = shop.post("/channels/zalo/oauth/connect-url").json()["state"]
     r = client.get(f"/v1/shop/channels/zalo/oauth/callback?code=c&oa_id=999&state={state}", follow_redirects=False)
-    assert "oauth=error" in r.headers["location"] and "message=" in r.headers["location"]
+    assert "oauth=error" in r.headers["location"]
+    connect_zalo(client, shop, OA)  # reconnecting the same one is fine
+
+
+def test_order_notice_goes_out_from_one_oa_only(client, make_shop, zl, db, monkeypatch):
+    monkeypatch.setenv("NANA_ZALO_ZNS_ENABLED", "1")
+    shop = setup(client, make_shop)
+    shop.set_plan(db, "pro")
+    connect_zalo(client, shop, "999")
+    for oa in (OA, "999"):
+        r = shop.c.put(f"/v1/shop/shops/{shop.id}/channels/zalo/zns", headers=shop.h,
+                       json={"enabled": True, "template_id": f"tpl_{oa}", "account_id": oa})
+        assert r.status_code == 200
+    zalo_hook(client, fixtures.zalo_event(OA, "u9", ORDER_MSG))
+    assert [z["template_id"] for z in zl.of("send_zns")] == ["tpl_999"]
+
+
+def test_oa_cannot_be_shared_between_shops(client, make_shop, other_owner, zl):
+    setup(client, make_shop)
     other = make_shop("huyenco", headers=other_owner["headers"])
     st = other.post("/channels/zalo/oauth/connect-url").json()["state"]
     r = client.get(f"/v1/shop/channels/zalo/oauth/callback?code=c&oa_id={OA}&state={st}", follow_redirects=False)

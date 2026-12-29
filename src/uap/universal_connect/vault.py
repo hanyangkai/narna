@@ -13,6 +13,8 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..atomic_file import write_text_atomic
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -33,7 +35,7 @@ def _fernet() -> Fernet:
             raw = path.read_text(encoding="utf-8").strip()
         else:
             raw = secrets.token_urlsafe(32)
-            path.write_text(raw + "\n", encoding="utf-8")
+            write_text_atomic(path, raw + "\n", encoding="utf-8")
             os.chmod(path, 0o600)
     digest = hashlib.sha256(raw.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
@@ -66,7 +68,7 @@ class ConnectVault:
         return data if isinstance(data, dict) else {}
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        write_text_atomic(self.path, json.dumps(data, indent=2) + "\n", encoding="utf-8")
         os.chmod(self.path, 0o600)
 
     def raw(self, connector_id: str) -> dict[str, Any] | None:

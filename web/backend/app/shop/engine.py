@@ -8,23 +8,27 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import config, guardrails
+from . import config, disclosure, guardrails, order_lookup, reply_check
 from .addons import emit
 from .channels import windows
 from .knowledge import build_system_prompt, load_knowledge, match_products
 from .llm import ReplyRequest, get_provider
+from .llm.routing import is_hard, reply_cache
 from .models import Shop, ShopConversation, ShopMessage, ShopPage, ShopOrder
 from .orders import (
     compute_total,
+    draft_missing,
     load_draft,
     merge_draft,
     order_dict,
     upsert_order_from_draft,
 )
-from .plans import aware, plan_spec
-from .usage import consume, get_usage
+from .plans import aware
+from .textutil import format_vnd
+from .usage import consume, get_usage, quota_status
 
 logger = logging.getLogger("nana-shop")
 
@@ -51,20 +55,26 @@ def _now() -> datetime:
 
 
 def get_or_create_conversation(
-    db: Session, shop: Shop, page: ShopPage | None, psid: str, channel: str = "messenger", name: str = ""
+    db: Session, shop: Shop, page: ShopPage | None, psid: str, channel: str = "messenger", name: str = "",
+    account_id: str = "",
 ) -> ShopConversation:
     q = db.query(ShopConversation).filter(
         ShopConversation.shop_id == shop.id, ShopConversation.psid == psid,
         ShopConversation.page_pk == (page.id if page else None),
     )
+    if account_id:  # the same person can write to two of the shop's accounts
+        q = q.filter(func.coalesce(ShopConversation.account_id, "").in_(["", account_id])).order_by(
+            ShopConversation.account_id.desc())
     conv = q.first()
     if conv is None:
         conv = ShopConversation(shop_id=shop.id, page_pk=page.id if page else None, psid=psid,
-                                channel=channel, customer_name=name)
+                                account_id=account_id, channel=channel, customer_name=name)
         db.add(conv)
         db.flush()
     elif name and not conv.customer_name:
         conv.customer_name = name
+    if account_id and not conv.account_id:
+        conv.account_id = account_id
     return conv
 
 
@@ -83,7 +93,7 @@ def recent_history(db: Session, conv: ShopConversation, exclude_id: int | None =
     picked: list[ShopMessage] = []
     customers = 0
     for m in rows:
-        if m.id == exclude_id:
+        if m.id == exclude_id or '"injection": true' in (m.meta_json or ""):
             continue
         if m.role == "customer":
             customers += 1
@@ -91,7 +101,7 @@ def recent_history(db: Session, conv: ShopConversation, exclude_id: int | None =
                 break
         picked.append(m)
     picked.reverse()
-    return [{"role": m.role, "text": m.text} for m in picked]
+    return [{"role": m.role, "text": disclosure.without_intro(m)} for m in picked]
 
 
 def is_paused(conv: ShopConversation, now: datetime) -> bool:
@@ -119,22 +129,27 @@ def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> N
 
 def _deliver(db: Session, conv: ShopConversation, send: Sender, text: str, now: datetime,
              meta: dict[str, Any]) -> bool:
+    if disclosure.META_KEY not in meta and disclosure.needs_intro(db, conv):
+        line = disclosure.intro(load_knowledge(db, conv.shop_id), handoff=bool(meta.get("handoff") or meta.get("quota_exhausted")))
+        text, meta = line + text, {**meta, disclosure.META_KEY: len(line)}
     try:
         send(text)
         ok = True
     except Exception as e:  # noqa: BLE001
         logger.warning("send failed for conversation %s: %s", conv.id, e)
         meta = {**meta, "send_error": str(e)[:200]}
+        meta.pop(disclosure.META_KEY, None)  # the customer has not seen it: say it again next time
         ok = False
     add_message(db, conv, "bot", text, meta=meta, now=now)
     return ok
 
 
 def _handoff(db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any], send: Sender,
-             text: str, reason: str, now: datetime) -> EngineResult:
+             text: str, reason: str, now: datetime, *, reply: str = "",
+             meta: dict[str, Any] | None = None) -> EngineResult:
     _pause(conv, now, "needs_human", reason)
-    reply = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
-    _deliver(db, conv, send, reply, now, {"handoff": reason})
+    reply = reply or k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
+    _deliver(db, conv, send, reply, now, {**(meta or {}), "handoff": reason})
     db.commit()
     if conv.channel != "playground":
         emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
@@ -155,17 +170,38 @@ def _resolve_items(k: dict[str, Any], items: list[dict[str, Any]]) -> list[dict[
     return out
 
 
+def _order_noted(k: dict[str, Any], order: ShopOrder) -> str:
+    """Tell the customer their order is saved before a person takes over. Every word comes from the record."""
+    d = order_dict(order)
+    items = [i for i in d["items"] if i.get("name")]
+    parts = [f"Dạ shop đã ghi nhận đơn #{order.id}: " + ", ".join(f"{i.get('qty') or 1} x {i['name']}" for i in items) + "."]
+    combos = {p["name"] for p in k.get("products", []) if p.get("combos")}
+    priced = all(i.get("unit_price") for i in items) and not any(
+        i["name"] in combos and int(i.get("qty") or 1) > 1 for i in items)  # a combo price may apply: a person decides
+    fee_known = bool(k.get("shipping_policy"))
+    if priced:
+        parts.append(f"Tạm tính {format_vnd(order.total_amount)}{'' if fee_known else ', chưa gồm phí ship'}.")
+    if order.address:
+        parts.append(f"Giao tới {order.address}, SĐT {order.phone}.")
+    missing = draft_missing(d)
+    if missing:
+        parts.append(f"Mình cho shop xin thêm {', '.join(missing)} nhé.")
+    ask = [x for x, on in (("tổng tiền", not priced), ("phí ship", not fee_known)) if on]
+    parts.append(f"Nhân viên sẽ nhắn mình xác nhận đơn{' và báo ' + ', '.join(ask) if ask else ''} ngay ạ.")
+    return " ".join(parts)
+
+
 def handle_customer_message(
     db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
-    force_handoff: str | None = None,
+    force_handoff: str | None = None, account_id: str = "",
 ) -> EngineResult:
     now = now or _now()
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
         return EngineResult("duplicate")
 
     k = load_knowledge(db, shop.id)
-    conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name)
+    conv = get_or_create_conversation(db, shop, page, psid, channel, customer_name, account_id)
     msg = add_message(db, conv, "customer", text, mid=mid, now=now)
     conv.last_customer_at = now
 
@@ -173,39 +209,68 @@ def handle_customer_message(
         db.commit()
         return EngineResult("paused", conv.id, reason=conv.handoff_reason)
 
-    reason = force_handoff or guardrails.detect_handoff(k, text)
-    if reason:
+    asks_if_ai = not force_handoff and disclosure.asks_if_ai(text)
+    reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
+    order_question = order_lookup.asks_order_status(text)
+    if reason and not (order_question and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
     usage = get_usage(db, shop, now)
-    limit = plan_spec(shop, now)["monthly_replies"]
-    if usage.ai_replies >= limit:
+    quota = quota_status(db, shop, now)
+    if quota["exhausted"]:
         _pause(conv, now, "needs_human", "quota_exhausted")
         _deliver(db, conv, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
         notify = not usage.exhausted_notified
         usage.exhausted_notified = True
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", {"used": usage.ai_replies, "limit": limit})
+            emit(db, shop, "quota_exhausted", quota)
         if conv.channel != "playground":
             emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
                                        "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
         return EngineResult("quota_exhausted", conv.id, QUOTA_FALLBACK, "quota_exhausted")
 
-    redirect = guardrails.detect_redirect(k, text)
-    if redirect:
-        sent = _deliver(db, conv, send, redirect, now, {"redirect": True})
+    def answer(reply: str, why: str, meta: dict[str, Any]) -> EngineResult:
+        """Send a reply that needed no model call."""
+        sent = _deliver(db, conv, send, reply, now, meta)
         row, crossed = consume(db, shop, now)
         db.commit()
         if crossed:
-            emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
-        return EngineResult("replied" if sent else "send_failed", conv.id, redirect, "redirect", counted=True)
+            emit(db, shop, "quota_warning", quota_status(db, shop, now))
+        return EngineResult("replied" if sent else "send_failed", conv.id, reply, why, counted=True)
+
+    if asks_if_ai:
+        return answer(disclosure.ai_answer(k), "ai_disclosure",
+                      {"intent": "faq", disclosure.META_KEY: 0, "trace": {"path": "rule"}})
+
+    redirect = guardrails.detect_redirect(k, text)
+    if redirect:
+        return answer(redirect, "redirect", {"redirect": True, "trace": {"path": "rule"}})
+
+    if order_question:
+        found = order_lookup.status_reply(db, conv, text)
+        if found is None:
+            return _handoff(db, shop, conv, k, send, text, "order_not_in_chat", now, reply=order_lookup.NOT_FOUND,
+                            meta={"trace": {"path": "orders"}})
+        return answer(found, "order_status", {"intent": "order_status", "trace": {"path": "orders"}})
+
+    if reply_check.looks_like_injection(text):
+        msg.meta_json = json.dumps({"injection": True})  # left out of what the model sees later
+        return answer(reply_check.INJECTION_REPLY, "injection", {"trace": {"path": "rule"}})
 
     draft = load_draft(conv)
+    known = None if draft else guardrails.exact_faq(k, text)
+    if known:
+        return answer(known, "faq", {"intent": "faq", "trace": {"path": "faq"}})
+
+    system_prompt, history = build_system_prompt(k), recent_history(db, conv, exclude_id=msg.id)
+    cache_key = None if draft or history else reply_cache.key(shop.id, system_prompt, text)
+    kept = reply_cache.get(cache_key)
+    if kept:
+        return answer(kept[0], "", {"intent": kept[1], "trace": {"path": "cache"}})
     req = ReplyRequest(
-        system_prompt=build_system_prompt(k),
-        history=recent_history(db, conv, exclude_id=msg.id),
-        user_text=text, knowledge=k, order_draft=draft,
+        system_prompt=system_prompt, history=history, user_text=text, knowledge=k, order_draft=draft,
+        hard=is_hard(text, draft),
     )
     try:
         result = get_provider().generate_reply(req)
@@ -213,6 +278,7 @@ def handle_customer_message(
         logger.warning("provider failed: %s", e)
         return _handoff(db, shop, conv, k, send, text, "provider_error", now)
 
+    trace = {"trace": {"path": "model", "level": "hard" if req.hard else "easy", **result.trace}}
     order_obj: ShopOrder | None = None
     created = False
     extra_allowed: set[int] = set()
@@ -230,8 +296,10 @@ def handle_customer_message(
                 extra_allowed.add(int(i["unit_price"]) * int(i.get("qty") or 1))
         extra_allowed.add(compute_total(merged.get("items", [])))
 
+    noted = _order_noted(k, order_obj) if order_obj is not None and any((result.order or {}).values()) else ""
+
     if result.handoff or not result.reply_text.strip():
-        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now)
+        res = _handoff(db, shop, conv, k, send, text, result.handoff_reason or "model_handoff", now, reply=noted, meta=trace)
         res.order_id = order_obj.id if order_obj else None
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
@@ -244,24 +312,27 @@ def handle_customer_message(
         result.reply_text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
         result.intent = "redirect"
 
-    bad = guardrails.invalid_amounts(k, result.reply_text, extra_allowed)
+    said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
+    bad = reply_check.reply_problem(k, result.reply_text, customer_facts=said, extra_allowed=extra_allowed)
     if bad:
-        logger.warning("price guard blocked reply (amounts %s)", bad)
-        res = _handoff(db, shop, conv, k, send, text, "unverified_price", now)
+        logger.warning("reply check blocked a reply (%s)", bad)
+        res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted, meta={**trace, "blocked_reply": result.reply_text[:1000]})
         res.order_id = order_obj.id if order_obj else None
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
 
-    sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent})
+    sent = _deliver(db, conv, send, result.reply_text, now, {"intent": result.intent, **trace})
     counted = False
     crossed = False
     row = usage
     if sent:
+        if not result.order:
+            reply_cache.put(cache_key, result.reply_text, result.intent)
         row, crossed = consume(db, shop, now)
         counted = True
     db.commit()
     if crossed:
-        emit(db, shop, "quota_warning", {"used": row.ai_replies, "limit": limit})
+        emit(db, shop, "quota_warning", quota_status(db, shop, now))
     _emit_order(db, shop, order_obj, created and conv.channel != "playground")
     return EngineResult("replied" if sent else "send_failed", conv.id, result.reply_text,
                         order_id=order_obj.id if order_obj else None, counted=counted)

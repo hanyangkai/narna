@@ -27,7 +27,30 @@ class GuardrailViolation(RuntimeError):
 
 
 class GraphError(RuntimeError):
-    pass
+    """Graph / Marketing API failure. May carry Meta error code/subcode when known."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: int | None = None,
+        subcode: int | None = None,
+        http_status: int | None = None,
+    ):
+        super().__init__(message)
+        self.code = code
+        self.subcode = subcode
+        self.http_status = http_status
+        # Aliases used by log_graph_failure
+        self.graph_code = code
+        self.graph_subcode = subcode
+        self.graph_message = message
+
+    @property
+    def is_token_invalid(self) -> bool:
+        from .graph_errors import is_token_invalid
+
+        return is_token_invalid(self.code, str(self))
 
 
 def assert_paused(params: dict[str, Any]) -> dict[str, Any]:
@@ -58,11 +81,26 @@ class FacebookGraph(ABC):
         self, token: str, page_id: str, message: str, scheduled_unix: int | None = None
     ) -> dict[str, Any]: ...
 
+    def publish_video(self, token: str, page_id: str, file_url: str, description: str) -> dict[str, Any]:
+        raise GraphError("publish_video is not supported")
+
+    def video_status(self, token: str, video_id: str) -> str:
+        """`processing` | `ready` | `error`."""
+        raise GraphError("video_status is not supported")
+
     @abstractmethod
     def is_post_published(self, token: str, post_id: str) -> bool: ...
 
     @abstractmethod
     def get_page(self, token: str, page_id: str) -> dict[str, Any]: ...
+
+    def page_about(self, token: str, page_id: str) -> dict[str, Any]:
+        """What the Page says about itself. Empty when a client cannot read it."""
+        return {}
+
+    def page_posts(self, token: str, page_id: str) -> list[str]:
+        """Text of the Page's recent posts, newest first."""
+        return []
 
     @abstractmethod
     def subscribe_page(self, token: str, page_id: str, fields: list[str]) -> dict[str, Any]: ...
@@ -109,6 +147,8 @@ class MockGraph(FacebookGraph):
         self.insights: dict[str, list[dict[str, Any]]] = {}
         self.commenters: dict[str, str] = {}
         self.conversations: list[dict[str, Any]] = []
+        self.about: dict[str, Any] = {}
+        self.posts: list[str] = []
         self._seq = 0
 
     def _rec(self, op: str, **kw: Any) -> None:
@@ -144,6 +184,14 @@ class MockGraph(FacebookGraph):
         self._rec("publish_post", page_id=page_id, message=message, scheduled_unix=scheduled_unix)
         return {"id": f"{page_id}_{self._id('p')}"}
 
+    def publish_video(self, token, page_id, file_url, description):
+        self._rec("publish_video", page_id=page_id, file_url=file_url, description=description)
+        return {"id": self._id("v")}
+
+    def video_status(self, token, video_id):
+        self._rec("video_status", video_id=video_id)
+        return "ready"
+
     def is_post_published(self, token, post_id):
         self._rec("is_post_published", post_id=post_id)
         return True
@@ -151,6 +199,14 @@ class MockGraph(FacebookGraph):
     def get_page(self, token, page_id):
         self._rec("get_page", page_id=page_id)
         return {"id": page_id, "name": f"Page {page_id}", "category": "Business"}
+
+    def page_about(self, token, page_id):
+        self._rec("page_about", page_id=page_id)
+        return dict(self.about)
+
+    def page_posts(self, token, page_id):
+        self._rec("page_posts", page_id=page_id)
+        return list(self.posts)
 
     def subscribe_page(self, token, page_id, fields):
         self._rec("subscribe_page", page_id=page_id, fields=fields)
@@ -193,13 +249,25 @@ class LiveGraph(FacebookGraph):
 
     def _call(self, method: str, path: str, token: str, payload: dict | None = None,
               query: dict[str, Any] | None = None) -> dict[str, Any]:
+        from ...http import HttpError
+        from .graph_errors import parse_graph_error_body, redact
+
         url = f"{self._base}/{path.lstrip('/')}"
         if query:
             url += "?" + urlencode(query)
         try:
             return self._t(method, url, payload, {"Authorization": f"Bearer {token}"})
+        except HttpError as e:
+            info = parse_graph_error_body(e.body)
+            msg = info.get("message") or redact(str(e))[:300]
+            raise GraphError(
+                msg,
+                code=info.get("code"),
+                subcode=info.get("subcode"),
+                http_status=e.status,
+            ) from e
         except Exception as e:  # noqa: BLE001
-            raise GraphError(str(e)) from e
+            raise GraphError(redact(str(e))[:300]) from e
 
     def send_message(self, token, psid, text):
         return self._call("POST", "me/messages", token, {
@@ -218,12 +286,28 @@ class LiveGraph(FacebookGraph):
             payload.update({"published": False, "scheduled_publish_time": int(scheduled_unix)})
         return self._call("POST", f"{page_id}/feed", token, payload)
 
+    def publish_video(self, token, page_id, file_url, description):
+        # Facebook downloads the file itself, so nothing large passes through this request.
+        return self._call("POST", f"{page_id}/videos", token, {"file_url": file_url, "description": description[:5000]})
+
+    def video_status(self, token, video_id):
+        out = self._call("GET", video_id, token, query={"fields": "status"})
+        return str((out.get("status") or {}).get("video_status") or "processing")
+
     def is_post_published(self, token, post_id):
         out = self._call("GET", post_id, token, query={"fields": "is_published"})
         return bool(out.get("is_published"))
 
     def get_page(self, token, page_id):
         return self._call("GET", page_id, token, query={"fields": "id,name,category"})
+
+    def page_about(self, token, page_id):
+        return self._call("GET", page_id, token, query={
+            "fields": "about,description,phone,website,single_line_address,hours"})
+
+    def page_posts(self, token, page_id):
+        out = self._call("GET", f"{page_id}/posts", token, query={"fields": "message", "limit": 25})
+        return [str(p["message"]) for p in out.get("data") or [] if p.get("message")]
 
     def subscribe_page(self, token, page_id, fields):
         return self._call("POST", f"{page_id}/subscribed_apps", token, {"subscribed_fields": ",".join(fields)})

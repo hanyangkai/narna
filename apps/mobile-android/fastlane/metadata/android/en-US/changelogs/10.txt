@@ -1,0 +1,1 @@
+First release: five tabs (Chat, Work, AI team, Sales, Settings), AI approvals, inbox and orders, in-app account deletion.

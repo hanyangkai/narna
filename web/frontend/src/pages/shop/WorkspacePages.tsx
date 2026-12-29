@@ -552,19 +552,20 @@ export function ProductsEditor({ shop }: { shop: ShopSummary }) {
   const patch = (i: number, next: Partial<Product>) => setProducts(products.map((p, j) => (j === i ? { ...p, ...next } : p)));
 
   return (
-    <Card title="Sản phẩm" actions={<button type="button" className="btn btn-secondary" onClick={() => setProducts([...products, { name: "", price: null, old_price: null, unit: "", note: "", aliases: [], combos: [], stock: null, sku: "" }])}>+ Thêm</button>}>
-      <p className="shop-muted">Danh mục này là nguồn giá bot dùng khi tư vấn và chốt đơn. SKU là mã nội bộ, không đổi cách bot khớp tên.</p>
+    <Card title="Sản phẩm" actions={<button type="button" className="btn btn-secondary" onClick={() => setProducts([...products, { name: "", price: null, old_price: null, unit: "", note: "", aliases: [], combos: [], stock: null, cost: null, sku: "" }])}>+ Thêm</button>}>
+      <p className="shop-muted">Danh mục này là nguồn giá bot dùng khi tư vấn và chốt đơn. SKU là mã nội bộ, không đổi cách bot khớp tên. Giá vốn chỉ dùng để tính lãi cho chủ shop, bot không nói với khách.</p>
       {error && <Notice kind="error">{error}</Notice>}
       {saved && <Notice kind="ok">Đã lưu sản phẩm.</Notice>}
       <div className="shop-table-wrap">
         <table className="shop-table">
-          <thead><tr><th>Tên</th><th>SKU</th><th>Giá</th><th>Tồn</th><th></th></tr></thead>
+          <thead><tr><th>Tên</th><th>SKU</th><th>Giá</th><th>Giá vốn</th><th>Tồn</th><th></th></tr></thead>
           <tbody>
             {products.map((p, i) => (
               <tr key={i}>
                 <td><input aria-label="Tên sản phẩm" value={p.name} onChange={(e) => patch(i, { name: e.target.value })} /></td>
                 <td><input aria-label="SKU" value={p.sku || ""} onChange={(e) => patch(i, { sku: e.target.value })} /></td>
                 <td><input aria-label="Giá" inputMode="numeric" value={p.price ?? ""} onChange={(e) => patch(i, { price: digits(e.target.value) })} /></td>
+                <td><input aria-label="Giá vốn" inputMode="numeric" value={p.cost ?? ""} onChange={(e) => patch(i, { cost: digits(e.target.value) })} /></td>
                 <td><input aria-label="Tồn" inputMode="numeric" value={typeof p.stock === "number" ? p.stock : ""} onChange={(e) => patch(i, { stock: digits(e.target.value) })} /></td>
                 <td><button type="button" className="shop-x" aria-label="Xóa sản phẩm" onClick={() => setProducts(products.filter((_, j) => j !== i))}>✕</button></td>
               </tr>

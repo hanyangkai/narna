@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router-dom";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
+import { markShopEntry } from "./shopAccount";
 const Account = lazy(() => import("./pages/Account"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
@@ -10,6 +11,10 @@ const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
+const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
+const BusinessEn = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessEn })));
+const FacebookShopVi = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi })));
+const FacebookShopEn = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopEn })));
 
 function PageFallback() {
   return <div className="layout-wide page-loading" aria-live="polite" />;
@@ -44,6 +49,9 @@ function CompanyInspectRedirect() {
 
 function SocialBusinessRedirect() {
   const { search } = useLocation();
+  markShopEntry();
+  // A signed-out visitor from the shop pages creates a NARNA account first, then lands in Sales. Links that carry a tab or a result keep their target.
+  if (!search && !localStorage.getItem("uap_api_key")) return <Navigate to="/signup" replace />;
   return <Navigate to={`/social-business${search}`} replace />;
 }
 
@@ -53,7 +61,7 @@ const IS_SHOP_HOST =
 
 export default function App() {
   const { pathname } = useLocation();
-  const accountChrome = ["/signup", "/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
+  const accountChrome = ["/account", "/account/recover", "/recover", "/settings/models", "/terms", "/privacy", "/data-deletion"].includes(pathname);
   return (
     <>
       {accountChrome && <Nav />}
@@ -67,10 +75,12 @@ export default function App() {
             <Route path="/chat/:conversationId" element={<AppWorkspace />} />
             <Route path="/agents" element={<AppWorkspace />} />
             <Route path="/agents/:agentId" element={<AppWorkspace />} />
+            <Route path="/agents/:agentId/customize" element={<AppWorkspace />} />
             <Route path="/companies" element={<AppWorkspace />} />
             <Route path="/companies/mine" element={<ShopTabRedirect tab="company_mine" />} />
             <Route path="/companies/build" element={<ShopTabRedirect tab="company_build" />} />
             <Route path="/companies/:companyId" element={<AppWorkspace />} />
+            <Route path="/companies/:companyId/customize" element={<AppWorkspace />} />
             <Route path="/companies/:companyId/:section" element={<AppWorkspace />} />
             <Route path="/company" element={<ShopTabRedirect tab="company_command" />} />
             <Route path="/workflows" element={<AppWorkspace />} />
@@ -82,6 +92,18 @@ export default function App() {
             <Route path="/connections/:providerId/:connectionId" element={<AppWorkspace />} />
             <Route path="/admin/integrations" element={<AppWorkspace />} />
             <Route path="/settings" element={<AppWorkspace />} />
+            <Route path="/runs" element={<AppWorkspace />} />
+            <Route path="/desk" element={<AppWorkspace />} />
+            <Route path="/memory" element={<AppWorkspace />} />
+            <Route path="/notifications" element={<AppWorkspace />} />
+            <Route path="/network" element={<AppWorkspace />} />
+            <Route path="/learn" element={<AppWorkspace />} />
+            <Route path="/projects" element={<AppWorkspace />} />
+            <Route path="/projects/:projectId" element={<AppWorkspace />} />
+            <Route path="/business" element={<BusinessVi />} />
+            <Route path="/en/business" element={<BusinessEn />} />
+            <Route path="/facebook-shop" element={<FacebookShopVi />} />
+            <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />
             <Route path="/signup" element={<Signup />} />

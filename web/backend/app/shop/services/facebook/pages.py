@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -38,13 +40,42 @@ class PageError(Exception):
         self.code = code
 
 
+ACTIVE_PAGE_STATUSES = ("connected", "needs_reauth")
+
+
 def page_dict(p: ShopPage) -> dict[str, Any]:
     return {
         "id": p.id, "page_id": p.page_id, "name": p.name, "category": p.category, "status": p.status,
         "token_last4": p.token_last4,
+        "last_error": getattr(p, "last_error", "") or "",
         "connected_at": p.connected_at.isoformat() if p.connected_at else None,
         "webhook_fields": json.loads(p.metadata_json or "{}").get("subscribed_fields", []),
     }
+
+
+def mark_needs_reauth(db: Session, page: ShopPage, message: str = "") -> None:
+    """Record that the Page access token is invalid/expired/revoked (Meta code 190)."""
+    page.status = "needs_reauth"
+    page.last_error = (message or "Page access token hết hạn hoặc bị thu hồi. Kết nối lại bằng Facebook.")[:255]
+    db.commit()
+
+
+def note_graph_error(db: Session, page: ShopPage | None, err: BaseException) -> bool:
+    """If ``err`` is a Meta token failure, mark the Page and return True."""
+    from .graph import GraphError
+    from .graph_errors import is_token_invalid
+
+    if page is None:
+        return False
+    code = getattr(err, "code", None) if isinstance(err, GraphError) else None
+    msg = str(err)
+    if isinstance(err, GraphError) and (err.is_token_invalid or is_token_invalid(code, msg)):
+        mark_needs_reauth(db, page, "Token Page không còn hợp lệ (Meta 190). Bấm Kết nối bằng Facebook để cấp lại quyền.")
+        return True
+    if is_token_invalid(code if isinstance(code, int) else None, msg):
+        mark_needs_reauth(db, page, "Token Page không còn hợp lệ. Bấm Kết nối bằng Facebook để cấp lại quyền.")
+        return True
+    return False
 
 
 def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, access_token: str,
@@ -79,6 +110,7 @@ def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, ac
     page.token_enc = security.encrypt(access_token)
     page.token_last4 = access_token[-4:]
     page.status = "connected"
+    page.last_error = ""
     page.connected_at = datetime.now(timezone.utc)
     page.metadata_json = json.dumps({"subscribed_fields": fields})
     db.add(page)
@@ -95,7 +127,7 @@ def post_dict(p: ShopPost) -> dict[str, Any]:
     }
 
 
-def _page_for(db: Session, shop: Shop, page_pk: int | None) -> ShopPage:
+def page_for(db: Session, shop: Shop, page_pk: int | None) -> ShopPage:
     q = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected")
     if page_pk is not None:
         q = q.filter(ShopPage.id == page_pk)
@@ -114,17 +146,43 @@ def create_draft(db: Session, shop: Shop, message: str, page_pk: int | None = No
     return post
 
 
+_BLANK = re.compile(r"\[\s*(?:chờ )?chủ\b[^\]\n]*\]|\[link của bài\]", re.I)
+
+
+def has_blank(text: str) -> bool:
+    """The text still has a place such as "[chủ điền trải nghiệm thật]" for the owner to fill in."""
+    return bool(_BLANK.search(unicodedata.normalize("NFC", text or "")))
+
+
+def check_blanks(text: str) -> None:
+    if has_blank(text):
+        raise PageError("has_blank", "Bài còn chỗ trống trong ngoặc vuông. Điền hoặc xóa chỗ đó trước khi duyệt.")
+
+
 def _editable(post: ShopPost) -> None:
     if post.status in ("published",):
         raise PageError("already_published", "Bài đã được đăng")
 
 
+def edit_draft(db: Session, post: ShopPost, message: str) -> ShopPost:
+    if post.status not in ("draft", "failed"):
+        raise PageError("locked", "Bài đã lên lịch hoặc đã đăng, không sửa ở đây được")
+    if not message.strip():
+        raise PageError("empty", "Nội dung bài viết trống")
+    if message.strip() != post.message:
+        post.message = message.strip()
+        db.commit()
+    return post
+
+
 def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -> ShopPost:
     _editable(post)
-    page = _page_for(db, shop, post.page_pk)
+    check_blanks(post.message)
+    page = page_for(db, shop, post.page_pk)
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message)
     except GraphError as e:
+        note_graph_error(db, page, e)
         post.status, post.error = "failed", str(e)[:300]
         db.commit()
         raise PageError("graph_error", f"Đăng bài thất bại: {e}") from e
@@ -138,16 +196,18 @@ def publish_now(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost) -
 def schedule(db: Session, shop: Shop, graph: FacebookGraph, post: ShopPost, when: datetime,
              now: datetime | None = None) -> ShopPost:
     _editable(post)
+    check_blanks(post.message)
     now = now or datetime.now(timezone.utc)
     when = aware(when)
     assert when is not None
     if when < now + MIN_SCHEDULE or when > now + MAX_SCHEDULE:
         raise PageError("bad_schedule_time", "Thời gian đăng phải từ 10 phút đến 30 ngày kể từ bây giờ")
-    page = _page_for(db, shop, post.page_pk)
+    page = page_for(db, shop, post.page_pk)
     try:
         out = graph.publish_post(security.decrypt(page.token_enc), page.page_id, post.message,
                                  scheduled_unix=int(when.timestamp()))
     except GraphError as e:
+        note_graph_error(db, page, e)
         post.status, post.error = "failed", str(e)[:300]
         db.commit()
         raise PageError("graph_error", f"Lên lịch thất bại: {e}") from e

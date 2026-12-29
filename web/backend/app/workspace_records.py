@@ -41,6 +41,20 @@ class WorkspaceSkill(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
+class WorkspaceObject(Base):
+    __tablename__ = "workspace_objects"
+    __table_args__ = (UniqueConstraint("org_id", "kind", "object_id", name="uq_workspace_object"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    object_id: Mapped[str] = mapped_column(String(80))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
 class WorkspaceDocument(Base):
     __tablename__ = "workspace_documents"
     __table_args__ = (UniqueConstraint("org_id", "doc_id", name="uq_workspace_document"),)
@@ -99,6 +113,75 @@ def restore_workspace(db: Session, org_id: int, workspace: str | Path) -> None:
             path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         elif row.body:
             docs.ingest(title=row.title or row.doc_id, text=row.body, visibility="tenant", source=row.source or None)
+
+    restore_objects(db, org_id, workspace)
+
+
+def restore_objects(db: Session, org_id: int, workspace: str | Path) -> None:
+    """Write back missing employee files. Deleted employees stay deleted."""
+    from uap.employees import EmployeeStore
+
+    root = Path(workspace)
+    store = EmployeeStore(root)
+    deleted = store.deleted_ids()
+    for row in db.query(WorkspaceObject).filter(WorkspaceObject.org_id == org_id, WorkspaceObject.kind == "employee").all():
+        if row.deleted_at is not None or row.object_id in deleted:
+            continue
+        if store.get(row.object_id) is not None:
+            continue
+        try:
+            payload = json.loads(row.payload_json or "{}")
+        except Exception:
+            continue
+        if payload.get("employeeId") != row.object_id:
+            continue
+        store.save(payload)
+
+
+def sync_objects(db: Session, org_id: int, workspace: str | Path) -> None:
+    from uap.employees import EmployeeStore
+
+    store = EmployeeStore(workspace)
+    seen: set[str] = set()
+    for employee in store.list_employees(include_archived=True):
+        employee_id = str(employee.get("employeeId") or "")
+        if not employee_id:
+            continue
+        seen.add(employee_id)
+        row = (
+            db.query(WorkspaceObject)
+            .filter(
+                WorkspaceObject.org_id == org_id,
+                WorkspaceObject.kind == "employee",
+                WorkspaceObject.object_id == employee_id,
+            )
+            .one_or_none()
+        )
+        if row is None:
+            row = WorkspaceObject(org_id=org_id, kind="employee", object_id=employee_id)
+            db.add(row)
+        row.version = int(employee.get("publishedVersion") or 1)
+        row.payload_json = json.dumps(employee, ensure_ascii=False)
+        row.deleted_at = None
+        row.updated_at = _utcnow()
+
+    for employee_id in store.deleted_ids():
+        row = (
+            db.query(WorkspaceObject)
+            .filter(
+                WorkspaceObject.org_id == org_id,
+                WorkspaceObject.kind == "employee",
+                WorkspaceObject.object_id == employee_id,
+            )
+            .one_or_none()
+        )
+        if row is None:
+            row = WorkspaceObject(org_id=org_id, kind="employee", object_id=employee_id, payload_json="{}")
+            db.add(row)
+        if row.deleted_at is None:
+            row.deleted_at = _utcnow()
+        row.updated_at = _utcnow()
+    db.commit()
 
 
 def sync_workspace(db: Session, org_id: int, workspace: str | Path) -> None:

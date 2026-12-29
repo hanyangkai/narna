@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .. import config, security
 from ..models import ShopPage
-from ..services.facebook.graph import get_graph
+from ..services.facebook.graph import GraphError, get_graph
 from .base import (
     ChannelAccountRef, ChannelAdapter, ChannelCapabilities, EnvVar, InboundEvent, PublishRequest, PublishResult,
     Unsupported, WebhookAuthError,
@@ -63,7 +63,7 @@ class FacebookAdapter(ChannelAdapter):
     connect_mode = "page"
     capabilities = ChannelCapabilities(
         inbound_messages=True, reply_messages=True, inbound_comments=True, reply_comments=True, private_reply=True,
-        publish_post=True, publish_kinds=("post",), schedule_post=True, message_window_hours=MESSENGER_WINDOW_H,
+        publish_post=True, publish_kinds=("post", "video"), schedule_post=True, message_window_hours=MESSENGER_WINDOW_H,
         max_text_chars=2000,
     )
     unsupported = (
@@ -75,6 +75,7 @@ class FacebookAdapter(ChannelAdapter):
     webhook_fields = ("messages", "messaging_postbacks", "feed")
     webhook_path = "/v1/shop/facebook/webhook"
     env_vars = (
+        EnvVar("NANA_FB_APP_ID", "App ID của Meta app NARNA (Facebook Login)", required_live=False),
         EnvVar("NANA_FB_APP_SECRET", "App secret của Meta app (ký webhook + data-deletion)", secret=True),
         EnvVar("NANA_FB_VERIFY_TOKEN", "Chuỗi verify webhook (tự đặt)"),
         EnvVar("NANA_FB_GRAPH_VERSION", "Phiên bản Graph API (mặc định v21.0)", required_live=False),
@@ -84,9 +85,9 @@ class FacebookAdapter(ChannelAdapter):
         "Business Verification khi phục vụ Page của khách hàng khác",
     )
     connect_steps = (
-        "Tạo Meta app (Business) và thêm sản phẩm Messenger + Webhooks.",
-        "Messenger → Settings → Add or remove Pages → tạo Page access token.",
-        "Mở «Page & Nội dung», dán Page ID + token rồi bấm «Kết nối Page».",
+        "Bấm «Kết nối bằng Facebook» và đăng nhập tài khoản đang quản lý Page.",
+        "Chọn Page của shop. Nana lưu kết nối và đăng ký nhận tin.",
+        "Cách dán Page ID và token chỉ dành cho nhà phát triển.",
     )
 
     def verify_subscription(self, query: Mapping[str, str]) -> str | None:
@@ -152,8 +153,29 @@ class FacebookAdapter(ChannelAdapter):
         return get_graph().reply_comment(ref.token, comment_id, text)
 
     def publish(self, ref: ChannelAccountRef, req: PublishRequest) -> PublishResult:
+        if req.kind == "video":
+            if not req.video_url:
+                raise ChannelError("Bài video cần video_url", code="bad_request")
+            video_id = str(_graph_call("publish_video", ref.token, ref.external_id, req.video_url, req.text).get("id") or "")
+            return PublishResult(status="processing", container_id=video_id)
         out = get_graph().publish_post(ref.token, ref.external_id, req.text)
         return PublishResult(status="published", external_id=str(out.get("id") or ""))
+
+    def refresh_publish(self, ref: ChannelAccountRef, container_id: str) -> PublishResult:
+        status = _graph_call("video_status", ref.token, container_id)
+        if status == "error":
+            raise ChannelError("Facebook không xử lý được video này", code="error")
+        if status != "ready":
+            return PublishResult(status="processing", container_id=container_id)
+        return PublishResult(status="published", external_id=container_id, container_id=container_id,
+                             permalink=f"https://www.facebook.com/{ref.external_id}/videos/{container_id}")
+
+
+def _graph_call(op: str, *args: Any) -> Any:
+    try:
+        return getattr(get_graph(), op)(*args)
+    except GraphError as e:
+        raise ChannelError(f"Facebook từ chối: {str(e)[:200]}", code="graph_error") from e
 
 
 register(FacebookAdapter())

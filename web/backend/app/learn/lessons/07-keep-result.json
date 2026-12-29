@@ -1,0 +1,28 @@
+{
+  "order": 7,
+  "id": "keep-result",
+  "version": 1,
+  "title": "Giữ kết quả",
+  "titleEn": "Keep the result",
+  "minutes": 6,
+  "level": "beginner",
+  "steps": {
+    "example": "Lộ trình xong khi nhân viên đã Tùy chỉnh và một việc đã chạy.",
+    "practice": "Mở trang Đang chạy và xem kết quả.",
+    "check": "Hệ thống xem các bài trước đã xong.",
+    "keep": "Giữ nhân viên và lần chạy."
+  },
+  "practice": {
+    "screen": "/runs",
+    "sampleLabel": "mẫu",
+    "sample": "Kết quả mẫu: một câu trả lời đã lưu trên lần chạy."
+  },
+  "check": {
+    "kind": "path"
+  },
+  "sources": [
+    "Learn progress"
+  ],
+  "reviewedAt": "2026-12-22",
+  "status": "published"
+}

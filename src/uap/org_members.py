@@ -4,11 +4,24 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 ROLES = ("owner", "admin", "member", "viewer")
+
+
+def _invite_expired(invite: dict[str, Any]) -> bool:
+    raw = str(invite.get("expiresAt") or "").strip()
+    if not raw:
+        return False
+    try:
+        expires = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    return expires <= datetime.now(timezone.utc)
 
 ROLE_PERMISSIONS: dict[str, set[str]] = {
     "owner": {
@@ -171,6 +184,7 @@ class MemberStore:
             "role": role,
             "createdBy": created_by,
             "createdAt": _now(),
+            "expiresAt": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat().replace("+00:00", "Z"),
             "usedBy": None,
         }
         invites = [row for row in data.get("invites") or [] if isinstance(row, dict)]
@@ -183,7 +197,7 @@ class MemberStore:
         data = self._read()
         invites = [row for row in data.get("invites") or [] if isinstance(row, dict)]
         invite = next((row for row in invites if row.get("token") == token and not row.get("usedBy")), None)
-        if not invite:
+        if not invite or _invite_expired(invite):
             raise ValueError("invite is invalid or already used")
         invite["usedBy"] = principal
         invite["usedAt"] = _now()
@@ -193,6 +207,6 @@ class MemberStore:
 
     def find_invite(self, token: str) -> dict[str, Any] | None:
         for row in self._read().get("invites") or []:
-            if isinstance(row, dict) and row.get("token") == token and not row.get("usedBy"):
+            if isinstance(row, dict) and row.get("token") == token and not row.get("usedBy") and not _invite_expired(row):
                 return row
         return None
