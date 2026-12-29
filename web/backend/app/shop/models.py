@@ -207,6 +207,9 @@ class ShopComment(Base):
     dm_text: Mapped[str] = mapped_column(Text, default="")
     dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(String(255), default="")
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # hidden on Facebook by NARNA
+    is_live: Mapped[bool] = mapped_column(Boolean, default=False)  # the webhook said it was on a live video
+    link: Mapped[str] = mapped_column(String(512), default="")
     created_at: Mapped[datetime] = _dt()
 
 

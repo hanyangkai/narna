@@ -20,7 +20,7 @@ from .access import get_shop_org
 from ..database import get_db
 from ..models import Organization
 from . import addons as addon_registry
-from . import billing, config, deletion, owner_assistant, security
+from . import billing, comment_orders, config, deletion, owner_assistant, security
 from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
@@ -620,6 +620,29 @@ def list_comments(shop_id: int, channel: str | None = None, org: Organization = 
     if channel:
         out = [c for c in out if c["channel"] == channel][:100]
     return {"comments": out}
+
+
+@router.get("/shops/{shop_id}/comments/orders")
+def list_comment_orders(shop_id: int, status: str = "", page_pk: int | None = None,
+                        org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
+    if status and status not in comment_orders.STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of {comment_orders.STATUSES}")
+    return comment_orders.listing(db, _shop(db, org, shop_id), status, page_pk)
+
+
+class CommentSettingsPatch(BaseModel):
+    hide_phone_comments: bool | None = None
+    order_public_reply: bool | None = None
+
+
+@router.patch("/shops/{shop_id}/pages/{page_pk}/comment-settings")
+def patch_comment_settings(shop_id: int, page_pk: int, body: CommentSettingsPatch, org: Organization = Depends(get_shop_org),
+                           db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    page = db.get(ShopPage, page_pk)
+    if page is None or page.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="page not found")
+    return {"settings": comment_orders.save_settings(db, page, body.model_dump(exclude_none=True))}
 
 
 def _comment_platform(stored_id: str) -> str:

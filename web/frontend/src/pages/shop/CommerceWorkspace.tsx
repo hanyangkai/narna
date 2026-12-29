@@ -1,3 +1,4 @@
+import CommentOrdersCard from "./CommentOrdersCard";
 import CustomersTab from "./CustomersTab";
 import { useMemo, useState } from "react";
 import { api, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
@@ -517,6 +518,7 @@ function OrdersPane({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
           </table>
         </div>
       </Card>
+      <CommentOrdersCard shop={shop} lang={lang} />
       <Card title={t(lang, "Ngoại lệ", "Exceptions")}>
         <ul className="shop-list">
           {(data.data?.exceptions || []).map((e: any, i: number) => <li key={i}><span>{e.kind}: {e.detail}</span></li>)}

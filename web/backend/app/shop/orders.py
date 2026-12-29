@@ -19,7 +19,7 @@ ORDER_STATUSES = ("new", "confirmed", "shipping", "completed", "canceled")
 _PHONE = re.compile(r"(?<!\d)(\+?84|0)((?:[\s.\-]?\d){8,9})(?!\d)")
 _ORDER_VERB = re.compile(r"\b(lay|mua|dat|order|chot|len don|dat hang|gui cho)\b")
 _QTY_UNIT = re.compile(r"(?<![\d.,])(\d{1,3})\s*(?:bich|goi|hop|cai|chiec|bo|combo|sp|thung)\b")
-_QTY_PREFIX = re.compile(r"\b(?:lay|mua|dat|order|x)\s*(\d{1,3})(?!\s*(?:k|d|tr|nghin|\d))\b")
+_QTY_PREFIX = re.compile(r"\b(?:lay|mua|dat|order|chot|x)\s*(\d{1,3})(?!\s*(?:k|d|tr|nghin|\d))\b")
 _NAME = re.compile(
     r"\b(?:ten(?: toi| em| minh)? la|ten|em la|minh la|chi la|anh la|toi la|nguoi nhan)\s*[:\-]?\s*"
     r"([a-z][a-z ]{1,38}?)(?=\s*(?:[,.;\n]|sdt|so dt|so dien thoai|dt\b|dia chi|d/c|dc\b|$))"

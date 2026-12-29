@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from .. import disclosure, guardrails
+from .. import comment_orders, disclosure, guardrails
 from ..addons import emit
 from ..care import rules as care_rules
 from ..engine import add_message, get_or_create_conversation
@@ -60,6 +60,7 @@ class CommentOps:
     max_public_chars: int | None = None
     account_id: str = ""  # set for channels without a Page
     hide: Callable[[], Any] | None = None  # hide the comment from other visitors, where the channel allows it
+    orders: bool = False  # turn "chốt 2 cái" into a saved order (see comment_orders)
 
 
 def _fit_public(text: str, limit: int | None) -> str:
@@ -77,15 +78,22 @@ def _fit_public(text: str, limit: int | None) -> str:
 def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
                     now: datetime) -> dict[str, Any]:
     k = load_knowledge(db, shop.id)
+    if ops.orders:
+        ops = comment_orders.on_phone(db, shop, page, row, ops, k)
 
     spam = guardrails.spam_reason(row.message)
     if spam:
         row.status, row.note = "skipped_spam", spam
         db.commit()
         return {"status": row.status, "reason": spam}
+    order = comment_orders.capture(db, shop, page, row, k, now) if ops.orders else None
     ruled = care_rules.apply_comment(db, shop, page, row, ops, k, now)
     if ruled is not None:
+        if order is not None:  # the owner's own words answered it; the order is still saved and reported
+            comment_orders.after_rule(db, shop, row, ops, order[0], ruled, k)
         return ruled
+    if order is not None:
+        return comment_orders.answer(db, shop, page, row, ops, k, now, *order)
     if not guardrails.comment_wants_info(k, row.message):
         row.note = "no_intent"
         db.commit()
