@@ -21,6 +21,7 @@ from app.shop.channels.tiktok_shop.models import (
 )
 from app.shop.knowledge import load_knowledge, save_knowledge
 from app.shop.models import ShopConversation, ShopMessage, ShopOrder
+from app.shop.security import decrypt
 
 APP_KEY, APP_SECRET = "tt-test-app-key", "tt-test-app-secret"
 TT_SHOP_ID = fixtures.MOCK_SHOP_ID
@@ -246,6 +247,29 @@ def test_one_expired_tiktok_shop_does_not_stop_the_other(client, owner, connecte
     assert api(client, owner, "POST", connected, "/sync/orders").status_code == 200
     db.expire_all()
     assert [c.status for c in db.query(TikTokConnection).order_by(TikTokConnection.id)] == ["reauth_required", "connected"]
+
+
+def test_one_login_connects_every_shop_and_skips_a_taken_one(client, owner, connected, db, mock, monkeypatch):
+    ids = [TT_SHOP_ID, "7490000000000000002", "7490000000000000003"]
+    db.add(TikTokConnection(tiktok_shop_id=ids[2], shop_id=connected + 1000, status="connected"))
+    db.commit()
+    monkeypatch.setattr(mock, "authorized_shops", lambda token: [
+        {**fixtures.MOCK_SHOP, "id": i, "cipher": f"C{n}"} for n, i in enumerate(ids)] + [
+        {**fixtures.MOCK_SHOP, "id": "9", "region": "TH"}])
+    loc = connect(client, owner, connected)
+    assert "tiktok=connected" in loc and "linked=2" in loc and "skipped=1" in loc
+    db.expire_all()
+    mine = db.query(TikTokConnection).filter(TikTokConnection.shop_id == connected).order_by(TikTokConnection.id).all()
+    assert [c.tiktok_shop_id for c in mine] == ids[:2]
+
+    # Both share one token pair, so a refresh through either shop updates both.
+    mine[0].access_expires_at = 1
+    db.commit()
+    assert api(client, owner, "POST", connected, f"/sync/orders?connection_id={mine[0].id}").status_code == 200
+    db.expire_all()
+    assert mine[1].access_expires_at == mine[0].access_expires_at > time.time()
+    assert decrypt(mine[1].refresh_token_enc) == decrypt(mine[0].refresh_token_enc)
+    assert len(mock.of("refresh")) == 1
 
 
 def test_disconnect_forgets_tokens(client, owner, connected, db):

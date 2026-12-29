@@ -113,7 +113,8 @@ def begin_authorization(shop: Shop, adapter: MarketplaceAdapter, redirect_uri: s
     return {"authorize_url": adapter.authorize_url(st, redirect_uri), "state": st}
 
 
-def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dict[str, str]) -> list[ShopMpAccount]:
+def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dict[str, str]) -> tuple[list[ShopMpAccount], int]:
+    """Connect every shop of this authorization. Returns them, and how many another Nana shop already holds."""
     shop_id = oauth_state.read_state(params.get("state", ""), adapter.channel)
     if shop_id is None:
         raise MarketplaceError("invalid or expired authorization state", "bad_state", 400)
@@ -121,6 +122,7 @@ def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dic
     if shop is None:
         raise MarketplaceError("shop not found", "shop_not_found", 404)
     out: list[ShopMpAccount] = []
+    skipped = 0
     try:
         token_sets = adapter.exchange_callback(params)
     except (KeyError, TypeError, ValueError) as e:  # provider answered with an unexpected shape
@@ -129,8 +131,8 @@ def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dic
         acc = db.query(ShopMpAccount).filter(
             ShopMpAccount.channel == adapter.channel, ShopMpAccount.external_shop_id == t.external_shop_id).first()
         if acc is not None and acc.shop_id != shop.id:
-            raise MarketplaceError(
-                f"this {adapter.display_name} shop is already connected to another Nana shop", "account_taken", 409)
+            skipped += 1
+            continue
         if acc is None:
             acc = ShopMpAccount(shop_id=shop.id, channel=adapter.channel, external_shop_id=t.external_shop_id)
             db.add(acc)
@@ -147,8 +149,11 @@ def complete_authorization(db: Session, adapter: MarketplaceAdapter, params: dic
             t.authorized_until = info["authorized_until"]
         store_tokens(acc, t)
         out.append(acc)
+    if skipped and not out:
+        raise MarketplaceError(
+            f"this {adapter.display_name} shop is already connected to another Nana shop", "account_taken", 409)
     db.commit()
-    return out
+    return out, skipped
 
 
 def fresh_tokens(db: Session, acc: ShopMpAccount, adapter: MarketplaceAdapter, force: bool = False,

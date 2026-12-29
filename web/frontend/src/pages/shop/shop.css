@@ -335,6 +335,7 @@
 .shop-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .shop-details { border-top: 1px solid var(--shop-line); margin-top: 10px; padding-top: 8px; } .shop-details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 .shop-copy { display: flex; gap: 8px; } .shop-inline-input { max-width: 280px; }
+.shop-page-picks { flex-basis: 100%; min-width: 0; margin: 0; padding: 0; border: 0; } .shop-page-picks legend { padding: 0; }
 .shop-check { display: flex; gap: 8px; align-items: center; margin: 6px 0; } .shop-check input { width: auto; }
 .shop-channel { display: flex; flex-direction: column; }
 

@@ -138,7 +138,7 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "error" | "info"; text: string } | null>(null);
   const [igId, setIgId] = useState("");
-  const [igPage, setIgPage] = useState("");
+  const [igPages, setIgPages] = useState<number[]>([]);
   const [sim, setSim] = useState("Tã quần size XXL giá bao nhiêu shop?");
   const [insights, setInsights] = useState<{ account: string; insights: Record<string, number> } | null>(null);
   const st = STATUS[ch.status];
@@ -175,9 +175,26 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
 
   const connectInstagram = () =>
     run(async () => {
-      await api(`${base}/instagram/connect`, { method: "POST", json: { ...(igPage ? { page_pk: Number(igPage) } : {}), ...(igId.trim() ? { ig_user_id: igId.trim() } : {}) } });
+      const targets = fbPages.length > 1 ? fbPages.filter((p) => igPages.includes(p.id)) : [null];
+      const failed: number[] = [];
+      const errors: string[] = [];
+      for (const page of targets) {
+        try {
+          // A typed Instagram ID belongs to one Page only.
+          await api(`${base}/instagram/connect`, { method: "POST", json: { ...(page ? { page_pk: page.id } : {}), ...(igId.trim() && targets.length === 1 ? { ig_user_id: igId.trim() } : {}) } });
+        } catch (e) {
+          errors.push(page ? `${page.name || page.external_id}: ${errMsg(e)}` : errMsg(e));
+          if (page) failed.push(page.id);
+        }
+      }
+      setIgPages(failed);
+      const ok = targets.length - errors.length;
+      if (errors.length) {
+        if (ok) reload();
+        throw new Error(`${ok ? (en ? `Connected ${ok}. ` : `Đã kết nối ${ok} tài khoản. `) : ""}${errors.join(" · ")}`);
+      }
       setIgId("");
-      return en ? "Instagram connected" : "Đã kết nối Instagram";
+      return ok > 1 ? (en ? `${ok} Instagram accounts connected` : `Đã kết nối ${ok} tài khoản Instagram`) : en ? "Instagram connected" : "Đã kết nối Instagram";
     });
 
   const disconnect = (a: ChannelAccount) => {
@@ -287,15 +304,22 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
         {ch.key === "instagram" && (
           <>
             {fbPages.length > 1 && (
-              <select value={igPage} onChange={(e) => setIgPage(e.target.value)} aria-label={en ? "Page linked to the Instagram account" : "Page liên kết với Instagram"}>
-                <option value="">{en ? "Choose the linked Page" : "Chọn Page liên kết"}</option>
-                {fbPages.map((p) => <option key={p.id} value={p.id}>{p.name || p.external_id}</option>)}
-              </select>
+              <fieldset className="shop-page-picks">
+                <legend>{en ? "Pages linked to your Instagram accounts" : "Các Page đã liên kết với Instagram"}</legend>
+                <label className="shop-check">
+                  <input type="checkbox" disabled={busy} checked={igPages.length === fbPages.length} onChange={(e) => setIgPages(e.target.checked ? fbPages.map((p) => p.id) : [])} /> {en ? `Select all (${fbPages.length})` : `Chọn tất cả (${fbPages.length})`}
+                </label>
+                {fbPages.map((p) => (
+                  <label key={p.id} className="shop-check">
+                    <input type="checkbox" disabled={busy} checked={igPages.includes(p.id)} onChange={(e) => setIgPages(e.target.checked ? [...igPages, p.id] : igPages.filter((id) => id !== p.id))} /> {p.name || p.external_id}
+                  </label>
+                ))}
+              </fieldset>
             )}
-            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked || (fbPages.length > 1 && !igPage)} onClick={connectInstagram}>
+            <button type="button" className="btn btn-primary" disabled={busy || serverBlocked || (fbPages.length > 1 && igPages.length === 0)} onClick={connectInstagram}>
               {connected ? (en ? "Add or reconnect Instagram" : "Thêm hoặc kết nối lại Instagram") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
-            <input className="shop-inline-input" value={igId} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
+            <input className="shop-inline-input" value={igId} disabled={igPages.length > 1} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
@@ -914,18 +938,26 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
   );
 }
 
+/** Shops of the same login that were left out, usually because another Nana shop holds them. */
+function skippedNote(skipped: string | null, lang: Lang): string {
+  if (!skipped) return "";
+  return lang === "en" ? ` ${skipped} skipped: already used by another Nana shop, or over the limit.` : ` Bỏ qua ${skipped} shop vì đang nối với shop Nana khác hoặc đã đủ số lượng.`;
+}
+
 function Marketplaces({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const en = lang === "en";
   const data = useAsync(() => api<{ mode: string; marketplaces: Marketplace[] }>(`/shops/${shop.id}/marketplaces`), [shop.id]);
   const params = new URLSearchParams(window.location.search);
   const status = params.get("status");
+  const linked = Number(params.get("accounts"));
+  const marketLinked = `${linked > 1 ? `${linked} shop ` : ""}${params.get("marketplace")}`;
   return (
     <div className="shop-stack">
       <Card title={en ? "Sales channels: Shopee and Lazada" : "Kênh bán hàng: Shopee & Lazada"}>
         <p>
           {en ? "Sync orders and products from the marketplace into Nana. Server mode: " : "Đồng bộ đơn hàng và sản phẩm từ sàn vào NaNa. Chế độ máy chủ: "}<Badge tone={data.data?.mode === "live" ? "warn" : "info"}>{data.data?.mode ?? "…"}</Badge>
         </p>
-        {status === "connected" && <Notice kind="ok">{en ? `Connected ${params.get("marketplace")}.` : `Đã kết nối ${params.get("marketplace")}.`}</Notice>}
+        {status === "connected" && <Notice kind="ok">{en ? `Connected ${marketLinked}.` : `Đã kết nối ${marketLinked}.`}{skippedNote(params.get("skipped"), lang)}</Notice>}
         {status === "error" && <Notice kind="error">{en ? `Connection failed (${params.get("code")}). Try Connect again.` : `Kết nối thất bại (${params.get("code")}). Thử lại từ nút «Kết nối».`}</Notice>}
         {data.error && <Notice kind="error">{data.error}</Notice>}
       </Card>
@@ -979,7 +1011,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
     const tiktok = params.get("tiktok");
     if (!tiktok) return;
     if (tiktok === "connected") {
-      setFlash({ kind: "ok", text: "Đã kết nối TikTok Shop. Đồng bộ đơn/sản phẩm hoặc mở Hộp thư để xem tin nhắn." });
+      setFlash({ kind: "ok", text: `Đã kết nối ${Number(params.get("linked")) > 1 ? `${params.get("linked")} gian hàng ` : ""}TikTok Shop.${skippedNote(params.get("skipped"), "vi")} Đồng bộ đơn/sản phẩm hoặc mở Hộp thư để xem tin nhắn.` });
       status.reload();
       notifySocialChannels();
     } else {

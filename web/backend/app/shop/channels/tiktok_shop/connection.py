@@ -92,8 +92,11 @@ def _store_tokens(conn: TikTokConnection, ts: TokenSet) -> None:
         conn.open_id = ts.open_id
 
 
-def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_code: str) -> TikTokConnection:
-    """Exchange the redirect `code`, pick the Vietnam shop, persist (encrypted) tokens."""
+def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_code: str) -> tuple[list[TikTokConnection], int]:
+    """Exchange the redirect `code` and connect every Vietnam shop it covers.
+
+    Returns the connections and how many shops were left out (held by another Nana shop, or over the limit).
+    """
     try:
         ts = client.exchange_code(auth_code)
     except TikTokAuthError as e:
@@ -128,31 +131,42 @@ def complete_authorization(db: Session, shop: Shop, client: TikTokClient, auth_c
         )
         raise
 
-    chosen = next((s for s in shops if str(s.get("region", "")).upper() == SUPPORTED_REGION), None)
-    if chosen is None:
+    vn_shops = [s for s in shops if str(s.get("region", "")).upper() == SUPPORTED_REGION]
+    if not vn_shops:
         raise TikTokAuthError("no Vietnam (VN) TikTok Shop was authorized", code="no_vn_shop")
-    tiktok_id = str(chosen["id"])
 
-    conn = db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == tiktok_id).first()
-    if conn is not None and conn.shop_id != shop.id and conn.status != DISCONNECTED:
-        raise TikTokError("this TikTok Shop is already connected to another Nana shop", code="shop_taken")
-    others = [c for c in connected_shops(db, shop) if c.tiktok_shop_id != tiktok_id]
-    if len(others) >= MAX_ACCOUNTS:
-        raise TikTokError(f"this Nana shop already has {MAX_ACCOUNTS} TikTok Shops connected", code="channel_limit")
-    if conn is None:
-        conn = TikTokConnection(tiktok_shop_id=tiktok_id, shop_id=shop.id)
-        db.add(conn)
-    conn.shop_id = shop.id
-    conn.shop_cipher = str(chosen.get("cipher") or "")
-    conn.shop_name = str(chosen.get("name") or "")
-    conn.region = str(chosen.get("region") or "")
-    conn.seller_name = ts.seller_name
-    conn.status = CONNECTED
-    conn.authorization_expires_at = None
-    conn.last_error = ""
-    _store_tokens(conn, ts)
+    # One seller login can own several shops. A shop that cannot be added must not block the others.
+    linked: list[TikTokConnection] = []
+    refused: list[TikTokError] = []
+    active = {c.tiktok_shop_id for c in connected_shops(db, shop)}
+    for item in vn_shops:
+        tiktok_id = str(item["id"])
+        conn = db.query(TikTokConnection).filter(TikTokConnection.tiktok_shop_id == tiktok_id).first()
+        if conn is not None and conn.shop_id != shop.id and conn.status != DISCONNECTED:
+            refused.append(TikTokError("this TikTok Shop is already connected to another Nana shop", code="shop_taken"))
+            continue
+        if tiktok_id not in active and len(active) >= MAX_ACCOUNTS:
+            refused.append(TikTokError(
+                f"this Nana shop already has {MAX_ACCOUNTS} TikTok Shops connected", code="channel_limit"))
+            continue
+        if conn is None:
+            conn = TikTokConnection(tiktok_shop_id=tiktok_id, shop_id=shop.id)
+            db.add(conn)
+        conn.shop_id = shop.id
+        conn.shop_cipher = str(item.get("cipher") or "")
+        conn.shop_name = str(item.get("name") or "")
+        conn.region = str(item.get("region") or "")
+        conn.seller_name = ts.seller_name
+        conn.status = CONNECTED
+        conn.authorization_expires_at = None
+        conn.last_error = ""
+        _store_tokens(conn, ts)
+        active.add(tiktok_id)
+        linked.append(conn)
+    if not linked:
+        raise refused[0]
     db.commit()
-    return conn
+    return linked, len(refused)
 
 
 # --------------------------------------------------------------------------- tokens
@@ -204,6 +218,12 @@ def ensure_fresh_token(
         _mark(conn, REAUTH_REQUIRED, str(e))
         db.commit()
         raise TikTokAuthError("TikTok rejected the refresh token; seller must re-authorize") from e
+    # Shops connected by the same login share one token pair; TikTok may retire the old refresh token.
+    for other in db.query(TikTokConnection).filter(
+            TikTokConnection.shop_id == conn.shop_id, TikTokConnection.status == CONNECTED,
+            TikTokConnection.id != conn.id).all():
+        if security.decrypt(other.refresh_token_enc) == refresh_token:
+            _store_tokens(other, ts)
     _store_tokens(conn, ts)
     conn.last_error = ""
     db.commit()
