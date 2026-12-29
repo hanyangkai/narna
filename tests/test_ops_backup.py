@@ -95,6 +95,21 @@ class BackupScriptTest(unittest.TestCase):
         (self.auto / "20260201T193000Z").mkdir()
         self.assertNotEqual(self.call("status").returncode, 0)
 
+    def test_alert_keeps_the_token_out_of_the_process_list(self) -> None:
+        curl = self.dir / "bin" / "curl"
+        curl.write_text('#!/usr/bin/env bash\necho "$*" > "$FAKE_LOG.args"\ncat > "$FAKE_LOG.stdin"\n')
+        curl.chmod(0o755)
+        log = self.dir / "curl"
+        result = self.call(
+            "alert", FAKE_LOG=str(log), NARNA_BACKUP_TELEGRAM_TOKEN="1:secret", NARNA_BACKUP_TELEGRAM_CHAT_ID="42"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = Path(f"{log}.args").read_text()
+        self.assertIn("chat_id=42", args)
+        self.assertNotIn("secret", args)
+        self.assertIn("/bot1:secret/sendMessage", Path(f"{log}.stdin").read_text())
+        self.assertNotEqual(self.call("alert").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,10 @@ sudo bash /opt/narna/ops/backup/install.sh   # install or update
 
 Settings (all optional) go in `/etc/narna-backup.conf`; the names are at the top of `ops/backup/narna-backup`.
 
+When the backup or the restore test fails, `narna-backup-alert.service` sends a Telegram message. It needs
+`NARNA_BACKUP_TELEGRAM_TOKEN` and `NARNA_BACKUP_TELEGRAM_CHAT_ID` in `/etc/narna-backup.conf` (root only, 0600).
+Check it with `narna-backup alert "test"`.
+
 ## Restore
 
 This replaces the live data. Make a fresh backup first, and read each step before running it.

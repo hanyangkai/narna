@@ -2,6 +2,7 @@
 Description=Back up NARNA (database, tenant files, settings) and test the restore
 After=docker.service
 Requires=docker.service
+OnFailure=narna-backup-alert.service
 
 [Service]
 Type=oneshot

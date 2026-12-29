@@ -4,6 +4,7 @@
 #   narna-backup run          make a backup, check it, then delete old ones
 #   narna-backup status       show the backups; exit 1 when the newest good one is too old
 #   narna-backup test [DIR]   restore the database into a throwaway container and count its rows
+#   narna-backup alert [TEXT] send a Telegram message (narna-backup-alert.service runs it after a failure)
 #
 # One backup is one folder, $NARNA_BACKUP_DIR/auto/<UTC time>:
 #   db.dump         pg_dump custom format of uap_cloud
@@ -152,9 +153,20 @@ test_restore() {
   log "restore test ok: $(basename "$dir"), $tables tables, $rows rows"
 }
 
+alert() {
+  local text="${1:-NARNA: sao lưu hằng ngày bị lỗi trên $(hostname). Xem: journalctl -u narna-backup.service}"
+  local token="${NARNA_BACKUP_TELEGRAM_TOKEN:-}" chat="${NARNA_BACKUP_TELEGRAM_CHAT_ID:-}"
+  [ -n "$token" ] && [ -n "$chat" ] || die "no Telegram token or chat id in $CONF"
+  # The address holds the token: give it to curl on stdin, so that it never shows in the process list.
+  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+    curl -fsS -m 20 --retry 3 -o /dev/null -K - --data-urlencode "chat_id=$chat" --data-urlencode "text=$text"
+  log "alert sent"
+}
+
 case "${1:-}" in
   run) run ;;
   status) status ;;
   test) test_restore "${2:-}" ;;
-  *) echo "usage: narna-backup run | status | test [DIR]" >&2; exit 64 ;;
+  alert) alert "${2:-}" ;;
+  *) echo "usage: narna-backup run | status | test [DIR] | alert [TEXT]" >&2; exit 64 ;;
 esac
