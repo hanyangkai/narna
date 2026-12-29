@@ -16,9 +16,10 @@ def request_json(
     headers: dict[str, str] | None = None,
     form: dict[str, str] | None = None,
     payload: dict[str, Any] | None = None,
+    body: bytes | None = None,
     timeout: int = 30,
 ) -> tuple[int, dict[str, Any] | list[Any] | str]:
-    data = None
+    data = body
     req_headers = {"Accept": "application/json", **(headers or {})}
     if form is not None:
         data = urllib.parse.urlencode(form).encode("utf-8")

@@ -172,7 +172,8 @@ def openai_tools_schema(specs: list[dict[str, Any]] | None = None) -> list[dict[
                 "function": {
                     "name": spec["name"],
                     "description": spec.get("description") or "",
-                    "parameters": {
+                    # A tool from outside, or one with nested fields, brings its own schema.
+                    "parameters": spec.get("inputSchema") or {
                         "type": "object",
                         "properties": properties,
                         "required": required,

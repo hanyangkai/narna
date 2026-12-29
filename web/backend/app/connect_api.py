@@ -12,7 +12,7 @@ from uap.universal_connect.manifests import CONNECTORS, manifest
 from uap.universal_connect.credentials import connect_credentials
 from uap.universal_connect.grants import load_grants, save_grants
 from uap.universal_connect.hooks import accept_hook, ensure_hook, rotate_hook
-from uap.universal_connect.mcp_servers import connect_server, disconnect_server, list_servers, test_server
+from uap.universal_connect.mcp_servers import accept_tools, connect_server, disconnect_server, list_servers, set_auto_run, test_server
 from uap.universal_connect.oauth import (
     app_origin,
     begin_oauth,
@@ -24,7 +24,7 @@ from uap.universal_connect.oauth import (
 )
 from uap.universal_connect.runtime import activity, connection_catalog, execute_action, list_tools, test_connection
 
-from .auth import get_org_from_api_key
+from .auth import get_org_from_api_key, get_org_optional
 from .database import get_db
 from .models import Organization
 from .tenants import tenant_workspace
@@ -346,6 +346,40 @@ def connect_mcp(body: dict[str, Any], org: Organization = Depends(get_org_from_a
 @router.post("/v1/connect/mcp/{server_id}/test")
 def connect_mcp_test(server_id: str, org: Organization = Depends(get_org_from_api_key)) -> dict[str, Any]:
     return test_server(_workspace(org), server_id)
+
+
+@router.post("/v1/connect/mcp/{server_id}/accept")
+def connect_mcp_accept(
+    server_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Use changed tools again, after the owner read what they now say."""
+    from .agent_os_api import _require
+
+    _org, workspace, _principal = _require(request, org, db, "policy.write")
+    try:
+        return {"ok": True, "server": accept_tools(workspace, server_id)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="MCP server is not connected") from exc
+
+
+@router.post("/v1/connect/mcp/{server_id}/auto-run")
+def connect_mcp_auto_run(
+    server_id: str,
+    body: dict[str, Any],
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Choose whether one reading tool runs without asking."""
+    from .agent_os_api import _require
+
+    _org, workspace, _principal = _require(request, org, db, "policy.write")
+    try:
+        return {"ok": True, "server": set_auto_run(workspace, server_id, str(body.get("tool") or ""), body.get("on") is True)}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="MCP tool is not connected") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/v1/connect/mcp/{server_id}/disconnect")

@@ -27,6 +27,31 @@ _DETAIL_KEYS = (
 )
 
 
+_SHOW_ALL = (
+    "mcp_", "sheets_", "drive_", "docs_", "notion_", "trello_", "asana_", "clickup_", "hubspot_", "pipedrive_", "airtable_",
+)
+_LABELS = {
+    "title": "Tiêu đề", "name": "Tên", "text": "Nội dung", "notes": "Ghi chú", "rows": "Các dòng", "range": "Vùng ô",
+    "spreadsheet_id": "Mã bảng tính", "page_id": "Mã trang", "parent_id": "Mã trang cha", "list_id": "Mã danh sách",
+    "project_id": "Mã dự án", "due_on": "Hạn", "email": "Email", "phone": "Điện thoại", "company": "Công ty",
+    "contact_id": "Mã khách hàng", "person_id": "Mã khách hàng", "value": "Giá trị", "currency": "Tiền tệ",
+    "base_id": "Mã cơ sở dữ liệu", "table": "Bảng", "records": "Bản ghi", "arguments": "Dữ liệu",
+    "first_name": "Tên", "last_name": "Họ", "google_doc": "Tạo dạng Google Docs", "folder_id": "Mã thư mục", "in_database": "Đặt trong cơ sở dữ liệu",
+}
+
+
+def _every_argument(row: dict[str, Any], args: dict[str, Any]) -> str:
+    """All of what is sent, for tools whose fields we do not know by name. A cut is shown, never silent."""
+    lines = [str(row.get("intendedOutcome") or "")] if str(row.get("tool") or "").startswith("mcp_") else []
+    for key, value in args.items():
+        if key in {"approved", "approvalId"} or value in (None, "", [], {}):
+            continue
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        lines.append(f"{_LABELS.get(key, key)}: {text}")
+    full = "\n".join(line for line in lines if line)
+    return full if len(full) <= 3000 else f"{full[:3000]}\n… (còn {len(full) - 3000} ký tự chưa hiện)"
+
+
 def approval_detail(row: dict[str, Any]) -> str:
     """What exactly will run or be sent, so that the owner can decide. Tool names stay out."""
     from .secret_scrub import scrub_text
@@ -36,6 +61,8 @@ def approval_detail(row: dict[str, Any]) -> str:
         return ""
     if str(row.get("tool") or "").startswith("computer_"):
         return scrub_text(str(args.get("summary") or ""))[:1500]
+    if str(row.get("tool") or "").startswith(_SHOW_ALL):
+        return scrub_text(_every_argument(row, args))
     parts = [str(args[key]).strip() for key in _DETAIL_KEYS if isinstance(args.get(key), (str, int, float)) and str(args[key]).strip()]
     return scrub_text("\n".join(parts))[:600]
 

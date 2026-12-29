@@ -7,6 +7,7 @@ from typing import Any
 
 from . import provider_api
 from .audit import record
+from .business_api import TOKEN_IDENTITY
 from .manifests import CONNECTORS
 from .vault import ConnectVault
 
@@ -30,8 +31,26 @@ def connect_credentials(workspace: Path, connector_id: str, body: dict[str, Any]
             access_token=token,
             refresh_token=str(identity.get("apiKey") or api_key),
             expires_at="",
-            scopes=["trello.read"],
-            access="read",
+            scopes=["trello.read", "trello.write"],
+            access="read_write",
+            account_id=str(identity.get("accountId") or ""),
+            account_label=str(identity.get("accountLabel") or ""),
+        )
+    elif connector_id in TOKEN_IDENTITY:
+        token = str(body.get("token") or "").strip()
+        if not token:
+            raise ValueError(f"{spec['name']} token is required")
+        identity = TOKEN_IDENTITY[connector_id](token)
+        if not identity.get("ok"):
+            record(workspace, "credentials.rejected", {"connectorId": connector_id})
+            return identity
+        account = vault.save(
+            connector_id,
+            access_token=token,
+            refresh_token="",
+            expires_at="",
+            scopes=[*spec["readScopes"], *spec["writeScopes"]],
+            access="read_write",
             account_id=str(identity.get("accountId") or ""),
             account_label=str(identity.get("accountLabel") or ""),
         )

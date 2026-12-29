@@ -372,6 +372,15 @@ def slack_send(token: str, channel_id: str, text: str) -> dict[str, Any]:
     return {"ok": True, "source": "slack", "ts": payload.get("ts")}
 
 
+def _notion_title(item: dict[str, Any]) -> str:
+    """A database keeps its title at the top. A page keeps it in the one property of type title."""
+    parts = item.get("title")
+    if not isinstance(parts, list):
+        properties = item.get("properties") if isinstance(item.get("properties"), dict) else {}
+        parts = next((row.get("title") for row in properties.values() if isinstance(row, dict) and row.get("type") == "title"), None)
+    return "".join(str(part.get("plain_text") or "") for part in parts or [] if isinstance(part, dict))[:200]
+
+
 def notion_search(token: str, query: str, limit: int) -> dict[str, Any]:
     status, payload = request_json(
         "POST",
@@ -384,7 +393,7 @@ def notion_search(token: str, query: str, limit: int) -> dict[str, Any]:
     pages = []
     for item in payload.get("results") or []:
         if isinstance(item, dict):
-            pages.append({"id": item.get("id"), "url": item.get("url"), "type": item.get("object")})
+            pages.append({"id": item.get("id"), "title": _notion_title(item), "url": item.get("url"), "type": item.get("object")})
     return {"ok": True, "source": "notion", "results": pages}
 
 
@@ -446,26 +455,12 @@ def asana_tasks(token: str, limit: int) -> dict[str, Any]:
 
 def hubspot_contacts(token: str, limit: int) -> dict[str, Any]:
     status, payload = _get(
-        f"{_origin('https://api.hubapi.com')}/crm/v3/objects/contacts?limit={_limit(limit)}&properties=email,firstname,lastname",
+        f"{_origin('https://api.hubapi.com')}/crm/v3/objects/contacts?limit={_limit(limit)}&properties=email,firstname,lastname,phone,company",
         token,
     )
     if status != 200 or not isinstance(payload, dict):
         return _fail(status, payload, "HubSpot contacts could not be listed")
     return {"ok": True, "source": "hubspot", "contacts": payload.get("results") or []}
-
-
-def hubspot_update(token: str, contact_id: str, email: str) -> dict[str, Any]:
-    if not contact_id or not email:
-        return {"ok": False, "code": "invalid_argument", "error": "contact id and email are required"}
-    status, payload = request_json(
-        "PATCH",
-        f"{_origin('https://api.hubapi.com')}/crm/v3/objects/contacts/{quote(contact_id)}",
-        headers={"Authorization": f"Bearer {token}"},
-        payload={"properties": {"email": email}},
-    )
-    if status != 200 or not isinstance(payload, dict):
-        return _fail(status, payload, "HubSpot did not update the contact")
-    return {"ok": True, "source": "hubspot", "contactId": payload.get("id")}
 
 
 def salesforce_contacts(token: str, instance_url: str, limit: int) -> dict[str, Any]:

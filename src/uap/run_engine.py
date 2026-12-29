@@ -127,11 +127,13 @@ def resume_approval(
         trace.append({"tool": tool, "args": args, "result": result, "approvalId": approval_id})
         run["toolTrace"] = trace
         messages = list(run.get("messages") or [])
+        from .narna_agent import _for_model
+
         messages.append(
             {
                 "role": "user",
                 "content": "Approved tool result (JSON). Continue the task.\n"
-                + json.dumps({"tool": tool, "result": result}, ensure_ascii=False)[:8000],
+                + json.dumps({"tool": tool, "result": _for_model(tool, result)}, ensure_ascii=False)[:8000],
             }
         )
         run["messages"] = messages

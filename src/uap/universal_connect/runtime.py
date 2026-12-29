@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import google_api, provider_api
+from . import business_api, google_api, provider_api
 from .audit import recent, record
 from .manifests import CONNECTORS, action_index, catalog, manifest
 from .oauth import refresh_access_token
@@ -57,7 +57,26 @@ _TOOL_PARAMS = {
     "linear_issues": {"limit": "number"},
     "asana_tasks": {"limit": "number"},
     "hubspot_contacts": {"limit": "number"},
-    "hubspot_update": {"contact_id": "string", "email": "string"},
+    "hubspot_create": {"email": "string", "phone": "string", "first_name": "string", "last_name": "string", "company": "string"},
+    "hubspot_update": {
+        "contact_id": "string", "email": "string", "phone": "string", "first_name": "string", "last_name": "string", "company": "string",
+    },
+    "drive_create": {"name": "string", "text": "string", "google_doc": "bool", "folder_id": "string"},
+    "notion_create": {"parent_id": "string", "in_database": "bool", "title": "string", "text": "string"},
+    "notion_append": {"page_id": "string", "text": "string"},
+    "trello_lists": {"board_id": "string"},
+    "trello_create": {"list_id": "string", "name": "string", "notes": "string", "due_on": "string"},
+    "asana_projects": {"limit": "number"},
+    "asana_create": {"project_id": "string", "name": "string", "notes": "string", "due_on": "string"},
+    "clickup_lists": {},
+    "clickup_tasks": {"list_id": "string", "limit": "number"},
+    "clickup_create": {"list_id": "string", "name": "string", "notes": "string", "due_on": "string"},
+    "pipedrive_deals": {"limit": "number"},
+    "pipedrive_contacts": {"limit": "number"},
+    "pipedrive_create_contact": {"name": "string", "email": "string", "phone": "string"},
+    "pipedrive_create_deal": {"title": "string", "person_id": "number", "value": "number", "currency": "string"},
+    "airtable_tables": {"base_id": "string"},
+    "airtable_records": {"base_id": "string", "table": "string", "limit": "number"},
     "salesforce_contacts": {"limit": "number"},
     "trello_boards": {},
     "trello_cards": {"board_id": "string"},
@@ -74,14 +93,91 @@ _TOOL_PARAMS = {
     "discord_send": {"channel_id": "string", "text": "string"},
 }
 
+_OPTIONAL = {
+    "limit", "range", "description", "notes", "due_on", "folder_id", "google_doc", "in_database", "email", "phone", "first_name",
+    "last_name", "company", "person_id", "value", "currency", "time_min", "time_max",
+}
+# Tools where every field but these ones is needed. A model must not be pushed to make up an email address.
+_MUST_HAVE = {"hubspot_update": {"contact_id"}}
+_HINTS = {
+    "sheets_append": " Read the sheet first and keep its column order.",
+    "sheets_update": " It replaces what is in the range. Read the range first.",
+    "trello_create": " Get list_id from trello_lists. due_on looks like 2026-12-31.",
+    "asana_create": " Get project_id from asana_projects. due_on looks like 2026-12-31.",
+    "clickup_create": " Get list_id from clickup_lists. due_on looks like 2026-12-31.",
+    "clickup_tasks": " Without list_id it reads all lists.",
+    "notion_create": " Get parent_id from notion_search. Set in_database when the parent is a database.",
+    "airtable_tables": " Without base_id it lists the bases.",
+    "airtable_create": " Get the field names from airtable_tables.",
+    "drive_create": " Set google_doc to make a Google Doc instead of a text file.",
+}
+_TABLE = {"type": "array", "description": "One list for each row", "items": {"type": "array", "items": {"type": "string"}}}
+_SCHEMAS = {
+    "sheets_append": {
+        "type": "object",
+        "properties": {
+            "spreadsheet_id": {"type": "string"},
+            "range": {"type": "string", "description": "Sheet name, for example Tháng 12!A1. Leave out for the first sheet."},
+            "rows": _TABLE,
+        },
+        "required": ["spreadsheet_id", "rows"],
+    },
+    "sheets_update": {
+        "type": "object",
+        "properties": {
+            "spreadsheet_id": {"type": "string"},
+            "range": {"type": "string", "description": "For example Tháng 12!B2:C5"},
+            "rows": _TABLE,
+        },
+        "required": ["spreadsheet_id", "range", "rows"],
+    },
+    "airtable_create": {
+        "type": "object",
+        "properties": {
+            "base_id": {"type": "string"},
+            "table": {"type": "string"},
+            "records": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "fields": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"name": {"type": "string"}, "value": {"type": "string"}},
+                                "required": ["name", "value"],
+                            },
+                        }
+                    },
+                    "required": ["fields"],
+                },
+            },
+        },
+        "required": ["base_id", "table", "records"],
+    },
+}
+
+
+def _optional(tool: str) -> list[str]:
+    names = _TOOL_PARAMS.get(tool, {})
+    if tool in {"airtable_tables", "clickup_tasks"}:
+        return [*names]
+    if tool in _MUST_HAVE:
+        return [name for name in names if name not in _MUST_HAVE[tool]]
+    return [name for name in names if name in _OPTIONAL]
+
+
 TOOL_SPECS = []
 for _spec in CONNECTORS.values():
     for _action in _spec["actions"]:
         TOOL_SPECS.append(
             {
                 "name": _action["tool"],
-                "description": f"{_spec['name']}: {_action['summary']}. If the account is not connected, the result says so.",
+                "description": f"{_spec['name']}: {_action['summary']}.{_HINTS.get(_action['tool'], '')} If the account is not connected, the result says so.",
                 "parameters": _TOOL_PARAMS.get(_action["tool"], {}),
+                "optional": _optional(_action["tool"]),
+                **({"inputSchema": _SCHEMAS[_action["tool"]]} if _action["tool"] in _SCHEMAS else {}),
             }
         )
 
@@ -141,6 +237,23 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
     return payload
 
 
+def may_write(account: dict[str, Any], connector_id: str) -> bool:
+    """False when the owner connected this account for reading only."""
+    return (account.get("access") or "read") != "read" or not CONNECTORS[connector_id]["writeScopes"]
+
+
+def missing_write_access(workspace: str | Path, tool: str) -> str:
+    """The app that must be connected again before this tool can change anything, or an empty string."""
+    action = WRITE_ACTIONS.get(TOOL_ACTIONS.get(tool, ""))
+    if not action:
+        return ""
+    connector_id, scope = action
+    account = ConnectVault(workspace).public_account(connector_id)
+    if not account or (may_write(account, connector_id) and _scope_ok(account, scope)):
+        return ""
+    return connector_id
+
+
 def _scope_ok(account: dict[str, Any], scope: str) -> bool:
     granted = [str(item) for item in (account.get("scopes") or [])]
     if scope in granted:
@@ -185,7 +298,7 @@ def execute_action(
             "connectPath": "/connections",
             "error": f"{CONNECTORS[connector_id]['name']} is not connected. Connect it in Connections.",
         }
-    if not _scope_ok(account, scope):
+    if not _scope_ok(account, scope) or (action in WRITE_ACTIONS and not may_write(account, connector_id)):
         record(workspace, "action.insufficient_scope", {"action": action, "connectorId": connector_id, "actor": actor})
         return {
             "ok": False,
@@ -223,6 +336,26 @@ def execute_action(
 
     cleaned = scrub(result)
     return cleaned if isinstance(cleaned, dict) else result
+
+
+_BUSINESS = {
+    "sheets.append": business_api.sheets_append,
+    "sheets.update": business_api.sheets_update,
+    "drive.create": business_api.drive_create,
+    "notion.create": business_api.notion_create,
+    "notion.append": business_api.notion_append,
+    "asana.projects": business_api.asana_projects,
+    "asana.create": business_api.asana_create,
+    "clickup.tasks": business_api.clickup_tasks,
+    "clickup.create": business_api.clickup_create,
+    "pipedrive.deals": business_api.pipedrive_deals,
+    "pipedrive.contacts": business_api.pipedrive_people,
+    "pipedrive.create_contact": lambda token, args: business_api.pipedrive_create(token, args, "person"),
+    "pipedrive.create_deal": lambda token, args: business_api.pipedrive_create(token, args, "deal"),
+    "airtable.tables": business_api.airtable_tables,
+    "airtable.records": business_api.airtable_records,
+    "airtable.create": business_api.airtable_create,
+}
 
 
 def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any], secrets: dict[str, str]) -> dict[str, Any]:
@@ -274,7 +407,18 @@ def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any
     if action == "hubspot.contacts":
         return provider_api.hubspot_contacts(token, int(limit))
     if action == "hubspot.update":
-        return provider_api.hubspot_update(token, str(args.get("contact_id") or ""), str(args.get("email") or ""))
+        return business_api.hubspot_save(token, args, create=False)
+    if action == "hubspot.create":
+        return business_api.hubspot_save(token, args, create=True)
+    simple = _BUSINESS.get(action)
+    if simple:
+        return simple(token, args)
+    if action == "clickup.lists":
+        return business_api.clickup_lists(token)
+    if action == "trello.lists":
+        return business_api.trello_lists(token, str(secrets.get("refreshToken") or ""), args)
+    if action == "trello.create":
+        return business_api.trello_create(token, str(secrets.get("refreshToken") or ""), args)
     if action == "salesforce.contacts":
         return provider_api.salesforce_contacts(token, str(meta.get("instanceUrl") or ""), int(limit))
     if action == "trello.boards":
@@ -361,6 +505,8 @@ def test_connection(workspace: str | Path, connector_id: str) -> dict[str, Any]:
                 identity = provider_api.stripe_identity(token)
             elif connector_id == "discord":
                 identity = provider_api.discord_identity(token)
+            elif connector_id in business_api.TOKEN_IDENTITY:
+                identity = business_api.TOKEN_IDENTITY[connector_id](token)
         else:
             identity = provider_api.identity_for(provider, token, account.get("meta") or {})
     except Exception as exc:

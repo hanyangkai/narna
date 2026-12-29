@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   authorizeConnector,
+  acceptMcpTools,
   connectMcpServer,
   connectWithCredentials,
   disconnectConnector,
@@ -13,6 +14,7 @@ import {
   saveConnectGrants,
   saveConnectOauthApp,
   testConnector,
+  setMcpAutoRun,
   testMcpServer,
   type ConnectCatalog,
   type ConnectConnector,
@@ -139,8 +141,10 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
 
   const rows = (catalog?.connectors || []).filter((row) => {
     const hay = `${row.name} ${row.description} ${connectorDescription(row, lang)} ${row.id} ${row.category}`.toLowerCase();
+    // Apps that do not work yet show up only when someone looks for them.
+    const hidden = availability(row) === "conn.notAvailable";
     const statusOk =
-      statusFilter === "all" ||
+      (statusFilter === "all" && (!hidden || Boolean(query.trim()))) ||
       row.status === statusFilter ||
       (statusFilter === "available" && row.implemented && row.authType !== "shop" && row.status === "disconnected");
     const capabilityOk =
@@ -222,6 +226,19 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
     } catch (err) {
       setError(connectError(err));
       document.querySelector(".app-panel")?.scrollTo(0, 0);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function changeMcp(serverId: string, change: () => Promise<unknown>) {
+    setBusy(serverId);
+    setError("");
+    try {
+      await change();
+      await reload();
+    } catch (err: unknown) {
+      setError(connectError(err));
     } finally {
       setBusy("");
     }
@@ -583,13 +600,40 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                   <strong>{server.name}</strong>
                   <p className="app-muted">{server.url}</p>
                   <p className="app-connect-status">{server.status === "connected" ? t("conn.connected") : server.status}</p>
-                  <p className="app-muted">{server.tools.map((tool) => tool.name).join(" · ") || t("conn.mcpNoTools")}</p>
+                  {server.needsReview ? <p className="app-connect-status">{t("conn.mcpChanged")}</p> : null}
+                  {server.tools.length ? (
+                    <ul className="app-connect-tools">
+                      {server.tools.map((tool) => (
+                        <li key={tool.name}>
+                          <strong>{tool.name}</strong>
+                          {tool.review ? <span className="app-connect-status"> {t("conn.mcpPaused")}</span> : null}
+                          {tool.description ? <p className="app-muted">{tool.description}</p> : null}
+                          {tool.readOnly && !tool.review ? (
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(tool.autoRun)}
+                                disabled={Boolean(busy)}
+                                onChange={(event) => void changeMcp(server.id, () => setMcpAutoRun(apiKey, server.id, tool.name, event.target.checked))}
+                              />{" "}
+                              {t("conn.mcpAutoRun")}
+                            </label>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="app-muted">{t("conn.mcpNoTools")}</p>}
                   <div className="app-card-actions">
+                    {server.needsReview ? (
+                      <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void changeMcp(server.id, () => acceptMcpTools(apiKey, server.id))}>
+                        {t("conn.mcpAccept")}
+                      </button>
+                    ) : null}
                     <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => {
                       setBusy(server.id);
                       void testMcpServer(apiKey, server.id).then(async (result) => {
                         if (!result.ok) throw new Error(result.error || t("conn.mcpFail"));
-                        setNote(t("conn.mcpOk").replace("{name}", server.name));
+                        setNote(result.changed?.length ? t("conn.mcpChanged") : t("conn.mcpOk").replace("{name}", server.name));
                         await reload();
                       }).catch((err: unknown) => setError(connectError(err))).finally(() => setBusy(""));
                     }}>{t("connections.test")}</button>
