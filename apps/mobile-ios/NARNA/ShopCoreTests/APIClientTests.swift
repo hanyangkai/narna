@@ -101,8 +101,8 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(pageBody["page_id"] as? String, "61597278750535")
         XCTAssertEqual(pageBody["access_token"] as? String, "EAAB")
 
-        _ = try await h.client.createInvoice(shopId: 1, plan: "topup")
-        XCTAssertEqual(h.transport.bodyJSON(h.transport.requests("POST", "\(shopPrefix)/billing/invoices")[0])["plan"] as? String, "topup")
+        _ = try await h.client.createInvoice(shopId: 1, plan: "pro")
+        XCTAssertEqual(h.transport.bodyJSON(h.transport.requests("POST", "\(shopPrefix)/billing/invoices")[0])["plan"] as? String, "pro")
     }
 
     func testBaseURLNormalisationAndConfigDefault() async {

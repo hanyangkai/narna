@@ -20,7 +20,9 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(s.phase, .ready)
         XCTAssertEqual(h.credentials.apiKey, "uap_live_abc123")
         XCTAssertEqual(h.credentials.selectedShopId, 1)
-        XCTAssertEqual(s.overview?.quota.limit, 3000)
+        XCTAssertEqual(s.overview?.quota.session?.percent, 0.8)
+        XCTAssertEqual(s.overview?.quota.week?.percent, 0.3)
+        XCTAssertEqual(s.overview?.quota.exhausted, false)
         XCTAssertEqual(s.current?.name, "BEBE STORE")
     }
 

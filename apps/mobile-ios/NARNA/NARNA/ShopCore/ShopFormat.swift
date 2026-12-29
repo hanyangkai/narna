@@ -23,6 +23,11 @@ enum ShopFormat {
 
     static func vnd(_ amount: Double) -> String { vnd(Int(amount.rounded())) }
 
+    /// 20 -> "$20"
+    static func usd(_ amount: Double) -> String {
+        amount == 0 ? "$0" : String(format: "$%.0f", amount)
+    }
+
     /// Parses what an owner types into a price field: "149k", "149.000", "1,5tr", "149000đ".
     static func parsePrice(_ text: String) -> Int? {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
