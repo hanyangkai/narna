@@ -65,7 +65,7 @@ We may update these Terms. We will post the new version here with a new effectiv
 
 ## 11. Law and disputes
 
-These Terms are governed by the laws of Vietnam, and the courts of Vietnam have jurisdiction, unless mandatory law where you live says otherwise. *[Governing law — confirm with Ed / counsel before publish.]*
+These Terms are governed by the laws of Vietnam, and the courts of Vietnam have jurisdiction, unless mandatory law where you live says otherwise.
 
 ## 12. Contact
 
