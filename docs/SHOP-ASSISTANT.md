@@ -161,8 +161,9 @@ item, unless the Page has set its own value.
 
 ```bash
 python -m app.shop.page_profiles status                              # what every Page answers from
-python -m app.shop.page_profiles mark-demo --shop-id 2 [--off]
-python -m app.shop.page_profiles restore-demo --shop-id 2 --file demo.json
+python -m app.shop.page_profiles copy-from-shop --page-id <page id>     # its own copy of the shop's profile
+python -m app.shop.page_profiles mark-demo --shop-id <id> [--off]
+python -m app.shop.page_profiles restore-demo --shop-id <id> --file demo.json
 ```
 
 A reply to a comment tries the private message first (`POST /{page-id}/messages` with `recipient.comment_id`) and

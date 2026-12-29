@@ -10,6 +10,7 @@ A draft is written for every newly connected Page from its own words. It is show
 reply before the owner saves it.
 
     python -m app.shop.page_profiles status
+    python -m app.shop.page_profiles copy-from-shop --page-id 1425226490677560
     python -m app.shop.page_profiles mark-demo --shop-id 2 [--off]
     python -m app.shop.page_profiles restore-demo --shop-id 2 (--file demo.json | --preset bebe)
 """
@@ -324,6 +325,14 @@ def status(db: Session) -> list[dict[str, Any]]:
     return out
 
 
+def copy_from_shop(db: Session, page: ShopPage) -> dict[str, Any]:
+    """Give the Page its own copy of what it answers from today, so the shop's form can change without it."""
+    k, source = resolve(db, page)
+    if source != SHOP:
+        raise ValueError(f"page {page.page_id} does not answer from its shop's profile (source: {source})")
+    return save(db, page, k)
+
+
 def restore_demo(db: Session, shop: Shop, data: dict[str, Any]) -> dict[str, Any]:
     """Give a demo shop its sample profile back. Refused while one of its Pages still has no profile of its own."""
     if not shop.is_demo:
@@ -340,6 +349,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
+    copy = sub.add_parser("copy-from-shop")
+    copy.add_argument("--page-id", required=True)
     mark = sub.add_parser("mark-demo")
     mark.add_argument("--shop-id", type=int, required=True)
     mark.add_argument("--off", action="store_true")
@@ -354,6 +365,16 @@ def main() -> None:
     try:
         if args.cmd == "status":
             print(json.dumps(status(db), ensure_ascii=False, indent=2))
+            return
+        if args.cmd == "copy-from-shop":
+            page = db.query(ShopPage).filter(ShopPage.page_id == args.page_id).first()
+            if page is None:
+                raise SystemExit("page not found")
+            try:
+                k = copy_from_shop(db, page)
+            except ValueError as e:
+                raise SystemExit(str(e)) from e
+            print(json.dumps({"page_id": page.page_id, "answers_as": k["shop_name"]}, ensure_ascii=False))
             return
         shop = db.get(Shop, args.shop_id)
         if shop is None:

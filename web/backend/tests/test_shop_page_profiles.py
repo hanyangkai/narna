@@ -323,6 +323,18 @@ def test_migration_keeps_the_profiles_entered_by_hand(db, owner):
     assert page_profiles.own(db, pages[NANA])["shop_name"] == "Nana mới"
 
 
+def test_page_can_take_its_own_copy_of_the_shop_profile(db, owner):
+    shop = _old_database(db, owner, "Nana AI", {"shop_name": "Nana AI", "description": "Trợ lý AI"}, [(NANA, "Nana AI")])
+    _migrate(db)
+    page = db.query(ShopPage).one()
+    assert not db.get(Shop, shop.id).is_demo and page_profiles.resolve(db, page)[1] == "shop"
+    page_profiles.copy_from_shop(db, page)
+    save_knowledge(db, shop.id, {"shop_name": "Mẫu"})
+    assert page_profiles.resolve(db, page)[0]["shop_name"] == "Nana AI"
+    with pytest.raises(ValueError):
+        page_profiles.copy_from_shop(db, page)
+
+
 def test_migration_does_not_confirm_sample_text(db, owner):
     _old_database(db, owner, "Nana Demo Store", {"shop_name": "Nana Demo Store", "products": [{"name": "Áo mẫu", "price": 1000}]},
                   [(NANA, "Nana AI")])
