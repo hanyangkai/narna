@@ -260,7 +260,7 @@ export const en = {
   "company.socialLoading": "Loading channels…",
   "company.socialConnected": "Connected",
   "company.socialDisconnected": "Not connected",
-  "company.socialServerMissing": "Server setup is missing:",
+  "company.socialSoon": "Coming soon",
   "company.socialReconnect": "Reconnect",
   "company.connect": "Connect",
   "company.pageId": "Page ID",

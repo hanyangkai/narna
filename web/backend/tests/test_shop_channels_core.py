@@ -1,6 +1,7 @@
 """Channel abstraction: registry/capabilities endpoint, adapter contract, unified inbox/orders, shared quota."""
 
 import json
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -19,6 +20,7 @@ from app.shop.usage import period_of
 
 KEYS = ["facebook", "instagram", "zalo", "threads"]
 OA = "388613280878808645"
+ENV_NAME = re.compile(r"\b(?:NANA|TIKTOK_SHOP|UAP|NARNA)_[A-Z][A-Z_]+")
 
 
 def manifest(shop):
@@ -63,9 +65,10 @@ def test_public_catalogue_lists_all_channels_with_capabilities(client):
     assert by["threads"]["capabilities"]["inbound_messages"] is False
     for c in chans:
         assert "/v1/shop/" in c["webhook_url"] and c["webhook_url"].startswith("https://")
-        assert c["connect_steps"] and c["permissions"] and c["env_vars"] and c["review_requirements"]
+        assert c["connect_steps"] and c["permissions"] and c["review_requirements"]
     blob = json.dumps(chans)
-    assert APP_SECRET not in blob and ZALO_OA_SECRET not in blob and THREADS_SECRET not in blob  # env var names only
+    assert APP_SECRET not in blob and ZALO_OA_SECRET not in blob and THREADS_SECRET not in blob
+    assert not ENV_NAME.search(blob)
 
 
 def test_shop_manifest_reports_connection_status(client, make_shop, ig, zl, th):
@@ -91,10 +94,33 @@ def test_manifest_flags_missing_env_in_live_mode(client, make_shop, monkeypatch)
     monkeypatch.delenv("NANA_ZALO_OA_SECRET_KEY")
     monkeypatch.delenv("NANA_THREADS_VERIFY_TOKEN")
     m = manifest(shop)
-    assert m["zalo"]["live_ready"] is False and "NANA_ZALO_OA_SECRET_KEY" in m["zalo"]["missing_env"]
-    assert "NANA_THREADS_VERIFY_TOKEN" in m["threads"]["missing_env"]
+    assert m["zalo"]["live_ready"] is False and m["zalo"]["coming_soon"] is True
+    assert m["threads"]["coming_soon"] is True
     # Facebook Login needs NANA_FB_APP_ID, but pasting a Page token works without it.
     assert m["facebook"]["live_ready"] is True and m["instagram"]["live_ready"] is True
+    assert m["facebook"]["coming_soon"] is False
+
+
+def test_missing_settings_go_to_the_log_and_never_to_the_shop(client, make_shop, monkeypatch, caplog):
+    shop = make_shop("bebe")
+    monkeypatch.setattr(config, "_reported", {})
+    monkeypatch.setenv("NANA_SHOP_MODE", "live")
+    for name in ("NANA_ZALO_APP_ID", "NANA_ZALO_APP_SECRET", "NANA_ZALO_OA_SECRET_KEY", "NANA_THREADS_APP_ID", "NANA_THREADS_APP_SECRET",
+                 "NANA_SHOPEE_PARTNER_ID", "NANA_SHOPEE_PARTNER_KEY", "NANA_LAZADA_APP_KEY", "NANA_LAZADA_APP_SECRET",
+                 "NANA_TIKTOK_APP_KEY", "NANA_TIKTOK_APP_SECRET", "NANA_TIKTOK_SERVICE_ID"):
+        monkeypatch.delenv(name, raising=False)
+    with caplog.at_level("WARNING", logger="nana-shop"):
+        pages = [shop.get(p) for p in ("/channels", "/marketplaces", "/commerce/connectors", "/commerce/health", "/commerce/overview")] * 2
+        pages += [client.get(f"/v1/shop{p}", headers=shop.h) for p in ("/channels", "/tiktok-shop/capabilities", f"/tiktok-shop/shops/{shop.id}/status")]
+    assert all(r.status_code == 200 for r in pages)
+    tries = [shop.post(p) for p in ("/channels/zalo/oauth/connect-url", "/channels/threads/oauth/connect-url", "/marketplaces/shopee/authorize", "/marketplaces/lazada/authorize")]
+    tries.append(client.post(f"/v1/shop/tiktok-shop/shops/{shop.id}/authorize", headers=shop.h))
+    assert all(r.status_code == 503 and r.json()["detail"] == config.CHANNEL_SOON for r in tries)
+    for r in pages + tries:
+        assert not ENV_NAME.search(r.text), (r.request.url, ENV_NAME.search(r.text))
+    logged = [r.getMessage() for r in caplog.records if "is not configured on this server" in r.getMessage()]
+    assert len(logged) == 5  # one line per channel, not one per page view
+    assert any("NANA_ZALO_OA_SECRET_KEY" in line for line in logged) and any("NANA_SHOPEE_PARTNER_KEY" in line for line in logged)
 
 
 def test_manifest_is_scoped_to_the_owner(client, make_shop, other_owner):

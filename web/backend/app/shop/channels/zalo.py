@@ -442,7 +442,8 @@ register(ZaloAdapter())
 # --------------------------------------------------------------------------- OAuth flow
 def start_oauth(db: Session, shop: Any) -> dict[str, str]:
     if config.is_live() and not config.zalo_app_id():
-        raise ChannelStoreError("not_configured", "Máy chủ chưa cấu hình NANA_ZALO_APP_ID")
+        config.report_missing("zalo", ["NANA_ZALO_APP_ID"])
+        raise ChannelStoreError("not_configured", config.CHANNEL_SOON)
     verifier = new_code_verifier()
     state = create_state(db, shop, "zalo", verifier)
     app_id = config.zalo_app_id() or "mock-app"

@@ -103,7 +103,7 @@ def status_of(db: Session, shop: Shop, adapter: ChannelAdapter) -> dict[str, Any
             out["status"] = "needs_reauth" if any(r.status == "needs_reauth" for r in rows) else "connected"
     missing = [e.name for e in adapter.env_vars if e.required_live and not _env_set(e.name)]
     out["live_ready"] = not missing
-    out["missing_env"] = missing if live else []
+    out["coming_soon"] = live and config.report_missing(adapter.key, missing)
     return out
 
 

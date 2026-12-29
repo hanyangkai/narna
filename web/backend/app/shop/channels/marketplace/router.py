@@ -60,10 +60,10 @@ def list_marketplaces(shop_id: int, org: Organization = Depends(get_shop_org),
     out = []
     for ch in channels():
         ad = get_adapter(ch)
+        core.report_missing(ch, [] if ad.is_configured() else ad.missing_config())
         accs = db.query(ShopMpAccount).filter(ShopMpAccount.shop_id == shop.id, ShopMpAccount.channel == ch).all()
         out.append({
             "channel": ch, "name": ad.display_name, "configured": ad.is_configured(),
-            "missing_config": ad.missing_config(),
             "capabilities": {k: v.as_dict() for k, v in ad.capabilities().items()},
             "accounts": [service.account_dict(a) for a in accs],
         })

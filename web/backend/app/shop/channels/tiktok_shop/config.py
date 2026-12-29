@@ -14,6 +14,8 @@ from ... import config as shop_config
 env = shop_config.env
 is_live = shop_config.is_live
 shop_mode = shop_config.shop_mode
+report_missing = shop_config.report_missing
+CHANNEL_SOON = shop_config.CHANNEL_SOON
 
 DEFAULT_API_BASE = "https://open-api.tiktokglobalshop.com"
 DEFAULT_AUTH_BASE = "https://auth.tiktok-shops.com"
@@ -66,7 +68,7 @@ def is_configured() -> bool:
     """True when the channel can run: mock always; live needs key + secret + service_id."""
     if not is_live():
         return True
-    return not missing_config()
+    return not report_missing("tiktok_shop", missing_config())
 
 
 def api_base() -> str:

@@ -53,7 +53,7 @@ def test_live_zalo_connect_reports_missing_shop_secret(client, make_shop, monkey
     started = shop.post("/channels/zalo/oauth/connect-url")
     assert started.status_code == 503
     assert started.json()["code"] == "not_configured"
-    assert "NANA_SHOP_SECRET_KEY" in started.json()["detail"]
+    assert "NANA_" not in started.json()["detail"]
 
 
 def test_oauth_flow_uses_pkce_and_stores_encrypted_tokens(client, make_shop, zl, db):

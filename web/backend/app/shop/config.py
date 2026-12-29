@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
+
+logger = logging.getLogger("nana-shop")
 
 
 def env(name: str, default: str = "") -> str:
@@ -146,3 +149,17 @@ def zalo_zns_mode() -> str:
 def topup_open() -> bool:
     """Off unless set: shops may only be asked for money while the bank feed (Casso or SePay) reports transfers."""
     return env("NANA_TOPUP_ENABLED").lower() in ("1", "true", "yes", "on")
+
+
+# --------------------------------------------------------------------------- channels waiting for the operator
+CHANNEL_SOON = "Kênh này sắp ra mắt."  # what a shop reads; which settings are missing is for the server log only
+_reported: dict[str, set[str]] = {}
+
+
+def report_missing(channel: str, names: list[str]) -> bool:
+    """Log which settings a channel still needs, each one once per process. True when something is missing."""
+    new = [n for n in names if n not in _reported.setdefault(channel, set())]
+    if new:
+        _reported[channel].update(new)
+        logger.warning("channel %s is not configured on this server, missing: %s", channel, ", ".join(new))
+    return bool(names)

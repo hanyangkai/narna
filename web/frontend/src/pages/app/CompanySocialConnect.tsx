@@ -95,14 +95,13 @@ export function CompanySocialConnect({ onError }: { onError: (value: string | nu
       <ul className="app-company-social-list">
         {channels.map((channel) => {
           const connected = channel.status === "connected";
-          const serverBlocked = channel.mode === "live" && !channel.live_ready;
+          const serverBlocked = channel.coming_soon;
           return (
             <li key={channel.key} className="app-company-social-card">
               <div>
                 <strong>{channel.title}</strong>
-                <span>{connected ? t("company.socialConnected") : channel.status === "needs_reauth" ? t("company.socialReconnect") : t("company.socialDisconnected")}</span>
+                <span>{connected ? t("company.socialConnected") : channel.status === "needs_reauth" ? t("company.socialReconnect") : serverBlocked ? t("company.socialSoon") : t("company.socialDisconnected")}</span>
                 {channel.accounts[0]?.name ? <span className="app-muted">{channel.accounts[0].name}</span> : null}
-                {serverBlocked ? <span className="app-muted">{t("company.socialServerMissing")} {channel.missing_env.join(", ")}</span> : null}
               </div>
               {channel.key === "facebook" ? (
                 <form className="app-form" onSubmit={connectFacebook}>
