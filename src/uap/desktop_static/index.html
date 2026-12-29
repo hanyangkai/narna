@@ -977,6 +977,7 @@
     .perm-row strong { display: block; font-size: 13px; font-weight: 600; }
     .perm-row span { display: block; font-size: 12.5px; color: var(--text-secondary); overflow-wrap: anywhere; }
     .perm-row .select-compact, .perm-row .btn { flex-shrink: 0; }
+    .perm-row[hidden] { display: none; }
     .tool-more { margin-top: 12px; }
     .tool-more summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 6px 0; }
     .tool-more .perm-row { padding: 8px 0; }
@@ -2225,7 +2226,7 @@ Sales</textarea></div>
       try {
         const api = computerBridge();
         const j = await run(api);
-        if (j.ok) showComputer(j);
+        if (j.ok) showComputer({ ...j, note: "" });
         status.className = "status-text" + (j.ok ? "" : " err");
         status.textContent = j.ok ? (j.note || "") : (j.error || "Chưa cài được.");
       } finally {

@@ -10,7 +10,7 @@ from PyInstaller.utils.hooks import collect_data_files
 block_cipher = None
 IS_MAC = sys.platform == 'darwin'
 ICON = '../apps/store-assets/icon-1024.png'
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 
 a = Analysis(
     ['run_desktop.py'],

@@ -145,10 +145,16 @@ class WindowsBackend(Backend):
         self._cache: Any = None
 
     def start_thread(self) -> None:
+        # The first import of comtypes sets up its own thread, in the mode named here.
+        if "comtypes" not in sys.modules:
+            sys.coinit_flags = 0  # type: ignore[attr-defined]
         import comtypes
         import comtypes.client
 
-        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        try:
+            comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+        except OSError:
+            pass  # This thread is set up already.
         comtypes.client.GetModule("UIAutomationCore.dll")
         from comtypes.gen import UIAutomationClient as mod
 
@@ -529,9 +535,18 @@ class MacBackend(Backend):
         return bool(AXIsProcessTrustedWithOptions({"AXTrustedCheckOptionPrompt": True}))
 
     def _apps(self) -> list[Any]:
-        from AppKit import NSWorkspace
+        import Quartz
+        from AppKit import NSRunningApplication, NSWorkspace
 
-        return [app for app in NSWorkspace.sharedWorkspace().runningApplications() if app.activationPolicy() == 0 and app.bundleURL()]
+        # The list of the workspace can be old. The owners of the windows are always current.
+        found = {int(app.processIdentifier()): app for app in NSWorkspace.sharedWorkspace().runningApplications()}
+        for row in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListExcludeDesktopElements, 0) or []:
+            pid = int(row.get("kCGWindowOwnerPID") or 0)
+            if pid and pid not in found:
+                app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+                if app is not None:
+                    found[pid] = app
+        return [app for app in found.values() if not app.isTerminated() and app.activationPolicy() == 0 and app.bundleURL()]
 
     def running(self) -> list[dict[str, str]]:
         return [{"name": str(app.localizedName() or ""), "path": str(app.bundleURL().path()), "title": ""} for app in self._apps()]

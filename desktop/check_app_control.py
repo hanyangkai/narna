@@ -49,6 +49,8 @@ def main() -> int:
             break
         time.sleep(0.5)
     print("open apps:", [item["name"] for item in rows])
+    if not row:
+        raise SystemExit(f"{name} is not in the list of open apps")
     app = computer_apps.add_app(workspace, row["path"])["name"]
 
     def run(tool: str, **args: object) -> dict:
