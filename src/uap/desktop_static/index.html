@@ -88,11 +88,14 @@
     code, pre { font-family: var(--mono); font-size: 0.875em; }
     ::selection { background: var(--accent-soft); color: var(--accent-text); }
 
+    /* The bar above the app takes its own height, so the message box stays inside the window. */
+    body { display: flex; flex-direction: column; height: 100vh; }
     .app {
       display: grid;
       grid-template-columns: var(--sidebar-w) 1fr;
-      height: 100vh;
-      min-height: 600px;
+      grid-template-rows: minmax(0, 1fr);
+      flex: 1;
+      min-height: 0;
     }
 
     /* —— Sidebar —— */
@@ -321,13 +324,11 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr);
     }
-    .chat-layout.history-open {
-      grid-template-columns: 240px minmax(0, 1fr);
-    }
     .chat-history { display: none; }
     .chat-layout { grid-template-columns: 240px minmax(0, 1fr); }
     .chat-layout .chat-history { display: flex; }
-    .chat-layout.history-open .chat-history { display: flex; }
+    .chat-layout.history-closed { grid-template-columns: minmax(0, 1fr); }
+    .chat-layout.history-closed .chat-history { display: none; }
     .chat-history {
       border-right: 1px solid var(--border);
       background: var(--bg-elevated);
@@ -2421,10 +2422,13 @@ Sales</textarea></div>
       rememberSession(null);
       showWelcome();
       loadSessions();
+      promptEl.focus();
     };
     document.getElementById("historyNew").onclick = () => document.getElementById("newSession").click();
     document.getElementById("toggleHistory").onclick = () => {
-      document.querySelector(".chat-layout").classList.toggle("history-open");
+      // Wide windows show the list from the start, narrow ones hide it.
+      const narrow = window.matchMedia("(max-width: 860px)").matches;
+      document.querySelector(".chat-layout").classList.toggle(narrow ? "history-open" : "history-closed");
     };
 
     function renderList(id, rows, empty) {
@@ -2997,7 +3001,10 @@ Sales</textarea></div>
 
     async function ask() {
       const prompt = promptEl.value.trim();
-      if (!prompt) return;
+      if (!prompt) {
+        promptEl.focus();
+        return;
+      }
       const send = document.getElementById("send");
       send.disabled = true;
       typingEl.classList.add("visible");

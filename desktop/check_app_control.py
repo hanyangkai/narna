@@ -64,6 +64,13 @@ def main() -> int:
             raise SystemExit(f"{tool} failed")
         return out
 
+    # Bringing TextEdit to the front before the note is open makes it add an empty "Untitled" window.
+    for _ in range(40):
+        seen = computer_access.run_tool(workspace, "computer_screen", {"app": app})
+        if note.stem in str(seen.get("screen") or ""):
+            break
+        time.sleep(0.5)
+
     shown = run("computer_open_app")["screen"]
     editor = number_of(shown, "] document") if "] document" in shown else number_of(shown, "] field")
     shown = run("computer_act", steps=f"type {editor} = {TEXT}")["screen"]

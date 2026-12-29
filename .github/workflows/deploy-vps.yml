@@ -18,13 +18,13 @@ on:
       - "ops/deploy/**"
       - ".github/workflows/deploy-vps.yml"
 
-concurrency:
-  group: deploy-vps
-  cancel-in-progress: true
-
 jobs:
   deploy:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # On the job, so that a skipped run never cancels a deploy that is under way.
+    concurrency:
+      group: deploy-vps
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Require deploy secrets
