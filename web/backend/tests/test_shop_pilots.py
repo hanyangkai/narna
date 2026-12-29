@@ -12,7 +12,7 @@ from app.shop.presets import PRESETS, PRIMARY_PRESET
 from app.shop.seed import seed_preset
 from app.shop.textutil import extract_amounts
 
-HC_PAGE = "61597278750535"
+HC_PAGE = "1524703890722861"
 BEBE_PAGE = "100069381623482"
 TG = {"enabled": True, "config": {"bot_token": "1:T", "chat_id": "7"}}
 
@@ -40,8 +40,8 @@ def test_huyenco_is_the_primary_preset(client):
     presets = client.get("/v1/shop/presets").json()["presets"]
     assert [p["key"] for p in presets] == ["huyenco", "bebe"]
     assert presets[0]["primary"] is True and presets[1]["primary"] is False
-    assert presets[0]["page_id"] == "61597278750535"
-    assert presets[0]["page_url"] == "https://www.facebook.com/profile.php?id=61597278750535"
+    assert presets[0]["page_id"] == "1524703890722861"
+    assert presets[0]["page_url"] == "https://www.facebook.com/profile.php?id=1524703890722861"
 
 
 def test_huyenco_seed_is_idempotent_and_preserves_owner_edits(client, owner, db):

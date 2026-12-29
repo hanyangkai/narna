@@ -36,6 +36,11 @@ def bebe(make_shop):
     return shop
 
 
+def page_knowledge(shop):
+    path = f"/pages/{shop.get('/pages').json()['pages'][0]['id']}/profile"
+    return shop.get(path).json()["knowledge"], path
+
+
 def say(client, text, psid="lan"):
     r = fb_post(client, msg_event(PAGE, psid, text))
     assert r.status_code == 200, r.text
@@ -181,8 +186,8 @@ def test_same_opening_question_reuses_the_reply_until_knowledge_changes(client, 
     say(client, "Tã có mềm không shop?", psid="a")
     say(client, "tã có mềm không shop", psid="b")
     assert len(spy.requests) == 1
-    k = bebe.get("/knowledge").json()["knowledge"]
-    bebe.put("/knowledge", {**k, "description": "Mới"})
+    k, path = page_knowledge(bebe)
+    bebe.put(path, {"knowledge": {**k, "description": "Mới"}})
     say(client, "tã có mềm không shop", psid="c")
     assert len(spy.requests) == 2
 
@@ -196,8 +201,8 @@ def test_personal_messages_are_never_reused(client, bebe):
 
 
 def test_faq_word_for_word_needs_no_model(client, bebe, db):
-    k = bebe.get("/knowledge").json()["knowledge"]
-    bebe.put("/knowledge", {**k, "faq": [{"q": "Tã có mềm không?", "a": "Dạ tã rất mềm ạ."}]})
+    k, path = page_knowledge(bebe)
+    bebe.put(path, {"knowledge": {**k, "faq": [{"q": "Tã có mềm không?", "a": "Dạ tã rất mềm ạ."}]}})
     spy = Spy()
     set_provider(spy)
     say(client, "tã có mềm không")

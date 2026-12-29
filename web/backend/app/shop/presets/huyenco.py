@@ -13,8 +13,8 @@ HUYENCO = {
     "title": "Huyền Cơ (Tử Vi · Bát Tự)",
     "subtitle": "Page nội dung / dịch vụ — dẫn khách về huyenco.net",
     "shop_name": "Huyền Cơ",
-    "page_id": "61597278750535",
-    "page_url": "https://www.facebook.com/profile.php?id=61597278750535",
+    "page_id": "1524703890722861",
+    "page_url": "https://www.facebook.com/profile.php?id=1524703890722861",
     "knowledge": {
         "shop_name": "Huyền Cơ",
         "business_type": "service",
@@ -29,7 +29,7 @@ HUYENCO = {
             "Dạ chào bạn, mình là trợ lý của Huyền Cơ 🌙 Bạn có thể lập lá số Tử Vi, Bát Tự của riêng mình tại "
             f"{WEBSITE}. Mình có thể hướng dẫn sử dụng trang cho bạn ạ!"
         ),
-        "comment_reply_template": "Dạ Huyền Cơ đã gửi thông tin qua tin nhắn cho bạn rồi ạ, bạn kiểm tra inbox giúp mình nhé 🌙",
+        "comment_reply_template": "Cần hướng dẫn thêm, bạn cứ nhắn tin cho Huyền Cơ nhé 🌙",
         "comment_keywords": ["xem", "lá số", "tử vi", "bát tự", "link", "web", "website", "đăng ký"],
         "faq": [
             {"q": "huyenco.net là gì", "a": "Huyền Cơ (huyenco.net) là nền tảng Tử Vi, Bát Tự và Đông phương học: lập lá số và luận giải theo quy tắc (rule-based) ngay trên website."},

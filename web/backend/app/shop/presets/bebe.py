@@ -7,6 +7,7 @@ the bot hands those questions to a human instead of inventing answers.
 
 BEBE = {
     "key": "bebe",
+    "demo": True,  # sample data: only this preset's own Page may answer from it
     "title": "BEBE STORE (Bán lẻ mẹ & bé)",
     "subtitle": "Demo cửa hàng bán lẻ — thanh lý tã & băng vệ sinh",
     "shop_name": "BEBE STORE",

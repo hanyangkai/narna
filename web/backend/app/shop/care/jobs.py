@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import event, func, insert, inspect, select
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import config, page_profiles
 from ..models import Shop, ShopConversation, ShopMessage, ShopOrder
 from ..plans import aware
 from ..textutil import format_vnd
@@ -100,7 +100,7 @@ def _carrier_told(db: Session, order: ShopOrder, now: datetime) -> bool:
 # ------------------------------------------------------------------------------- sending
 def _values(db: Session, shop: Shop, job: CareJob, conv: ShopConversation | None, now: datetime) -> tuple[dict[str, str], str | None]:
     """(variables, reason to drop the message)."""
-    base = {"shop": shop.name, "ten": text.customer_name(conv.customer_name if conv else "")}
+    base = {"shop": page_profiles.name_for(db, shop, conv), "ten": text.customer_name(conv.customer_name if conv else "")}
     data = json.loads(job.data_json or "{}")
     late = now - aware(job.run_at) > LATE_AFTER
     if job.kind == "order":

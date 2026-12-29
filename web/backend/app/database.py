@@ -165,6 +165,8 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN reply_credits INTEGER NOT NULL DEFAULT 0")
         if "replies_bought" not in cols:
             alterations.append("ADD COLUMN replies_bought INTEGER NOT NULL DEFAULT 0")
+        if "is_demo" not in cols:
+            alterations.append("ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:
@@ -187,6 +189,14 @@ def _migrate_schema() -> None:
                                ("voucher_code", "VARCHAR(20) DEFAULT ''")):
                 if name not in cols:
                     conn.execute(text(f"ALTER TABLE shop_orders ADD COLUMN {name} {decl}"))
+
+    if "shop_comments" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_comments")}
+        with engine.begin() as conn:
+            for name, decl in (("hidden", "BOOLEAN DEFAULT FALSE"), ("is_live", "BOOLEAN DEFAULT FALSE"),
+                               ("link", "VARCHAR(512) DEFAULT ''")):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_comments ADD COLUMN {name} {decl}"))
 
     if "shop_pages" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_pages")}
@@ -212,6 +222,7 @@ def init_db() -> None:
     from .shop import models as shop_models  # noqa: F401
     from .shop.care import jobs as care_jobs  # noqa: F401  (tables and the order-status listener)
     from .shop.loyalty import models as loyalty_models  # noqa: F401
+    from .shop import comment_orders  # noqa: F401
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
     from .shop.video import models as video_models  # noqa: F401
@@ -222,6 +233,30 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
     _record_schema_revision("2026-12-20-canonical-content-inbox")
+    _backfill_page_profiles()
+
+
+def _backfill_page_profiles() -> None:
+    """Runs once: the profiles and the revision row are written in the same transaction."""
+    import logging
+
+    from sqlalchemy.exc import IntegrityError
+
+    from .models import SchemaRevision
+    from .shop import page_profiles
+
+    db = SessionLocal()
+    try:
+        if db.query(SchemaRevision).filter(SchemaRevision.revision == page_profiles.MIGRATION).first() is not None:
+            return
+        db.add(SchemaRevision(revision=page_profiles.MIGRATION))
+        for row in page_profiles.backfill(db):
+            logging.getLogger("nana-shop").warning("page profile migration: %s", row)
+        db.commit()
+    except IntegrityError:  # another worker is doing the same
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _record_schema_revision(revision: str) -> None:

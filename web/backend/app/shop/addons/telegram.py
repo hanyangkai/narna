@@ -29,6 +29,16 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"🛒 [{shop}] ĐƠN MỚI #{p.get('order_id')}\nKhách: {p.get('customer_name') or '-'}\n"
             f"SĐT: {p.get('phone') or '-'}\nĐịa chỉ: {p.get('address') or '(chưa có)'}\nSản phẩm: {items}{total}"
         )
+    if event == "comment_order":
+        items = ", ".join(f"{i.get('qty') or 1}x {i['name']}" for i in p.get("items", []))
+        lines = [f"💬 [{shop}] ĐƠN TỪ BÌNH LUẬN{' (LIVE)' if p.get('is_live') else ''}",
+                 f"Khách: {p.get('customer_name') or '-'}", f"Bình luận: {p.get('text', '')[:300]}",
+                 f"Sản phẩm: {', '.join(x for x in (items, p.get('notes')) if x) or '(chưa rõ)'}"]
+        if p.get("phone"):
+            lines.append(f"SĐT: {p['phone']}")
+        lines.append("Đã nhắn riêng, đang chờ khách trả lời." if p.get("status") == "waiting_customer"
+                     else "Chưa nhắn riêng được cho khách, shop liên hệ giúp nhé.")
+        return "\n".join([*lines, *([p["link"]] if p.get("link") else [])])
     if event == "handoff":
         return (
             f"🙋 [{shop}] CẦN NGƯỜI TRẢ LỜI\nKhách: {p.get('customer_name') or p.get('psid')}\n"

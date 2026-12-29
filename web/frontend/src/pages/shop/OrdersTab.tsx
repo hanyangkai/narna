@@ -1,4 +1,5 @@
 import { useState } from "react";
+import CommentOrdersCard from "./CommentOrdersCard";
 import { api, downloadOrdersCsv, fmtTime, formatMoney, type ShopSummary } from "./shopApi";
 import OrderShipping, { useShipments } from "./shipping/OrderShipping";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Notice, useAsync } from "./ui";
@@ -56,6 +57,7 @@ export default function OrdersTab({ shop, lang = "en" }: { shop: ShopSummary; la
   };
 
   return (
+    <div className="shop-stack">
     <Card
       title={en ? "Orders" : "Đơn hàng"}
       actions={
@@ -145,5 +147,7 @@ export default function OrdersTab({ shop, lang = "en" }: { shop: ShopSummary; la
         )}
       </div>
     </Card>
+    <CommentOrdersCard shop={shop} lang={lang} />
+    </div>
   );
 }

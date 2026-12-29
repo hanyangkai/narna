@@ -18,11 +18,11 @@ from .models import ShopConversation, ShopMessage
 from .textutil import first_phrase, normalize
 
 META_KEY = "ai_intro"  # in ShopMessage.meta_json: how many characters of the text are the introduction
-PUBLIC_NOTE = "(Trợ lý AI của shop trả lời tự động)"
+PUBLIC_NOTE = "(Trợ lý AI trả lời tự động)"
 
 
 def _name(k: dict[str, Any]) -> str:
-    return (k.get("shop_name") or "shop").strip()[:60]
+    return (k.get("shop_name") or "Page").strip()[:60]
 
 
 def intro(k: dict[str, Any], *, handoff: bool = False) -> str:
@@ -34,7 +34,7 @@ def intro(k: dict[str, Any], *, handoff: bool = False) -> str:
 
 def ai_answer(k: dict[str, Any]) -> str:
     return (f"Dạ mình là trợ lý AI của {_name(k)}, không phải người thật ạ. "
-            "Bạn cần gặp người thì nhắn \"gặp nhân viên\", còn không cứ hỏi mình về sản phẩm và đơn hàng nhé!")
+            "Bạn cần gặp người thì nhắn \"gặp nhân viên\", còn không cứ hỏi mình, mình giúp bạn nhé!")
 
 
 def without_intro(m: ShopMessage) -> str:

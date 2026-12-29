@@ -77,6 +77,20 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
 `planned.py`. Router, webhook, manifest and Page subscription pick it up automatically
 (`test_new_service_plugs_in_without_touching_core` proves the contract).
 
+## Orders from Facebook comments
+
+`comment_orders.py`. A comment that orders something ("chốt 2 cái", "lấy 1 size M", or a phone number) is saved in
+`shop_comment_orders` before anything is sent. A second comment by the same person on the same post within 24 hours joins
+the first. The person gets one private reply per comment, within 7 days, which repeats what was understood and asks for
+what is missing. The draft goes into the Messenger conversation, so the normal engine makes the order once they answer.
+
+* Status: `lead` (saved, not messaged), `waiting_customer`, `needs_human`, `converted`. Add-on event: `comment_order`.
+* `GET /shops/{id}/comments/orders?status=&page_pk=`; `PATCH /shops/{id}/pages/{page_pk}/comment-settings` with
+  `hide_phone_comments` (needs `pages_manage_engagement`) and `order_public_reply`. Both are off by default.
+* An owner's keyword rule for comments still answers first; the order is saved and reported all the same.
+* `is_live` is true only if the webhook payload says so. Meta documents no such marker for `feed`, so false means unknown.
+* Facebook Pages only. Instagram and Threads comments keep the shared comment flow.
+
 ## Channels (Facebook · Instagram · Zalo OA · Threads)
 
 Every platform is a `ChannelAdapter` (`channels/base.py`): **verify webhook**, **parse inbound** message/comment into a
@@ -145,6 +159,29 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
 3. Until App Review passes, only Threads **testers** can connect. Webhooks (`replies`) need Advanced Access + Business Verification;
    until then use «Đồng bộ bình luận» (polling). Webhook URL `https://api.narna.org/v1/shop/channels/threads/webhook`.
 4. Threads has no DMs: nothing appears in the inbox; replies live in the comments list and are answered publicly.
+
+## Business profile per Page
+
+Each connected Page answers from its own profile (`shop_page_profiles`, code in `page_profiles.py`):
+
+1. the Page's profile, once the owner confirmed it;
+2. else the shop's profile, unless the shop is a demo (`shops.is_demo`) or its profile is empty;
+3. else only the Page's name: Nana asks for details and calls a person.
+
+Connecting a Page writes a draft from its introduction, posts and website. The owner checks it under
+**Dạy Nana → Kiến thức Shop** and confirms; a draft is never used before that. Channels without a Page (Zalo,
+Threads, TikTok Shop) use the shop's profile. A price or stock change on the shop reaches Pages that sell the same
+item, unless the Page has set its own value.
+
+```bash
+python -m app.shop.page_profiles status                              # what every Page answers from
+python -m app.shop.page_profiles copy-from-shop --page-id <page id>     # its own copy of the shop's profile
+python -m app.shop.page_profiles mark-demo --shop-id <id> [--off]
+python -m app.shop.page_profiles restore-demo --shop-id <id> --file demo.json
+```
+
+A reply to a comment tries the private message first (`POST /{page-id}/messages` with `recipient.comment_id`) and
+mentions an inbox only when it was delivered. Failures keep Graph's code and subcode in `shop_comments.note`.
 
 ## Safety guarantees (enforced in code, covered by tests)
 
@@ -217,7 +254,7 @@ Adding a channel = one module implementing `ChannelAdapter` + `register()` + a n
    VietQR/SePay settings in the VPS `.env`; set `NANA_SHOP_MODE=live`; extend `UAP_CLOUD_CORS_ORIGIN`; redeploy.
 3. **DNS/TLS.** `shop.narna.org` A → VPS; add a host-nginx server block that serves the frontend container (same as `narna.org`).
 4. **Webhook.** Meta app → Webhooks → *Page* → callback URL + verify token above; subscribe `messages`, `messaging_postbacks`, `feed`.
-5. **Page token.** Messenger → Settings → *Add or remove Pages* → Huyền Cơ (`61597278750535`, you need a Page role) → *Generate token*.
+5. **Page token.** Messenger → Settings → *Add or remove Pages* → Huyền Cơ (`1524703890722861`, you need a Page role) → *Generate token*.
    Needed permissions: `pages_messaging`, `pages_manage_metadata`, `pages_show_list`, `pages_read_engagement`,
    `pages_manage_engagement`, `pages_manage_posts`.
 6. **Seed + connect.** Log in at `shop.narna.org/shop` with your API key; the onboarding screen preselects **Huyền Cơ**

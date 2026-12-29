@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..channels import registry, service, windows
-from ..knowledge import load_knowledge, match_products
+from ..knowledge import match_products
 from ..models import Shop, ShopConversation, ShopMessage
 from ..orders import load_draft
+from ..page_profiles import load_for_conversation
 from ..plans import aware
 from ..textutil import first_phrase, normalize
 from .customers import Ctx, _iso, _money_text, _phone_of, load_ctx, loads_list
@@ -73,11 +74,11 @@ def asked_products(knowledge: dict[str, Any], texts: list[str]) -> list[str]:
     return names
 
 
-def customer_asked(db: Session, ctx: Ctx, shop_id: int, cid: int, now: datetime) -> list[str]:
+def customer_asked(db: Session, ctx: Ctx, shop: Shop, cid: int, now: datetime) -> list[str]:
     convs = ctx.convs_by_customer.get(cid, [])
     rows = [m for ms in _messages(db, [c.id for c in convs], now - timedelta(days=90)).values() for m in ms if m.role == "customer"]
     rows.sort(key=lambda m: m.id)
-    return asked_products(load_knowledge(db, shop_id), [m.text or "" for m in rows])[:5]
+    return asked_products(load_for_conversation(db, shop, _latest_conv(convs)), [m.text or "" for m in rows])[:5]
 
 
 def _items(o: OrderRec) -> str:
@@ -159,7 +160,7 @@ def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limi
                    only_customer: int | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     ctx = load_ctx(db, shop.id)
-    knowledge = load_knowledge(db, shop.id)
+    knowledge: dict[int | None, dict[str, Any]] = {}  # by Page: each has its own products
     done = {(d.customer_id, d.key) for d in db.query(CrmFollowupDone).filter(CrmFollowupDone.shop_id == shop.id)}
     orders: dict[int, list[OrderRec]] = {}
     for o in ctx.orders:
@@ -190,7 +191,9 @@ def list_followups(db: Session, shop: Shop, *, now: datetime | None = None, limi
         if reason in ("waiting", "asked", "draft") and conv is not None:
             products = [str(i["name"]) for i in load_draft(conv).get("items") or [] if isinstance(i, dict) and i.get("name")]
             chat = [m.text or "" for m in messages.get(conv.id, []) if m.role == "customer"]
-            products += [p for p in asked_products(knowledge, chat) if p not in products]
+            if conv.page_pk not in knowledge:
+                knowledge[conv.page_pk] = load_for_conversation(db, shop, conv)
+            products += [p for p in asked_products(knowledge[conv.page_pk], chat) if p not in products]
         name = customer.display_name.strip()
         rows.append({
             "customer_id": cid, "name": name or _phone_of(ctx, cid) or f"Khách #{cid}", "phone": _phone_of(ctx, cid),

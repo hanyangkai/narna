@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-EVENTS = ("new_order", "handoff", "quota_warning", "quota_exhausted", "lead_captured")
+EVENTS = ("new_order", "comment_order", "handoff", "quota_warning", "quota_exhausted", "lead_captured")
 
 
 class Addon(ABC):

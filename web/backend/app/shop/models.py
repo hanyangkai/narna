@@ -42,6 +42,8 @@ class Shop(Base):
     language: Mapped[str] = mapped_column(String(8), default="vi")
     currency: Mapped[str] = mapped_column(String(8), default="VND")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
+    # Sample data for reviewers and trials. Its profile never answers a Page's customers.
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = _dt()
 
 
@@ -87,6 +89,25 @@ class ShopKnowledge(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), unique=True, index=True)
     data_json: Mapped[str] = mapped_column(Text, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ShopPageProfile(Base):
+    """Business profile of one Page (see page_profiles). The same JSON as ShopKnowledge."""
+
+    __tablename__ = "shop_page_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    page_pk: Mapped[int] = mapped_column(ForeignKey("shop_pages.id"), unique=True, index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    # What Nana answers from. Counts only once confirmed_at is set.
+    data_json: Mapped[str] = mapped_column(Text, default="")
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Written from the Page and its website, for the owner to check. Never used in a reply.
+    draft_json: Mapped[str] = mapped_column(Text, default="")
+    draft_status: Mapped[str] = mapped_column(String(12), default="")  # "" | building | ready | failed
+    draft_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = _dt()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
 
@@ -207,6 +228,9 @@ class ShopComment(Base):
     dm_text: Mapped[str] = mapped_column(Text, default="")
     dm_sent: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(String(255), default="")
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False)  # hidden on Facebook by NARNA
+    is_live: Mapped[bool] = mapped_column(Boolean, default=False)  # the webhook said it was on a live video
+    link: Mapped[str] = mapped_column(String(512), default="")
     created_at: Mapped[datetime] = _dt()
 
 

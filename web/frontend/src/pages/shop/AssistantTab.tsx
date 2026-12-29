@@ -26,7 +26,7 @@ export default function AssistantTab({ shop, lang = "en", examples, intro, onDon
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -49,9 +49,9 @@ export default function AssistantTab({ shop, lang = "en", examples, intro, onDon
     setText("");
     setMsgs((x) => [...x, { role: "owner", text: m }]);
     try {
-      const out = await api<{ reply: string; action: string }>(`/shops/${shop.id}/assistant/chat`, { method: "POST", json: { message: m } });
+      const out = await api<{ reply: string; action: string; data?: { say?: string[] } }>(`/shops/${shop.id}/assistant/chat`, { method: "POST", json: { message: m } });
       setMsgs((x) => [...x, { role: "nana", text: out.reply }]);
-      setConfirm(out.action === "voucher_confirm");
+      setConfirm(out.data?.say ?? []);
       onDone?.();
     } catch (e) {
       setError(errMsg(e));
@@ -78,7 +78,7 @@ export default function AssistantTab({ shop, lang = "en", examples, intro, onDon
       </div>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       <div className="shop-chips">
-        {(confirm ? ["gửi", "thôi"] : suggestions).map((s) => (
+        {(confirm.length ? confirm : suggestions).map((s) => (
           <button key={s} type="button" className="shop-chip" onClick={() => send(s)} disabled={busy}>
             {s}
           </button>

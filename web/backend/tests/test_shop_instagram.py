@@ -57,7 +57,7 @@ def test_instagram_account_cannot_be_hijacked_by_another_shop(client, make_shop,
     a = make_shop("bebe")
     connect_instagram(a)
     b = make_shop("huyenco", headers=other_owner["headers"])
-    b.connect_page("61597278750535")
+    b.connect_page("1524703890722861")
     ig.account = {"id": f"ig_{PAGE}", "username": "dup"}
     r = b.post("/channels/instagram/connect", {})
     assert r.status_code == 409 and r.json()["code"] == "account_taken"

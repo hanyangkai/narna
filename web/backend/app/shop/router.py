@@ -20,7 +20,8 @@ from .access import get_shop_org
 from ..database import get_db
 from ..models import Organization
 from . import addons as addon_registry
-from . import billing, config, deletion, owner_assistant, security
+from . import billing, comment_orders, config, deletion, owner_assistant, security
+from . import page_profiles
 from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
@@ -136,7 +137,7 @@ def _iso(dt: datetime | None) -> str | None:
 
 def shop_dict(shop: Shop) -> dict[str, Any]:
     eff = effective_plan(shop)
-    return {"id": shop.id, "name": shop.name, "preset": shop.preset, "plan": shop.plan, "effective_plan": eff,
+    return {"id": shop.id, "name": shop.name, "preset": shop.preset, "is_demo": bool(shop.is_demo), "plan": shop.plan, "effective_plan": eff,
             "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"],
             "language": getattr(shop, "language", None) or "vi",
             "currency": getattr(shop, "currency", None) or "VND",
@@ -368,18 +369,22 @@ def put_knowledge(shop_id: int, body: dict[str, Any], org: Organization = Depend
 
 
 @router.get("/shops/{shop_id}/setup")
-def get_setup(shop_id: int, org: Organization = Depends(get_shop_org),
+def get_setup(shop_id: int, page_pk: int | None = None, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
-    """What Nana still lacks to answer customers of this shop."""
+    """What Nana still lacks to answer customers of this shop, or of one of its Pages."""
     shop = _shop(db, org, shop_id)
-    k = load_knowledge(db, shop.id)
+    one = _page(db, shop, page_pk) if page_pk is not None else None
+    k = page_profiles.load_for_page(db, shop, one)
     pages = (
         db.query(ShopPage)
         .filter(ShopPage.shop_id == shop.id, ShopPage.status.in_(pages_service.ACTIVE_PAGE_STATUSES))
         .order_by(ShopPage.id)
     )
-    return {"missing": setup_service.missing(k), "questions": setup_service.open_questions(db, shop, k),
-            "pages": [{"id": p.id, "name": p.name, "status": p.status} for p in pages]}
+    rows = [{"id": p.id, "name": p.name, "status": p.status, "profile": page_profiles.profile_dict(db, p)} for p in pages]
+    missing = setup_service.missing(k)
+    if one is None and rows and all(r["profile"]["source"] == page_profiles.OWN for r in rows):
+        missing = []  # no customer is answered from the shop's own form
+    return {"missing": missing, "questions": setup_service.open_questions(db, shop, k, page_pk=page_pk), "pages": rows}
 
 
 class SetupDraft(BaseModel):
@@ -425,11 +430,70 @@ def get_pages(shop_id: int, org: Organization = Depends(get_shop_org),
     return {"pages": [pages_service.page_dict(p) for p in db.query(ShopPage).filter(ShopPage.shop_id == shop.id)]}
 
 
+def _page(db: Session, shop: Shop, page_pk: int) -> ShopPage:
+    page = db.get(ShopPage, page_pk)
+    if page is None or page.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="page not found")
+    return page
+
+
+def _draft_after_connect(db: Session, page: ShopPage, background: BackgroundTasks) -> None:
+    """Reading the Page and its website takes seconds, so the owner does not wait for it."""
+    if page_profiles.request_draft(db, page):
+        background.add_task(page_profiles.build_draft_job, page.id)
+
+
+def _profile_out(db: Session, page: ShopPage) -> dict[str, Any]:
+    return {"profile": page_profiles.profile_dict(db, page), "knowledge": page_profiles.resolve(db, page)[0],
+            "draft": page_profiles.draft(db, page)}
+
+
+@router.get("/shops/{shop_id}/pages/{page_pk}/profile")
+def get_page_profile(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    """What Nana answers this Page's customers from, and the draft waiting for the owner."""
+    return _profile_out(db, _page(db, _shop(db, org, shop_id), page_pk))
+
+
+@router.put("/shops/{shop_id}/pages/{page_pk}/profile")
+def put_page_profile(shop_id: int, page_pk: int, body: dict[str, Any], org: Organization = Depends(get_shop_org),
+                     db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The owner checked the profile: Nana uses it from the next message on."""
+    page = _page(db, _shop(db, org, shop_id), page_pk)
+    knowledge = body.get("knowledge")
+    if not isinstance(knowledge, dict):
+        raise HTTPException(status_code=422, detail="knowledge is required")
+    page_profiles.save(db, page, knowledge)
+    return _profile_out(db, page)
+
+
+@router.delete("/shops/{shop_id}/pages/{page_pk}/profile")
+def delete_page_profile(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
+                        db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Answer this Page from the shop's profile again."""
+    page = _page(db, _shop(db, org, shop_id), page_pk)
+    page_profiles.clear(db, page)
+    return _profile_out(db, page)
+
+
+@router.post("/shops/{shop_id}/pages/{page_pk}/profile/draft")
+def post_page_profile_draft(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
+                            db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Read the Page and its website again. Only the draft changes."""
+    page = _page(db, _shop(db, org, shop_id), page_pk)
+    if page.status != "connected":
+        raise pages_service.PageError("no_page", "Page này cần kết nối lại trước khi đọc được")
+    setup_service.check_rate(page.shop_id)
+    page_profiles.build_draft(db, page)
+    return _profile_out(db, page)
+
+
 @router.post("/shops/{shop_id}/pages")
-def post_page(shop_id: int, body: PageConnect, org: Organization = Depends(get_shop_org),
+def post_page(shop_id: int, body: PageConnect, background: BackgroundTasks, org: Organization = Depends(get_shop_org),
               db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     page = pages_service.connect_page(db, shop, get_graph(), body.page_id, body.access_token)
+    _draft_after_connect(db, page, background)
     return {"page": pages_service.page_dict(page)}
 
 
@@ -505,7 +569,7 @@ def facebook_oauth_pages(shop_id: int, pick: str, org: Organization = Depends(ge
 
 
 @router.post("/shops/{shop_id}/facebook/oauth/pages")
-def facebook_oauth_connect(shop_id: int, body: FacebookPagePick, pick: str,
+def facebook_oauth_connect(shop_id: int, body: FacebookPagePick, pick: str, background: BackgroundTasks,
                            org: Organization = Depends(get_shop_org),
                            db: Session = Depends(get_db)) -> dict[str, Any]:
     from .services.facebook import oauth as facebook_oauth
@@ -517,16 +581,14 @@ def facebook_oauth_connect(shop_id: int, body: FacebookPagePick, pick: str,
         raise
     except Exception as exc:
         raise _facebook_oauth_error(exc) from exc
+    _draft_after_connect(db, page, background)
     return {"page": pages_service.page_dict(page)}
 
 
 @router.delete("/shops/{shop_id}/pages/{page_pk}")
 def delete_page(shop_id: int, page_pk: int, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
-    shop = _shop(db, org, shop_id)
-    page = db.get(ShopPage, page_pk)
-    if page is None or page.shop_id != shop.id:
-        raise HTTPException(status_code=404, detail="page not found")
+    page = _page(db, _shop(db, org, shop_id), page_pk)
     page.status, page.token_enc, page.token_last4 = "disabled", "", ""
     db.commit()
     return {"page": pages_service.page_dict(page)}
@@ -620,6 +682,29 @@ def list_comments(shop_id: int, channel: str | None = None, org: Organization = 
     if channel:
         out = [c for c in out if c["channel"] == channel][:100]
     return {"comments": out}
+
+
+@router.get("/shops/{shop_id}/comments/orders")
+def list_comment_orders(shop_id: int, status: str = "", page_pk: int | None = None,
+                        org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
+    if status and status not in comment_orders.STATUSES:
+        raise HTTPException(status_code=422, detail=f"status must be one of {comment_orders.STATUSES}")
+    return comment_orders.listing(db, _shop(db, org, shop_id), status, page_pk)
+
+
+class CommentSettingsPatch(BaseModel):
+    hide_phone_comments: bool | None = None
+    order_public_reply: bool | None = None
+
+
+@router.patch("/shops/{shop_id}/pages/{page_pk}/comment-settings")
+def patch_comment_settings(shop_id: int, page_pk: int, body: CommentSettingsPatch, org: Organization = Depends(get_shop_org),
+                           db: Session = Depends(get_db)) -> dict[str, Any]:
+    shop = _shop(db, org, shop_id)
+    page = db.get(ShopPage, page_pk)
+    if page is None or page.shop_id != shop.id:
+        raise HTTPException(status_code=404, detail="page not found")
+    return {"settings": comment_orders.save_settings(db, page, body.model_dump(exclude_none=True))}
 
 
 def _comment_platform(stored_id: str) -> str:
@@ -720,7 +805,7 @@ def draft_conversation_reply(shop_id: int, cid: int, org: Organization = Depends
         raise HTTPException(status_code=409, detail="Chưa có tin nhắn khách để soạn nháp")
     platform = channel_registry.platform_of(conv.channel) or conv.channel
     prior = history[:-1] if history and history[-1]["role"] == "customer" else history
-    out = drafting.draft_chat_reply(load_knowledge(db, shop.id), prior, user_text, platform)
+    out = drafting.draft_chat_reply(page_profiles.load_for_conversation(db, shop, conv), prior, user_text, platform)
     return {"draft": out["text"], "needs_human": out["needs_human"], "reason": out["reason"]}
 
 
@@ -782,6 +867,12 @@ def reply_conversation(shop_id: int, cid: int, body: ReplyBody, org: Organizatio
 
 class PlaygroundBody(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    page_pk: int | None = None  # answer as this Page
+    draft: bool = False  # with the draft the owner has not confirmed yet
+
+
+def _playground_psid(shop: Shop, page_pk: int | None) -> str:
+    return f"playground-{shop.id}" + (f"-{page_pk}" if page_pk is not None else "")
 
 
 @router.post("/shops/{shop_id}/playground")
@@ -789,17 +880,21 @@ def playground(shop_id: int, body: PlaygroundBody, org: Organization = Depends(g
                db: Session = Depends(get_db)) -> dict[str, Any]:
     """Try the bot as a customer. Replies are returned, never sent to Facebook."""
     shop = _shop(db, org, shop_id)
+    knowledge = None
+    if body.page_pk is not None:
+        page = _page(db, shop, body.page_pk)
+        knowledge = (page_profiles.draft(db, page) if body.draft else None) or page_profiles.load_for_page(db, shop, page)
     sent: list[str] = []
-    res = handle_customer_message(db, shop, page=None, psid=f"playground-{shop.id}", text=body.message, mid=None,
-                                  send=sent.append, channel="playground")
+    res = handle_customer_message(db, shop, page=None, psid=_playground_psid(shop, body.page_pk), text=body.message,
+                                  mid=None, send=sent.append, channel="playground", knowledge=knowledge)
     return {"status": res.status, "reason": res.reason, "replies": sent, "order_id": res.order_id}
 
 
 @router.delete("/shops/{shop_id}/playground")
-def reset_playground(shop_id: int, org: Organization = Depends(get_shop_org),
+def reset_playground(shop_id: int, page_pk: int | None = None, org: Organization = Depends(get_shop_org),
                      db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"deleted": deletion.erase_customer(db, f"playground-{shop.id}", shop.id)}
+    return {"deleted": deletion.erase_customer(db, _playground_psid(shop, page_pk), shop.id)}
 
 
 @router.delete("/shops/{shop_id}/customers/{psid}")

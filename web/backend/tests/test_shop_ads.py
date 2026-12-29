@@ -182,7 +182,7 @@ def test_live_graph_endpoints_match_graph_api_contract():
 
     g = LiveGraph(transport)
     g.send_message("t", "PSID", "hi")
-    g.private_reply("t", "123_456", "dm")
+    g.private_reply("t", "123", "123_456", "dm")
     g.reply_comment("t", "123_456", "pub")
     g.publish_post("t", "777", "msg", scheduled_unix=1900000000)
     g.is_post_published("t", "777_1")
@@ -190,7 +190,7 @@ def test_live_graph_endpoints_match_graph_api_contract():
     g.ads_insights("t", "55", "campaign", "last_7d")
     by_path = {(m, p.split("?")[0]): pl for m, p, pl in sent}
     assert by_path[("POST", "me/messages")]["messaging_type"] == "RESPONSE"
-    assert by_path[("POST", "123_456/private_replies")] == {"message": "dm"}
+    assert by_path[("POST", "123/messages")] == {"recipient": {"comment_id": "123_456"}, "message": {"text": "dm"}}
     assert by_path[("POST", "123_456/comments")] == {"message": "pub"}
     feed = by_path[("POST", "777/feed")]
     assert feed["published"] is False and feed["scheduled_publish_time"] == 1900000000

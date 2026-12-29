@@ -797,7 +797,7 @@ function FacebookPagePicker({ shop, pick, lang, onDone }: { shop: ShopSummary; p
   };
   return (
     <Card title={en ? "Choose your Facebook Pages" : "Chọn Page Facebook"}>
-      <p className="shop-muted">{en ? "You can connect several. They share this shop's products, prices and answers." : "Bạn nối được nhiều Page. Các Page dùng chung sản phẩm, giá và câu trả lời của shop này."}</p>
+      <p className="shop-muted">{en ? "You can connect several. Nana drafts a profile for each Page from its introduction, posts and website. Check and confirm it under Knowledge." : "Bạn nối được nhiều Page. Nana soạn sẵn hồ sơ riêng cho từng Page từ phần giới thiệu, bài viết và trang web. Bạn vào mục Kiến thức kiểm tra rồi xác nhận."}</p>
       {pages.error && <Notice kind="error">{pages.error}</Notice>}
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {pages.data?.pages.map((page) => (

@@ -10,6 +10,7 @@ import logging
 import re
 import unicodedata
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -65,16 +66,14 @@ def mask(value: str) -> str:
     return f"{name[:2]}***@{host}" if at else f"{value[:4]}***{value[-3:]}"
 
 
-def unsaved(db: Session, shop: Shop, channel: str, handle: str, text: str) -> list[Contact]:
+def unsaved(db: Session, shop: Shop, channel: str, handle: str, text: str, knowledge: dict[str, Any]) -> list[Contact]:
     """Contacts in the message that are not on this customer's profile yet."""
     if channel not in CHANNELS:
         return []
     found = find_contacts(text)
     if not found:
         return []
-    from ..knowledge import load_knowledge
-
-    own = {v for _, v in find_contacts(str(load_knowledge(db, shop.id).get("hotline") or ""))}
+    own = {v for _, v in find_contacts(str(knowledge.get("hotline") or ""))}
     known = {(kind, value) for kind, value in db.query(CrmLead.kind, CrmLead.value).join(
         CrmIdentity, CrmIdentity.customer_id == CrmLead.customer_id).filter(
         CrmLead.shop_id == shop.id, CrmLead.value.in_([v for _, v in found]),

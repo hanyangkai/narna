@@ -10,7 +10,7 @@ from app.shop.services.facebook import WebhookContext, registry
 from app.shop.services.facebook.registry import AVAILABLE, FacebookService, ServiceSpec
 
 BEBE_PAGE = "100069381623482"
-HC_PAGE = "61597278750535"
+HC_PAGE = "1524703890722861"
 
 
 # ------------------------------------------------------------------ pages
