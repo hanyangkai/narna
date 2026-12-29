@@ -1,0 +1,6 @@
+[Unit]
+Description=Tell the owner on Telegram that the NARNA backup failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/narna-backup alert

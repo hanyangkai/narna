@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { CHANNELS, type PlatformKey } from "./shopApi";
+import { CHANNELS, ShopApiError, type PlatformKey } from "./shopApi";
 
 export type Lang = "vi" | "en";
 
@@ -48,24 +48,25 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   );
 }
 
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; loading: boolean; reload: () => void } {
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; error: string | null; status: number | null; loading: boolean; reload: () => void } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     setLoading(true);
     fn()
-      .then((d) => alive && (setData(d), setError(null)))
-      .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)))
+      .then((d) => alive && (setData(d), setError(null), setStatus(null)))
+      .catch((e: unknown) => alive && (setError(e instanceof Error ? e.message : String(e)), setStatus(e instanceof ShopApiError ? e.status : null)))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
-  return { data, error, loading, reload: () => setTick((t) => t + 1) };
+  return { data, error, status, loading, reload: () => setTick((t) => t + 1) };
 }
 
 export function errMsg(e: unknown): string {

@@ -10,6 +10,7 @@
       "id": 2,
       "message": "xem tại http://spam.xyz giá",
       "note": "link",
+      "note_en": "link",
       "post_id": "100069381623482_post1",
       "reply_text": "",
       "status": "skipped_spam"
@@ -24,6 +25,7 @@
       "id": 1,
       "message": "giá sao shop",
       "note": "",
+      "note_en": "",
       "post_id": "100069381623482_post1",
       "reply_text": "Dạ BEBE STORE cảm ơn bạn đã hỏi giá ạ. Mình đã inbox bạn rồi, bạn xem tin nhắn (hoặc mục Tin nhắn chờ) giúp mình nhé!",
       "status": "replied"

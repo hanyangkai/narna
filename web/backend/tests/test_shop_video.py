@@ -13,6 +13,19 @@ from app.shop.video.models import ShopVideoAsset, ShopVideoEdit
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
 
 
+def has_filter(name: str) -> bool:
+    """Whether this ffmpeg was built with a filter. Plain Homebrew ffmpeg has no libass, so no `ass`/`subtitles`."""
+    if not shutil.which("ffmpeg"):
+        return False
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30).stdout
+    return any(line.split()[1:2] == [name] for line in out.splitlines())
+
+
+needs_subtitles = pytest.mark.skipif(
+    not has_filter("ass"),
+    reason="this ffmpeg has no `ass`/`subtitles` filter (built without libass), so text cannot be drawn on a video")
+
+
 # --------------------------------------------------------------------------- plan
 def test_validate_clamps_and_drops_unknown_clips():
     p, _ = plan.validate({"aspect": "3:7", "speed": 99, "target_s": "x", "clips": [
@@ -100,6 +113,7 @@ def upload(client, headers, shop_id, data, name="áo len.mp4", chunk=200_000):
 
 
 @needs_ffmpeg
+@needs_subtitles
 def test_upload_cut_followup_and_publish(client, owner, other_owner, make_shop, db, graph, clip, roomy):
     sid = make_shop().id
     base = f"/v1/shop/shops/{sid}/videos"

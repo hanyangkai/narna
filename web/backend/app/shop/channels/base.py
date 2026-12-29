@@ -238,10 +238,6 @@ class ChannelAdapter(ABC):
             "connect_mode": self.connect_mode,
             "connect_steps": list(self.connect_steps),
             "review_requirements": list(self.review_requirements),
-            "env_vars": [
-                {"name": e.name, "purpose": e.purpose, "required_live": e.required_live, "secret": e.secret}
-                for e in self.env_vars
-            ],
         }
 
 

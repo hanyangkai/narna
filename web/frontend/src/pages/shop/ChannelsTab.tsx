@@ -132,6 +132,11 @@ function ZnsPanel({ shop, accounts, reload, lang }: { shop: ShopSummary; account
   );
 }
 
+/** A channel this server cannot open yet. The reason is in the server log, not on the page. */
+export function ComingSoon({ lang }: { lang: Lang }) {
+  return <Badge tone="muted">{lang === "en" ? "Coming soon" : "Sắp ra mắt"}</Badge>;
+}
+
 function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSummary; ch: ChannelInfo; fbPages: ChannelAccount[]; goto: (t: string) => void; reload: () => void; lang: Lang }) {
   const en = lang === "en";
   const meta = CHANNELS[ch.key];
@@ -143,7 +148,7 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
   const [insights, setInsights] = useState<{ account: string; insights: Record<string, number> } | null>(null);
   const st = STATUS[ch.status];
   const connected = ch.status !== "not_connected";
-  const serverBlocked = ch.mode === "live" && !ch.live_ready;
+  const serverBlocked = ch.coming_soon;
   const base = `/shops/${shop.id}/channels`;
 
   const run = async (fn: () => Promise<string | void>) => {
@@ -210,16 +215,13 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
     <Card
       title={
         <span>
-          <span aria-hidden>{meta.icon}</span> {ch.title} <Badge tone={st.tone}>{en ? st.en : st.label}</Badge>
+          <span aria-hidden>{meta.icon}</span> {ch.title} {serverBlocked && !connected ? <ComingSoon lang={lang} /> : <Badge tone={st.tone}>{en ? st.en : st.label}</Badge>}
         </span>
       }
       className="shop-channel"
     >
       <p>{en ? CHANNEL_EN[ch.key]?.description ?? ch.description : ch.description}</p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-      {ch.mode === "live" && !ch.live_ready && (
-        <Notice kind="error">{en ? "Server is missing configuration: " : "Máy chủ còn thiếu cấu hình: "}{ch.missing_env.join(", ")}</Notice>
-      )}
       {ch.status === "needs_reauth" && (
         <Notice kind="error">
           {en
@@ -271,7 +273,7 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
         </details>
       )}
 
-      <details className="shop-details" open={!connected}>
+      <details className="shop-details" open={!connected && !serverBlocked}>
         <summary>{en ? "How to connect" : "Hướng dẫn kết nối"}</summary>
         <ol className="shop-ticks">
           {(en ? CHANNEL_EN[ch.key]?.steps ?? ch.connect_steps : ch.connect_steps).map((s, i) => (
@@ -298,7 +300,7 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
         {ch.key === "facebook" && (
           <>
             <FacebookLoginButton shop={shop} connected={connected} disabled={serverBlocked && !connected} lang={lang} />
-            <FacebookDeveloperConnect shop={shop} lang={lang} onDone={reload} />
+            {(!serverBlocked || connected) && <FacebookDeveloperConnect shop={shop} lang={lang} onDone={reload} />}
           </>
         )}
         {ch.key === "instagram" && (
@@ -319,7 +321,7 @@ function ChannelCard({ shop, ch, fbPages, goto, reload, lang }: { shop: ShopSumm
             <button type="button" className="btn btn-primary" disabled={busy || serverBlocked || (fbPages.length > 1 && igPages.length === 0)} onClick={connectInstagram}>
               {connected ? (en ? "Add or reconnect Instagram" : "Thêm hoặc kết nối lại Instagram") : en ? "Connect Instagram" : "Kết nối Instagram"}
             </button>
-            <input className="shop-inline-input" value={igId} disabled={igPages.length > 1} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
+            <input className="shop-inline-input" value={igId} disabled={serverBlocked || igPages.length > 1} onChange={(e) => setIgId(e.target.value)} placeholder={en ? "Instagram ID (if it is not found automatically)" : "Instagram ID (nếu không tự tìm thấy)"} aria-label="Instagram ID" />
           </>
         )}
         {(ch.key === "zalo" || ch.key === "threads") && (
@@ -495,7 +497,6 @@ type Marketplace = {
   channel: string;
   name: string;
   configured: boolean;
-  missing_config: string[];
   capabilities: Record<string, Capability>;
   accounts: Account[];
 };
@@ -678,8 +679,7 @@ function MarketCard({ shop, m, reload, lang }: { shop: ShopSummary; m: Marketpla
   };
   const chat = m.capabilities.chat;
   return (
-    <Card title={m.name} actions={m.configured ? <Badge tone="ok">{en ? "Ready" : "Sẵn sàng"}</Badge> : <Badge tone="warn">{en ? "Server not configured" : "Chưa cấu hình máy chủ"}</Badge>}>
-      {!m.configured && <Notice kind="info">{en ? "Server is missing configuration: " : "Máy chủ thiếu cấu hình: "}{m.missing_config.join(", ")}</Notice>}
+    <Card title={m.name} actions={m.configured ? <Badge tone="ok">{en ? "Ready" : "Sẵn sàng"}</Badge> : <ComingSoon lang={lang} />}>
       {m.channel === "shopee" && chat && (
         <Notice kind="info">
           {en ? "Shopee buyer chat is not available in Nana: " : "Shopee không có chat người mua trong NaNa: "}{chat.reason}
@@ -992,13 +992,12 @@ type TikTokConnection = {
 type TikTokStatus = {
   mode: string;
   configured: boolean;
-  missing_config: string[];
   connections: TikTokConnection[];
 };
 
 function TikTokShopCard({ shop }: { shop: ShopSummary }) {
   const caps = useAsync(
-    () => api<{ configured: boolean; mode: string; missing_config?: string[] }>("/tiktok-shop/capabilities"),
+    () => api<{ configured: boolean; mode: string }>("/tiktok-shop/capabilities"),
     [shop.id],
   );
   const status = useAsync(() => api<TikTokStatus>(`/tiktok-shop/shops/${shop.id}/status`), [shop.id]);
@@ -1021,7 +1020,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
   }, [params]);
 
   const configured = caps.data?.configured ?? status.data?.configured ?? false;
-  const missing = caps.data?.missing_config ?? status.data?.missing_config ?? [];
+  const known = Boolean(caps.data ?? status.data);
   const connections = (status.data?.connections ?? []).filter((c) => c.status !== "disconnected");
   const live = connections.filter((c) => c.status === "connected");
 
@@ -1072,7 +1071,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
             ) : configured ? (
               <Badge tone="muted">Chưa kết nối</Badge>
             ) : (
-              <Badge tone="warn">Chưa cấu hình máy chủ</Badge>
+              known && <ComingSoon lang="vi" />
             )}
           </span>
         }
@@ -1081,9 +1080,6 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
           Kết nối gian hàng TikTok Shop (VN) bằng OAuth một lần bấm — không cần chép mã. Đồng bộ đơn hàng, sản phẩm và tin nhắn khách vào Nana.
           Chế độ: <Badge tone={status.data?.mode === "live" ? "warn" : "info"}>{status.data?.mode ?? caps.data?.mode ?? "…"}</Badge>
         </p>
-        {!configured && missing.length > 0 && (
-          <Notice kind="info">Máy chủ thiếu cấu hình: {missing.join(", ")}</Notice>
-        )}
         {flash && (
           <Notice kind={flash.kind} onClose={() => setFlash(null)}>
             {flash.text}

@@ -30,6 +30,7 @@ import {
   listCompanyTemplates,
   listScopedMemory,
   loginWithPassword,
+  requestRecovery,
   regenerateAgentSession,
   renameAgentSession,
   signupAccount,
@@ -329,6 +330,7 @@ export default function AppWorkspace() {
   const [planName, setPlanName] = useState("free");
   const [guestRemaining, setGuestRemaining] = useState<number | null>(null);
   const [loginOpen, setLoginOpen] = useState(() => !localStorage.getItem(KEY) && new URLSearchParams(window.location.search).get("login") === "1");
+  const [expired, setExpired] = useState(false);
 
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading");
   const [mode, setMode] = useState<Mode>("chat");
@@ -910,6 +912,21 @@ export default function AppWorkspace() {
   const waitingCount = (runBoard?.groups.decide || []).length;
   const needsAccount = !apiKey && page !== "chat" && page !== "settings";
   const openAccount = () => setLoginOpen(true);
+  const sessionExpired = () => {
+    // Another tab may have signed in again already: use that key before asking.
+    const latest = storedKey();
+    if (latest && latest !== apiKey) {
+      setApiKey(latest);
+      return;
+    }
+    localStorage.removeItem(KEY);
+    setApiKey("");
+    setPlanName("free");
+    setItems([]);
+    setActiveSessionId("");
+    setExpired(true);
+    setLoginOpen(true);
+  };
   const refreshCompanies = useCallback(() => {
     if (!apiKey) return;
     void listCompanies(apiKey).then(setCompanies).catch((err) => setError(errorText(err)));
@@ -1162,7 +1179,7 @@ export default function AppWorkspace() {
         {apiKey && page === "workflows" && <WorkflowsPane apiKey={apiKey} />}
         {apiKey && page === "knowledge" && <KnowledgePane apiKey={apiKey} />}
         {apiKey && (page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
-        {apiKey && page === "social" && <div className="app-social"><ShopApp embedded /></div>}
+        {apiKey && page === "social" && <div className="app-social"><ShopApp key={apiKey} embedded onSignedOut={sessionExpired} /></div>}
         {page === "settings" && (
           <div className="app-panel"><div className="app-panel-inner">
             {apiKey ? <PlanPane apiKey={apiKey} onPlan={setPlanName} /> : (
@@ -1225,11 +1242,14 @@ export default function AppWorkspace() {
         <div className="app-login-overlay">
           <LoginScreen
             theme={theme}
-            onCancel={() => setLoginOpen(false)}
+            expired={expired}
+            onCancel={() => { setLoginOpen(false); setExpired(false); }}
             onReady={(key) => {
               localStorage.setItem(KEY, key);
               setApiKey(key);
               setLoginOpen(false);
+              setExpired(false);
+              setError(null);
               setGuestRemaining(null);
               setItems([]);
               setActiveSessionId("");
@@ -1271,11 +1291,12 @@ export default function AppWorkspace() {
   );
 }
 
-function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => void; onCancel?: () => void; theme: string }) {
+function LoginScreen({ onReady, onCancel, theme, expired }: { onReady: (key: string) => void; onCancel?: () => void; theme: string; expired?: boolean }) {
   const { t } = useLang();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [member, setMember] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1288,6 +1309,24 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
         ? await signupAccount(email, undefined, undefined, password)
         : await loginWithPassword(email, password);
       onReady(result.apiKey);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Accounts opened without a password sign in with an email link.
+  const sendLink = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError(t("auth.linkNeedsEmail"));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await requestRecovery(email.trim(), window.location.pathname.startsWith("/social-business") || homeAfterSignIn() !== "/" ? "shop" : undefined);
+      setLinkSent(true);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -1318,13 +1357,16 @@ function LoginScreen({ onReady, onCancel, theme }: { onReady: (key: string) => v
       }}>
         <p className="app-kicker">NARNA</p>
         <h1>{t("auth.title")}</h1>
-        <p className="app-muted">{t("auth.lead")}</p>
+        <p className="app-muted">{expired ? t("auth.expired") : t("auth.lead")}</p>
         <SocialLoginButtons next={window.location.pathname.startsWith("/social-business") || homeAfterSignIn() !== "/" ? "/social-business" : "/app"} labelPrefix={t("auth.continueWith")} className="app-social-login" />
         <label>{t("auth.email")}<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required /></label>
         <label>{t("auth.password")}<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" required minLength={8} /></label>
         {error && <p className="app-error">{error}</p>}
         <button type="submit" disabled={busy}>{member ? t("auth.teamSignIn") : t("nav.signIn")}</button>
         {!member && <button type="button" disabled={busy} onClick={(event) => void submit(event, "signup")}>{t("auth.createAccount")}</button>}
+        {!member && (linkSent
+          ? <p className="app-muted" role="status">{t("auth.linkSent")}</p>
+          : <button type="button" className="app-login-switch" disabled={busy} onClick={() => void sendLink()}>{t("auth.sendLink")}</button>)}
         <button type="button" className="app-login-switch" disabled={busy} onClick={() => { setMember((value) => !value); setError(null); }}>{member ? t("auth.ownerSignIn") : t("auth.teamMember")}</button>
         {onCancel && <button type="button" onClick={onCancel}>{t("auth.continueGuest")}</button>}
         <p className="app-muted"><Link to="/settings">{t("settings.plans")}</Link> · <Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>

@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up NARNA (database, tenant files, settings) and test the restore
+After=docker.service
+Requires=docker.service
+OnFailure=narna-backup-alert.service
+
+[Service]
+Type=oneshot
+# The second line runs only when the first succeeded. A failure of either marks the unit as failed.
+ExecStart=/usr/local/sbin/narna-backup run
+ExecStart=/usr/local/sbin/narna-backup test
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

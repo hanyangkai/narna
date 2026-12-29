@@ -281,6 +281,10 @@ def finish_oauth(*, code: str, state: str) -> dict[str, Any]:
     granted = [item for item in granted_raw.replace(",", " ").split() if item]
     requested = [str(item) for item in (pending.get("scopes") or [])]
     scopes = granted or requested
+    if not scopes:
+        # Notion has no scopes and names none. What the owner chose is all there is to keep.
+        spec = CONNECTORS[connector_id]
+        scopes = [*spec["readScopes"], *(spec["writeScopes"] if pending.get("access") == "read_write" else [])]
     meta: dict[str, Any] = {}
     if payload.get("instance_url"):
         meta["instanceUrl"] = str(payload.get("instance_url"))

@@ -93,7 +93,7 @@ class ConnectionHealth:
     def as_dict(self) -> dict[str, Any]:
         return {
             "status": self.status, "accounts": self.accounts, "last_success_at": self.last_success_at,
-            "last_error": self.last_error, "missing_credentials": self.missing_credentials,
+            "last_error": self.last_error,
             "warnings": self.warnings,
         }
 
@@ -140,10 +140,6 @@ class Connector(ABC):
             "key": self.key, "title": self.title, "category": self.category, "version": self.version,
             "description": self.description, "capabilities": caps,
             "capability_aliases": {k: aliases[k] for k in caps if k in aliases},
-            "credentials": [
-                {"name": c.name, "purpose": c.purpose, "required_live": c.required_live, "secret": c.secret}
-                for c in self.credentials()
-            ],
         }
 
     def authenticate(self, db: Session, shop: Shop, payload: Mapping[str, Any]) -> dict[str, Any]:

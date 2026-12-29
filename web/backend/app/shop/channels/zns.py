@@ -56,7 +56,7 @@ def build_template_data(param_map: dict[str, str], payload: dict[str, Any]) -> d
 def configure_zns(db: Session, shop: Shop, enabled: bool, template_id: str, param_map: dict[str, str] | None,
                   account_id: str | None = None) -> dict[str, Any]:
     if not config.zalo_zns_enabled():
-        raise ChannelStoreError("zns_disabled", "ZNS đang tắt trên máy chủ (NANA_ZALO_ZNS_ENABLED)")
+        raise ChannelStoreError("zns_disabled", "Thông báo đơn qua ZNS sắp ra mắt.")
     if not plan_allows(shop, "addons"):
         raise ChannelStoreError("plan_required", "ZNS mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     rows = accounts_of(db, shop.id, "zalo")

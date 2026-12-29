@@ -75,6 +75,7 @@ enum ShopFormat {
         case "skipped_spam": return "Spam"
         case "skipped_quota": return "Hết hạn mức"
         case "needs_human": return "Cần người"
+        case "skipped_gone": return "Bỏ qua - bình luận không còn tồn tại"
         case "error": return "Lỗi gửi"
         default: return status
         }

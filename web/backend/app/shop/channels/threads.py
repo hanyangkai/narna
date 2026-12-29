@@ -471,7 +471,8 @@ register(ThreadsAdapter())
 # --------------------------------------------------------------------------- OAuth flow
 def start_oauth(db: Session, shop: Any) -> dict[str, str]:
     if config.is_live() and not config.threads_app_id():
-        raise ChannelStoreError("not_configured", "Máy chủ chưa cấu hình NANA_THREADS_APP_ID")
+        config.report_missing("threads", ["NANA_THREADS_APP_ID"])
+        raise ChannelStoreError("not_configured", config.CHANNEL_SOON)
     state = create_state(db, shop, "threads")
     url = AUTHORIZE_URL + "?" + urlencode({
         "client_id": config.threads_app_id() or "mock-app", "redirect_uri": config.threads_redirect_uri(),

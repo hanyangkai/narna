@@ -12,6 +12,7 @@ via `CommentOps`:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Callable
@@ -28,12 +29,53 @@ from ..llm.base import customer_block
 from ..models import Shop, ShopComment, ShopPage
 from ..page_profiles import has_content, load_for_page
 from ..reply_check import looks_like_injection, reply_problem
-from ..services.facebook.graph_errors import describe
+from ..services.facebook.graph_errors import describe, is_gone, redact, says_gone
 from ..usage import consume, get_usage, quota_status
 
 logger = logging.getLogger("nana-shop")
 
 MAX_AUTOMATIONS_PER_USER_PER_HOUR = 3
+GONE = "skipped_gone"  # the comment or its post was deleted, or the Page can no longer read it: nothing to answer
+_FAILED = re.compile(r"(private|public)_reply_failed(?:: )?")
+_SAYS = {  # what the owner reads; Meta's own words stay in the server log
+    GONE: ("Bình luận hoặc bài viết đã bị xóa, hoặc Page không còn xem được.", "The comment or post was deleted, or the Page can no longer see it."),
+    "private": ("Không gửi được tin nhắn riêng.", "The private message could not be sent."),
+    "public": ("Không trả lời công khai được.", "The public reply could not be posted."),
+}
+
+
+def owner_result(row: ShopComment) -> dict[str, str]:
+    """Status and note of a comment as the owner may read them. Also cleans rows saved when notes still held Meta's text."""
+    failures = list(_FAILED.finditer(row.note or ""))
+    if not failures and row.status != GONE:
+        return {"status": row.status, "note": row.note, "note_en": row.note}
+    status = row.status
+    if status == "error" and failures:
+        text = row.note[failures[0].end():]
+        code = re.match(r"(?:code=(\d+))?(?: subcode=(\d+))?", text)
+        gone = says_gone(text, int(code[1]) if code and code[1] else None, int(code[2]) if code and code[2] else None,
+                         (row.comment_id, row.post_id))
+        # a public reply that went out proves the comment is still there
+        if gone and (not row.reply_text or any(f[1] == "public" for f in failures)):
+            status = GONE
+    if status == GONE:
+        said = [_SAYS[GONE]]
+    else:
+        before = row.note[:failures[0].start()].rstrip("; ")
+        said = ([(before, before)] if before else []) + [_SAYS[f[1]] for f in failures]
+    return {"status": status, "note": " ".join(vi for vi, _ in said), "note_en": " ".join(en for _, en in said)}
+
+
+def _failed(row: ShopComment, kind: str, exc: BaseException) -> bool:
+    """Log a failed reply in full, keep only Meta's codes on the row. True when the comment is gone."""
+    logger.warning("%s reply failed for %s: %s", kind, row.comment_id, redact(str(exc)))
+    row.note = ((row.note + "; " if row.note else "") + f"{kind}_reply_failed: {describe(exc)}".rstrip(": "))[:255]
+    return is_gone(exc, row.comment_id, row.post_id)
+
+
+def _mark_gone(row: ShopComment) -> dict[str, Any]:
+    row.status, row.dm_text, row.reply_text = GONE, "", ""
+    return {"status": GONE, "reason": "comment_gone", "dm_sent": False}
 
 
 def build_comment_dm(k: dict[str, Any], comment: str) -> str | None:
@@ -178,7 +220,7 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         return _answer_publicly(db, shop, row, ops, dm, now)
     public, private = ("", "") if gap else write_answer(k, row.message)
     out = _answer_privately(db, shop, page, row, ops, private or dm, now, k, answer=public)
-    if gap:
+    if gap and row.status != GONE:
         row.status, row.note = "needs_human", ("no_knowledge_match" + (f"; {row.note}" if row.note else ""))[:255]
         db.commit()
         emit(db, shop, "handoff", {"psid": row.from_id, "customer_name": row.from_name,
@@ -218,13 +260,13 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
     dm = line + dm
     row.dm_text = dm
     recipient = row.from_id
+    gone = False
     try:
         out = ops.private_reply(dm)  # type: ignore[misc]
         recipient = str(out.get("recipient_id") or row.from_id)
         row.dm_sent = True
     except Exception as e:  # noqa: BLE001
-        logger.warning("private reply failed for %s: %s", row.comment_id, e)
-        row.note = ((row.note + "; " if row.note else "") + f"private_reply_failed: {describe(e)}")[:255]
+        gone = _failed(row, "private", e)
     # Written after the DM was tried, so it can say truthfully whether one arrived.
     reply_text = public or ""
     if public is None or (not row.dm_sent and wording.claims_dm(public)):
@@ -233,10 +275,14 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
         try:
             ops.public_reply(reply_text)
             row.reply_text = reply_text
+            gone = False  # it is still there, Facebook only refused the private message
         except Exception as e:  # noqa: BLE001
-            logger.warning("public reply failed for %s: %s", row.comment_id, e)
-            row.note = ((row.note + "; " if row.note else "") + f"public_reply_failed: {describe(e)}")[:255]
+            _failed(row, "public", e)
 
+    if gone:
+        out = _mark_gone(row)
+        db.commit()
+        return out
     row.status = "replied" if row.dm_sent else "error"
 
     if row.dm_sent and recipient:
@@ -265,8 +311,10 @@ def _answer_publicly(db: Session, shop: Shop, row: ShopComment, ops: CommentOps,
         ops.public_reply(text)
         ok = True
     except Exception as e:  # noqa: BLE001
-        logger.warning("public reply failed for %s: %s", row.comment_id, e)
-        row.note = f"public_reply_failed: {str(e)[:120]}"
+        if _failed(row, "public", e):
+            out = _mark_gone(row)
+            db.commit()
+            return {**out, "public_reply": False}
     row.status = "replied" if ok else "error"
     crossed = False
     if ok and counted:

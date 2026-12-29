@@ -58,7 +58,8 @@ def begin_authorization(db: Session, shop: Shop, now: datetime | None = None) ->
     db.commit()
     if config.is_live():
         if not config.service_id():
-            raise TikTokNotConfigured("NANA_TIKTOK_SERVICE_ID is not configured")
+            config.report_missing("tiktok_shop", config.missing_config())
+            raise TikTokNotConfigured(config.CHANNEL_SOON)
         url = f"{config.authorize_url()}?{urlencode({'service_id': config.service_id(), 'state': state})}"
     else:
         from .fixtures import MOCK_AUTH_CODE

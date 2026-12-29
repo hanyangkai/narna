@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fillReply, quickMatches, type QuickReply } from "./care";
 import "./care.css";
+import { mergePosts } from "./posts";
 import { api, fmtTime, notifySocialChannels, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 type Post = { id: number; page_pk: number | null; message: string; status: string; scheduled_at: string | null; published_at: string | null; error: string };
 type Conv = { id: number; platform: string; psid: string; customer_name: string; account_name?: string; status: string; bot_paused: boolean; handoff_reason: string; last_text: string; last_message_at: string };
-type Trace = { path?: string; level?: string; model?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
+type Trace = { path?: string; level?: string; tokensIn?: number; tokensOut?: number; cachedTokens?: number; ms?: number };
 type Msg = { id: number; role: string; text: string; created_at: string; trace?: Trace; handoff?: string; blockedReply?: string; sendError?: string };
 
 const TRACE_PATH: Record<string, [string, string]> = {
@@ -31,7 +32,6 @@ function ReplyTrace({ m, en }: { m: Msg; en: boolean }) {
   const t = m.trace;
   const parts: string[] = [];
   if (t?.path && TRACE_PATH[t.path]) parts.push(TRACE_PATH[t.path][en ? 1 : 0]);
-  if (t?.model) parts.push(t.model);
   if (t?.tokensIn) parts.push(`${t.tokensIn + (t.tokensOut ?? 0)} token${t.cachedTokens ? ` (${t.cachedTokens} ${en ? "cached" : "dùng lại"})` : ""}`);
   if (t?.ms) parts.push(`${(t.ms / 1000).toFixed(1)} ${en ? "s" : "giây"}`);
   if (!parts.length && !m.blockedReply && !m.sendError) return null;
@@ -49,7 +49,7 @@ function ReplyTrace({ m, en }: { m: Msg; en: boolean }) {
   );
 }
 
-type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; created_at: string };
+type Comment = { id: number; channel: string; from_name: string; message: string; status: string; dm_text: string; dm_sent: boolean; note: string; note_en: string; created_at: string };
 
 const POST_STATUS: Record<string, { label: string; en: string; tone: "info" | "ok" | "warn" | "bad" | "muted" }> = {
   draft: { label: "Nháp", en: "Draft", tone: "muted" },
@@ -64,6 +64,7 @@ const COMMENT_STATUS: Record<string, { label: string; en: string; tone: "info" |
   skipped_spam: { label: "Spam", en: "Spam", tone: "warn" },
   skipped_quota: { label: "Hết hạn mức", en: "Quota used up", tone: "bad" },
   needs_human: { label: "Cần người", en: "Needs a person", tone: "warn" },
+  skipped_gone: { label: "Bỏ qua - bình luận không còn tồn tại", en: "Skipped - comment no longer exists", tone: "muted" },
   error: { label: "Lỗi gửi", en: "Send failed", tone: "bad" },
 };
 
@@ -145,15 +146,29 @@ export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: O
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  const run = async (fn: () => Promise<unknown>, okMsg?: string) => {
+  // The post each action returns goes into the list at once; the next full list replaces it.
+  const [fresh, setFresh] = useState<Post[]>([]);
+  useEffect(() => setFresh([]), [posts.data]);
+  const list = mergePosts(posts.data?.posts, fresh);
+  const lock = useRef(false); // a second click can land before React has disabled the button
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const run = async (key: string, fn: () => Promise<{ post: Post }>, okMsg: string) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(key);
     setError(null);
     setInfo(null);
     try {
-      await fn();
-      if (okMsg) setInfo(okMsg);
-      posts.reload();
+      const { post } = await fn();
+      setFresh((all) => mergePosts(all, [post]));
+      setInfo(okMsg);
     } catch (e) {
       setError(errMsg(e));
+    } finally {
+      posts.reload(); // also after a failure: the post may now be marked as failed
+      lock.current = false;
+      setBusy(null);
     }
   };
 
@@ -162,7 +177,7 @@ export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: O
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       {info && <Notice kind="ok" onClose={() => setInfo(null)}>{info}</Notice>}
       <Field label={en ? "Write a new post" : "Soạn bài mới"}>
-        <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Post text…" : "Nội dung bài đăng…"} />
+        <textarea rows={4} value={text} readOnly={busy === "save"} onChange={(e) => setText(e.target.value)} placeholder={en ? "Post text…" : "Nội dung bài đăng…"} />
       </Field>
       {pages.length > 1 && (
         <Field label={en ? "Publish on Page" : "Đăng lên Page"}>
@@ -174,18 +189,25 @@ export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: O
       <button
         type="button"
         className="btn btn-secondary"
-        disabled={!text.trim()}
+        disabled={!text.trim() || busy !== null}
         onClick={() =>
-          run(async () => {
-            await api(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text, page_pk: pagePk } });
+          run("save", async () => {
+            const saved = await api<{ post: Post }>(`/shops/${shop.id}/posts`, { method: "POST", json: { message: text, page_pk: pagePk } });
             setText("");
+            return saved;
           }, en ? "Draft saved" : "Đã lưu bản nháp")
         }
       >
-        {en ? "Save draft" : "Lưu nháp"}
+        {busy === "save" ? (en ? "Saving…" : "Đang lưu…") : en ? "Save draft" : "Lưu nháp"}
       </button>
+      {posts.error && (
+        <Notice kind="error">
+          {en ? "The list could not be refreshed." : "Chưa tải lại được danh sách bài."}{" "}
+          <button type="button" className="btn btn-secondary" onClick={posts.reload}>{en ? "Try again" : "Thử lại"}</button>
+        </Notice>
+      )}
       <ul className="shop-posts">
-        {posts.data?.posts.map((p) => (
+        {list.map((p) => (
           <li key={p.id} className="shop-post">
             <div className="shop-post-top">
               <Badge tone={POST_STATUS[p.status]?.tone ?? "muted"}>{en ? (POST_STATUS[p.status]?.en ?? p.status) : (POST_STATUS[p.status]?.label ?? p.status)}</Badge>
@@ -197,17 +219,18 @@ export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: O
             {p.error && <p className="shop-err-text">{p.error}</p>}
             {(p.status === "draft" || p.status === "failed") && (
               <div className="shop-post-actions">
-                <button type="button" className="btn btn-primary" onClick={() => run(() => api(`/shops/${shop.id}/posts/${p.id}/publish`, { method: "POST" }), en ? "Published to the Page" : "Đã đăng lên Page")}>
-                  {en ? "Publish now" : "Đăng ngay"}
+                <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => run(`publish:${p.id}`, () => api<{ post: Post }>(`/shops/${shop.id}/posts/${p.id}/publish`, { method: "POST" }), en ? "Published to the Page" : "Đã đăng lên Page")}>
+                  {busy === `publish:${p.id}` ? (en ? "Publishing…" : "Đang đăng…") : en ? "Publish now" : "Đăng ngay"}
                 </button>
                 <input type="datetime-local" aria-label={en ? "Publish time" : "Thời gian đăng"} value={when[p.id] ?? ""} onChange={(e) => setWhen({ ...when, [p.id]: e.target.value })} />
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  disabled={!when[p.id]}
+                  disabled={!when[p.id] || busy !== null}
                   onClick={() =>
                     run(
-                      () => api(`/shops/${shop.id}/posts/${p.id}/schedule`, { method: "POST", json: { scheduled_at: new Date(when[p.id]).toISOString() } }),
+                      `schedule:${p.id}`,
+                      () => api<{ post: Post }>(`/shops/${shop.id}/posts/${p.id}/schedule`, { method: "POST", json: { scheduled_at: new Date(when[p.id]).toISOString() } }),
                       en ? "Scheduled" : "Đã lên lịch đăng",
                     )
                   }
@@ -219,7 +242,7 @@ export function Posts({ shop, overview, lang }: { shop: ShopSummary; overview: O
           </li>
         ))}
       </ul>
-      {posts.data?.posts.length === 0 && <p className="shop-muted">{en ? "No posts yet. You can also ask Nana to draft one." : "Chưa có bài viết. Bạn cũng có thể nhờ Nana soạn: «Soạn bài đăng về …»."}</p>}
+      {posts.data && list.length === 0 && <p className="shop-muted">{en ? "No posts yet. You can also ask Nana to draft one." : "Chưa có bài viết. Bạn cũng có thể nhờ Nana soạn: «Soạn bài đăng về …»."}</p>}
     </Card>
   );
 }
@@ -418,7 +441,7 @@ function Comments({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                 <td>{c.message}</td>
                 <td>
                   <Badge tone={COMMENT_STATUS[c.status]?.tone ?? "muted"}>{c.channel === "threads" && c.status === "replied" ? (en ? "Public reply sent" : "Đã trả lời công khai") : (en ? (COMMENT_STATUS[c.status]?.en ?? c.status) : (COMMENT_STATUS[c.status]?.label ?? c.status))}</Badge>
-                  {c.note && <div className="shop-muted">{c.note}</div>}
+                  {c.note && <div className="shop-muted">{en ? c.note_en : c.note}</div>}
                 </td>
                 <td className="shop-pre">{c.dm_sent ? c.dm_text : c.channel === "threads" && c.status === "replied" ? (en ? "Public reply" : "Trả lời công khai") : "—"}</td>
               </tr>

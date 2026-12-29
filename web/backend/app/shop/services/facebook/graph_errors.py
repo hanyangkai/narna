@@ -68,11 +68,41 @@ def log_graph_failure(where: str, exc: BaseException, *, extra: dict[str, Any] |
     return info
 
 
+def codes(exc: BaseException) -> tuple[int | None, int | None]:
+    """Meta's code and subcode: from a GraphError, or from the HTTP answer behind an Instagram/Threads error."""
+    code, subcode = getattr(exc, "code", None), getattr(exc, "subcode", None)
+    cause = exc if isinstance(exc, HttpError) else exc.__cause__
+    if not isinstance(code, int) and isinstance(cause, HttpError):
+        info = parse_graph_error_body(cause.body)
+        code, subcode = info.get("code"), info.get("subcode")
+    return (code if isinstance(code, int) else None), (subcode if isinstance(subcode, int) else None)
+
+
 def describe(exc: BaseException) -> str:
-    """Meta's code and subcode with the message, short enough for a note the owner or support reads."""
-    parts = [f"{name}={value}" for name, value in (("code", getattr(exc, "code", None)), ("subcode", getattr(exc, "subcode", None)))
-             if isinstance(value, int)]
-    return " ".join([*parts, redact(str(exc))[:140]])
+    """Meta's code and subcode for a stored note. The message itself belongs in the server log only."""
+    return " ".join(f"{name}={value}" for name, value in zip(("code", "subcode"), codes(exc)) if value is not None)
+
+
+_NAMED_ID = re.compile(r"ID '([\w:]+)'")
+_GONE_TEXT = re.compile(r"does not exist, cannot be loaded|Some of the aliases you requested do not exist", re.I)
+
+
+def says_gone(text: str, code: int | None, subcode: int | None, ids: tuple[str, ...]) -> bool:
+    """True when Meta says the comment or post in `ids` was deleted or can no longer be read.
+
+    An error that names another object, such as the Page itself, is a connection problem and not a deleted comment."""
+    if not ((code, subcode) == (100, 33) or code == 803 or _GONE_TEXT.search(text or "")):
+        return False
+    named = _NAMED_ID.search(text or "")
+    return named is None or _tail(named.group(1)) in {_tail(i) for i in ids if i}
+
+
+def is_gone(exc: BaseException, *ids: str) -> bool:
+    return says_gone(str(exc), *codes(exc), ids)
+
+
+def _tail(object_id: str) -> str:
+    return re.split(r"[_:]", object_id)[-1]
 
 
 def is_token_invalid(code: int | None, message: str = "") -> bool:
