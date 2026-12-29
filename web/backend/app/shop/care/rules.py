@@ -82,7 +82,11 @@ def message_reply(db: Session, shop: Shop, conv: ShopConversation, rule: CareRul
     rule.hits = (rule.hits or 0) + 1
     if rule.tag and conv.channel != "playground":
         audience.add_tag(db, shop.id, conv, rule.tag)
-    return text.render(rule.dm_text, _values(shop, conv.customer_name))
+    return render(shop, conv, rule.dm_text)
+
+
+def render(shop: Shop, conv: ShopConversation, template: str) -> str:
+    return text.render(template, _values(shop, conv.customer_name))
 
 
 # ------------------------------------------------------------------------------- comments
@@ -111,23 +115,20 @@ def apply_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopComme
             return _skip(db, row, "skipped_spam", "rate_limit")
         if rule.once and answered.filter(ShopComment.post_id == row.post_id, ShopComment.note == mark).first():
             return _skip(db, row, "ignored", "rule_already_answered")
-    stopped = comments._quota_stop(db, shop, row, now)
-    if stopped:
-        return stopped
-
+    # The owner's own words, not an AI reply: nothing is counted, and it still answers when the quota is used up.
     values = _values(shop, row.from_name)
     public, dm = text.render(rule.public_text, values), text.render(rule.dm_text, values)
     row.note = mark
     rule.hits = (rule.hits or 0) + 1
     if dm and ops.private_reply is not None:
         out = comments._answer_privately(db, shop, page, row, replace(ops, public_reply=ops.public_reply if public else None),
-                                         dm, now, k, public=public)
+                                         dm, now, k, public=public, counted=False)
         if out.get("dm_sent") and rule.tag:
             conv = audience.latest_conversation(db, shop.id, ops.conv_channel, row)
             if conv is not None:
                 audience.add_tag(db, shop.id, conv, rule.tag)
     else:
-        out = comments._answer_publicly(db, shop, row, ops, public or dm, now)
+        out = comments._answer_publicly(db, shop, row, ops, public or dm, now, counted=False)
     return {**out, "rule_id": rule.id}
 
 

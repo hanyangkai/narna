@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import config, disclosure, guardrails, order_lookup, reply_check
 from .addons import emit
+from .care import buttons as care_buttons
 from .care import rules as care_rules
 from .channels import windows
 from .knowledge import build_system_prompt, load_knowledge, match_products
@@ -198,6 +199,7 @@ def handle_customer_message(
     db: Session, shop: Shop, *, page: ShopPage | None, psid: str, text: str, mid: str | None,
     send: Sender, now: datetime | None = None, channel: str = "messenger", customer_name: str = "",
     force_handoff: str | None = None, account_id: str = "",
+    payload: str = "", send_buttons: care_buttons.ButtonSender | None = None,
 ) -> EngineResult:
     now = now or _now()
     if mid and db.query(ShopMessage.id).filter(ShopMessage.mid == mid).first():
@@ -212,13 +214,37 @@ def handle_customer_message(
         db.commit()
         return EngineResult("paused", conv.id, reason=conv.handoff_reason)
 
-    asks_if_ai = not force_handoff and disclosure.asks_if_ai(text)
-    reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
+    # A tapped button does what the owner tied to it, whatever words its title has.
+    tap = None if force_handoff else care_buttons.resolve(db, shop, conv, payload)
+    if tap is not None and tap.kind == "human":
+        return _handoff(db, shop, conv, k, send, text, "human_requested", now)
+
+    def fixed(reply: str, why: str, meta: dict[str, Any], style: str, items: list[dict[str, Any]],
+              to_person: bool = False) -> EngineResult:
+        """Send the owner's own words. Not an AI reply: no quota is needed and none is used."""
+        shown = care_buttons.usable(db, shop, items, conv.page_pk)
+        out = care_buttons.with_buttons(send, send_buttons, style, shown)
+        meta = {**meta, "trace": {"path": "rule"}, **({"buttons": [b["title"] for b in shown]} if shown else {})}
+        if to_person:
+            return _handoff(db, shop, conv, k, out, text, why, now, reply=reply, meta=meta)
+        sent = _deliver(db, conv, out, reply, now, meta)
+        db.commit()
+        return EngineResult("replied" if sent else "send_failed", conv.id, reply, why)
+
+    if tap is not None and tap.kind == "started":
+        return fixed(care_rules.render(shop, conv, tap.text), "get_started", {"intent": "greeting"}, tap.style, tap.buttons)
+
+    asks_if_ai = not (force_handoff or tap) and disclosure.asks_if_ai(text)
+    reason = force_handoff or (None if asks_if_ai or tap else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
-    rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
+    rule = tap.rule if tap else None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
     loyal = None if force_handoff or asks_if_ai or rule else loyalty_chat.detect(db, shop, conv, text, now)
     if reason and not ((order_question or rule or loyal) and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
+
+    if rule is not None:
+        return fixed(care_rules.message_reply(db, shop, conv, rule), "keyword_rule", {"rule_id": rule.id},
+                     rule.button_style, care_buttons.load(rule.buttons_json), to_person=rule.handoff)
 
     usage = get_usage(db, shop, now)
     quota = quota_status(db, shop, now)
@@ -247,12 +273,6 @@ def handle_customer_message(
     if asks_if_ai:
         return answer(disclosure.ai_answer(k), "ai_disclosure",
                       {"intent": "faq", disclosure.META_KEY: 0, "trace": {"path": "rule"}})
-
-    if rule is not None:
-        said, meta = care_rules.message_reply(db, shop, conv, rule), {"rule_id": rule.id, "trace": {"path": "rule"}}
-        if rule.handoff:
-            return _handoff(db, shop, conv, k, send, text, "keyword_rule", now, reply=said, meta=meta)
-        return answer(said, "keyword_rule", meta)
 
     loyal_note = ""
     if loyal is not None:

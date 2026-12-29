@@ -55,6 +55,7 @@ export const SOCIAL_GROUPS: SocialGroup[] = [
     home: "care-rules",
     views: [
       { tab: "care-rules", label: "social.careRules" },
+      { tab: "care-menu", label: "social.careMenu" },
       { tab: "care-vouchers", label: "social.careVouchers" },
       { tab: "care-points", label: "social.carePoints" },
       { tab: "care-quick", label: "social.careQuick" },

@@ -188,6 +188,13 @@ def _migrate_schema() -> None:
                 if name not in cols:
                     conn.execute(text(f"ALTER TABLE shop_orders ADD COLUMN {name} {decl}"))
 
+    if "shop_care_rules" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_care_rules")}
+        with engine.begin() as conn:
+            for name, decl in (("button_style", "VARCHAR(8) DEFAULT 'quick'"), ("buttons_json", "TEXT DEFAULT '[]'")):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_care_rules ADD COLUMN {name} {decl}"))
+
     if "shop_pages" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_pages")}
         if "last_error" not in cols:

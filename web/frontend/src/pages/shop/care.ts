@@ -2,6 +2,18 @@
 
 export type QuickReply = { id: number; shortcut: string; text: string };
 
+export type ButtonStyle = "quick" | "template";
+export type CareButton = { title: string; type: "rule" | "url" | "human"; rule_id?: number | null; url?: string };
+export type RuleRef = { id: number; name: string; scope: string; page_pk: number | null; enabled: boolean };
+
+export const MAX_BUTTONS: Record<ButtonStyle, number> = { quick: 13, template: 3 };
+export const blankButton = (): CareButton => ({ title: "", type: "rule", rule_id: null });
+
+/** Keyword replies a button may lead to: for messages, and usable on the same Page (null = every Page). */
+export function targetsFor(rules: RuleRef[], pagePk: number | null): RuleRef[] {
+  return rules.filter((r) => r.scope === "message" && (r.page_pk === null || r.page_pk === pagePk));
+}
+
 /** Saved replies to offer while the owner types "/..." in the reply box. */
 export function quickMatches(replies: QuickReply[], typed: string): QuickReply[] {
   if (!typed.startsWith("/")) return [];
