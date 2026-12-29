@@ -61,7 +61,7 @@ def bank_info() -> dict[str, str]:
 def vietqr_url(amount: int, ref_code: str) -> str:
     b = bank_info()
     if not (b["bank_id"] and b["account_no"]):
-        raise BillingError("vietqr_not_configured", "Chưa cấu hình tài khoản nhận tiền (NANA_VIETQR_*)", 503)
+        raise BillingError("vietqr_not_configured", "Chưa cấu hình tài khoản nhận tiền", 503)
     url = (
         f"https://img.vietqr.io/image/{b['bank_id']}-{b['account_no']}-compact2.png"
         f"?amount={int(amount)}&addInfo={quote(ref_code)}"
