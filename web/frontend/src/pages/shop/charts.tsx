@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { motion } from "motion/react";
+import { EASE, useEased } from "../../components/fx/easing";
 import { channelColor, channelLabel, fmtDay, vndShort, type Granularity, type SeriesPoint } from "./crmApi";
 
 /** Revenue-per-bucket bar chart (pure CSS, scales to any width, tap/hover a bar for its numbers). */
@@ -32,11 +34,11 @@ export function RevenueBars({ series, granularity, lang = "en", money }: { serie
               onClick={() => setSel(sel === i ? null : i)}
               onMouseEnter={() => setSel(i)}
             >
-              <span className="crm-bar" style={{ height: `${Math.max((s.revenue / max) * 100, s.revenue ? 2 : 0)}%` }}>
+              <motion.span className="crm-bar" initial={{ height: 0 }} animate={{ height: `${Math.max((s.revenue / max) * 100, s.revenue ? 2 : 0)}%` }} transition={{ duration: 0.7, ease: [...EASE], delay: Math.min(i * 0.012, 0.5) }}>
                 {chans.map(([ch, v]) => (
                   <span key={ch} style={{ height: `${(v.revenue / Math.max(s.revenue, 1)) * 100}%`, background: channelColor(ch) }} />
                 ))}
-              </span>
+              </motion.span>
             </button>
           );
         })}
@@ -71,7 +73,7 @@ export function HBar({ label, value, max, color = "#00a9bd", right, sub }: { lab
         <strong>{right}</strong>
       </div>
       <div className="shop-bar">
-        <div className="shop-bar-fill" style={{ width: `${max ? Math.max((value / max) * 100, value ? 2 : 0) : 0}%`, background: color }} />
+        <motion.div className="shop-bar-fill" initial={{ width: 0 }} whileInView={{ width: `${max ? Math.max((value / max) * 100, value ? 2 : 0) : 0}%` }} viewport={{ once: true }} transition={{ duration: 0.8, ease: [...EASE] }} style={{ background: color }} />
       </div>
       {sub && <small className="shop-muted">{sub}</small>}
     </div>
@@ -104,10 +106,11 @@ export function SplitBar({ a, b, aLabel, bLabel, aColor = "#0e4a5c", bColor = "#
 
 export function Ring({ percent, label, color = "#16a34a" }: { percent: number; label: string; color?: string }) {
   const p = Math.min(Math.max(percent, 0), 100);
+  const drawn = useEased(p);
   return (
-    <div className="crm-ring" style={{ background: `conic-gradient(${color} ${p * 3.6}deg, #e2e8f0 0)` }} role="img" aria-label={`${label}: ${p}%`}>
+    <div className="crm-ring" style={{ background: `conic-gradient(${color} ${drawn * 3.6}deg, #e2e8f0 0)` }} role="img" aria-label={`${label}: ${p}%`}>
       <div>
-        <strong>{Math.round(p)}%</strong>
+        <strong>{Math.round(drawn)}%</strong>
         <small>{label}</small>
       </div>
     </div>

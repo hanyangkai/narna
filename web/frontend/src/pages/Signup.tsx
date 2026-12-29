@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import Reveal from "../components/effects/Reveal";
 import { Link, useNavigate } from "react-router-dom";
 import { signupAccount } from "../api";
 import SocialLoginButtons from "../components/SocialLoginButtons";
@@ -50,7 +51,7 @@ export default function Signup() {
         <h1>{t("signup.title")}</h1>
         <p>{t("signup.lead")}</p>
       </header>
-      <form className="card signup-card" onSubmit={(event) => void submit(event)}>
+      <Reveal y={16}><form className="card signup-card" onSubmit={(event) => void submit(event)}>
         <SocialLoginButtons next={homeAfterSignIn() === "/" ? "/app" : homeAfterSignIn()} labelPrefix={t("auth.continueWith")} />
         {problem && (
           <div className="error signup-error" role="alert">
@@ -76,7 +77,7 @@ export default function Signup() {
         <p className="signup-foot">{t("signup.plans")}</p>
         <p className="signup-foot">{t("signup.haveAccount")} <Link to={SIGN_IN_PATH}>{t("nav.signIn")}</Link></p>
         <p className="signup-foot"><Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
-      </form>
+      </form></Reveal>
     </div>
   );
 }
