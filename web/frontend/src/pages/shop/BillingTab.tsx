@@ -161,7 +161,14 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
         )}
       </Card>
 
-      {catalogue && !paymentsOpen && (
+      {catalogue?.fx_required && (
+        <Notice kind="error">
+          {en
+            ? "Checkout is blocked: an admin must set the USD→VND rate (admin FX setting or NANA_USD_VND_RATE) before invoices can be created."
+            : "Chưa mở thanh toán: admin cần đặt tỷ giá USD→VND (cài đặt FX hoặc NANA_USD_VND_RATE) trước khi tạo hóa đơn."}
+        </Notice>
+      )}
+      {catalogue && !paymentsOpen && !catalogue.fx_required && (
         <Notice kind="info">
           {en
             ? "VietQR checkout is paused for now, so please do not send money yet. Plan prices below stay in USD. A transfer you already made will be matched once it is reconciled."
@@ -238,6 +245,12 @@ export default function BillingTab({ shop, overview, reloadOverview, lang = "en"
                 <dd>{invoice.plan_name} · {periodLabel(invoice.period, lang)} · {usd(invoice.amount_usd)}</dd>
                 <dt>{en ? "Amount (transfer exactly this)" : "Số tiền (chuyển đúng số này)"}</dt>
                 <dd>{vnd(invoice.amount)}</dd>
+                {invoice.usd_vnd_rate ? (
+                  <>
+                    <dt>{en ? "FX rate used" : "Tỷ giá khóa"}</dt>
+                    <dd>1 USD = {invoice.usd_vnd_rate.toLocaleString(en ? "en-US" : "vi-VN")} VND</dd>
+                  </>
+                ) : null}
                 <dt>{en ? "Transfer note (required)" : "Nội dung chuyển khoản (bắt buộc)"}</dt>
                 <dd>
                   <code>{invoice.ref_code}</code>{" "}

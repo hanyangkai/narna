@@ -2,6 +2,11 @@
 
 Account-wide (every shop of an org shares one wallet). Users never see message/token counts —
 quota_status() returns progress bars and reset times only.
+
+Credit buckets:
+* plan weekly/session allowance (resets with the window)
+* prepaid_credit_micros — non-expiring (converted prepaid / legacy top-ups); burned after plan weekly
+* extra_usage_micros — optional purchased pack; clears on weekly reset
 """
 
 from __future__ import annotations
@@ -52,7 +57,6 @@ def week_key_of(now: datetime, shop: Shop) -> str:
 
 def week_reset_at(now: datetime, shop: Shop) -> datetime:
     local = now.astimezone(_tz(shop))
-    # Next Monday 00:00 local
     days = (7 - local.weekday()) % 7
     if days == 0 and (local.hour or local.minute or local.second or local.microsecond):
         days = 7
@@ -74,7 +78,7 @@ def get_billing(db: Session, shop: Shop, now: datetime | None = None) -> ShopOrg
 
 
 def _roll_windows(db: Session, shop: Shop, row: ShopOrgBilling, now: datetime) -> None:
-    """Reset session (5h from first use) and weekly buckets. Extra usage clears on weekly reset."""
+    """Reset session (5h) and weekly buckets. Clears optional extra only — prepaid survives."""
     started = aware(row.session_started_at)
     if started is not None and now - started >= timedelta(hours=SESSION_HOURS):
         row.session_started_at = None
@@ -85,7 +89,8 @@ def _roll_windows(db: Session, shop: Shop, row: ShopOrgBilling, now: datetime) -
     if row.week_key != wk:
         row.week_key = wk
         row.week_used_micros = 0
-        row.extra_usage_micros = 0  # optional extra lasts until weekly reset
+        row.extra_usage_micros = 0  # purchased extra expires with the week
+        # prepaid_credit_micros intentionally kept
         row.warned_80 = False
         row.exhausted_notified = False
         row.session_started_at = None
@@ -98,10 +103,29 @@ def _limits(shop: Shop, now: datetime) -> tuple[int, int]:
     return int(spec["session_micros"]), int(spec["weekly_micros"])
 
 
+def _credit_pool(row: ShopOrgBilling) -> int:
+    return max(int(row.prepaid_credit_micros or 0), 0) + max(int(row.extra_usage_micros or 0), 0)
+
+
 def _pct(used: int, limit: int) -> float:
     if limit <= 0:
         return 100.0
     return round(100.0 * min(used, limit) / limit, 1)
+
+
+def _burn_credits(row: ShopOrgBilling, burn: int) -> None:
+    """Consume prepaid first, then weekly extra, after plan weekly allowance is exhausted."""
+    left = max(0, int(burn))
+    if left <= 0:
+        return
+    prepaid = max(int(row.prepaid_credit_micros or 0), 0)
+    take = min(left, prepaid)
+    row.prepaid_credit_micros = prepaid - take
+    left -= take
+    if left <= 0:
+        return
+    extra = max(int(row.extra_usage_micros or 0), 0)
+    row.extra_usage_micros = extra - min(left, extra)
 
 
 def quota_status(db: Session, shop: Shop, now: datetime | None = None) -> dict[str, Any]:
@@ -110,16 +134,17 @@ def quota_status(db: Session, shop: Shop, now: datetime | None = None) -> dict[s
     downgrade_if_expired(shop, now)
     row = get_billing(db, shop, now)
     session_limit, weekly_limit = _limits(shop, now)
-    weekly_cap = weekly_limit + max(row.extra_usage_micros, 0)
-    session_cap = session_limit  # session is plan-only; extra still helps weekly
+    weekly_cap = weekly_limit + _credit_pool(row)
+    session_cap = session_limit  # session is plan-only; credits expand the weekly bar
     session_pct = _pct(row.session_used_micros, session_cap)
     weekly_pct = _pct(row.week_used_micros, weekly_cap)
     session_reset = (aware(row.session_started_at) or now) + timedelta(hours=SESSION_HOURS)
     if row.session_started_at is None:
-        session_reset = now  # not started — UI can say "chưa bắt đầu phiên"
+        session_reset = now
     exhausted = row.session_used_micros >= session_cap or row.week_used_micros >= weekly_cap
-    # Combined percent for legacy callers that expect a single bar.
     percent = max(session_pct, weekly_pct)
+    prepaid = max(int(row.prepaid_credit_micros or 0), 0)
+    extra = max(int(row.extra_usage_micros or 0), 0)
     return {
         "plan": effective_plan(shop, now),
         "session": {
@@ -136,16 +161,18 @@ def quota_status(db: Session, shop: Shop, now: datetime | None = None) -> dict[s
         "percent": percent,
         "exhausted": exhausted,
         "warned": bool(row.warned_80),
-        "has_extra": row.extra_usage_micros > 0,
+        "has_extra": extra > 0,
+        "has_prepaid": prepaid > 0,
+        "prepaid_micros": prepaid,
+        "extra_micros": extra,
         "renewal_at": aware(shop.plan_expires_at).isoformat() if aware(shop.plan_expires_at) else None,
-        # Legacy keys kept so older UI/tests degrade softly until updated.
         "period": row.week_key,
         "used": 0,
         "limit": 100,
         "remaining": 0 if exhausted else 1,
         "free_limit": weekly_limit,
         "free_remaining": max(weekly_cap - row.week_used_micros, 0),
-        "credits": max(row.extra_usage_micros, 0),
+        "credits": prepaid + extra,
     }
 
 
@@ -156,7 +183,7 @@ def can_consume(db: Session, shop: Shop, micros: int, now: datetime | None = Non
         return False
     row = get_billing(db, shop, now)
     session_limit, weekly_limit = _limits(shop, now)
-    weekly_cap = weekly_limit + max(row.extra_usage_micros, 0)
+    weekly_cap = weekly_limit + _credit_pool(row)
     return (
         row.session_used_micros + micros <= session_limit
         and row.week_used_micros + micros <= weekly_cap
@@ -177,14 +204,17 @@ def consume(
     units = max(1, int(units))
     row = get_billing(db, shop, now)
     session_limit, weekly_limit = _limits(shop, now)
+    week_before = int(row.week_used_micros or 0)
 
     if row.session_started_at is None:
         row.session_started_at = now
         db.flush()
 
-    # Atomic bump: never push session or week past the hard cap in concurrent writers.
-    # Extra usage expands the weekly cap only.
-    weekly_cap_expr = weekly_limit + ShopOrgBilling.extra_usage_micros
+    weekly_cap_expr = (
+        weekly_limit
+        + ShopOrgBilling.prepaid_credit_micros
+        + ShopOrgBilling.extra_usage_micros
+    )
     flipped = db.execute(
         update(ShopOrgBilling)
         .where(
@@ -201,7 +231,6 @@ def consume(
     ).rowcount
     db.refresh(row)
     if not flipped:
-        # Soft-path: still record attempted use for audit when already at cap (caller should have checked).
         db.add(ShopUsageLedger(
             org_id=shop.org_id, shop_id=shop.id, micros=0, source=f"{source}_blocked",
             model=str((trace or {}).get("model") or ""),
@@ -211,13 +240,17 @@ def consume(
         db.flush()
         return row, False
 
+    # Burn prepaid/extra only for the portion past the plan weekly allowance.
+    overflow_before = max(0, week_before - weekly_limit)
+    overflow_after = max(0, int(row.week_used_micros or 0) - weekly_limit)
+    _burn_credits(row, overflow_after - overflow_before)
+
     db.add(ShopUsageLedger(
         org_id=shop.org_id, shop_id=shop.id, micros=units, source=source,
         model=str((trace or {}).get("model") or ""),
         tokens_in=int((trace or {}).get("tokensIn") or 0),
         tokens_out=int((trace or {}).get("tokensOut") or 0),
     ))
-    # Keep legacy monthly counter for dashboards that still chart reply counts.
     period = now.astimezone(timezone.utc).strftime("%Y-%m")
     monthly = db.query(ShopUsageMonthly).filter(
         ShopUsageMonthly.shop_id == shop.id, ShopUsageMonthly.period == period
@@ -239,8 +272,18 @@ def consume(
 
 
 def add_extra_usage(db: Session, shop: Shop, micros: int) -> None:
+    """Add optional purchased extra (clears on weekly reset)."""
     row = get_billing(db, shop)
     row.extra_usage_micros = max(0, int(row.extra_usage_micros) + max(0, int(micros)))
+    row.warned_80 = False
+    row.exhausted_notified = False
+    db.flush()
+
+
+def add_prepaid_credit(db: Session, shop: Shop, micros: int) -> None:
+    """Add non-expiring prepaid credit (converted balances / legacy top-ups)."""
+    row = get_billing(db, shop)
+    row.prepaid_credit_micros = max(0, int(row.prepaid_credit_micros or 0) + max(0, int(micros)))
     row.warned_80 = False
     row.exhausted_notified = False
     db.flush()

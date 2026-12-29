@@ -100,7 +100,8 @@ def test_page_uses_the_shop_profile_until_it_has_its_own(client, shop, graph):
     assert shop.c.delete(shop.url(f"/pages/{pk}/profile"), headers=shop.h).json()["profile"]["source"] == "shop"
 
 
-def test_two_pages_of_one_shop_answer_as_two_businesses(client, shop, graph):
+def test_two_pages_of_one_shop_answer_as_two_businesses(client, shop, graph, db):
+    shop.set_plan(db, "business")
     a, b = shop.connect_page(NANA)["id"], shop.connect_page(OTHER)["id"]
     confirm(shop, a, SPA)
     confirm(shop, b, CAFE)
@@ -268,6 +269,7 @@ def test_huyen_co_sends_chart_questions_to_its_website(client, make_shop, graph)
 
 # ------------------------------------------------------------------ price changes made on the shop
 def test_shop_price_change_reaches_pages_but_keeps_their_own_price(shop, db):
+    shop.set_plan(db, "business")
     shop.put("/knowledge", {"knowledge": CAFE})
     a, b = shop.connect_page(NANA)["id"], shop.connect_page(OTHER)["id"]
     confirm(shop, a, CAFE)
@@ -387,12 +389,15 @@ def test_sample_rules_of_a_demo_shop_do_not_speak_for_a_real_page(client, make_s
 def test_vouchers_name_the_page_and_a_demo_shop_offers_none_on_a_real_page(client, shop, make_shop, db, graph):
     from app.shop.loyalty import vouchers
 
+    # Same account shares Page seats; both shops need Business so the demo can add a Page.
+    shop.set_plan(db, "business")
     pk = shop.connect_page(OTHER)["id"]
     confirm(shop, pk, SPA)
     v = vouchers.create(db, db.get(Shop, shop.id), kind="amount", value=10000, code="HOA10")
     db.commit()
     assert client.get(f"/v1/shop/public/vouchers/{v.token}").json()["shop"] == "Spa Hoa"
     demo = make_shop("bebe")
+    demo.set_plan(db, "business")
     demo.connect_page(NANA)
     vouchers.create(db, db.get(Shop, demo.id), kind="amount", value=10000, code="MAU10")
     db.commit()

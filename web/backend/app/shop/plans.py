@@ -29,12 +29,21 @@ BUSINESS_USAGE_MULT = 35
 
 TRIAL_DAYS = 7
 YEARLY_MONTHS_CHARGED = 10  # yearly = 10 × monthly
-DEFAULT_USD_VND_RATE = 25_000
+# No silent FX default — checkout requires an admin-set rate (DB or NANA_USD_VND_RATE).
 VND_ROUND_TO = 1_000
 
-# Prepaid → extra-usage conversion uses the old reply price so nobody loses money.
+# Prepaid → non-expiring credit conversion uses the old reply price so nobody loses money.
 LEGACY_REPLY_PRICE_VND = 100
 REVIEWER_SHOP_ID = 2  # demo/reviewer shop stays on Business after migration
+
+# Optional extra-usage packs (server-priced). Client may only pick a pack id.
+EXTRA_USAGE_PACKS: dict[str, dict[str, Any]] = {
+    "standard": {
+        "name": "Extra usage",
+        "price_usd_cents": 500,  # $5.00
+        "micros": 50 * TYPICAL_REPLY_MICROS,  # ~50 typical replies of weekly allowance
+    },
+}
 
 ON_SALE = ("free", "pro", "business")
 PAID_PLANS = ("pro", "business")
@@ -117,6 +126,8 @@ PLANS: dict[str, dict[str, Any]] = {
 
 # Kept only so old invoice rows / tests that still name them do not explode on lookup.
 LEGACY_PLAN_ALIASES = {"topup": "free", "pro_plus": "business"}
+# Cutover mapping for shops that still hold a paid legacy plan + expiry.
+LEGACY_PAID_PLAN_MAP = {"pro": "pro", "pro_plus": "business", "business": "business"}
 
 PLAN_PERIOD_DAYS = {"month": 30, "year": 365}
 
@@ -125,6 +136,25 @@ def normalize_plan(plan: str | None) -> str:
     p = (plan or "free").strip().lower().replace("+", "_plus").replace("-", "_")
     p = LEGACY_PLAN_ALIASES.get(p, p)
     return p if p in PLANS else "free"
+
+
+def map_legacy_paid_plan(plan: str | None) -> str | None:
+    """Return the nearest new paid plan for an active legacy subscription, or None."""
+    raw = (plan or "").strip().lower().replace("+", "_plus").replace("-", "_")
+    mapped = LEGACY_PAID_PLAN_MAP.get(raw)
+    if mapped is None:
+        return None
+    return mapped if mapped in PAID_PLANS else None
+
+
+def extra_usage_pack(pack_id: str | None = None) -> dict[str, Any]:
+    """Server-side pack pricing for optional extra usage. Raises KeyError if unknown."""
+    key = (pack_id or "standard").strip().lower() or "standard"
+    if key not in EXTRA_USAGE_PACKS:
+        raise KeyError(key)
+    pack = dict(EXTRA_USAGE_PACKS[key])
+    pack["key"] = key
+    return pack
 
 
 def aware(dt: datetime | None) -> datetime | None:

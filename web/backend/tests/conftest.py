@@ -36,6 +36,9 @@ os.environ.update({
     "NANA_VIETQR_ACCOUNT_NO": "0123456789",
     "NANA_VIETQR_ACCOUNT_NAME": "CONG TY NANA",
     "NANA_SHOP_SECRET_KEY": "unit-test-secret-key",
+    # Tests set an explicit FX rate (no silent 25_000 default in production code).
+    "NANA_USD_VND_RATE": "25000",
+    "NANA_EXTRA_USAGE_ENABLED": "1",
 })
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -194,7 +197,8 @@ def exhaust_usage(db, shop, *, session=True, week=False):
         row.session_started_at = now
         row.session_used_micros = int(spec["session_micros"])
     if week:
-        row.week_used_micros = int(spec["weekly_micros"]) + max(row.extra_usage_micros, 0)
+        prepaid = max(int(getattr(row, "prepaid_credit_micros", 0) or 0), 0)
+        row.week_used_micros = int(spec["weekly_micros"]) + prepaid + max(int(row.extra_usage_micros or 0), 0)
     db.commit()
     return row
 

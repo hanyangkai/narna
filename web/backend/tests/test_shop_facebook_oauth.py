@@ -46,13 +46,28 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
     assert graph.of("get_page")[-1]["page_id"] == "222222222222222"
     assert graph.of("subscribe_page")[-1]["page_id"] == "222222222222222"
 
+    # Free/Pro allow only 1 Page for *new* connections (existing Pages stay grandfathered).
+    blocked = client.post(
+        f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
+        params={"pick": pick},
+        json={"page_id": "111111111111111"},
+        headers=headers,
+    )
+    assert blocked.status_code == 402 and blocked.json()["code"] == "plan_limit"
+    assert db.query(ShopPage).filter(ShopPage.shop_id == shop_id, ShopPage.status == "connected").count() == 1
+    # Same OAuth pick can still connect the remaining Page after upgrading to Business.
+    from app.shop.models import Shop as ShopModel
+
+    s = db.get(ShopModel, shop_id)
+    s.plan, s.plan_expires_at, s.is_trial = "business", None, False
+    db.commit()
     again = client.post(
         f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
         params={"pick": pick},
         json={"page_id": "111111111111111"},
         headers=headers,
     )
-    assert again.status_code == 200, again.text  # one login connects several Pages, on the Free plan too
+    assert again.status_code == 200, again.text
     assert db.query(ShopPage).filter(ShopPage.shop_id == shop_id, ShopPage.status == "connected").count() == 2
     spent = client.get(f"/v1/shop/shops/{shop_id}/facebook/oauth/pages", params={"pick": pick}, headers=headers)
     assert spent.status_code == 400

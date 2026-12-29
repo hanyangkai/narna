@@ -35,7 +35,7 @@ class Shop(Base):
     preset: Mapped[str] = mapped_column(String(32), default="custom")
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Legacy prepaid AI replies (migrated into ShopOrgBilling.extra_usage_micros). Kept for back-compat reads.
+    # Legacy prepaid AI replies (migrated into ShopOrgBilling.prepaid_credit_micros). Kept for back-compat reads.
     reply_credits: Mapped[int] = mapped_column(Integer, default=0)
     replies_bought: Mapped[int] = mapped_column(Integer, default=0)
     is_trial: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -196,8 +196,10 @@ class ShopOrgBilling(Base):
     session_used_micros: Mapped[int] = mapped_column(Integer, default=0)
     week_key: Mapped[str] = mapped_column(String(16), default="")  # e.g. 2026-W01 (shop TZ Monday)
     week_used_micros: Mapped[int] = mapped_column(Integer, default=0)
-    # Extra usage lasts until the current weekly reset; top-ups and prepaid conversion land here.
+    # Optional purchased extra: expands weekly cap until the next weekly reset (then cleared).
     extra_usage_micros: Mapped[int] = mapped_column(Integer, default=0)
+    # Converted prepaid / legacy top-up value: non-expiring; consumed after plan weekly allowance.
+    prepaid_credit_micros: Mapped[int] = mapped_column(Integer, default=0)
     # Lifetime AI cost (pre-extra) for admin revenue vs cost reports.
     lifetime_cost_micros: Mapped[int] = mapped_column(Integer, default=0)
     warned_80: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -229,9 +231,27 @@ class ShopFxRate(Base):
     __tablename__ = "shop_fx_rates"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    usd_vnd: Mapped[int] = mapped_column(Integer, default=25000)
+    usd_vnd: Mapped[int] = mapped_column(Integer)  # must be set explicitly; no silent default
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
     updated_by: Mapped[str] = mapped_column(String(64), default="")
+
+
+class ShopSubscriptionMigrationSnapshot(Base):
+    """Pre-apply snapshot of shop billing fields for subscription cutover rollback."""
+
+    __tablename__ = "shop_subscription_migration_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    migration: Mapped[str] = mapped_column(String(64), index=True)
+    shop_id: Mapped[int] = mapped_column(Integer, index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    plan: Mapped[str] = mapped_column(String(32), default="free")
+    plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_trial: Mapped[bool] = mapped_column(Boolean, default=False)
+    reply_credits: Mapped[int] = mapped_column(Integer, default=0)
+    replies_bought: Mapped[int] = mapped_column(Integer, default=0)
+    payload_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = _dt()
 
 
 class ShopAddon(Base):

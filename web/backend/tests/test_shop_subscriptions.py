@@ -62,7 +62,8 @@ def test_plans_catalogue_is_usd_subscriptions(client, db):
     assert by["pro"]["session_hours"] == 5
     assert body["trial_days"] == 7 and body["session_hours"] == 5 and body["yearly_months_charged"] == 10
     assert body["topup"]["retired"] is True
-    assert body["fx"]["usd_vnd"] >= 1000
+    assert body["fx"]["configured"] is True and body["fx"]["usd_vnd"] >= 1000
+    assert body["fx_required"] is False
 
 
 def test_usd_vnd_invoice_locking(free_shop, db, monkeypatch):
@@ -189,14 +190,76 @@ def test_weekly_reset(free_shop, db):
     row = get_billing(db, s, now)
     row.week_key = week_key_of(now, s)
     row.extra_usage_micros = 50_000
-    row.week_used_micros = FREE_WEEKLY_MICROS + 50_000  # plan + extra fully spent
+    row.prepaid_credit_micros = 80_000  # converted prepaid — must survive the reset
+    row.week_used_micros = FREE_WEEKLY_MICROS + 50_000 + 80_000
     db.commit()
     assert quota_status(db, s, now)["week"]["exhausted"] is True
-    # Next ISO week clears weekly use and extra.
+    # Next ISO week clears weekly use and purchased extra only.
     next_week = now + timedelta(days=7)
     q = quota_status(db, s, next_week)
     assert q["week"]["exhausted"] is False
-    assert get_billing(db, s, next_week).extra_usage_micros == 0
+    billing = get_billing(db, s, next_week)
+    assert billing.extra_usage_micros == 0
+    assert billing.prepaid_credit_micros == 80_000
+
+
+def test_prepaid_credit_survives_weekly_reset_and_burns_after_plan(free_shop, db):
+    from app.shop.usage import add_prepaid_credit, week_key_of
+
+    s = db.get(Shop, free_shop.id)
+    now = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+    add_prepaid_credit(db, s, 3 * TYPICAL_REPLY_MICROS)
+    add_extra_usage(db, s, 2 * TYPICAL_REPLY_MICROS)
+    row = get_billing(db, s, now)
+    row.week_key = week_key_of(now, s)
+    row.week_used_micros = FREE_WEEKLY_MICROS  # plan allowance exhausted; next burns credits
+    db.commit()
+    consume(db, s, now, micros=TYPICAL_REPLY_MICROS)
+    db.commit()
+    row = get_billing(db, s, now)
+    assert row.prepaid_credit_micros == 2 * TYPICAL_REPLY_MICROS  # prepaid before extra
+    assert row.extra_usage_micros == 2 * TYPICAL_REPLY_MICROS
+    next_week = now + timedelta(days=7)
+    row = get_billing(db, s, next_week)
+    assert row.prepaid_credit_micros == 2 * TYPICAL_REPLY_MICROS
+    assert row.extra_usage_micros == 0
+
+
+def test_extra_usage_invoice_ignores_client_tampered_amounts(free_shop, db, monkeypatch):
+    from app.shop.plans import EXTRA_USAGE_PACKS, extra_usage_pack
+
+    pack = extra_usage_pack("standard")
+    r = free_shop.post("/billing/invoices", {
+        "plan": "extra",
+        "pack": "standard",
+        "amount_usd_cents": 1,  # tamper: $0.01
+        "extra_micros": 9_999_999,  # tamper: huge units
+        "amount": 1,
+    })
+    assert r.status_code == 200, r.text
+    inv = r.json()["invoice"]
+    assert inv["amount_usd_cents"] == pack["price_usd_cents"] == EXTRA_USAGE_PACKS["standard"]["price_usd_cents"]
+    assert inv["extra_micros"] == pack["micros"]
+    assert inv["usd_vnd_rate"] == 25_000
+    assert inv["amount"] == usd_to_vnd(pack["price_usd_cents"], 25_000)
+    # Unknown pack rejected.
+    bad = free_shop.post("/billing/invoices", {"plan": "extra", "pack": "hacked", "amount_usd_cents": 1})
+    assert bad.status_code == 400 and bad.json()["code"] == "unknown_pack"
+
+
+def test_checkout_blocked_when_fx_rate_unset(client, free_shop, db, monkeypatch):
+    from app.shop import billing as billing_mod
+    from app.shop.models import ShopFxRate
+
+    monkeypatch.delenv("NANA_USD_VND_RATE", raising=False)
+    db.query(ShopFxRate).delete()
+    db.commit()
+    assert billing_mod.get_fx_rate(db) is None
+    cat = client.get("/v1/shop/plans").json()
+    assert cat["fx_required"] is True and cat["payments_open"] is False
+    assert cat["fx"]["usd_vnd"] is None
+    r = free_shop.post("/billing/invoices", {"plan": "pro", "period": "month"})
+    assert r.status_code == 503 and r.json()["code"] == "fx_unset"
 
 
 def test_limit_hit_hands_off_to_human_inbox(client, free_shop, db, graph):
@@ -247,15 +310,41 @@ def test_prepaid_balance_conversion(db, make_shop, owner):
     s = db.get(Shop, shop.id)
     s.plan, s.reply_credits, s.replies_bought = "free", 500, 500
     db.commit()
-    # Run migration logic for this org (simulate cutover).
     summary = run_migration(db)
     db.commit()
     db.expire_all()
     s = db.get(Shop, shop.id)
     billing = get_billing(db, s)
     assert s.reply_credits == 0
-    assert billing.extra_usage_micros == 500 * TYPICAL_REPLY_MICROS
+    # Converted prepaid lands in the non-expiring bucket — not weekly extra.
+    assert billing.prepaid_credit_micros == 500 * TYPICAL_REPLY_MICROS
+    assert billing.extra_usage_micros == 0
     assert summary["converted_replies"] >= 500
+
+
+def test_migration_preserves_active_paid_plan_and_snapshots(db, make_shop, owner):
+    from app.shop.migrate_subscriptions import plan_report
+    from app.shop.models import ShopSubscriptionMigrationSnapshot
+    from app.shop.plans import aware
+
+    shop = make_shop("bebe")
+    s = db.get(Shop, shop.id)
+    exp = datetime.now(timezone.utc) + timedelta(days=20)
+    s.plan, s.plan_expires_at, s.is_trial = "pro_plus", exp, False
+    s.reply_credits = 10
+    db.commit()
+    report = plan_report(db)
+    assert any(r["shop_id"] == shop.id and r["to_plan"] == "business" for r in report["shops"])
+    summary = run_migration(db)
+    db.commit()
+    db.expire_all()
+    s = db.get(Shop, shop.id)
+    assert s.plan == "business"
+    assert aware(s.plan_expires_at) is not None
+    assert abs((aware(s.plan_expires_at) - exp).total_seconds()) < 2
+    assert summary["preserved_paid_shops"] >= 1
+    snaps = db.query(ShopSubscriptionMigrationSnapshot).filter_by(shop_id=shop.id).all()
+    assert snaps and snaps[0].plan == "pro_plus"
 
 
 def test_reviewer_shop_id_2_stays_business(db, make_shop, owner, other_owner, client):

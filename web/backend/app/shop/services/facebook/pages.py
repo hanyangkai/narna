@@ -89,6 +89,8 @@ def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, ac
     if existing is not None and existing.shop_id != shop.id:
         raise PageError("page_taken", "Page này đã được kết nối với shop khác")
     if existing is None:
+        # Cap applies only when *adding* a new Page. Existing connections are grandfathered:
+        # over-limit shops keep every connected Page and keep receiving replies.
         limit = plan_spec(shop)["max_pages"]
         # Page seats are account-wide (every shop of the org shares the plan cap).
         from ...models import Shop as ShopModel

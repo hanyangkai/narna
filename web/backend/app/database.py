@@ -186,6 +186,14 @@ def _migrate_schema() -> None:
                 if name not in cols:
                     conn.execute(text(f"ALTER TABLE shop_invoices ADD COLUMN {name} {decl}"))
 
+    if "shop_org_billing" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_org_billing")}
+        with engine.begin() as conn:
+            if "prepaid_credit_micros" not in cols:
+                conn.execute(text(
+                    "ALTER TABLE shop_org_billing ADD COLUMN prepaid_credit_micros INTEGER DEFAULT 0"
+                ))
+
     if "shop_payment_events" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_payment_events")}
         with engine.begin() as conn:
@@ -266,7 +274,9 @@ def init_db() -> None:
     _migrate_schema()
     _record_schema_revision("2026-12-20-canonical-content-inbox")
     _backfill_page_profiles()
-    _run_subscription_billing_migration()
+    # Subscription cutover is NOT auto-run on deploy. Operators apply explicitly:
+    #   python -m app.shop.migrate_subscriptions --dry-run
+    #   python -m app.shop.migrate_subscriptions --apply
 
 
 def _backfill_page_profiles() -> None:
@@ -305,27 +315,3 @@ def _record_schema_revision(revision: str) -> None:
         db.close()
 
 
-def _run_subscription_billing_migration() -> None:
-    """One-shot: prepaid → extra usage, orgs → Free (shop id 2 stays Business), unmatched Casso → review."""
-    import logging
-
-    from sqlalchemy.exc import IntegrityError
-
-    from .models import SchemaRevision
-    from .shop.migrate_subscriptions import MIGRATION, run as run_sub_migration
-
-    db = SessionLocal()
-    try:
-        if db.query(SchemaRevision).filter(SchemaRevision.revision == MIGRATION).first() is not None:
-            return
-        db.add(SchemaRevision(revision=MIGRATION))
-        summary = run_sub_migration(db)
-        db.commit()
-        logging.getLogger("nana-shop").warning("subscription billing migration: %s", summary)
-    except IntegrityError:
-        db.rollback()
-    except Exception:  # noqa: BLE001
-        db.rollback()
-        logging.getLogger("nana-shop").exception("subscription billing migration failed")
-    finally:
-        db.close()

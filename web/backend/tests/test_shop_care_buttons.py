@@ -304,9 +304,20 @@ def test_menu_limits_and_a_rule_switched_off_before_applying(shop, graph):
 
 
 def test_other_tenants_and_other_pages_stay_apart(client, shop, db, graph, ai, make_shop, other_owner):
-    # Business allows up to 3 Pages; Pro is capped at 1.
-    shop.set_plan(db, "business")
-    second = shop.connect_page(PAGE_2)["id"]
+    # Free/Pro max_pages=1 blocks *new* Pages only. Grandfather a second connected Page
+    # (pre-limit multi-Page shop) so replies keep working without upgrading the plan.
+    from app.shop import security
+
+    shop.set_plan(db, "free")
+    assert shop.post("/pages", {"page_id": PAGE_2, "access_token": "t"}).status_code == 402
+    token = "EAAB-grandfathered-page-2"
+    second_row = ShopPage(
+        shop_id=shop.id, page_id=PAGE_2, name="Page 2", status="connected",
+        token_enc=security.encrypt(token), token_last4=token[-4:],
+    )
+    db.add(second_row)
+    db.commit()
+    second = second_row.id
     everywhere = rule(shop, ["chung"], "Mọi Page")
     # A Page with no confirmed profile on a sample shop does not get the shop-wide rule, typed or tapped.
     out = tap(client, "b", "Chung", f"NANA_RULE:{everywhere['id']}", page=PAGE_2)
@@ -314,7 +325,10 @@ def test_other_tenants_and_other_pages_stay_apart(client, shop, db, graph, ai, m
     k = shop.get(f"/pages/{shop.page_pk}/profile").json()["knowledge"]
     assert shop.put(f"/pages/{second}/profile", {"knowledge": k}).status_code == 200
     assert tap(client, "c", "Chung", f"NANA_RULE:{everywhere['id']}", page=PAGE_2)["reason"] == "keyword_rule"
+    # Separate customer + their own Page: tenant isolation must stay absolute.
     theirs = make_shop("bebe", headers=other_owner["headers"])
+    theirs.set_plan(db, "free")
+    theirs.connect_page("100069381623499")
     for tail, call in (("", theirs.get), ("", theirs.put), ("/apply", theirs.post), ("/remove", theirs.post)):
         assert call(url(shop, tail)).status_code == 404
         assert call.__self__.c.request("GET", shop.url(url(shop)), headers=theirs.h).status_code == 404

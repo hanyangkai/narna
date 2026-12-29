@@ -129,9 +129,11 @@ export type ShopPlan = {
 
 export type PlansCatalogue = {
   plans: ShopPlan[];
-  fx: { usd_vnd: number; round_to: number };
+  fx: { usd_vnd: number | null; round_to: number; configured?: boolean };
+  fx_required?: boolean;
   payments_open: boolean;
   extra_usage_open: boolean;
+  extra_packs?: { key: string; name: string; price_usd_cents: number; micros: number; price_vnd: number }[];
   trial_days: number;
   session_hours?: number;
   yearly_months_charged?: number;

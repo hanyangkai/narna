@@ -1137,9 +1137,10 @@ def assistant_history(shop_id: int, org: Organization = Depends(get_shop_org),
 class InvoiceBody(BaseModel):
     plan: str = "pro"
     period: str = "month"  # month | year | extra
+    pack: str | None = None  # extra-usage pack id; price/units always from server config
+    # Client-sent money fields are accepted for back-compat but ignored by create_invoice.
     amount_usd_cents: int | None = None
     extra_micros: int | None = None
-    # Legacy fields ignored (pay-per-message retired).
     amount: int | None = None
 
 
@@ -1148,7 +1149,7 @@ def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     inv = billing.create_invoice(
-        db, shop, body.plan, period=body.period,
+        db, shop, body.plan, period=body.period, pack=body.pack,
         amount_usd_cents=body.amount_usd_cents, extra_micros=body.extra_micros,
     )
     return {"invoice": billing.invoice_dict(inv)}

@@ -20,18 +20,19 @@ from sqlalchemy.orm import Session
 from . import config, security
 from .models import Shop, ShopConversation, ShopFxRate, ShopInvoice, ShopPaymentEvent
 from .plans import (
-    DEFAULT_USD_VND_RATE,
+    EXTRA_USAGE_PACKS,
     PAID_PLANS,
     PLAN_PERIOD_DAYS,
     PLANS,
     VND_ROUND_TO,
     aware,
+    extra_usage_pack,
     normalize_plan,
     price_usd_cents,
     public_plan_dict,
     usd_to_vnd,
 )
-from .usage import account_shops, add_extra_usage, get_billing
+from .usage import account_shops, add_extra_usage, add_prepaid_credit, get_billing
 
 # NARNA123 or legacy NANA + 6 chars. Tolerate bank spacing/case via find_ref().
 REF_RE = re.compile(r"(?:NARNA\d{1,12}|NANA[A-Z0-9]{6})", re.I)
@@ -70,16 +71,24 @@ def vietqr_url(amount: int, ref_code: str) -> str:
     return url
 
 
-def get_fx_rate(db: Session) -> int:
-    """Admin-editable USD→VND; falls back to env then DEFAULT_USD_VND_RATE."""
-    row = db.query(ShopFxRate).order_by(ShopFxRate.id.desc()).first()
-    if row is not None and row.usd_vnd > 0:
-        return int(row.usd_vnd)
-    try:
-        env_rate = int(config.env("NANA_USD_VND_RATE") or "0")
-    except ValueError:
-        env_rate = 0
-    return env_rate if env_rate > 0 else DEFAULT_USD_VND_RATE
+def get_fx_rate(db: Session | None = None) -> int | None:
+    """Admin-set USD→VND from DB or NANA_USD_VND_RATE. None when unset (no silent default)."""
+    if db is not None:
+        row = db.query(ShopFxRate).order_by(ShopFxRate.id.desc()).first()
+        if row is not None and int(row.usd_vnd or 0) > 0:
+            return int(row.usd_vnd)
+    return config.usd_vnd_rate_env()
+
+
+def require_fx_rate(db: Session) -> int:
+    rate = get_fx_rate(db)
+    if rate is None:
+        raise BillingError(
+            "fx_unset",
+            "Chưa có tỷ giá USD→VND. Admin cần đặt tỷ giá (PUT /v1/shop/admin/fx-rate hoặc NANA_USD_VND_RATE) trước khi mở thanh toán.",
+            503,
+        )
+    return rate
 
 
 def set_fx_rate(db: Session, usd_vnd: int, updated_by: str = "admin") -> ShopFxRate:
@@ -163,14 +172,22 @@ def create_invoice(
     plan: str = "pro",
     *,
     period: str = "month",
+    pack: str | None = None,
+    now: datetime | None = None,
+    # Client-supplied amounts are ignored (kept only so old callers do not TypeError).
     amount_usd_cents: int | None = None,
     extra_micros: int | None = None,
-    now: datetime | None = None,
 ) -> ShopInvoice:
-    """Create a subscription or extra-usage invoice; lock VND from current FX rate."""
+    """Create a subscription or extra-usage invoice; lock VND from admin-set FX rate.
+
+    Extra-usage price and units always come from EXTRA_USAGE_PACKS — never from the client.
+    """
     now = now or datetime.now(timezone.utc)
     plan = (plan or "").strip().lower()
     period = (period or "month").strip().lower()
+    # Deliberately ignore any client-sent amount_usd_cents / extra_micros.
+    amount_usd_cents = None
+    extra_micros = 0
 
     if plan == "free":
         raise BillingError("free_plan", "Gói Free không cần thanh toán")
@@ -182,10 +199,15 @@ def create_invoice(
     if plan == "extra":
         if not config.extra_usage_open():
             raise BillingError("extra_paused", "Mua thêm hạn mức đang tắt.", 503)
-        if not extra_micros or extra_micros <= 0:
-            raise BillingError("bad_extra", "Thiếu số đơn vị sử dụng thêm")
-        if amount_usd_cents is None or amount_usd_cents <= 0:
-            raise BillingError("bad_amount", "Thiếu số tiền USD cho extra usage")
+        try:
+            pack_spec = extra_usage_pack(pack)
+        except KeyError as e:
+            raise BillingError(
+                "unknown_pack",
+                f"Gói extra không hợp lệ. Chọn một trong: {', '.join(EXTRA_USAGE_PACKS)}",
+            ) from e
+        amount_usd_cents = int(pack_spec["price_usd_cents"])
+        extra_micros = int(pack_spec["micros"])
         period = "extra"
     elif plan in PAID_PLANS:
         if period not in ("month", "year"):
@@ -202,7 +224,7 @@ def create_invoice(
             503,
         )
 
-    rate = get_fx_rate(db)
+    rate = require_fx_rate(db)
     amount_vnd = usd_to_vnd(int(amount_usd_cents), rate, VND_ROUND_TO)
     if amount_vnd < VND_ROUND_TO:
         raise BillingError("bad_amount", "Số tiền VND khóa không hợp lệ")
@@ -222,7 +244,6 @@ def create_invoice(
         .first()
     )
     if pending is not None and (aware(pending.expires_at) or now) > now:
-        # Reuse only when FX/amount still match (rate may have changed).
         if pending.amount == amount_vnd and pending.usd_vnd_rate == rate:
             return pending
 
@@ -234,7 +255,7 @@ def create_invoice(
         usd_vnd_rate=rate,
         amount=amount_vnd,
         extra_micros=int(extra_micros or 0),
-        ref_code=f"PENDING{int(now.timestamp())}",  # replaced after flush with NARNA{id}
+        ref_code=f"PENDING{int(now.timestamp())}",
         created_at=now,
         expires_at=now + INVOICE_TTL,
     )
@@ -294,11 +315,11 @@ def confirm_invoice(
     elif inv.plan in PAID_PLANS or normalize_plan(inv.plan) in PAID_PLANS:
         activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
     elif inv.plan == "topup":
-        # Legacy prepaid invoice paid after the cutover: convert VND → extra micros at old rate.
+        # Legacy prepaid invoice paid after the cutover → non-expiring prepaid credit.
         from .plans import LEGACY_REPLY_PRICE_VND, TYPICAL_REPLY_MICROS
 
         replies = int(inv.amount) // LEGACY_REPLY_PRICE_VND
-        add_extra_usage(db, shop, replies * TYPICAL_REPLY_MICROS)
+        add_prepaid_credit(db, shop, replies * TYPICAL_REPLY_MICROS)
     else:
         activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
     resume_bot(db, shop, now)
@@ -532,20 +553,39 @@ def list_invoices_admin(db: Session, *, limit: int = 100, status: str | None = N
 
 
 def plans_catalogue(db: Session | None = None) -> dict[str, Any]:
-    rate = get_fx_rate(db) if db is not None else DEFAULT_USD_VND_RATE
+    rate = get_fx_rate(db)
     plans = []
     for key in ("free", "pro", "business"):
         d = public_plan_dict(key)
-        d["price_vnd_month"] = usd_to_vnd(price_usd_cents(key, "month"), rate) if key != "free" else 0
-        d["price_vnd_year"] = usd_to_vnd(price_usd_cents(key, "year"), rate) if key != "free" else 0
+        if rate is not None and key != "free":
+            d["price_vnd_month"] = usd_to_vnd(price_usd_cents(key, "month"), rate)
+            d["price_vnd_year"] = usd_to_vnd(price_usd_cents(key, "year"), rate)
+        else:
+            d["price_vnd_month"] = 0
+            d["price_vnd_year"] = 0
         plans.append(d)
     from .plans import SESSION_HOURS, TRIAL_DAYS, YEARLY_MONTHS_CHARGED
 
+    packs = []
+    for key, spec in EXTRA_USAGE_PACKS.items():
+        packs.append({
+            "key": key,
+            "name": spec["name"],
+            "price_usd_cents": spec["price_usd_cents"],
+            "micros": spec["micros"],
+            "price_vnd": usd_to_vnd(spec["price_usd_cents"], rate) if rate else 0,
+        })
     return {
         "plans": plans,
-        "fx": {"usd_vnd": rate, "round_to": VND_ROUND_TO},
-        "payments_open": payments_open(),
+        "fx": {
+            "usd_vnd": rate,
+            "round_to": VND_ROUND_TO,
+            "configured": rate is not None,
+        },
+        "fx_required": rate is None,
+        "payments_open": payments_open() and rate is not None,
         "extra_usage_open": config.extra_usage_open(),
+        "extra_packs": packs,
         "trial_days": TRIAL_DAYS,
         "session_hours": SESSION_HOURS,
         "yearly_months_charged": YEARLY_MONTHS_CHARGED,

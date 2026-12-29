@@ -1,9 +1,20 @@
 {
-  "extra_usage_open": false,
+  "extra_packs": [
+    {
+      "key": "standard",
+      "micros": 100000,
+      "name": "Extra usage",
+      "price_usd_cents": 500,
+      "price_vnd": 125000
+    }
+  ],
+  "extra_usage_open": true,
   "fx": {
+    "configured": true,
     "round_to": 1000,
     "usd_vnd": 25000
   },
+  "fx_required": false,
   "payments_open": true,
   "plans": [
     {
@@ -29,7 +40,9 @@
       "price_usd_month": 0,
       "price_usd_year": 0,
       "price_vnd_month": 0,
-      "price_vnd_year": 0
+      "price_vnd_year": 0,
+      "session_hours": 5,
+      "usage_mult": 1
     },
     {
       "features": {
@@ -54,7 +67,9 @@
       "price_usd_month": 20,
       "price_usd_year": 200,
       "price_vnd_month": 500000,
-      "price_vnd_year": 5000000
+      "price_vnd_year": 5000000,
+      "session_hours": 5,
+      "usage_mult": 10
     },
     {
       "features": {
@@ -79,12 +94,16 @@
       "price_usd_month": 40,
       "price_usd_year": 400,
       "price_vnd_month": 1000000,
-      "price_vnd_year": 10000000
+      "price_vnd_year": 10000000,
+      "session_hours": 5,
+      "usage_mult": 35
     }
   ],
+  "session_hours": 5,
   "topup": {
     "open": false,
     "retired": true
   },
-  "trial_days": 7
+  "trial_days": 7,
+  "yearly_months_charged": 10
 }

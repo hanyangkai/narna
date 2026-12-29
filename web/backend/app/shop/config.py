@@ -153,8 +153,13 @@ def extra_usage_open() -> bool:
     return env("NANA_EXTRA_USAGE_ENABLED").lower() in ("1", "true", "yes", "on")
 
 
-def usd_vnd_rate_env() -> int:
+def usd_vnd_rate_env() -> int | None:
+    """Admin-set FX from env only. None when unset — never silently default to 25_000."""
+    raw = (env("NANA_USD_VND_RATE") or "").strip()
+    if not raw:
+        return None
     try:
-        return int(env("NANA_USD_VND_RATE", "25000") or "25000")
+        rate = int(raw)
     except ValueError:
-        return 25_000
+        return None
+    return rate if rate > 0 else None
