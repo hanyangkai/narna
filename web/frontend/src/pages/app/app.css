@@ -1441,7 +1441,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     text-align: center;
   }
   /* Typing: give the keyboard the room. */
-  .narna-app:has(.app-composer textarea:focus) .app-mobile-nav,
+  .narna-app:has(.app-composer :is(textarea, select):focus) .app-mobile-nav,
   .narna-app:has(.app-panel textarea:focus) .app-mobile-nav,
   .narna-app:has(.app-panel input:focus) .app-mobile-nav { display: none; }
   /* The menu lives at the bottom now, so the drawer only holds chat history. */
