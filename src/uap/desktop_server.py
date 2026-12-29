@@ -1056,7 +1056,7 @@ load();
                 '<p style="margin:0;padding:10px 16px;background:#e6f7fa;font:14px sans-serif">'
                 '<a href="/business">Open business workspace</a> · local agent stays on this page</p>'
             )
-            return HTMLResponse(banner + html.read_text(encoding="utf-8"))
+            return HTMLResponse(html.read_text(encoding="utf-8-sig").replace("<body>", "<body>\n" + banner, 1))
         return HTMLResponse("<h1>NARNA Desktop</h1><p>UI missing.</p>")
 
     @app.get("/ask")
