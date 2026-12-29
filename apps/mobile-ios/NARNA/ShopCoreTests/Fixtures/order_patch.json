@@ -5,6 +5,7 @@
     "conversation_id": 2,
     "created_at": "2026-01-01T00:00:00+00:00",
     "customer_name": "Lan",
+    "discount_amount": 0,
     "id": 1,
     "items": [
       {
@@ -17,6 +18,7 @@
     "phone": "0912345678",
     "source": "messenger",
     "status": "confirmed",
-    "total_amount": 278000
+    "total_amount": 278000,
+    "voucher_code": ""
   }
 }

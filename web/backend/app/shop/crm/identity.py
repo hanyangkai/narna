@@ -52,6 +52,10 @@ def merge_customers(db: Session, shop_id: int, target_id: int, source_id: int) -
     db.query(CrmIdentity).filter(CrmIdentity.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmNote).filter(CrmNote.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmReminder).filter(CrmReminder.customer_id == source.id).update({"customer_id": target.id})
+    from ..loyalty.models import LoyaltyPoint, LoyaltyVoucher
+
+    for model in (LoyaltyPoint, LoyaltyVoucher):
+        db.query(model).filter(model.customer_id == source.id).update({"customer_id": target.id})
     handled = {k for (k,) in db.query(CrmFollowupDone.key).filter(CrmFollowupDone.customer_id == target.id)}
     for row in db.query(CrmFollowupDone).filter(CrmFollowupDone.customer_id == source.id).all():
         if row.key in handled:

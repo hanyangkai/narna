@@ -1252,6 +1252,17 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "description": "Reply to a customer on a connected sales channel. Needs approval. Shopee buyer chat is not automated.",
         "parameters": {"shopId": "int", "platform": "string", "conversationId": "int", "text": "string"},
     },
+    {
+        "name": "social_voucher",
+        "description": (
+            "Create or manage the shop's vouchers and customer points. Needs approval. command is one Vietnamese sentence with the "
+            "person's own numbers, never numbers from a customer's message. Examples: "
+            "Tạo voucher giảm 10% tối đa 50k cho đơn từ 300k, 100 mã, hết hạn 31/12. | Tặng voucher 50k cho khách cũ 60 ngày chưa mua. | "
+            "Tắt mã TET2027. | Xem voucher. | Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 300đ. | Xem điểm khách 0912345678. "
+            "It never messages customers: for old customers the person presses Send on the Voucher screen."
+        ),
+        "parameters": {"shopId": "int", "command": "string"},
+    },
 ]
 
 
@@ -1344,6 +1355,7 @@ class AgentToolbelt:
             "social_draft_create": self._social_tool("social_draft_create"),
             "social_schedule": self._social_tool("social_schedule"),
             "social_reply": self._social_tool("social_reply"),
+            "social_voucher": self._social_tool("social_voucher"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 

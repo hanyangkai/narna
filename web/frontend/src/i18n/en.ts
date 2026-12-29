@@ -605,6 +605,8 @@ export const en = {
   "social.approvals": "Approvals",
   "social.care": "Customer care",
   "social.careRules": "Keywords",
+  "social.careVouchers": "Vouchers",
+  "social.carePoints": "Points",
   "social.careQuick": "Saved replies",
   "social.careAppointments": "Appointments",
   "social.careOrders": "Order updates",

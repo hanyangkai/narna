@@ -10,6 +10,8 @@ type Order = {
   address: string;
   items: { name: string; qty: number; unit_price: number | null }[];
   total_amount: number;
+  discount_amount?: number;
+  voucher_code?: string;
   notes: string;
   source: string;
   channel: string;
@@ -109,7 +111,10 @@ export default function OrdersTab({ shop, lang = "en" }: { shop: ShopSummary; la
                     ))}
                     {o.notes && <div className="shop-muted">{o.notes}</div>}
                   </td>
-                  <td>{formatMoney(o.total_amount, shop.currency || "VND", lang)}</td>
+                  <td>
+                    {formatMoney(o.total_amount, shop.currency || "VND", lang)}
+                    {o.voucher_code && <div className="shop-muted">{o.voucher_code}{o.discount_amount ? ` −${formatMoney(o.discount_amount, shop.currency || "VND", lang)}` : ""}</div>}
+                  </td>
                   <td>{fmtTime(o.created_at, lang)}</td>
                   <td>
                     <Badge tone={ORDER_STATUS[o.status]?.tone ?? "muted"}>{statusLabel(o.status)}</Badge>

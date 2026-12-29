@@ -110,6 +110,7 @@ class ShopConversation(Base):
     handoff_reason: Mapped[str] = mapped_column(String(128), default="")
     order_draft_json: Mapped[str] = mapped_column(Text, default="{}")
     active_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    held_voucher_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # typed before the order exists
     last_customer_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_message_at: Mapped[datetime] = _dt()
     created_at: Mapped[datetime] = _dt()
@@ -137,7 +138,10 @@ class ShopOrder(Base):
     phone: Mapped[str] = mapped_column(String(32), default="")
     address: Mapped[str] = mapped_column(Text, default="")
     items_json: Mapped[str] = mapped_column(Text, default="[]")
-    total_amount: Mapped[int] = mapped_column(Integer, default=0)
+    total_amount: Mapped[int] = mapped_column(Integer, default=0)  # what the customer pays: the discount is already off
+    discount_amount: Mapped[int] = mapped_column(Integer, default=0)
+    voucher_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    voucher_code: Mapped[str] = mapped_column(String(20), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     # new | confirmed | shipping | completed | canceled
     status: Mapped[str] = mapped_column(String(16), default="new", index=True)

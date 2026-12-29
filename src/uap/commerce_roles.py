@@ -29,6 +29,7 @@ SOCIAL_TOOLS = [
     "social_draft_create",
     "social_schedule",
     "social_reply",
+    "social_voucher",
 ]
 
 
