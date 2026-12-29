@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, API_BASE, CHANNELS, fmtTime, notifySocialChannels, type ChannelAccount, type ChannelCapabilities, type ChannelInfo, type ShopSummary } from "./shopApi";
 import { fbOAuthErrorMessage } from "./fbOAuthMessages";
+import { tiktokOAuthErrorMessage } from "./tiktokOAuthMessages";
 import { Badge, Card, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
 const STATUS: Record<ChannelInfo["status"], { label: string; en: string; tone: "ok" | "warn" | "muted" }> = {
@@ -923,7 +924,7 @@ function TikTokShopCard({ shop }: { shop: ShopSummary }) {
       status.reload();
       notifySocialChannels();
     } else {
-      setFlash({ kind: "error", text: `Kết nối TikTok Shop thất bại (${params.get("reason") || "lỗi"}). Thử lại từ nút «Kết nối».` });
+      setFlash({ kind: "error", text: tiktokOAuthErrorMessage(params.get("reason"), "vi") });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
