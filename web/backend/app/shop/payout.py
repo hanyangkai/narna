@@ -15,9 +15,9 @@ from .models import ShopOrder
 from .orders import order_dict
 from .textutil import format_vnd
 
-# BIN / short Napas bank codes accepted by img.vietqr.io — must already be digits (no stripping).
-_BANK_ID = re.compile(r"^\d{6,8}$")
-_ACCOUNT = re.compile(r"^\d{6,20}$")
+# BIN / short Napas bank codes — ASCII [0-9] only after strip (no Unicode digits, no inventing).
+_BANK_ID = re.compile(r"^[0-9]{6,8}$")
+_ACCOUNT = re.compile(r"^[0-9]{6,20}$")
 ACTIVE_PAYMENT_STATUSES = frozenset({"new", "confirmed", "shipping"})
 
 
@@ -33,7 +33,7 @@ class PayoutValidationError(ValueError):
 
 
 def normalize_payout(raw: dict[str, Any] | None) -> dict[str, Any]:
-    """Normalize without inventing digits. Non-digit bank/account values are kept as-is and fail validation."""
+    """Normalize without inventing digits. Surrounding whitespace is stripped; then ASCII [0-9] only."""
     src = raw or {}
     bank_id = str(src.get("bank_id") or "").strip()
     account_no = str(src.get("account_no") or "").strip()

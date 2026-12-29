@@ -245,10 +245,11 @@ class ToolTrace:
     ok: bool = True
 
 
-# Service / creator pages: no order writes or payment QR (legacy path otherwise).
+# Service / creator pages: no order writes or payment QR.
+# capture_lead is NOT included by default — added only when the owner enabled leads.
 SERVICE_READ_TOOLS = frozenset({
     "search_products", "get_product", "get_shipping_fee", "lookup_order_status",
-    "check_voucher", "get_points", "capture_lead", "handoff_to_human", "send_buttons",
+    "check_voucher", "get_points", "handoff_to_human", "send_buttons",
 })
 
 
@@ -379,6 +380,14 @@ def get_shipping_fee(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _invalidate_payment_qr(ctx: ToolContext) -> None:
+    """Order/total may have changed — drop any previously generated QR so the engine does not send a stale one."""
+    if ctx.payment_qr_url:
+        ctx.allowed_links.discard(ctx.payment_qr_url)
+    ctx.payment_qr_url = ""
+    ctx.payment_qr_amount = 0
+
+
 def create_or_update_order_draft(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     draft = load_draft(ctx.conv)
     new = {k: str(args[k]).strip() for k in ("customer_name", "phone", "address", "notes") if args.get(k)}
@@ -394,6 +403,7 @@ def create_or_update_order_draft(ctx: ToolContext, args: dict[str, Any]) -> dict
     for i in merged.get("items") or []:
         if i.get("unit_price"):
             ctx.allowed_amounts.add(int(i["unit_price"]) * int(i.get("qty") or 1))
+    _invalidate_payment_qr(ctx)
     missing = draft_missing(merged)
     return {
         "draft": {
@@ -496,6 +506,7 @@ def apply_voucher(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     ctx.allowed_amounts.add(int(order.total_amount or 0))
     if order.discount_amount:
         ctx.allowed_amounts.add(int(order.discount_amount))
+    _invalidate_payment_qr(ctx)
     msg = loyalty_vouchers.applied_line(order, v)
     return {"ok": True, "order_id": order.id, "total_amount": order.total_amount,
             "total_text": format_vnd(order.total_amount), "message": msg}
@@ -596,6 +607,7 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         ctx.handoff_reason = "no_shop_payout"
         ctx.stop = True
         return {"ok": False, "handoff": True, "message": "Không tạo được QR — chuyển nhân viên gửi thông tin thanh toán"}
+    ctx.order = order
     ctx.payment_qr_url = url
     ctx.payment_qr_amount = amount
     ctx.allowed_links.add(url)

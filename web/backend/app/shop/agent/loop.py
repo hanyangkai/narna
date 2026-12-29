@@ -121,9 +121,15 @@ def run_agent(
         *_history_messages(history),
         {"role": "user", "content": customer_block(user_text)},
     ]
-    # Service pages: read-only tools only (no order / payment writes).
-    service_page = knowledge.get("business_type") != "retail" and bool(knowledge.get("redirect_rules"))
-    allowed_tools = SERVICE_READ_TOOLS if service_page else None
+    # All non-retail (service/creator) pages: read-only tools only.
+    service_page = knowledge.get("business_type") != "retail"
+    allowed_tools: frozenset[str] | None = None
+    if service_page:
+        allowed = set(SERVICE_READ_TOOLS)
+        from ..care import settings as care_settings
+        if care_settings.load(db, shop.id).get("lead_confirm_reply"):
+            allowed.add("capture_lead")
+        allowed_tools = frozenset(allowed)
     tools = openai_tools_schema(allowed_tools)
     ctx = ToolContext(
         db=db, shop=shop, conv=conv, knowledge=knowledge, now=now, user_text=user_text,
@@ -145,6 +151,7 @@ def run_agent(
             budget_hit = True
             break
         step_budget = min(step_timeout_s, left)
+        step_started = time.monotonic()
         try:
             turn: AgentTurn = provider.generate_agent_turn(messages, tools, timeout_s=step_budget)
         except Exception as e:  # noqa: BLE001
@@ -154,6 +161,11 @@ def run_agent(
                     used_agent=False, fallback=True,
                     trace={"path": "agent", "error": type(e).__name__, "ms": int((time.monotonic() - started) * 1000)},
                 )
+            budget_hit = True
+            break
+        # Discard late results from single providers (not only FallbackProvider).
+        if time.monotonic() - step_started > step_budget + 0.05 or _remaining(deadline) <= 0:
+            logger.warning("agent turn arrived after deadline — discarding")
             budget_hit = True
             break
         usage = turn.usage or {}
@@ -177,6 +189,10 @@ def run_agent(
                 break
             continue
 
+        # Final text — also discarded if the overall budget is already gone.
+        if _remaining(deadline) <= 0:
+            budget_hit = True
+            break
         final_text = (turn.content or "").strip()
         break
     else:

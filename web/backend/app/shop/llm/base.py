@@ -65,6 +65,21 @@ class LLMProvider(ABC):
     @abstractmethod
     def generate_reply(self, req: ReplyRequest) -> ReplyResult: ...
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Generate a reply under a wall-clock budget; discard late results.
+
+        Default: call ``generate_reply`` and raise TimeoutError if it overruns. Providers with HTTP
+        should override to pass the remaining budget into their transport.
+        """
+        import time
+
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        res = self.generate_reply(req)
+        if time.monotonic() > deadline:
+            raise TimeoutError("reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         """Free-form JSON completion (ad copy, post drafts). None = unsupported, caller uses templates."""
         return None

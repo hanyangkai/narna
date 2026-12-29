@@ -181,6 +181,18 @@ class GeminiProvider(LLMProvider):
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents))
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        prev, self._t = self._t, transport_with_timeout(self._t, budget)
+        try:
+            res = self.generate_reply(req)
+        finally:
+            self._t = prev
+        if time.monotonic() > deadline:
+            raise TimeoutError("gemini_reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._generate(system, [{"role": "user", "parts": [{"text": prompt}]}])[0])
 
@@ -255,6 +267,18 @@ class OpenAICompatProvider(LLMProvider):
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        prev, self._t = self._t, transport_with_timeout(self._t, budget)
+        try:
+            res = self.generate_reply(req)
+        finally:
+            self._t = prev
+        if time.monotonic() > deadline:
+            raise TimeoutError("openai_reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
 
@@ -322,6 +346,18 @@ class ClaudeProvider(LLMProvider):
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        prev, self._t = self._t, transport_with_timeout(self._t, budget)
+        try:
+            res = self.generate_reply(req)
+        finally:
+            self._t = prev
+        if time.monotonic() > deadline:
+            raise TimeoutError("claude_reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
 
@@ -341,7 +377,7 @@ class FallbackProvider(LLMProvider):
         return self.generate_reply_within(req, timeout_s=20.0)
 
     def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
-        """Try providers sharing one wall-clock budget; discard late results."""
+        """Try providers sharing one wall-clock budget; pass remaining time into each child."""
         budget = max(0.01, float(timeout_s))
         deadline = time.monotonic() + budget
         last: ReplyResult | None = None
@@ -351,7 +387,7 @@ class FallbackProvider(LLMProvider):
             if left <= 0.01:
                 raise TimeoutError("fallback_reply_deadline")
             try:
-                res = p.generate_reply(req)
+                res = p.generate_reply_within(req, timeout_s=left)
             except Exception as e:  # noqa: BLE001
                 err = e
                 continue
@@ -410,6 +446,10 @@ class RoutedProvider(LLMProvider):
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
         return (self.large if req.hard else self.small).generate_reply(req)
+
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        target = self.large if req.hard else self.small
+        return target.generate_reply_within(req, timeout_s=timeout_s)
 
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return self.small.complete_json(system, prompt)

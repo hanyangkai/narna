@@ -35,18 +35,26 @@ def urllib_transport(
 
 
 def transport_with_timeout(base: Transport, timeout: float) -> Transport:
-    """Wrap a transport with a hard wall-clock limit (socket timeout alone is not enough)."""
+    """Wrap a transport with a hard wall-clock limit.
+
+    Socket timeout alone is not enough. A ThreadPoolExecutor *context manager* would still block
+    on ``__exit__`` waiting for the worker — use ``shutdown(wait=False, cancel_futures=True)``.
+    """
     limit = max(0.5, float(timeout))
 
     if base is urllib_transport:
         def _timed(method: str, url: str, payload: dict[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:
-            # Socket timeout + thread join so hung DNS / stalled reads cannot overrun the step budget.
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            pool = ThreadPoolExecutor(max_workers=1)
+            try:
                 fut = pool.submit(urllib_transport, method, url, payload, headers, timeout=limit)
                 try:
                     return fut.result(timeout=limit)
                 except FuturesTimeout as e:
+                    fut.cancel()
                     raise TimeoutError(f"http_wall_clock:{limit}s") from e
+            finally:
+                # Do not wait for a hung urllib call — that would defeat the wall-clock limit.
+                pool.shutdown(wait=False, cancel_futures=True)
         return _timed
 
     def _guarded(method: str, url: str, payload: dict[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:

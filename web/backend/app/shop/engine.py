@@ -356,8 +356,10 @@ def _handle_message(
         return answer(kept[0], "", {"intent": kept[1], "trace": {"path": "cache"}})
 
     provider = get_provider()
-    overall_deadline = time.monotonic() + OVERALL_BUDGET_S
+    agent_fallback = False
+    overall_deadline: float | None = None
     if agent_mode_enabled(db, shop):
+        overall_deadline = time.monotonic() + OVERALL_BUDGET_S
         agent_budget = min(20.0, max(0.5, overall_deadline - time.monotonic()))
         agent = run_agent(
             db, shop, conv, knowledge=k, history=history, user_text=text, provider=provider,
@@ -379,6 +381,7 @@ def _handle_message(
                 send_buttons=send_buttons, buttons=agent.buttons, button_style=agent.button_style,
                 prefer_shop_handoff=True,
             )
+        agent_fallback = True
         # Agent fell back: only run legacy if wall-clock remains.
         if overall_deadline - time.monotonic() < 1.0:
             return _handoff(db, shop, conv, k, send, text, "provider_timeout", now)
@@ -388,13 +391,15 @@ def _handle_message(
         hard=is_hard(text, draft),
     )
     try:
-        # Cap legacy single-call so Gemini+OpenRouter cannot each burn a full step budget.
-        legacy_left = min(LEGACY_FALLBACK_CAP_S, max(0.5, overall_deadline - time.monotonic()))
-        generate = getattr(provider, "generate_reply_within", None)
-        result = generate(req, timeout_s=legacy_left) if callable(generate) else provider.generate_reply(req)
-        if time.monotonic() > overall_deadline:
-            logger.warning("legacy reply arrived after overall deadline — discarding")
-            return _handoff(db, shop, conv, k, send, text, "provider_timeout", now)
+        if agent_fallback and overall_deadline is not None:
+            # Cap only on the agent→legacy fallback path; agent-off shops keep previous behaviour.
+            legacy_left = min(LEGACY_FALLBACK_CAP_S, max(0.5, overall_deadline - time.monotonic()))
+            result = provider.generate_reply_within(req, timeout_s=legacy_left)
+            if time.monotonic() > overall_deadline:
+                logger.warning("legacy reply arrived after overall deadline — discarding")
+                return _handoff(db, shop, conv, k, send, text, "provider_timeout", now)
+        else:
+            result = provider.generate_reply(req)
     except Exception as e:  # noqa: BLE001
         logger.warning("provider failed: %s", e)
         reason = "provider_timeout" if isinstance(e, TimeoutError) else "provider_error"
@@ -404,7 +409,8 @@ def _handle_message(
     order_obj: ShopOrder | None = None
     created = False
     extra_allowed: set[int] = set()
-    if result.order:
+    # Service/creator pages: never create orders from the legacy JSON path.
+    if result.order and k.get("business_type") == "retail":
         new = dict(result.order)
         if new.get("items"):
             new["items"] = _resolve_items(k, new["items"])
@@ -426,7 +432,10 @@ def _handle_message(
         reply_text=result.reply_text, intent=result.intent, handoff=result.handoff,
         handoff_reason=result.handoff_reason, order_obj=order_obj, created=created,
         extra_allowed=extra_allowed, trace=trace, cache_key=cache_key,
-        noted_from_tools=False, had_order_extract=bool(result.order and any(result.order.values())),
+        noted_from_tools=False,
+        had_order_extract=bool(
+            result.order and any(result.order.values()) and k.get("business_type") == "retail"
+        ),
     )
 
 
@@ -445,6 +454,50 @@ def _safe_customer_text(
         extra_allowed_links=extra_allowed_links,
     )
     return text, intent, bad
+
+
+def _fresh_payment_qr(
+    db: Session, shop: Shop, order_obj: ShopOrder | None,
+    payment_qr_url: str, payment_qr_amount: int,
+) -> tuple[str, int]:
+    """Recompute VietQR against the current order; drop if ineligible or amount drifted."""
+    if not payment_qr_url:
+        return "", 0
+    if order_obj is None:
+        logger.warning("dropping payment QR — no order on the reply path")
+        return "", 0
+    from . import payout as shop_payout
+
+    # Reload so voucher / draft edits after create_payment_qr are visible.
+    order = db.get(ShopOrder, order_obj.id) or order_obj
+    payout = shop_payout.load_payout(db, shop.id)
+    ok, _reason, amount, _note = shop_payout.order_payment_eligibility(db, order, payout)
+    if not ok or amount <= 0:
+        logger.warning("dropping payment QR — order no longer eligible (order=%s)", order.id)
+        return "", 0
+    try:
+        fresh = shop_payout.shop_vietqr_url(payout, amount, f"DH{order.id}")
+    except ValueError:
+        return "", 0
+    if payment_qr_amount and payment_qr_amount != amount:
+        logger.warning(
+            "payment QR amount stale (%s → %s); regenerating", payment_qr_amount, amount,
+        )
+    return fresh, amount
+
+
+def _merge_qr_button(
+    model_buttons: list[dict[str, Any]], pay_btn: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Keep the server QR button; if the template is full, drop model buttons rather than the QR."""
+    max_n = care_buttons.MAX_BUTTONS.get(care_buttons.TEMPLATE, 3)
+    others = [
+        b for b in model_buttons
+        if not (b.get("type") == "url" and (b.get("url") or "").strip() == pay_btn.get("url"))
+    ]
+    if len(others) + 1 > max_n:
+        return [pay_btn]
+    return [*others, pay_btn]
 
 
 def _filter_buttons(
@@ -512,7 +565,13 @@ def _finish_model_reply(
     said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
     allowed_links = set(extra_allowed_links or set())
 
+    # Re-verify QR against the current order right before send — drop stale amounts after voucher/edit.
+    payment_qr_url, payment_qr_amount = _fresh_payment_qr(
+        db, shop, order_obj, payment_qr_url, payment_qr_amount,
+    )
+
     # Server attaches the exact generated QR — never rely on the model to paste it.
+    pay_btn: dict[str, Any] | None = None
     if payment_qr_url:
         allowed_links.add(payment_qr_url)
         if payment_qr_amount:
@@ -523,9 +582,9 @@ def _finish_model_reply(
                 f"{(reply_text or '').strip()}\n"
                 f"QR thanh toán{amount_bit}: {payment_qr_url}"
             ).strip()
-        # Server-built payment button (exact allowlisted URL).
         pay_btn = {"title": "Thanh toán QR", "type": "url", "url": payment_qr_url}
-        buttons = [*(buttons or []), pay_btn]
+        # Prefer the QR button: if model already filled the template slots, drop model buttons.
+        buttons = _merge_qr_button(buttons or [], pay_btn)
         button_style = care_buttons.TEMPLATE
 
     shop_handoff = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
@@ -542,11 +601,10 @@ def _finish_model_reply(
                 extra_allowed_links=allowed_links, intent=intent or "handoff")
             handoff_body = noted or (checked if not bad else shop_handoff)
         out_send = send
-        if payment_qr_url:
+        if payment_qr_url and pay_btn is not None:
             if payment_qr_url not in handoff_body:
                 amount_bit = f" {format_vnd(payment_qr_amount)}" if payment_qr_amount else ""
                 handoff_body = f"{handoff_body}\nQR thanh toán{amount_bit}: {payment_qr_url}".strip()
-            pay_btn = {"title": "Thanh toán QR", "type": "url", "url": payment_qr_url}
             safe_btns, style = _filter_buttons(
                 db, shop, conv, k, buttons=[pay_btn], button_style=care_buttons.TEMPLATE,
                 said=said, extra_allowed=extra_allowed, extra_allowed_links=allowed_links,

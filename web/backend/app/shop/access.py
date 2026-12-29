@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 from contextvars import ContextVar
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from fastapi import Depends, HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials
@@ -20,6 +21,8 @@ from ..models import Organization
 from .models import Shop
 
 MEMBER_KEY_PREFIX = "nana_m_"
+
+Role = Literal["owner", "manager", "staff"]
 
 _actor: ContextVar[dict[str, Any] | None] = ContextVar("shop_actor", default=None)
 
@@ -59,6 +62,20 @@ _STAFF_WRITE_PREFIXES = (
 )
 
 
+@dataclass(frozen=True)
+class ShopAuth:
+    """Identity resolved by authenticate_shop — the single source of truth for role checks."""
+
+    org: Organization
+    role: Role
+    member: Any | None = None
+    shop_id: int | None = None
+
+    @property
+    def is_owner(self) -> bool:
+        return self.role == "owner"
+
+
 def current_actor() -> dict[str, Any] | None:
     return _actor.get()
 
@@ -71,6 +88,7 @@ def current_member():
 
 
 def member_from_request(request: Request, db: Session):
+    """Legacy helper for non-auth paths. Prefer ShopAuth.role from get_shop_auth for authorization."""
     header = request.headers.get("authorization") or ""
     key = header.split(" ", 1)[1].strip() if header.lower().startswith("bearer ") else header.strip()
     return member_by_access_key(db, key)
@@ -108,7 +126,7 @@ def allowed(role: str, method: str, path: str) -> bool:
     resource = _resource(rest)
     if role == "manager":
         # Managers run day-to-day ops but cannot touch billing or rotate owner secrets.
-        # Payout bank changes are owner-only (enforced in care/settings PUT via current_actor).
+        # Payout bank changes are owner-only (enforced in care/settings PUT via ShopAuth.role).
         if resource == "billing":
             return False
         if rest.endswith("/password") or rest.endswith("/access-key"):
@@ -128,24 +146,33 @@ def allowed(role: str, method: str, path: str) -> bool:
     return any(rest.startswith(prefix) for prefix in _STAFF_WRITE_PREFIXES)
 
 
-def get_shop_org(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Security(security),
-    db: Session = Depends(get_db),
-) -> Organization:
-    _actor.set(None)
+def _credential_key(credentials: HTTPAuthorizationCredentials | None) -> str:
+    """Normalize the key exactly as authenticate_shop does — never re-parse Authorization separately."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(status_code=401, detail="missing API key")
     key = credentials.credentials.strip()
+    # HTTPBearer usually strips the scheme; tolerate a duplicated "Bearer " in the token slot.
     if key.lower().startswith("bearer "):
         key = key.split(" ", 1)[1].strip()
+    return key
+
+
+def authenticate_shop(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None,
+    db: Session,
+) -> ShopAuth:
+    """Resolve org + role from one credential parse. Callers must not re-parse the header."""
+    _actor.set(None)
+    key = _credential_key(credentials)
     if is_key_denied(key):
         raise HTTPException(status_code=401, detail="API key revoked")
 
     org = resolve_api_key(key, db)
     if org is not None:
+        auth = ShopAuth(org=org, role="owner", member=None, shop_id=None)
         _actor.set({"org": org, "member": None, "role": "owner"})
-        return org
+        return auth
 
     member = member_by_access_key(db, key)
     if member is None:
@@ -161,5 +188,25 @@ def get_shop_org(
     org = db.get(Organization, shop.org_id)
     if org is None:
         raise HTTPException(status_code=401, detail="invalid API key")
-    _actor.set({"org": org, "member": member, "role": member.role, "shop_id": shop.id})
-    return org
+    role: Role = member.role if member.role in ("manager", "staff", "owner") else "staff"
+    auth = ShopAuth(org=org, role=role, member=member, shop_id=shop.id)
+    _actor.set({"org": org, "member": member, "role": role, "shop_id": shop.id})
+    return auth
+
+
+def get_shop_auth(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Security(security),
+    db: Session = Depends(get_db),
+) -> ShopAuth:
+    """Dependency that returns the authenticated identity (org + role). Prefer this for role checks."""
+    return authenticate_shop(request, credentials, db)
+
+
+def get_shop_org(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Security(security),
+    db: Session = Depends(get_db),
+) -> Organization:
+    """Backward-compatible dependency: same auth as get_shop_auth, returns org only."""
+    return authenticate_shop(request, credentials, db).org

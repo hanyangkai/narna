@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ...database import get_db
 from ...models import Organization
 from .. import guardrails, page_profiles
-from ..access import get_shop_org
+from ..access import ShopAuth, get_shop_auth, get_shop_org
 from ..crm import leads
 from ..models import Shop, ShopConversation, ShopPage
 from ..orders import clean_phone
@@ -294,11 +294,12 @@ def get_settings(shop_id: int, org: Organization = Depends(get_shop_org), db: Se
 
 
 @router.put("/shops/{shop_id}/care/settings")
-def put_settings(shop_id: int, body: SettingsBody, request: Request, org: Organization = Depends(get_shop_org),
+def put_settings(shop_id: int, body: SettingsBody, auth: ShopAuth = Depends(get_shop_auth),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
-    from ..access import member_from_request
     from ..payout import PayoutValidationError, validate_payout
 
+    # Role comes from the same credential parse as org — never re-parse Authorization.
+    org = auth.org
     shop = _shop(db, org, shop_id)
     data = settings.load(db, shop.id)
     if body.orders is not None:
@@ -314,8 +315,7 @@ def put_settings(shop_id: int, body: SettingsBody, request: Request, org: Organi
     if body.agent_mode is not None:
         data["agent_mode"] = body.agent_mode
     if body.payout is not None:
-        # Owner API keys have no ShopMember row; any member key (manager/staff) is refused.
-        if member_from_request(request, db) is not None:
+        if auth.role != "owner":
             raise HTTPException(status_code=403, detail="Chỉ chủ shop mới đổi tài khoản nhận VietQR / phí ship")
         try:
             data["payout"] = validate_payout(body.payout.model_dump())
