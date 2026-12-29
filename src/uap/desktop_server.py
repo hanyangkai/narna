@@ -438,6 +438,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None, hos
             agent = NarnaAgent(workspace=ws, router=router)
         else:
             agent = make_agent(ws)
+        computer_access.begin_request()
         try:
             out = agent.ask(
                 body.message,
@@ -840,6 +841,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None, hos
         if not from_this_computer(request):
             raise HTTPException(status_code=403, detail="only on this computer")
         return {"ok": True, **computer_access.state(ws)}
+
+    @app.post("/v1/desktop/computer/stop")
+    def computer_stop() -> dict[str, Any]:
+        """Stopping only takes something away, so it needs no permission dialog."""
+        computer_access.stop()
+        return {"ok": True}
 
     @app.get("/v1/desktop/workspace")
     def get_workspace_target() -> dict[str, Any]:

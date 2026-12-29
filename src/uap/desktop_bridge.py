@@ -93,9 +93,11 @@ class DesktopBridge:
 
         if not self._on_local_page():
             return {"ok": False, "error": "Chỉ đổi được quyền trong trang của app NARNA."}
+        from .app_control import ControlError
+
         try:
             note = change(computer_access) if change else None
-        except computer_access.AccessError as exc:
+        except (computer_access.AccessError, ControlError) as exc:
             return {"ok": False, "error": str(exc)}
         except OSError:
             return {"ok": False, "error": "Máy không cho NARNA làm bước này. File có thể đang mở ở app khác."}
@@ -128,6 +130,104 @@ class DesktopBridge:
             if not sure:
                 return self._computer()
         return self._computer(lambda access: access.set_option(self.workspace, str(name), value))
+
+    def _sure(self, question: str) -> bool:
+        return self._on_local_page() and bool(self._window.create_confirmation_dialog("NARNA", question))
+
+    def computer_open_apps(self) -> dict[str, Any]:
+        """Apps that are open now, for the person to pick from."""
+        if not self._on_local_page():
+            return self._computer()
+        from . import app_control, computer_apps
+
+        try:
+            return {"ok": True, "apps": computer_apps.candidates(self.workspace)}
+        except app_control.ControlError:
+            return {"ok": False, "error": "Máy này chưa cho NARNA xem các ứng dụng đang mở."}
+
+    def computer_add_app(self, path: str) -> dict[str, Any]:
+        from . import computer_apps
+
+        apps = self.computer_open_apps().get("apps") or []
+        name = next((row["name"] for row in apps if row["path"] == path), "")
+        if not name:
+            return {"ok": False, "error": "Ứng dụng này không còn mở. Hãy mở lại rồi thêm."}
+        if not self._sure(
+            f"Cho NARNA dùng {name}?\n\nNARNA sẽ đọc được nội dung cửa sổ của ứng dụng này và gửi phần cần thiết cho mô hình AI đã chọn. "
+            "Trước mỗi lần bấm hoặc gõ, NARNA đều hỏi. Ô mật khẩu luôn bị chặn."
+        ):
+            return self._computer()
+        return self._computer(lambda _access: computer_apps.add_app(self.workspace, str(path)))
+
+    def computer_remove_app(self, app_id: str) -> dict[str, Any]:
+        from . import computer_apps
+
+        return self._computer(lambda _access: computer_apps.remove_app(self.workspace, str(app_id)))
+
+    def computer_set_app_mode(self, app_id: str, mode: str) -> dict[str, Any]:
+        from . import computer_apps
+
+        if mode == "smart" and not self._sure(
+            "Cho NARNA tự làm các bước nhẹ trong ứng dụng này, như chuyển thẻ, mở danh sách và điền ô trống? "
+            "Các bước khác, như gửi, lưu, xóa, thanh toán, vẫn chờ anh/chị duyệt."
+        ):
+            return self._computer()
+        return self._computer(lambda _access: computer_apps.set_app_mode(self.workspace, str(app_id), str(mode)))
+
+    def computer_system_permission(self) -> dict[str, Any]:
+        """macOS keeps its own list of apps that may work with other apps."""
+        from . import app_control
+
+        def ask(_access: Any) -> str:
+            if app_control.backend.ask_permission():
+                return "macOS đã cho phép NARNA."
+            return "Trong cửa sổ macOS vừa mở, bật NARNA ở mục Accessibility (Trợ năng), rồi mở lại NARNA."
+
+        return self._computer(ask)
+
+    def _add_tool(self, make_plan: Any) -> dict[str, Any]:
+        from . import computer_access, local_tools
+
+        if not self._on_local_page():
+            return self._computer()
+        try:
+            plan = make_plan(local_tools)
+        except computer_access.AccessError as exc:
+            return {"ok": False, "error": str(exc)}
+        if not self._sure(
+            f"Cài và chạy {plan['name']} trên máy này?\n\nLệnh: {' '.join(plan['command'])}\n\n"
+            "Công cụ chạy với quyền của anh/chị trên máy, không bị giới hạn trong các thư mục đã chọn. "
+            "Chỉ cài từ nơi anh/chị tin. NARNA vẫn hỏi trước mỗi lần dùng."
+        ):
+            return self._computer()
+
+        def add(_access: Any) -> str:
+            row = local_tools.add(self.workspace, plan)
+            return f"Đã cài {row['name']} với {len(row['tools'])} thao tác. Tất cả đang ở mức hỏi từng lần."
+
+        return self._computer(add)
+
+    def computer_add_tool(self, item_id: str, values: dict[str, Any] | None = None) -> dict[str, Any]:
+        fields = values if isinstance(values, dict) else {}
+        return self._add_tool(lambda tools: tools.plan_catalog(str(item_id), fields))
+
+    def computer_add_custom_tool(self, text: str) -> dict[str, Any]:
+        return self._add_tool(lambda tools: tools.plan_custom(str(text)))
+
+    def computer_remove_tool(self, server_id: str) -> dict[str, Any]:
+        from . import local_tools
+
+        return self._computer(lambda _access: local_tools.remove(self.workspace, str(server_id)))
+
+    def computer_set_tool_mode(self, server_id: str, tool: str | None, mode: str) -> dict[str, Any]:
+        from . import local_tools
+
+        if mode == "auto" and not self._sure(
+            f"Cho NARNA dùng thao tác {tool} mà không hỏi trước? NARNA không biết chắc thao tác này có sửa hay xóa gì không, "
+            "nên chỉ chọn mức này với thao tác chỉ đọc."
+        ):
+            return self._computer()
+        return self._computer(lambda _access: local_tools.set_mode(self.workspace, str(server_id), tool, str(mode)))
 
     def computer_undo(self, change_id: str) -> dict[str, Any]:
         return self._computer(lambda access: access.undo(self.workspace, str(change_id)))

@@ -17,6 +17,7 @@ from .agent_memory_md import AgentMemoryMd
 from .agent_session import AgentSessionStore
 from .agent_skills import SkillStore
 from . import computer_access
+from .local_tools import with_schemas
 from .agent_tools import AgentToolbelt, openai_tools_schema
 from .answer_check import math_errors
 from .decision_memory import DecisionMemory
@@ -804,14 +805,17 @@ class NarnaAgent:
         blocked_tools = blocked_tools | computer_access.blocked_tools(self.workspace)
         if on_computer and allowed_tools is not None:
             allowed_tools = computer_access.with_file_tools(allowed_tools)
-        all_specs = self.tools.specs() + (computer_access.TOOL_SPECS if on_computer else [])
+        all_specs = self.tools.specs() + (computer_access.specs(self.workspace) if on_computer else [])
         offered = (
             select_tools(
                 all_specs,
                 msg,
                 allowed=allowed_tools,
                 blocked=blocked_tools,
-                keep=[str(item.get("tool") or "") for item in (run.get("toolTrace") or [])] if resume_run_id else None,
+                keep=[
+                    *([str(item.get("tool") or "") for item in (run.get("toolTrace") or [])] if resume_run_id else []),
+                    *(computer_access.wanted(self.workspace, msg) if on_computer else []),
+                ],
                 connected=self._connected_tools(),
             )
             if use_tools
@@ -911,13 +915,15 @@ class NarnaAgent:
         from .ask_cancel import TurnCancelStore
 
         cancel_store = TurnCancelStore(self.workspace)
-        openai_tools = openai_tools_schema(offered) if offered else None
+        openai_tools = with_schemas(openai_tools_schema(offered), offered) if offered else None
 
         def _notify(kind: str, **data: Any) -> None:
             if on_event:
                 on_event(kind, data)
 
         rounds = tool_rounds if use_tools else 0
+        if on_computer and rounds and tool_rounds == self.max_tool_rounds and computer_access.load(self.workspace)["apps"]:
+            rounds = max(rounds, 12)  # Work in an app goes window by window.
         wanted_file = wanted_format(msg) if use_tools and not machine and not want_json else None
         streamed_text = ""
         for _ in range(rounds + 1):
@@ -1021,9 +1027,9 @@ class NarnaAgent:
                 # Only the person approves. A model, or a text it read, must not be able to say so.
                 args = {k: v for k, v in args.items() if k not in {"approved", "approvalId"}}
                 refused = None
-                if name in computer_access.COMPUTER_TOOLS and not on_computer:
+                if computer_access.is_computer_tool(name) and not on_computer:
                     refused = f"unknown tool: {name}"
-                elif name in computer_access.CHANGE_TOOLS:
+                elif computer_access.is_computer_tool(name):
                     try:
                         args = computer_access.prepare_change(self.workspace, name, args)
                     except (ValueError, OSError) as exc:
@@ -1042,6 +1048,7 @@ class NarnaAgent:
                 ask_from = 0 if name in always_ask else approval_from
                 if on_computer and computer_access.outbound_needs_approval(name, tool_trace):
                     ask_from = min(2, 4 if ask_from is None else ask_from)
+                must_ask = on_computer and computer_access.must_ask(name, args)
                 if refused:
                     gate = {"decision": "deny", "level": None, "error": refused}
                 elif name in blocked_tools:
@@ -1055,7 +1062,8 @@ class NarnaAgent:
                         tool=name,
                         args=args,
                         session_id=sid,
-                        require_approval_from=ask_from,
+                        require_approval_from=0 if must_ask else ask_from,
+                        may_skip=not must_ask,
                     )
                 budget = ((resolved_config or {}).get("config") or {}).get("monthlyBudgetUsd")
                 if budget is not None:
@@ -1113,7 +1121,7 @@ class NarnaAgent:
                         )
                         known = {str(item["name"]) for item in offered}
                         offered = [*offered, *(item for item in found if item["name"] not in known)]
-                        openai_tools = openai_tools_schema(offered)
+                        openai_tools = with_schemas(openai_tools_schema(offered), offered)
                         out = {
                             "ok": True,
                             "tools": [{"name": item["name"], "description": item.get("description")} for item in found],
@@ -1133,7 +1141,7 @@ class NarnaAgent:
                             else:
                                 out = (
                                     computer_access.run_tool(self.workspace, name, args)
-                                    if name in computer_access.COMPUTER_TOOLS
+                                    if computer_access.is_computer_tool(name)
                                     else self.tools.call(name, args)
                                 )
                             run["inFlight"] = None

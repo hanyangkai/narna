@@ -31,6 +31,8 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("may tinh", "tren may", "computer", "thu muc", "folder*", "desktop", "documents", "downloads", "man hinh", "file", "files", "tep",
       "excel", "xlsx", "csv", "word", "docx", "pdf", "sap xep", "don dep", "organi*", "doi ten", "rename*"),
      ("computer_list", "computer_read", "computer_find", "computer_organize", "computer_write", "computer_folders")),
+    (("ung dung", "phan mem", "app", "apps", "cua so", "man hinh", "tren may", "computer", "bam nut", "bam vao", "click", "mo app", "window*"),
+     ("computer_apps", "computer_open_app", "computer_screen", "computer_act")),
     (("excel", "xlsx", "bang tinh", "spreadsheet*", "word", "docx", "slide*", "powerpoint", "pptx", "thuyet trinh", "file", "tep",
       "tai ve", "xuat", "hop dong", "bao gia", "download*"), ("file_create",)),
     (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",
@@ -134,7 +136,7 @@ def select_tools(
     for words, names in _GROUPS:
         if any(_hit(text, word) for word in words):
             chosen.extend(name for name in names if name not in offline)
-    chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith("mcp_")], message)[:4])
+    chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith(("mcp_", "computer_tool_"))], message)[:4])
     room = limit - 1
     picked = [name for name in dict.fromkeys(chosen) if name in by_name][: room - 3]
     picked = [name for name in dict.fromkeys([*picked, *_CORE]) if name in by_name][:room]

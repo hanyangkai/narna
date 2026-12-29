@@ -52,6 +52,10 @@ TOOL_LEVELS: dict[str, int] = {
     "computer_read": 0,
     "computer_write": 3,
     "computer_organize": 3,
+    "computer_apps": 0,
+    "computer_open_app": 1,
+    "computer_screen": 0,
+    "computer_act": 2,
     "web_search": 2,
     "service_search": 2,
     "web_fetch": 2,
@@ -241,8 +245,9 @@ def evaluate_tool_action(
     session_id: str | None = None,
     approved_id: str | None = None,
     require_approval_from: int | None = None,
+    may_skip: bool = True,
 ) -> dict[str, Any]:
-    """Return allow, hold, or deny before a tool runs."""
+    """Return allow, hold, or deny before a tool runs. ``may_skip`` off means that no setting lets it run unasked."""
     args = dict(args or {})
     policy = ActionPolicy(workspace)
     level = policy.level_for(tool)
@@ -296,7 +301,7 @@ def evaluate_tool_action(
         adqa is not None and str(adqa.get("guardian") or "").lower() in {"review", "ask", "escalate"}
     )
     autonomy = cfg.get("limitedAutonomy") if isinstance(cfg.get("limitedAutonomy"), dict) else {}
-    if needs_approval and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
+    if needs_approval and may_skip and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
         needs_approval = False
     if needs_approval and not args.get("approved"):
         held = store.create(
