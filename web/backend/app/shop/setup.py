@@ -47,17 +47,17 @@ def missing(k: dict[str, Any]) -> list[dict[str, str]]:
     products = k["products"]
     unpriced = sum(1 for p in products if p.get("price") is None and not p.get("combos"))
     if not products:
-        if k["business_type"] == "service":
+        if k["business_type"] != "retail":
             add("products", "Dịch vụ và giá", "Services and prices")
         else:
             add("products", "Sản phẩm và giá", "Products and prices")
     elif unpriced:
         add("prices", f"Giá của {unpriced} sản phẩm", f"Prices for {unpriced} products")
-    if k["business_type"] != "service" and not k["shipping_policy"]:
+    if k["business_type"] == "retail" and not k["shipping_policy"]:
         add("shipping_policy", "Phí ship và thời gian giao", "Shipping fee and delivery time")
     if not k["payment_policy"]:
         add("payment_policy", "Cách thanh toán", "How to pay")
-    if k["business_type"] != "service" and not k["return_policy"]:
+    if k["business_type"] == "retail" and not k["return_policy"]:
         add("return_policy", "Đổi trả, bảo hành", "Returns and warranty")
     if not k["opening_hours"]:
         add("opening_hours", "Giờ mở cửa", "Opening hours")
@@ -66,7 +66,7 @@ def missing(k: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
-def open_questions(db: Session, shop: Shop, k: dict[str, Any], *, days: int = 14, limit: int = 8,
+def open_questions(db: Session, shop: Shop, k: dict[str, Any], *, days: int = 14, limit: int = 8, page_pk: int | None = None,
                    now: datetime | None = None) -> list[dict[str, Any]]:
     """Real customer questions Nana passed to a person, newest first, until the shop's FAQ answers them."""
     since = (now or datetime.now(timezone.utc)) - timedelta(days=days)
@@ -75,8 +75,10 @@ def open_questions(db: Session, shop: Shop, k: dict[str, Any], *, days: int = 14
         .join(ShopConversation, ShopMessage.conversation_id == ShopConversation.id)
         .filter(ShopConversation.shop_id == shop.id, ShopConversation.channel != "playground",
                 ShopMessage.role == "bot", ShopMessage.created_at >= since, ShopMessage.meta_json.like('%"handoff"%'))
-        .order_by(ShopMessage.id.desc()).limit(200).all()
     )
+    if page_pk is not None:
+        rows = rows.filter(ShopConversation.page_pk == page_pk)
+    rows = rows.order_by(ShopMessage.id.desc()).limit(200).all()
     answered = {normalize(f["q"]) for f in k["faq"]}
     found: dict[str, dict[str, Any]] = {}
     for row in rows:

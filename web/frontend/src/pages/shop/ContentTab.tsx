@@ -118,7 +118,7 @@ function PageConnect({ shop, overview, onDone, lang }: { shop: ShopSummary; over
         <summary>{en ? "For developers" : "Cho nhà phát triển"}</summary>
         <div className="shop-form-row">
           <Field label="Page ID">
-            <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="61597278750535" />
+            <input value={pageId} onChange={(e) => setPageId(e.target.value)} inputMode="numeric" placeholder="1524703890722861" />
           </Field>
           <Field label="Page access token" hint={en ? "The token is encrypted when stored and is never shown again." : "Token được mã hóa khi lưu và không bao giờ hiển thị lại."}>
             <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="EAAB…" />

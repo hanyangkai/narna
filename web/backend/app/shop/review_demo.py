@@ -29,6 +29,7 @@ def ensure_review_account(db, email: str) -> dict:
     key = _issue_api_key(db, org, label="app-review")
     db.commit()
     shop, _ = seed_preset(db, org.id, "bebe")
+    shop.is_demo = True
     demo = mock_data.seed_demo(db, shop, reset=True)
     db.commit()
     return {"org_id": org.id, "email": email, "shop_id": shop.id, "api_key": key,

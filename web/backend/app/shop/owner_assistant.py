@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from . import page_profiles
 from .knowledge import load_knowledge, match_products, public_products, save_knowledge
 from .llm import LLMProvider
 from .models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
@@ -98,7 +99,7 @@ def _draft_post(db: Session, shop: Shop, text: str, provider: LLMProvider) -> di
             old = f" (giá cũ {format_vnd(p['old_price'])})" if p.get("old_price") else ""
             body = f"✨ {name} — {p['name']}{price}{old}!\nInbox ngay để được tư vấn và chốt đơn nhanh nhé ❤️"
         elif k.get("business_type") == "service" and k.get("website"):
-            body = f"🌙 {name}: {k.get('description') or topic}\nLập lá số của bạn tại {k['website']}"
+            body = f"🌙 {name}: {k.get('description') or topic}\nXem thêm tại {k['website']}"
         else:
             body = f"{name} xin chào! {topic}".strip() + "\nInbox shop để được tư vấn nhé ❤️"
     post = pages_service.create_draft(db, shop, body)
@@ -161,7 +162,9 @@ def _add_faq(db: Session, shop: Shop, text: str) -> dict[str, Any]:
     k = load_knowledge(db, shop.id)
     k["faq"].append({"q": q.rstrip("?").strip(), "a": a})
     save_knowledge(db, shop.id, k)
-    return _reply(f"Đã thêm FAQ: «{q}» → «{a}».", "faq_added", {"faq_count": len(k["faq"])})
+    others = page_profiles.add_faq(db, shop, q.rstrip("?").strip(), a)
+    note = f" Page có hồ sơ riêng ({', '.join(others)}) chưa có câu này: bạn thêm trong mục Hồ sơ của Page đó nhé." if others else ""
+    return _reply(f"Đã thêm FAQ: «{q}» → «{a}».{note}", "faq_added", {"faq_count": len(k["faq"])})
 
 
 def _quota(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:

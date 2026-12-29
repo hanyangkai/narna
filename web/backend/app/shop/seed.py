@@ -17,6 +17,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..models import Organization
+from . import page_profiles
 from .knowledge import normalize_knowledge, save_knowledge
 from .models import Shop, ShopKnowledge, ShopPage
 from .presets import PRESETS
@@ -30,6 +31,7 @@ def seed_preset(db: Session, org_id: int, preset_key: str, reset: bool = False) 
     if shop is None:
         # Pilot shops are comped on Pro (no expiry) so add-ons/ads can be exercised.
         shop = Shop(org_id=org_id, name=preset["shop_name"], preset=preset_key, plan="pro",
+                    is_demo=bool(preset.get("demo")),
                     created_at=datetime.now(timezone.utc))
         db.add(shop)
         db.flush()
@@ -39,8 +41,12 @@ def seed_preset(db: Session, org_id: int, preset_key: str, reset: bool = False) 
     page_id = preset["page_id"]
     page = db.query(ShopPage).filter(ShopPage.page_id == page_id).first()
     if page is None:
-        db.add(ShopPage(shop_id=shop.id, page_id=page_id, name=preset["shop_name"], status="awaiting_token",
-                        metadata_json=json.dumps({"url": preset["page_url"]})))
+        page = ShopPage(shop_id=shop.id, page_id=page_id, name=preset["shop_name"], status="awaiting_token",
+                        metadata_json=json.dumps({"url": preset["page_url"]}))
+        db.add(page)
+        db.flush()
+    if shop.is_demo and page.shop_id == shop.id and (reset or page_profiles.own(db, page) is None):
+        page_profiles.save(db, page, preset["knowledge"])
     db.commit()
     return shop, created
 

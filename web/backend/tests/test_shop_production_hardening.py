@@ -52,12 +52,12 @@ def test_rate_limit_middleware_skips_facebook_webhook(client, make_shop, monkeyp
     from app import main as main_mod
 
     shop = make_shop("huyenco")
-    shop.connect_page("61597278750535")
+    shop.connect_page("1524703890722861")
     tight = InMemoryRateLimiter(limit_per_min=1)
     monkeypatch.setattr(main_mod, "limiter", tight)
     assert client.get("/v1/shop/plans").status_code == 200
     assert client.get("/v1/shop/plans").status_code == 429
-    r = fb_post(client, msg_event("61597278750535", "u1", "xin chào"))
+    r = fb_post(client, msg_event("1524703890722861", "u1", "xin chào"))
     assert r.status_code == 200
     assert r.json()["accepted"] is True
 
@@ -92,16 +92,16 @@ def test_note_graph_error_detects_code_190(db, make_shop):
 
 def test_send_failure_with_code_190_marks_page(client, make_shop, graph, db):
     shop = make_shop("huyenco")
-    shop.connect_page("61597278750535")
+    shop.connect_page("1524703890722861")
 
     def boom(token, psid, text):
         raise GraphError("Session has expired", code=190)
 
     graph.send_message = boom
-    r = fb_post(client, msg_event("61597278750535", "u1", "xin chào", mid="m190"))
+    r = fb_post(client, msg_event("1524703890722861", "u1", "xin chào", mid="m190"))
     assert r.status_code == 200
     db.expire_all()
-    page = db.query(ShopPage).filter(ShopPage.page_id == "61597278750535").one()
+    page = db.query(ShopPage).filter(ShopPage.page_id == "1524703890722861").one()
     assert page.status == "needs_reauth"
 
 

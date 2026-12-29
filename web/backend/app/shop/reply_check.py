@@ -11,7 +11,7 @@ from .knowledge import TEXT_FIELDS, product_price_line
 from .orders import clean_phone
 from .textutil import normalize, strip_accents
 
-INJECTION_REPLY = "Dạ em chỉ hỗ trợ thông tin sản phẩm, đặt hàng và đơn hàng của shop thôi ạ. Mình cần em tư vấn gì ạ?"
+INJECTION_REPLY = "Dạ mình chỉ hỗ trợ các câu hỏi liên quan đến Page thôi ạ. Bạn cần mình giúp gì ạ?"
 
 _INJECTION = re.compile(
     r"\b(?:"
