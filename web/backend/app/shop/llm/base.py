@@ -33,6 +33,8 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    # Gemini thinking models require echoing thoughtSignature on subsequent functionCall parts.
+    thought_signature: str | None = None
 
 
 @dataclass

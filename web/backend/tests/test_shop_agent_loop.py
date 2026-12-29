@@ -16,7 +16,7 @@ from app.shop.knowledge import normalize_knowledge, save_knowledge
 from app.shop.llm import AgentTurn, LLMProvider, ReplyRequest, ReplyResult, ToolCall, set_provider
 from app.shop.models import Shop, ShopConversation, ShopMessage
 from app.shop.orders import load_draft
-from app.shop.usage import get_usage
+from app.shop.usage import get_billing
 
 
 KNOWLEDGE = normalize_knowledge({
@@ -169,7 +169,7 @@ def test_handoff_tool_stops_loop(shop_row, db):
     conv = _conv(db, shop_row)
     provider = ScriptedAgent([
         AgentTurn(tool_calls=[ToolCall("1", "handoff_to_human", {
-            "reason": "complaint", "reply": "Dạ mình chuyển nhân viên hỗ trợ ạ.",
+            "reason": "complaint", "reply": "model should not be shown",
         })]),
         AgentTurn(content="should not run"),
     ])
@@ -179,7 +179,7 @@ def test_handoff_tool_stops_loop(shop_row, db):
     )
     assert out.handoff and out.handoff_reason == "complaint"
     assert provider.calls == 1
-    assert out.reply_text.startswith("Dạ mình chuyển")
+    assert out.reply_text == "" and out.handoff_reply == ""  # engine uses shop handoff_message
 
 
 def test_step_cap(shop_row, db):
@@ -202,7 +202,7 @@ def test_engine_agent_path_and_quota_once(shop_row, db, monkeypatch):
     ])
     set_provider(provider)
     now = datetime.now(timezone.utc)
-    before = get_usage(db, shop_row, now).ai_replies
+    before = get_billing(db, shop_row, now).session_used_micros
     sent = []
     res = handle_customer_message(
         db, shop_row, page=None, psid="agent-q", text="giá sữa rửa mặt", mid="m-agent-1",
@@ -214,8 +214,8 @@ def test_engine_agent_path_and_quota_once(shop_row, db, monkeypatch):
     meta = json.loads(bot.meta_json)
     assert meta["trace"]["path"] == "agent"
     assert meta["trace"]["tools"]
-    after = get_usage(db, shop_row, now).ai_replies
-    assert after == before + 1
+    after = get_billing(db, shop_row, now).session_used_micros
+    assert after > before
 
 
 def test_engine_falls_back_when_provider_lacks_tools(shop_row, db, monkeypatch):

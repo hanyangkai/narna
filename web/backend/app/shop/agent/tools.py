@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
-from .. import billing, order_lookup
+from .. import order_lookup
 from ..crm import leads
 from ..knowledge import match_products, product_price_line, public_products
 from ..loyalty import points as loyalty_points
@@ -24,6 +24,7 @@ from ..orders import (
     order_dict,
     upsert_order_from_draft,
 )
+from .. import payout as shop_payout
 from ..textutil import format_vnd
 
 # OpenAI-style tool definitions (Gemini maps these to function_declarations).
@@ -531,9 +532,20 @@ def capture_lead(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    info = billing.bank_info()
-    if not (info.get("bank_id") and info.get("account_no")):
-        return {"ok": False, "message": "Shop chưa cấu hình VietQR (NANA_VIETQR_*)"}
+    """VietQR for the shop's own payout account only — never NARNA platform top-up bank."""
+    payout = shop_payout.load_payout(ctx.db, ctx.shop.id)
+    if not shop_payout.payout_configured(payout):
+        ctx.handoff = True
+        ctx.handoff_reason = "no_shop_payout"
+        ctx.stop = True
+        return {
+            "ok": False,
+            "handoff": True,
+            "message": (
+                "Shop chưa cấu hình tài khoản nhận VietQR. "
+                "Nói khách nhân viên sẽ gửi thông tin thanh toán, rồi chuyển nhân viên."
+            ),
+        }
     order_id = args.get("order_id")
     order = None
     if order_id:
@@ -544,43 +556,51 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         order = ctx.db.get(ShopOrder, ctx.conv.active_order_id)
     if order is None:
         return {"ok": False, "message": "Chưa có đơn để lấy tổng tiền — confirm_order trước"}
-    amount = int(order.total_amount or 0)
-    if amount <= 0:
-        return {"ok": False, "message": "Tổng đơn chưa có số tiền hợp lệ"}
+    ok, reason, amount, ship_note = shop_payout.order_payment_eligibility(order, ctx.knowledge)
+    if not ok:
+        return {"ok": False, "message": reason, "handoff_suggested": True}
     ctx.allowed_amounts.add(amount)
     ref = f"DH{order.id}"
     try:
-        url = billing.vietqr_url(amount, ref)
-    except billing.BillingError as e:
-        return {"ok": False, "message": str(e)}
-    if not url:
-        return {"ok": False, "message": "Không tạo được QR"}
+        url = shop_payout.shop_vietqr_url(payout, amount, ref)
+    except ValueError:
+        ctx.handoff = True
+        ctx.handoff_reason = "no_shop_payout"
+        ctx.stop = True
+        return {"ok": False, "handoff": True, "message": "Không tạo được QR — chuyển nhân viên gửi thông tin thanh toán"}
     return {
         "ok": True,
         "order_id": order.id,
         "amount": amount,
         "amount_text": format_vnd(amount),
+        "shipping_note": ship_note,
         "ref": ref,
         "qr_url": url,
-        "message": f"QR thanh toán {format_vnd(amount)} cho đơn #{order.id}",
+        "message": (
+            f"QR thanh toán {format_vnd(amount)} cho đơn #{order.id}"
+            + (f" ({ship_note})" if ship_note else "")
+        ),
     }
 
 
 def handoff_to_human(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """Stop the loop. Customer-visible handoff copy comes from shop settings, not the model."""
     ctx.handoff = True
     ctx.handoff_reason = str(args.get("reason") or "agent_handoff")[:120]
-    ctx.handoff_reply = str(args.get("reply") or "").strip()
+    ctx.handoff_reply = ""  # engine prefers knowledge.handoff_message
     ctx.stop = True
     return {"ok": True, "reason": ctx.handoff_reason, "message": "Sẽ chuyển nhân viên"}
 
 
 def send_buttons(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    """Only human / url buttons — rule targets need owner-configured CareRule ids."""
+    """Queue buttons for the final reply. Engine validates via care.buttons.check + reply_check."""
+    from ..care import buttons as care_buttons
+
     style = str(args.get("style") or "quick")
     if style not in ("quick", "template"):
         style = "quick"
     raw = args.get("buttons") or []
-    cleaned: list[dict[str, Any]] = []
+    proposed: list[dict[str, Any]] = []
     for b in raw[:13]:
         if not isinstance(b, dict):
             continue
@@ -588,12 +608,23 @@ def send_buttons(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         if not title:
             continue
         kind = str(b.get("type") or "human")
-        if kind == "url" and b.get("url"):
-            cleaned.append({"title": title, "type": "url", "url": str(b["url"]).strip()})
+        if kind == "rule" and b.get("rule_id") is not None:
+            try:
+                proposed.append({"title": title, "type": "rule", "rule_id": int(b["rule_id"])})
+            except (TypeError, ValueError):
+                continue
+        elif kind == "url" and b.get("url"):
+            proposed.append({"title": title, "type": "url", "url": str(b["url"]).strip()})
         else:
-            cleaned.append({"title": title, "type": "human"})
-    if not cleaned:
-        return {"ok": False, "message": "Không có nút hợp lệ"}
+            proposed.append({"title": title, "type": "human"})
+    max_items = care_buttons.MAX_BUTTONS.get(style, care_buttons.MAX_BUTTONS[care_buttons.QUICK])
+    cleaned, why = care_buttons.check(
+        ctx.db, ctx.shop, proposed, ctx.conv.page_pk,
+        max_items=max_items, max_title=care_buttons.MAX_TITLE,
+        urls=(style == care_buttons.TEMPLATE),
+    )
+    if why or not cleaned:
+        return {"ok": False, "message": why or "Không có nút hợp lệ"}
     ctx.buttons = cleaned
     ctx.button_style = style
     return {"ok": True, "style": style, "titles": [b["title"] for b in cleaned]}

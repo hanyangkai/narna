@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { minutesLabel, type ButtonStyle, type CareButton, type QuickReply } from "./care";
 import { PriceWarning, ReplyButtons } from "./CareButtons";
 import { channelLabel } from "./crmApi";
@@ -243,6 +243,16 @@ function AgentMode({ shop, lang }: Props) {
   const s = say(lang);
   const conf = useAsync(() => api<SettingsAnswer>(`/shops/${shop.id}/care/settings`), [shop.id]);
   const { act, busy, notice } = useAct();
+  const [bankId, setBankId] = useState("");
+  const [accountNo, setAccountNo] = useState("");
+  const [accountName, setAccountName] = useState("");
+  useEffect(() => {
+    const p = conf.data?.settings.payout;
+    if (!p) return;
+    setBankId(p.bank_id || "");
+    setAccountNo(p.account_no || "");
+    setAccountName(p.account_name || "");
+  }, [conf.data?.settings.payout?.bank_id, conf.data?.settings.payout?.account_no, conf.data?.settings.payout?.account_name]);
   return (
     <Card title={s("Agent AI (gọi tool)", "AI agent (tool calling)")}>
       {notice}
@@ -255,6 +265,31 @@ function AgentMode({ shop, lang }: Props) {
         <Check on={!!conf.data.settings.agent_mode} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { agent_mode: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
           {s("Bật agent gọi tool cho chat khách của shop này", "Enable tool-calling agent for this shop’s customer chat")}
         </Check>
+      )}
+      <h4 className="shop-muted" style={{ marginTop: "1rem" }}>{s("Tài khoản nhận VietQR của shop", "Shop VietQR payout account")}</h4>
+      <p className="shop-muted">{s(
+        "QR thanh toán đơn hàng dùng tài khoản này — không dùng tài khoản nạp tin NARNA. Để trống nếu chưa sẵn sàng; agent sẽ chuyển nhân viên.",
+        "Order payment QR uses this account — never NARNA top-up. Leave blank if not ready; the agent hands off to staff.",
+      )}</p>
+      {conf.data && (
+        <form className="care-form" onSubmit={(e) => {
+          e.preventDefault();
+          void act(() => api(`/shops/${shop.id}/care/settings`, {
+            method: "PUT",
+            json: { payout: { bank_id: bankId, account_no: accountNo, account_name: accountName } },
+          }), s("Đã lưu.", "Saved.")).then((ok) => { if (ok) conf.reload(); });
+        }}>
+          <Field label={s("Mã ngân hàng (BIN)", "Bank BIN")}>
+            <input value={bankId} onChange={(e) => setBankId(e.target.value)} placeholder="970422" maxLength={16} />
+          </Field>
+          <Field label={s("Số tài khoản", "Account number")}>
+            <input value={accountNo} onChange={(e) => setAccountNo(e.target.value)} maxLength={32} />
+          </Field>
+          <Field label={s("Tên chủ tài khoản", "Account name")}>
+            <input value={accountName} onChange={(e) => setAccountName(e.target.value)} maxLength={120} />
+          </Field>
+          <button type="submit" className="btn btn-secondary" disabled={busy}>{s("Lưu tài khoản", "Save account")}</button>
+        </form>
       )}
     </Card>
   );
@@ -309,6 +344,7 @@ type Settings = {
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
   lead_confirm_reply: boolean;
   agent_mode?: boolean;
+  payout?: { bank_id: string; account_no: string; account_name: string };
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

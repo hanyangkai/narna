@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 from .. import config
-from ..http import Transport, urllib_transport
+from ..http import Transport, transport_with_timeout, urllib_transport
 from .base import (
     AgentTurn,
     LLMProvider,
@@ -123,7 +123,16 @@ def _openai_msgs_to_gemini(messages: list[dict[str, Any]]) -> tuple[str, list[di
                 args = fn.get("arguments")
                 if isinstance(args, str):
                     args = _parse_json(args) or {}
-                parts.append({"functionCall": {"name": fn.get("name") or tc.get("name") or "", "args": args or {}}})
+                fc: dict[str, Any] = {
+                    "name": fn.get("name") or tc.get("name") or "",
+                    "args": args or {},
+                }
+                # Gemini 2.5/3 thinking: must echo thoughtSignature when sending functionResponse turns.
+                sig = tc.get("thoughtSignature") or tc.get("thought_signature")
+                part: dict[str, Any] = {"functionCall": fc}
+                if sig:
+                    part["thoughtSignature"] = sig
+                parts.append(part)
             if parts:
                 contents.append({"role": "model", "parts": parts})
             continue
@@ -188,7 +197,8 @@ class GeminiProvider(LLMProvider):
         if decls:
             body["tools"] = [{"functionDeclarations": decls}]
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        out = self._t("POST", url, body, {"x-goog-api-key": self.api_key})
+        transport = transport_with_timeout(self._t, timeout_s)
+        out = transport("POST", url, body, {"x-goog-api-key": self.api_key})
         meta = out.get("usageMetadata") or {}
         usage = {
             **_usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount")),
@@ -207,10 +217,12 @@ class GeminiProvider(LLMProvider):
                 text_bits.append(str(part["text"]))
             fc = part.get("functionCall")
             if isinstance(fc, dict) and fc.get("name"):
+                sig = part.get("thoughtSignature") or fc.get("thoughtSignature")
                 calls.append(ToolCall(
                     id=f"gemini-{i}-{fc['name']}",
                     name=str(fc["name"]),
                     arguments=_parse_tool_args(fc.get("args") or fc.get("arguments")),
+                    thought_signature=str(sig) if sig else None,
                 ))
         return AgentTurn(content="".join(text_bits).strip(), tool_calls=calls, usage=usage)
 
@@ -259,8 +271,9 @@ class OpenAICompatProvider(LLMProvider):
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
-        out = self._t("POST", f"{self.base_url}/chat/completions", payload,
-                      {"Authorization": f"Bearer {self.api_key}"})
+        transport = transport_with_timeout(self._t, timeout_s)
+        out = transport("POST", f"{self.base_url}/chat/completions", payload,
+                        {"Authorization": f"Bearer {self.api_key}"})
         raw = out.get("usage") or {}
         cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
         usage = {**_usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached), "model": self.model}

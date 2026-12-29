@@ -271,11 +271,18 @@ class AppointmentsConf(BaseModel):
     remind: Reminder
 
 
+class PayoutBody(BaseModel):
+    bank_id: str = Field("", max_length=16)
+    account_no: str = Field("", max_length=32)
+    account_name: str = Field("", max_length=120)
+
+
 class SettingsBody(BaseModel):
     orders: OrdersConf | None = None
     appointments: AppointmentsConf | None = None
     lead_confirm_reply: bool | None = None
     agent_mode: bool | None = None
+    payout: PayoutBody | None = None
 
 
 @router.get("/shops/{shop_id}/care/settings")
@@ -301,6 +308,13 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
         data["lead_confirm_reply"] = body.lead_confirm_reply
     if body.agent_mode is not None:
         data["agent_mode"] = body.agent_mode
+    if body.payout is not None:
+        from ..payout import normalize_payout, payout_configured
+
+        data["payout"] = normalize_payout(body.payout.model_dump())
+        # Allow clearing; if any field set, require a valid BIN + account
+        if any(data["payout"].values()) and not payout_configured(data["payout"]):
+            raise _bad("Tài khoản nhận VietQR cần mã ngân hàng (BIN 6–8 số) và số tài khoản hợp lệ")
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():
