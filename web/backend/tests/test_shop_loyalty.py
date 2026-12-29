@@ -31,6 +31,15 @@ def tell(shop, text):
     return r.json()
 
 
+def make(shop, text):
+    """Order a voucher and confirm it by name."""
+    out = tell(shop, text)
+    assert out["action"] == "voucher_confirm", out
+    done = tell(shop, f"xác nhận {out['data']['code']}")
+    assert done["action"] == "voucher_created", done
+    return done
+
+
 def say(client, who, text):
     return fb_post(client, msg_event(PAGE, who, text)).json()["results"][0]
 
@@ -66,7 +75,7 @@ def test_reads_the_numbers_in_a_command(said, want):
 
 
 def test_owner_runs_a_voucher_by_chat(shop, db):
-    out = tell(shop, "Tạo voucher SALE10 giảm 10% đơn từ 100k")
+    out = make(shop, "Tạo voucher SALE10 giảm 10% đơn từ 100k")
     assert out["action"] == "voucher_created" and out["data"]["code"] == "SALE10" and "/v/" in out["reply"]
     assert "đã có rồi" in tell(shop, "tạo mã SALE10 giảm 20%")["reply"]
     assert "SALE10" in tell(shop, "xem voucher")["reply"]
@@ -80,7 +89,8 @@ def test_owner_runs_a_voucher_by_chat(shop, db):
 def test_asks_for_the_value_then_uses_the_answer(shop, db):
     assert tell(shop, "tạo voucher cho khách mới, đơn từ 200k")["action"] == "voucher_ask"
     assert db.query(LoyaltyVoucher).count() == 0
-    assert tell(shop, "15%")["action"] == "voucher_created"
+    assert tell(shop, "15%")["action"] == "voucher_confirm"
+    assert tell(shop, "xác nhận")["action"] == "voucher_created"
     v = db.query(LoyaltyVoucher).one()
     assert (v.value, v.min_order) == (15, 200_000)
 
@@ -107,7 +117,7 @@ def test_model_may_rephrase_but_not_invent_numbers():
 
 # ------------------------------------------------------------------------------- customer chat
 def test_code_typed_before_the_order_is_taken_off_the_order(client, shop, db, graph):
-    tell(shop, "Tạo voucher SALE10 giảm 10% đơn từ 200k")
+    make(shop, "Tạo voucher SALE10 giảm 10% đơn từ 200k")
     assert say(client, "lan", "mình có mã SALE10 dùng được không")["status"] == "replied"
     assert "dùng được" in heard(graph, "lan")[-1]
     say(client, "lan", ORDER)
@@ -127,7 +137,7 @@ def test_code_typed_before_the_order_is_taken_off_the_order(client, shop, db, gr
 
 
 def test_code_and_order_in_one_message_and_after_the_order(client, shop, db, graph):
-    tell(shop, "Tạo mã GIAM30 giảm 30k")
+    make(shop, "Tạo mã GIAM30 giảm 30k")
     say(client, "a", ORDER + ", mã GIAM30")
     assert last_order(db).total_amount == 248_000 and "GIAM30" in heard(graph, "a")[-1]
     say(client, "b", ORDER.replace("0912345678", "0987654321"))
@@ -137,7 +147,7 @@ def test_code_and_order_in_one_message_and_after_the_order(client, shop, db, gra
 
 
 def test_minimum_order_limit_and_unknown_code(client, shop, db, graph):
-    tell(shop, "Tạo mã LON500 giảm 50k cho đơn từ 500k, 1 lượt")
+    make(shop, "Tạo mã LON500 giảm 50k cho đơn từ 500k, 1 lượt")
     say(client, "a", ORDER)
     say(client, "a", "mã LON500")
     assert "đơn này mới 278.000đ" in heard(graph, "a")[-1] and last_order(db).discount_amount == 0
@@ -146,8 +156,8 @@ def test_minimum_order_limit_and_unknown_code(client, shop, db, graph):
 
 
 def test_nana_lists_open_vouchers_and_keeps_private_ones_quiet(client, shop, graph):
-    tell(shop, "Tạo voucher SALE10 giảm 10%")
-    tell(shop, "tạo mã riêng BIMAT1 giảm 40%")
+    make(shop, "Tạo voucher SALE10 giảm 10%")
+    make(shop, "tạo mã riêng BIMAT1 giảm 40%")
     say(client, "a", "shop có voucher không")
     assert "SALE10" in heard(graph, "a")[-1] and "BIMAT1" not in heard(graph, "a")[-1]
 
@@ -249,6 +259,7 @@ def test_old_customers_get_one_voucher_each_after_the_owner_says_send(client, sh
     bid = db.query(LoyaltyBatch).filter_by(status="sent").one().id
     people = {p["name"]: p for p in shop.get(f"/loyalty/winbacks/{bid}").json()["people"]}
     assert people["Gan"]["state"] == "told" and people["Xa"]["state"] == "by_hand"
+    assert "đừng nhắn" in people["Xa"]["text"] and not any("đừng nhắn" in t for t in heard(graph, "gan"))
     assert codes[far.id] in people["Xa"]["text"] and "{" not in people["Xa"]["text"] and people["Xa"]["phone"] == "0922222222"
 
     # The far customer writes again: Nana mentions the voucher once, and the order uses it.
@@ -259,7 +270,7 @@ def test_old_customers_get_one_voucher_each_after_the_owner_says_send(client, sh
     say(client, "xa", ORDER.replace("0912345678", "0922222222") + f" mã {codes[far.id]}")
     assert last_order(db).discount_amount == 50_000
     row = shop.get("/loyalty/winbacks").json()["winbacks"][0]
-    assert (row["customers"], row["came_back"], row["revenue"]) == (2, 1, 228_000)
+    assert (row["customers"], row["came_back"], row["revenue"], row["pending"]) == (2, 1, 0, 228_000)
     # Nobody is invited twice while the first voucher is unused.
     assert tell(shop, "tặng voucher 50k cho khách cũ 60 ngày chưa mua")["action"] == "voucher_none"
 
@@ -276,7 +287,8 @@ def test_cancel_and_stray_send(shop, db, graph):
 
 def test_voucher_for_one_customer(client, shop, db):
     old_customer(db, shop, "xa", phone="0922222222")
-    out = tell(shop, "tặng voucher 30k cho khách 0922222222")
+    out = make(shop, "tặng voucher 30k cho khách 0922222222")
+    assert "đừng nhắn" in out["reply"]
     v = db.query(LoyaltyVoucher).one()
     assert out["action"] == "voucher_created" and v.source == "gift" and v.max_uses == 1 and v.customer_id and v.code in out["reply"]
     assert "Chưa có khách" in tell(shop, "tặng voucher 30k cho khách 0999999999")["reply"]
@@ -299,7 +311,7 @@ def test_erasing_a_customer_removes_points_and_unlinks_vouchers(client, shop, db
     tell(shop, "Bật tích điểm, tính cả đơn cũ")
     old_customer(db, shop, "xa", phone="0922222222")
     points.sync(db, shop.id)
-    tell(shop, "tặng voucher 30k cho khách 0922222222")
+    make(shop, "tặng voucher 30k cho khách 0922222222")
     assert db.query(LoyaltyPoint).count() == 1
     deletion.erase_customer(db, "xa", shop.id)
     v = db.query(LoyaltyVoucher).one()
@@ -316,19 +328,225 @@ def test_main_chat_tool_needs_approval_and_never_messages(client, shop, db, owne
     old_customer(db, shop, "gan", wrote=datetime.now(timezone.utc) - timedelta(hours=2))
     space = tenant_workspace(owner["org_id"])
 
-    def run(command):
-        row = write_request(space, "social_voucher", {"shopId": shop.id, "command": command})
+    store = ApprovalStore(space)
+
+    def run(command, approval=""):
+        return write_and_process(space, {"shopId": shop.id, "command": command, "approvalId": approval})
+
+    def write_and_process(space, args):
+        row = write_request(space, "social_voucher", args)
         return process_request(space, row["requestId"]) if row.get("requestId") else row
 
-    assert run("Tạo voucher giảm 10%")["error"] == "approval required"
-    item = ApprovalStore(space).create(tool="social_voucher", args={}, level=3, reason="t")
-    ApprovalStore(space).decide(item["approvalId"], status="approved")
-    assert run("Tạo voucher giảm 10%")["ok"] is True
-    out = run("Tặng voucher 50k cho khách cũ 60 ngày chưa mua")
+    def approve(command):
+        item = store.create(tool="social_voucher", args={"shopId": shop.id, "command": command}, level=3, reason="t")
+        store.decide(item["approvalId"], status="approved")
+        return item["approvalId"]
+
+    def approved(command):
+        return run(command, approve(command))
+
+    make_it = "Tạo voucher giảm 10%"
+    assert run(make_it)["error"] == "approval required"
+    yes = approve(make_it)
+    assert run(make_it)["error"] == "approval required"  # an approval lying around is not enough
+    assert run("Tạo voucher giảm 40%", yes)["error"] == "approval required"  # nor one for other numbers
+    out = run(make_it, yes)
+    assert out["ok"] is True and out["action"] == "voucher_confirm"
+    assert run(make_it, yes)["error"] == "approval required"  # and it is spent once
+    # The draft needs its own yes, by name and with its own approval.
+    v = db.query(LoyaltyVoucher).one()
+    assert v.status == "pending" and f"«xác nhận {v.code}»" in out["reply"]
+    assert approved("xác nhận")["ok"] is False
+    assert run(f"xác nhận {v.code}")["error"] == "approval required"
+    assert approved(f"xác nhận {v.code}")["action"] == "voucher_created"
+    out = approved("Tặng voucher 50k cho khách cũ 60 ngày chưa mua")
     assert out["action"] == "voucher_confirm" and "Chưa gửi gì cả" in out["reply"]
-    run("gửi")
+    approved("gửi")
     assert db.query(CareJob).count() == 0 and not graph.of("send_message")
     draft = shop.get("/loyalty/winbacks").json()["draft"]
     assert draft["customers"] == 1 and draft["now"] == 1
     assert shop.post(f"/loyalty/winbacks/{draft['id']}/send").json()["data"]["queued"] == 1
     assert shop.post(f"/loyalty/winbacks/{draft['id']}/send").status_code == 422
+
+
+# ------------------------------------------------------------------------------- review fixes
+def test_a_voucher_is_a_draft_until_the_owner_confirms(client, shop, db, graph):
+    out = tell(shop, "Tạo voucher SALE10 giảm 10% tối đa 50k cho đơn từ 200k, 100 mã, hết hạn 31/12/2030")
+    for part in ("SALE10", "giảm 10% (tối đa 50.000đ)", "200.000đ", "100 lượt", "31/12/2030", "«xác nhận»"):
+        assert part in out["reply"]
+    v = db.query(LoyaltyVoucher).one()
+    assert v.status == "pending"
+    # Nobody can see or use it, and it cannot be switched on around the question.
+    assert shop.get("/loyalty/vouchers").json()["vouchers"] == []
+    assert client.get(f"/v1/shop/public/vouchers/{v.token}").status_code == 404
+    assert shop.patch(f"/loyalty/vouchers/{v.id}", {"status": "active"}).status_code == 422
+    say(client, "lan", ORDER + ", mã SALE10")
+    o = last_order(db)
+    assert o.discount_amount == 0 and shop.post("/loyalty/apply", {"order_id": o.id, "code": "SALE10"}).status_code == 422
+    # A yes that does not follow the question does nothing; naming the code does.
+    tell(shop, "Tóm tắt đơn hôm nay")
+    assert tell(shop, "xác nhận")["action"] == "help"
+    tell(shop, "bật mã SALE10")
+    db.expire_all()
+    assert db.query(LoyaltyVoucher).one().status == "pending"
+    assert tell(shop, "Xác nhận SALE10")["action"] == "voucher_created"
+    assert shop.post("/loyalty/apply", {"order_id": o.id, "code": "SALE10"}).status_code == 200
+
+
+def test_draft_can_be_dropped_replaced_and_gets_old(shop, db):
+    tell(shop, "Tạo voucher giảm 10%")
+    assert tell(shop, "thôi")["action"] == "voucher_canceled" and db.query(LoyaltyVoucher).count() == 0
+    first = tell(shop, "Tạo voucher SALE10 giảm 10%")["data"]["code"]
+    tell(shop, "Tạo voucher SALE10 giảm 20%")
+    v = db.query(LoyaltyVoucher).one()
+    assert (first, v.code, v.value) == ("SALE10", "SALE10", 20)
+    v.created_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    db.commit()
+    assert "quá 24 giờ" in tell(shop, "xác nhận SALE10")["reply"]
+    db.expire_all()
+    assert db.query(LoyaltyVoucher).one().status == "pending"
+    tell(shop, "Tạo voucher giảm 15%")
+    assert tell(shop, "xác nhận luôn nhé")["action"] == "voucher_created"
+
+
+@pytest.mark.parametrize("said, risky", [
+    ("Tạo voucher giảm 60%", True), ("Tạo voucher giảm 50%", False),
+    ("Tạo voucher giảm 50k", True), ("Tạo voucher giảm 50k cho đơn từ 200k", False)])
+def test_costly_vouchers_must_be_confirmed_by_name(shop, db, said, risky):
+    code = tell(shop, said)["data"]["code"]
+    out = tell(shop, "xác nhận")
+    assert out["action"] == ("voucher_confirm" if risky else "voucher_created")
+    if risky:
+        assert db.query(LoyaltyVoucher).one().status == "pending"
+        assert tell(shop, f"xác nhận {code}")["action"] == "voucher_created"
+    db.expire_all()
+    assert db.query(LoyaltyVoucher).one().status == "active"
+
+
+def test_costly_voucher_typed_into_the_form_needs_a_tick(shop):
+    body = {"kind": "percent", "value": 60}
+    assert shop.post("/loyalty/vouchers", body).status_code == 422
+    assert shop.post("/loyalty/vouchers", {"kind": "amount", "value": 50_000}).status_code == 422
+    assert shop.post("/loyalty/vouchers", {**body, "confirmed": True}).status_code == 200
+
+
+def test_personal_voucher_is_refused_for_another_customer(client, shop, db, graph):
+    old_customer(db, shop, "xa", phone="0922222222")
+    code = make(shop, "tặng voucher 30k cho khách 0922222222")["data"]["code"]
+    # Another chat with another phone: refused, and the order keeps its price.
+    say(client, "la", f"mã {code}")
+    assert "tặng riêng cho khách khác" in heard(graph, "la")[-1]
+    say(client, "la", ORDER)
+    assert last_order(db).discount_amount == 0
+    say(client, "la", f"mã {code}")
+    assert "tặng riêng cho khách khác" in heard(graph, "la")[-1] and last_order(db).discount_amount == 0
+    # Orders typed in by hand are matched by phone.
+    other, mine, nobody = (ShopOrder(shop_id=shop.id, phone=p, total_amount=100_000) for p in ("0933333333", "0922222222", ""))
+    db.add_all([other, mine, nobody])
+    db.commit()
+    for o, why in ((other, "khách khác"), (nobody, "số điện thoại")):
+        r = shop.post("/loyalty/apply", {"order_id": o.id, "code": code})
+        assert r.status_code == 422 and why in r.json()["detail"]
+    assert shop.post("/loyalty/apply", {"order_id": mine.id, "code": code}).json()["data"]["total"] == 70_000
+
+
+def test_personal_voucher_works_from_a_new_account_with_the_known_phone(client, shop, db, graph):
+    old_customer(db, shop, "xa", phone="0922222222")
+    code = make(shop, "tặng voucher 30k cho khách 0922222222")["data"]["code"]
+    say(client, "xa-moi", f"mã {code}")
+    say(client, "xa-moi", ORDER.replace("0912345678", "0922222222"))
+    assert last_order(db).discount_amount == 30_000
+
+
+def test_reversal_keeps_history_and_switches_off_points_vouchers(client, shop, db):
+    tell(shop, "Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 500đ, đổi từ 20 điểm")
+    say(client, "lan", ORDER)
+    o = last_order(db)
+    shop.patch(f"/orders/{o.id}", {"status": "completed"})
+    say(client, "lan", "đổi 20 điểm")
+    v = db.query(LoyaltyVoucher).one()
+
+    def ledger():
+        points.sync(db, shop.id)
+        points.sync(db, shop.id)  # a second pass changes nothing
+        db.expire_all()
+        return [(p.key, p.points) for p in db.query(LoyaltyPoint).order_by(LoyaltyPoint.id)]
+
+    earned, spent = (f"order:{o.id}", 27), (f"redeem:{v.id}", -20)
+    assert ledger() == [earned, spent]
+    shop.patch(f"/orders/{o.id}", {"status": "canceled"})
+    back = (f"reverse:{o.id}:1", -27)
+    assert ledger() == [earned, spent, back] and db.query(LoyaltyVoucher).one().status == "off"
+    shop.patch(f"/orders/{o.id}", {"status": "completed"})
+    again = (f"order:{o.id}:2", 27)
+    assert ledger() == [earned, spent, back, again]
+    shop.patch(f"/orders/{o.id}", {"status": "canceled"})
+    assert ledger() == [earned, spent, back, again, (f"reverse:{o.id}:2", -27)]
+
+
+def test_reversal_leaves_vouchers_alone_when_points_remain_or_it_is_used(client, shop, db):
+    tell(shop, "Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 500đ, đổi từ 20 điểm")
+    say(client, "lan", ORDER)
+    o = last_order(db)
+    shop.patch(f"/orders/{o.id}", {"status": "completed"})
+    say(client, "lan", "đổi 20 điểm")
+    v = db.query(LoyaltyVoucher).one()
+    tell(shop, "cộng 50 điểm cho 0912345678")
+    shop.patch(f"/orders/{o.id}", {"status": "canceled"})
+    points.sync(db, shop.id)
+    db.expire_all()
+    assert v.status == "active"
+    shop.patch(f"/orders/{o.id}", {"status": "completed"})
+    points.sync(db, shop.id)
+    tell(shop, "trừ 50 điểm của 0912345678")
+    db.add(ShopOrder(shop_id=shop.id, phone="0912345678", total_amount=50_000, voucher_id=v.id, voucher_code=v.code))
+    db.commit()
+    shop.patch(f"/orders/{o.id}", {"status": "canceled"})
+    points.sync(db, shop.id)
+    db.expire_all()
+    assert points.balance(db, shop.id, v.customer_id) < 0 and v.status == "active"
+
+
+def test_revenue_counts_completed_orders_only(shop, db):
+    v = vouchers.create(db, db.get(Shop, shop.id), kind="amount", value=10_000, min_order=20_000, per_customer=0)
+    for status, total in (("completed", 100_000), ("new", 40_000), ("shipping", 5_000), ("canceled", 900_000)):
+        db.add(ShopOrder(shop_id=shop.id, total_amount=total, discount_amount=10_000, status=status, voucher_id=v.id))
+    db.commit()
+    row = shop.get("/loyalty/vouchers").json()["vouchers"][0]
+    assert (row["uses"], row["revenue"], row["pending"]) == (3, 100_000, 45_000)
+    assert "thu về 100.000đ từ đơn hoàn thành, 45.000đ ở đơn chưa xong" in tell(shop, "xem voucher")["reply"]
+
+
+def test_wrong_codes_are_limited_per_chat(client, shop, db, graph):
+    make(shop, "tạo mã riêng VIP99 giảm 15%")
+
+    def reopen():  # the mock model hands an unknown code to a person, which pauses the bot
+        db.query(ShopConversation).update({"status": "open", "bot_paused": False, "paused_until": None})
+        db.commit()
+
+    for i in range(5):
+        say(client, "do", f"mã SAI{i}X")
+        reopen()
+    say(client, "do", "mã VIP99")
+    assert "nhập sai mã nhiều lần" in heard(graph, "do")[-1]
+    said = len(heard(graph, "do"))
+    say(client, "do", "VIP99")  # no hint that this one is real
+    assert not any("dùng được" in t or "VIP99" in t for t in heard(graph, "do")[said:])
+    say(client, "khac", "mã VIP99")
+    assert "dùng được" in heard(graph, "khac")[-1]
+    # Many guesses in one message count one by one.
+    say(client, "loat", "mã AA11 " + " ".join(f"BB{i}C" for i in range(10, 16)) + " VIP99")
+    assert "dùng được" not in " ".join(heard(graph, "loat"))
+    # An hour later codes work again.
+    db.query(ShopMessage).update({"created_at": datetime.now(timezone.utc) - timedelta(hours=2)})
+    reopen()
+    say(client, "do", "mã VIP99")
+    assert "dùng được" in heard(graph, "do")[-1]
+
+
+def test_ordinary_messages_are_not_counted_as_wrong_codes():
+    from app.shop.loyalty import chat
+
+    for text in ("shop có voucher không", "mình lấy iphone15 với áo size38", "0912345678", "SHOP ƠI CHO MÌNH HỎI GIÁ"):
+        assert chat._words(text)[0] == []
+    assert chat._words("mã giam30")[0] == ["GIAM30"] and chat._words("Em muốn dùng mã NNABCDEF")[0] == ["NNABCDEF"]

@@ -115,6 +115,8 @@ def resume_approval(
                 else {"ok": False, "error": f"unknown tool: {tool}"}
             )
         else:
+            if tool.startswith("social_"):
+                args["approvalId"] = approval_id  # the API process checks that this very approval covers the request
             result = runtime.tools.call(tool, args)
     executed = store.mark_executed(approval_id, result)
     continued = None

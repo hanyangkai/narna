@@ -64,6 +64,7 @@ class VoucherBody(BaseModel):
     per_customer: int = Field(1, ge=0)
     last_day: date | None = None
     listed: bool = True
+    confirmed: bool = False  # the owner has seen the warning about a costly voucher
 
 
 class VoucherPatch(BaseModel):
@@ -79,7 +80,8 @@ def _voucher(db: Session, shop: Shop, v: LoyaltyVoucher, used: dict[str, int]) -
 @router.get("/shops/{shop_id}/loyalty/vouchers")
 def list_vouchers(shop_id: int, org: Organization = Depends(get_shop_org), db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    rows = db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.source == "owner").order_by(
+    rows = db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop.id, LoyaltyVoucher.source == "owner",
+                                           LoyaltyVoucher.status != "pending").order_by(
         LoyaltyVoucher.status, LoyaltyVoucher.id.desc()).limit(200).all()
     used = vouchers.stats(db, rows)
     return {"vouchers": [_voucher(db, shop, v, used[v.id]) for v in rows]}
@@ -89,8 +91,11 @@ def list_vouchers(shop_id: int, org: Organization = Depends(get_shop_org), db: S
 def add_voucher(shop_id: int, body: VoucherBody, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    risk = vouchers.risk(body.kind, body.value, body.min_order)
+    if risk and not body.confirmed:
+        raise HTTPException(status_code=422, detail=f"Voucher này {risk}. Cần xác nhận trước khi tạo.")
     try:
-        v = vouchers.create(db, shop, **body.model_dump(exclude={"last_day"}), ends_at=_ends(shop, body.last_day))
+        v = vouchers.create(db, shop, **body.model_dump(exclude={"last_day", "confirmed"}), ends_at=_ends(shop, body.last_day))
     except vouchers.VoucherError as e:
         raise _refused(db, e) from None
     db.commit()
@@ -102,6 +107,8 @@ def edit_voucher(shop_id: int, vid: int, body: VoucherPatch, org: Organization =
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
     v = _own(db, shop, LoyaltyVoucher, vid)
+    if v.status == "pending":
+        raise HTTPException(status_code=422, detail="Voucher này đang chờ xác nhận trong khung lệnh")
     if body.status is not None:
         v.status = body.status
     if body.listed is not None and v.source == "owner":
@@ -218,7 +225,7 @@ def adjust_points(shop_id: int, customer_id: int, body: AdjustBody, org: Organiz
 def public_voucher(token: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     """Anyone with the link. Says nothing about who the voucher was made for."""
     v = db.query(LoyaltyVoucher).filter(LoyaltyVoucher.token == token).first()
-    if v is None:
+    if v is None or v.status == "pending":
         raise HTTPException(status_code=404, detail="voucher not found")
     shop = db.get(Shop, v.shop_id)
     conv = db.get(ShopConversation, v.conversation_id) if v.conversation_id else None

@@ -1,4 +1,4 @@
-"""Points: earned when an order is completed, taken back when it is canceled, spent on a personal voucher."""
+"""Points: earned when an order is completed, taken back when it stops being completed, spent on a personal voucher."""
 
 from __future__ import annotations
 
@@ -53,24 +53,50 @@ def sync(db: Session, shop_id: int) -> int:
     p = program(db, shop_id)
     if not p.enabled:
         return 0
-    undone = db.query(LoyaltyPoint).join(ShopOrder, ShopOrder.id == LoyaltyPoint.order_id).filter(
-        LoyaltyPoint.shop_id == shop_id, ShopOrder.status != "completed").all()
-    for row in undone:
-        db.delete(row)
-    done = db.query(LoyaltyPoint.order_id).filter(LoyaltyPoint.shop_id == shop_id, LoyaltyPoint.order_id.isnot(None))
+    db.query(LoyaltyProgram.shop_id).filter(LoyaltyProgram.shop_id == shop_id).with_for_update().first()  # one at a time
+    net, rows = func.sum(LoyaltyPoint.points), func.count(LoyaltyPoint.id)
+    held = db.query(LoyaltyPoint.order_id, net, rows).filter(LoyaltyPoint.shop_id == shop_id, LoyaltyPoint.order_id.isnot(None)).group_by(
+        LoyaltyPoint.order_id)
+    in_debt = set()
+    for order_id, have, n in held.join(ShopOrder, ShopOrder.id == LoyaltyPoint.order_id).filter(
+            ShopOrder.status != "completed").having(net > 0).all():
+        earned = db.query(LoyaltyPoint).filter(LoyaltyPoint.shop_id == shop_id, LoyaltyPoint.order_id == order_id).order_by(
+            LoyaltyPoint.id.desc()).first()
+        # Rows alternate: earned, taken back, earned again...
+        db.add(LoyaltyPoint(shop_id=shop_id, customer_id=earned.customer_id, conversation_id=earned.conversation_id, order_id=order_id,
+                            points=-have, key=f"reverse:{order_id}:{(n + 1) // 2}", note=f"Đơn #{order_id} không còn hoàn thành"))
+        in_debt.add(earned.customer_id)
+    db.flush()
+    for customer_id in in_debt:
+        if balance(db, shop_id, customer_id) < 0:
+            _switch_off_unused(db, shop_id, customer_id)
+    ledger = {order_id: (have, n) for order_id, have, n in held}
     q = db.query(ShopOrder).filter(
         ShopOrder.shop_id == shop_id, ShopOrder.status == "completed", ShopOrder.total_amount >= p.vnd_per_point,
-        ShopOrder.source.notin_([*MARKETPLACES, "playground"]), ShopOrder.id.notin_(done))
-    orders = [o for o in q.order_by(ShopOrder.id) if p.include_past or p.started_at is None or aware(o.updated_at) >= aware(p.started_at)]
+        ShopOrder.source.notin_([*MARKETPLACES, "playground"]))
+    orders = [o for o in q.order_by(ShopOrder.id) if ledger.get(o.id, (0, 0))[0] <= 0
+              and (p.include_past or p.started_at is None or aware(o.updated_at) >= aware(p.started_at))]
     owner = {o.id: o.customer_id for o in load_ctx(db, shop_id).orders} if orders else {}
     count = 0
     for o in orders:
         if owner.get(o.id):
+            again = ledger.get(o.id, (0, 0))[1] // 2
             db.add(LoyaltyPoint(shop_id=shop_id, customer_id=owner[o.id], conversation_id=o.conversation_id, order_id=o.id,
-                                points=o.total_amount // p.vnd_per_point, key=f"order:{o.id}", note=f"Đơn #{o.id}"))
+                                points=o.total_amount // p.vnd_per_point, key=f"order:{o.id}" + (f":{again + 1}" if again else ""),
+                                note=f"Đơn #{o.id}"))
             count += 1
     db.commit()
     return count
+
+
+def _switch_off_unused(db: Session, shop_id: int, customer_id: int) -> None:
+    """Vouchers bought with points the customer no longer has. One already on an order stays."""
+    mine = db.query(LoyaltyVoucher).filter(LoyaltyVoucher.shop_id == shop_id, LoyaltyVoucher.customer_id == customer_id,
+                                           LoyaltyVoucher.source == "points", LoyaltyVoucher.status == "active").all()
+    used = vouchers.stats(db, mine)
+    for v in mine:
+        if not used[v.id]["uses"]:
+            v.status = "off"
 
 
 def sync_all(db: Session) -> None:
@@ -97,7 +123,7 @@ def chat_balance(db: Session, conv: ShopConversation) -> int:
 def adjust(db: Session, shop_id: int, customer_id: int, points: int, now: datetime, conversation_id: int | None = None) -> int:
     """The owner adds or takes points by hand. Returns the new balance."""
     have = balance(db, shop_id, customer_id)
-    if not points or abs(points) > 1_000_000 or have + points < 0:
+    if not points or abs(points) > 1_000_000 or points < 0 and have + points < 0:
         raise vouchers.VoucherError(f"Khách đang có {have} điểm, không trừ quá số này được" if points < 0 else "Số điểm không hợp lệ")
     db.add(LoyaltyPoint(shop_id=shop_id, customer_id=customer_id, conversation_id=conversation_id, points=points,
                         key=f"hand:{customer_id}:{now.timestamp()}", note="Shop chỉnh tay"))

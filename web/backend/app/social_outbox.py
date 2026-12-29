@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 
 from uap.approval_store import ApprovalStore
 from uap.social_outbox import (
+    approval_covers,
     load_request,
     needs_approval,
     org_id_from_workspace,
@@ -27,9 +28,10 @@ logger = logging.getLogger("narna.social-outbox")
 T = TypeVar("T")
 
 
-def _approved(workspace: Path, tool: str) -> bool:
-    rows = ApprovalStore(workspace).list_approvals(limit=100)
-    return any(row.get("tool") == tool and row.get("status") in {"approved", "executed"} for row in rows)
+def _approved(workspace: Path, row: dict[str, Any]) -> bool:
+    """One approval covers one request: same tool, same arguments, not spent on another request."""
+    store, approval_id = ApprovalStore(workspace), str(row.get("approvalId") or "")
+    return approval_covers(store.get(approval_id), row) and store.claim(approval_id, str(row.get("requestId") or ""))
 
 
 def _shop_for(db, workspace: Path, args: dict[str, Any]) -> Shop:
@@ -60,7 +62,7 @@ def process_request(workspace: Path, request_id: str) -> dict[str, Any]:
     args = dict(row.get("args") or {})
     db = SessionLocal()
     try:
-        if needs_approval(tool) and not _approved(workspace, tool):
+        if needs_approval(tool) and not _approved(workspace, row):
             result = {"ok": False, "error": "approval required", "published": False}
         else:
             shop = _shop_for(db, workspace, args)

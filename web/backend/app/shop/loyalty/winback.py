@@ -23,6 +23,7 @@ from .models import LoyaltyBatch, LoyaltyVoucher
 MAX_CUSTOMERS = 500
 VOUCHER_DAYS = 14
 TEXT = "Dạ {ten} ơi, lâu rồi mình chưa ghé {shop}. Shop tặng riêng mình voucher {uu_dai}, mã {ma}, dùng đến {han}. Xem voucher: {link}"
+OPT_OUT = "Mình không muốn nhận ưu đãi nữa thì nhắn lại «đừng nhắn», shop sẽ dừng ạ."  # texts the owner sends by hand
 OFFER_KEYS = ("kind", "value", "gift", "max_discount", "min_order", "ends_at")
 
 
@@ -110,7 +111,7 @@ def summary(db: Session, shop: Shop, b: LoyaltyBatch) -> dict[str, Any]:
     return {"id": b.id, "days": b.days, "status": b.status, "created_at": aware(b.created_at).isoformat(),
             "offer": vouchers.offer(LoyaltyVoucher(**{"value": 0, "gift": "", "max_discount": 0, **offer})),
             "customers": len(rows), "told": sum(1 for v in rows if v.told_at), "came_back": sum(1 for u in used if u["uses"]),
-            "revenue": sum(u["revenue"] for u in used), "discount": sum(u["discount"] for u in used)}
+            "revenue": sum(u["revenue"] for u in used), "pending": sum(u["pending"] for u in used), "discount": sum(u["discount"] for u in used)}
 
 
 def people(db: Session, shop: Shop, b: LoyaltyBatch) -> list[dict[str, Any]]:
@@ -135,5 +136,5 @@ def people(db: Session, shop: Shop, b: LoyaltyBatch) -> list[dict[str, Any]]:
         out.append({"voucher_id": v.id, "customer_id": v.customer_id, "name": name or phones.get(v.customer_id) or "Khách",
                     "phone": phones.get(v.customer_id, ""), "channel": channels.get(v.conversation_id, ""), "code": v.code,
                     "state": state, "detail": job.detail if job is not None else "",
-                    "text": text.render(b.text, {"ten": text.customer_name(name), "shop": shop.name, **vouchers.values(shop, v)})})
+                    "text": text.render(b.text, {"ten": text.customer_name(name), "shop": shop.name, **vouchers.values(shop, v)}) + "\n" + OPT_OUT})
     return out

@@ -131,12 +131,14 @@ def test_forged_shop_id_in_outbox_is_rejected(client):
     assert all("Không được đăng" not in str(item.get("message") or "") for item in own_posts.json().get("posts") or [])
 
 
-def _approve(workspace: Path, tool: str) -> None:
+def _approve(workspace: Path, tool: str, args: dict) -> dict:
+    """The request's arguments with the approval given for exactly them."""
     from uap.approval_store import ApprovalStore
 
     store = ApprovalStore(workspace)
-    row = store.create(tool=tool, args={}, level=3, reason="test")
+    row = store.create(tool=tool, args=args, level=3, reason="test")
     store.decide(row["approvalId"], status="approved")
+    return {**args, "approvalId": row["approvalId"]}
 
 
 def test_schedule_and_reply_return_platform_ids_after_approval(client, db, caplog):
@@ -172,12 +174,8 @@ def test_schedule_and_reply_return_platform_ids_after_approval(client, db, caplo
     assert blocked.get("ok") is False
     assert blocked.get("published") is False
 
-    _approve(workspace, "social_schedule")
-    scheduled = write_request(
-        workspace,
-        "social_schedule",
-        {"shopId": shop_id, "draftId": draft["draftId"], "when": when},
-    )
+    plan = _approve(workspace, "social_schedule", {"shopId": shop_id, "draftId": draft["draftId"], "when": when})
+    scheduled = write_request(workspace, "social_schedule", plan)
     assert scheduled.get("ok") is True, scheduled
     assert scheduled.get("status") == "scheduled"
     assert scheduled.get("published") is False
@@ -189,14 +187,14 @@ def test_schedule_and_reply_return_platform_ids_after_approval(client, db, caplo
         {"shopId": shop_id, "conversationId": conv.id, "text": "Dạ shop còn hàng ạ"},
     )
     assert denied.get("ok") is False
-    _approve(workspace, "social_reply")
-    replied = write_request(
-        workspace,
-        "social_reply",
-        {"shopId": shop_id, "conversationId": conv.id, "text": "Dạ shop còn hàng ạ"},
-    )
+    answer = _approve(workspace, "social_reply", {"shopId": shop_id, "conversationId": conv.id, "text": "Dạ shop còn hàng ạ"})
+    changed = write_request(workspace, "social_reply", {**answer, "text": "Dạ shop hết hàng ạ"})
+    assert changed.get("error") == "approval required"
+    replied = write_request(workspace, "social_reply", answer)
     assert replied.get("ok") is True, replied
     assert replied.get("messageId")
+    again = write_request(workspace, "social_reply", answer)
+    assert again.get("error") == "approval required"  # one approval, one message
 
     shopee = ShopConversation(
         shop_id=shop_id,
@@ -212,7 +210,7 @@ def test_schedule_and_reply_return_platform_ids_after_approval(client, db, caplo
     refused = write_request(
         workspace,
         "social_reply",
-        {"shopId": shop_id, "conversationId": shopee.id, "text": "xin chào"},
+        _approve(workspace, "social_reply", {"shopId": shop_id, "conversationId": shopee.id, "text": "xin chào"}),
     )
     assert refused.get("ok") is False
     assert "Shopee" in str(refused.get("error") or "")

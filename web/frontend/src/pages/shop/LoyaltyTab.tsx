@@ -15,9 +15,9 @@ const EXAMPLES_VI = ["Tạo voucher giảm 10% tối đa 50k cho đơn từ 300k
 // ------------------------------------------------------------------------------- vouchers
 type Voucher = {
   id: number; code: string; offer: string; terms: string; link: string; max_uses: number; listed: boolean; status: "active" | "off";
-  problem: string | null; uses: number; discount: number; revenue: number;
+  problem: string | null; uses: number; discount: number; revenue: number; pending: number;
 };
-const blank = { kind: "percent", value: 10, gift: "", code: "", max_discount: 0, min_order: 0, max_uses: 0, per_customer: 1, last_day: "", listed: true };
+const blank = { kind: "percent", value: 10, gift: "", code: "", max_discount: 0, min_order: 0, max_uses: 0, per_customer: 1, last_day: "", listed: true, confirmed: false };
 
 function Vouchers({ shop, lang }: Props) {
   const s = (vi: string, en: string) => (lang === "en" ? en : vi);
@@ -30,7 +30,8 @@ function Vouchers({ shop, lang }: Props) {
   const { act, busy, notice, setMsg } = useAct();
   const money = (n: number) => formatMoney(n, shop.currency || "VND", lang);
   const refresh = () => { list.reload(); setTick((t) => t + 1); };
-  const set = (patch: Partial<typeof blank>) => form && setForm({ ...form, ...patch });
+  const set = (patch: Partial<typeof blank>) => form && setForm({ ...form, confirmed: false, ...patch });
+  const risky = !!form && ((form.kind === "percent" && form.value > 50) || (form.kind === "amount" && !form.min_order));
   const num = (key: "value" | "max_discount" | "min_order" | "max_uses" | "per_customer", label: string, hint?: string) => form && (
     <Field label={label} hint={hint}><input type="number" min={0} value={form[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></Field>
   );
@@ -39,7 +40,7 @@ function Vouchers({ shop, lang }: Props) {
     <div className="shop-stack">
       {notice}
       <Card title={s("Ra lệnh cho Nana", "Tell Nana what to do")}>
-        <p className="shop-muted">{s("Gõ một câu, Nana tạo voucher, tắt mã, báo cáo hoặc mời khách cũ quay lại. Nhắn khách thì Nana hỏi lại trước khi gửi.", "Type one sentence in Vietnamese. Nana creates vouchers, switches codes off, reports, or invites old customers back. Nana asks before messaging anyone.")}</p>
+        <p className="shop-muted">{s("Gõ một câu, Nana tạo voucher, tắt mã, báo cáo hoặc mời khách cũ quay lại. Nana luôn hỏi lại trước khi tạo mã hoặc nhắn khách.", "Type one sentence in Vietnamese. Nana creates vouchers, switches codes off, reports, or invites old customers back. Nana asks before creating a code or messaging anyone.")}</p>
         <div className="care-chat">
           <AssistantTab shop={shop} lang={lang} examples={EXAMPLES_VI} intro={s("Anh/chị muốn tạo voucher gì?", "What voucher would you like?")} onDone={refresh} />
         </div>
@@ -71,8 +72,13 @@ function Vouchers({ shop, lang }: Props) {
               <Field label={s("Ngày cuối dùng được", "Last day")} hint={s("Để trống là không hết hạn", "Empty means it never ends")}><input type="date" value={form.last_day} onChange={(e) => set({ last_day: e.target.value })} /></Field>
             </div>
             <Check on={form.listed} set={(listed) => set({ listed })}>{s("Nana giới thiệu mã này khi khách hỏi", "Nana may offer this code when customers ask")}</Check>
+            {risky && (
+              <Check on={form.confirmed} set={(confirmed) => set({ confirmed })}>
+                <strong>{form.kind === "percent" ? s(`Tôi xác nhận giảm ${form.value}%`, `I confirm ${form.value}% off`) : s("Tôi xác nhận mã này không cần đơn tối thiểu", "I confirm there is no minimum order")}</strong>
+              </Check>
+            )}
             <div className="crm-row">
-              <button type="submit" className="btn btn-primary" disabled={busy}>{s("Tạo voucher", "Create")}</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || (risky && !form.confirmed)}>{s("Tạo voucher", "Create")}</button>
               <button type="button" className="btn btn-secondary" onClick={() => setForm(null)}>{s("Hủy", "Cancel")}</button>
             </div>
           </form>
@@ -87,7 +93,7 @@ function Vouchers({ shop, lang }: Props) {
                 <Badge tone={v.problem ? "muted" : "ok"}>{v.problem ? (v.status === "off" ? s("Đã tắt", "Off") : s("Không dùng được nữa", "Ended")) : s("Đang chạy", "On")}</Badge>
               </div>
               <p>{v.offer}, {v.terms}</p>
-              <p className="shop-muted">{s("Đã dùng", "Used")} {v.uses}{v.max_uses ? `/${v.max_uses}` : ""} · {s("đã giảm", "discounts")} {money(v.discount)} · {s("thu về", "revenue")} {money(v.revenue)}{v.listed ? "" : s(" · mã riêng", " · private code")}</p>
+              <p className="shop-muted">{s("Đã dùng", "Used")} {v.uses}{v.max_uses ? `/${v.max_uses}` : ""} · {s("đã giảm", "discounts")} {money(v.discount)} · {s("thu về", "revenue")} {money(v.revenue)}{v.pending ? ` · ${s("đơn chưa xong", "open orders")} ${money(v.pending)}` : ""}{v.listed ? "" : s(" · mã riêng", " · private code")}</p>
               <div className="crm-row">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => void navigator.clipboard?.writeText(v.link).then(() => setCopied(v.id), () => setMsg({ kind: "error", text: v.link }))}>{copied === v.id ? s("Đã chép", "Copied") : s("Chép link gửi khách", "Copy link")}</button>
                 <a className="shop-link" href={v.link} target="_blank" rel="noreferrer">{s("Xem trang voucher", "Open page")}</a>
@@ -112,7 +118,7 @@ function Vouchers({ shop, lang }: Props) {
 }
 
 // ------------------------------------------------------------------------------- old customers
-type Batch = { id: number; days: number; offer: string; created_at: string; customers: number; told: number; came_back: number; revenue: number };
+type Batch = { id: number; days: number; offer: string; created_at: string; customers: number; told: number; came_back: number; revenue: number; pending: number };
 type Person = { voucher_id: number; name: string; phone: string; code: string; state: "used" | "told" | "waiting" | "by_hand"; detail: string; text: string };
 
 function OldCustomers({ shop, lang }: Props) {
@@ -148,7 +154,7 @@ function OldCustomers({ shop, lang }: Props) {
         {list.data?.winbacks.map((b) => (
           <li key={b.id} className="care-item">
             <div className="crm-card-top"><strong>{b.offer}</strong><span className="shop-muted">{fmtTime(b.created_at, lang)}</span></div>
-            <p className="shop-muted">{b.customers} {s("khách", "customers")} · {s("đã báo", "told")} {b.told} · {s("quay lại mua", "bought again")} {b.came_back} · {s("thu về", "revenue")} {formatMoney(b.revenue, shop.currency || "VND", lang)}</p>
+            <p className="shop-muted">{b.customers} {s("khách", "customers")} · {s("đã báo", "told")} {b.told} · {s("quay lại mua", "bought again")} {b.came_back} · {s("thu về", "revenue")} {formatMoney(b.revenue, shop.currency || "VND", lang)}{b.pending ? ` · ${s("đơn chưa xong", "open orders")} ${formatMoney(b.pending, shop.currency || "VND", lang)}` : ""}</p>
             <div className="crm-row">
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => (open?.id === b.id ? setOpen(null) : show(b.id))}>{open?.id === b.id ? s("Đóng danh sách", "Hide list") : s("Xem từng khách", "See customers")}</button>
               <Remove s={s} busy={busy} label={s("Dừng và tắt mã chưa dùng", "Stop and switch codes off")} onYes={() => act(() => api(`${base}/winbacks/${b.id}/cancel`, { method: "POST" })).then(list.reload)} />
