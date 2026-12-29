@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Any, Callable
 
 Transport = Callable[[str, str, dict[str, Any] | None, dict[str, str]], dict[str, Any]]
@@ -33,11 +35,25 @@ def urllib_transport(
 
 
 def transport_with_timeout(base: Transport, timeout: float) -> Transport:
-    """Wrap a transport so agent steps enforce an HTTP deadline (urllib only; mocks pass through)."""
-    if base is not urllib_transport:
-        return base
+    """Wrap a transport with a hard wall-clock limit (socket timeout alone is not enough)."""
+    limit = max(0.5, float(timeout))
 
-    def _timed(method: str, url: str, payload: dict[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:
-        return urllib_transport(method, url, payload, headers, timeout=timeout)
+    if base is urllib_transport:
+        def _timed(method: str, url: str, payload: dict[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:
+            # Socket timeout + thread join so hung DNS / stalled reads cannot overrun the step budget.
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                fut = pool.submit(urllib_transport, method, url, payload, headers, timeout=limit)
+                try:
+                    return fut.result(timeout=limit)
+                except FuturesTimeout as e:
+                    raise TimeoutError(f"http_wall_clock:{limit}s") from e
+        return _timed
 
-    return _timed
+    def _guarded(method: str, url: str, payload: dict[str, Any] | None, headers: dict[str, str]) -> dict[str, Any]:
+        started = time.monotonic()
+        out = base(method, url, payload, headers)
+        if time.monotonic() - started > limit:
+            raise TimeoutError(f"http_wall_clock:{limit}s")
+        return out
+
+    return _guarded

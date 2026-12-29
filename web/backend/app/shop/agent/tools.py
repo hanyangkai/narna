@@ -217,8 +217,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
-def openai_tools_schema() -> list[dict[str, Any]]:
-    return TOOL_SPECS
+def openai_tools_schema(allowed: frozenset[str] | None = None) -> list[dict[str, Any]]:
+    if allowed is None:
+        return TOOL_SPECS
+    return [s for s in TOOL_SPECS if s["function"]["name"] in allowed]
 
 
 def gemini_function_declarations() -> list[dict[str, Any]]:
@@ -243,6 +245,13 @@ class ToolTrace:
     ok: bool = True
 
 
+# Service / creator pages: no order writes or payment QR (legacy path otherwise).
+SERVICE_READ_TOOLS = frozenset({
+    "search_products", "get_product", "get_shipping_fee", "lookup_order_status",
+    "check_voucher", "get_points", "capture_lead", "handoff_to_human", "send_buttons",
+})
+
+
 @dataclass
 class ToolContext:
     db: Session
@@ -252,6 +261,7 @@ class ToolContext:
     now: datetime
     user_text: str = ""
     allowed_amounts: set[int] = field(default_factory=set)
+    allowed_links: set[str] = field(default_factory=set)
     traces: list[ToolTrace] = field(default_factory=list)
     handoff: bool = False
     handoff_reason: str = ""
@@ -261,7 +271,10 @@ class ToolContext:
     loyal_note: str = ""
     buttons: list[dict[str, Any]] = field(default_factory=list)
     button_style: str = "quick"
+    payment_qr_url: str = ""
+    payment_qr_amount: int = 0
     stop: bool = False  # handoff or hard stop
+    allowed_tool_names: frozenset[str] | None = None  # None = all handlers
 
 
 def _summarize(obj: Any, limit: int = 180) -> str:
@@ -532,7 +545,11 @@ def capture_lead(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    """VietQR for the shop's own payout account only — never NARNA platform top-up bank."""
+    """VietQR for the shop's own payout account only — never NARNA platform top-up bank.
+
+    The QR URL is stored on the context for the engine to attach; it is not returned to the model
+    so the model cannot invent or mishandle a different link.
+    """
     payout = shop_payout.load_payout(ctx.db, ctx.shop.id)
     if not shop_payout.payout_configured(payout):
         ctx.handoff = True
@@ -556,10 +573,21 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         order = ctx.db.get(ShopOrder, ctx.conv.active_order_id)
     if order is None:
         return {"ok": False, "message": "Chưa có đơn để lấy tổng tiền — confirm_order trước"}
-    ok, reason, amount, ship_note = shop_payout.order_payment_eligibility(order, ctx.knowledge)
+    ok, reason, amount, ship_note = shop_payout.order_payment_eligibility(ctx.db, order, payout)
     if not ok:
+        # Paid / empty remaining → stop; other eligibility failures suggest handoff
+        if "đã thanh toán" in reason.lower() or "hoàn tiền" in reason.lower():
+            return {"ok": False, "message": reason}
+        if "không còn số tiền" in reason.lower():
+            ctx.handoff = True
+            ctx.handoff_reason = "already_paid"
+            ctx.stop = True
+            return {"ok": False, "handoff": True, "message": reason}
         return {"ok": False, "message": reason, "handoff_suggested": True}
     ctx.allowed_amounts.add(amount)
+    # Partial payments: amount is remaining; also allow stating the order total.
+    if int(order.total_amount or 0) > 0:
+        ctx.allowed_amounts.add(int(order.total_amount))
     ref = f"DH{order.id}"
     try:
         url = shop_payout.shop_vietqr_url(payout, amount, ref)
@@ -568,6 +596,9 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         ctx.handoff_reason = "no_shop_payout"
         ctx.stop = True
         return {"ok": False, "handoff": True, "message": "Không tạo được QR — chuyển nhân viên gửi thông tin thanh toán"}
+    ctx.payment_qr_url = url
+    ctx.payment_qr_amount = amount
+    ctx.allowed_links.add(url)
     return {
         "ok": True,
         "order_id": order.id,
@@ -575,10 +606,10 @@ def create_payment_qr(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "amount_text": format_vnd(amount),
         "shipping_note": ship_note,
         "ref": ref,
-        "qr_url": url,
+        "qr_ready": True,
         "message": (
-            f"QR thanh toán {format_vnd(amount)} cho đơn #{order.id}"
-            + (f" ({ship_note})" if ship_note else "")
+            f"QR thanh toán {format_vnd(amount)} cho đơn #{order.id} đã sẵn sàng"
+            f" ({ship_note}). Hệ thống sẽ gửi link QR cho khách — không tự bịa link."
         ),
     }
 
@@ -651,6 +682,14 @@ def call_tool(ctx: ToolContext, name: str, args: dict[str, Any] | None) -> dict[
     """Execute one tool; always scoped to ctx.shop / ctx.conv."""
     args = args if isinstance(args, dict) else {}
     started = time.monotonic()
+    if ctx.allowed_tool_names is not None and name not in ctx.allowed_tool_names:
+        result = {"ok": False, "error": "tool_not_allowed", "message": f"Tool {name} không dùng trên page dịch vụ"}
+        ok = False
+        ms = int((time.monotonic() - started) * 1000)
+        ctx.traces.append(ToolTrace(
+            name=name, args_summary=_summarize(args), result_summary=_summarize(result), ms=ms, ok=ok,
+        ))
+        return result
     handler = HANDLERS.get(name)
     if handler is None:
         result = {"ok": False, "error": f"unknown_tool:{name}"}

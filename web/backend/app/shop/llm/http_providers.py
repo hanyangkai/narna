@@ -338,13 +338,25 @@ class FallbackProvider(LLMProvider):
         self.supports_tools = any(getattr(p, "supports_tools", False) for p in providers)
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
+        return self.generate_reply_within(req, timeout_s=20.0)
+
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Try providers sharing one wall-clock budget; discard late results."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
         last: ReplyResult | None = None
         err: Exception | None = None
         for p in self.providers:
+            left = deadline - time.monotonic()
+            if left <= 0.01:
+                raise TimeoutError("fallback_reply_deadline")
             try:
                 res = p.generate_reply(req)
             except Exception as e:  # noqa: BLE001
                 err = e
+                continue
+            if time.monotonic() > deadline:
+                err = TimeoutError("fallback_reply_late")
                 continue
             if res.handoff_reason not in ("llm_unparseable", "llm_empty"):
                 return res
@@ -366,15 +378,25 @@ class FallbackProvider(LLMProvider):
     def generate_agent_turn(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
     ) -> AgentTurn:
+        """Share the step timeout across fallback providers; do not give each a full fresh budget."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
         err: Exception | None = None
         for p in self.providers:
+            left = deadline - time.monotonic()
+            if left <= 0.01:
+                raise TimeoutError("fallback_agent_deadline")
             if not getattr(p, "supports_tools", False):
                 continue
             try:
-                return p.generate_agent_turn(messages, tools, timeout_s=timeout_s)
+                turn = p.generate_agent_turn(messages, tools, timeout_s=left)
             except Exception as e:  # noqa: BLE001
                 err = e
                 continue
+            if time.monotonic() > deadline:
+                err = TimeoutError("fallback_agent_late")
+                continue
+            return turn
         raise err or NotImplementedError("no tool-capable provider")
 
 

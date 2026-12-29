@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -44,6 +45,9 @@ DEFAULT_HANDOFF_MESSAGE = "Dạ vấn đề này mình xin phép chuyển nhân 
 SAFE_SERVICE_INTENTS = {"greeting", "faq", "redirect"}
 QUOTA_FALLBACK = "Dạ nhân viên sẽ trả lời mình ngay ạ, bạn vui lòng đợi chút nhé."
 FREE_FOOTER = "\n\nTrả lời bởi NARNA - narna.org"
+# Hard wall-clock for one customer message (agent loop + optional legacy fallback).
+OVERALL_BUDGET_S = 22.0
+LEGACY_FALLBACK_CAP_S = 8.0
 
 Sender = Callable[[str], Any]
 
@@ -352,10 +356,12 @@ def _handle_message(
         return answer(kept[0], "", {"intent": kept[1], "trace": {"path": "cache"}})
 
     provider = get_provider()
+    overall_deadline = time.monotonic() + OVERALL_BUDGET_S
     if agent_mode_enabled(db, shop):
+        agent_budget = min(20.0, max(0.5, overall_deadline - time.monotonic()))
         agent = run_agent(
             db, shop, conv, knowledge=k, history=history, user_text=text, provider=provider,
-            now=now, draft=draft,
+            now=now, draft=draft, budget_s=agent_budget,
         )
         if not agent.fallback:
             return _finish_model_reply(
@@ -364,22 +370,35 @@ def _handle_message(
                 reply_text=agent.reply_text, intent=agent.intent, handoff=agent.handoff,
                 handoff_reason=agent.handoff_reason, order_obj=agent.order, created=agent.order_created,
                 extra_allowed=set(agent.allowed_amounts),
+                extra_allowed_links=set(agent.allowed_links),
+                payment_qr_url=agent.payment_qr_url,
+                payment_qr_amount=agent.payment_qr_amount,
                 trace={"trace": agent.trace},
                 cache_key=None,  # agent replies depend on tools; do not cache
                 noted_from_tools=True,
                 send_buttons=send_buttons, buttons=agent.buttons, button_style=agent.button_style,
                 prefer_shop_handoff=True,
             )
+        # Agent fell back: only run legacy if wall-clock remains.
+        if overall_deadline - time.monotonic() < 1.0:
+            return _handoff(db, shop, conv, k, send, text, "provider_timeout", now)
 
     req = ReplyRequest(
         system_prompt=system_prompt, history=history, user_text=text, knowledge=k, order_draft=draft,
         hard=is_hard(text, draft),
     )
     try:
-        result = provider.generate_reply(req)
+        # Cap legacy single-call so Gemini+OpenRouter cannot each burn a full step budget.
+        legacy_left = min(LEGACY_FALLBACK_CAP_S, max(0.5, overall_deadline - time.monotonic()))
+        generate = getattr(provider, "generate_reply_within", None)
+        result = generate(req, timeout_s=legacy_left) if callable(generate) else provider.generate_reply(req)
+        if time.monotonic() > overall_deadline:
+            logger.warning("legacy reply arrived after overall deadline — discarding")
+            return _handoff(db, shop, conv, k, send, text, "provider_timeout", now)
     except Exception as e:  # noqa: BLE001
         logger.warning("provider failed: %s", e)
-        return _handoff(db, shop, conv, k, send, text, "provider_error", now)
+        reason = "provider_timeout" if isinstance(e, TimeoutError) else "provider_error"
+        return _handoff(db, shop, conv, k, send, text, reason, now)
 
     trace = {"trace": {"path": "model", "level": "hard" if req.hard else "easy", **result.trace}}
     order_obj: ShopOrder | None = None
@@ -413,6 +432,7 @@ def _handle_message(
 
 def _safe_customer_text(
     k: dict[str, Any], text: str, *, customer_facts: str, extra_allowed: set[int], intent: str,
+    extra_allowed_links: set[str] | None = None,
 ) -> tuple[str, str, str | None]:
     """Apply service-page guard + reply_check. Returns (text, intent, block_reason)."""
     if (k.get("business_type") != "retail" and k.get("redirect_rules")
@@ -420,8 +440,51 @@ def _safe_customer_text(
         logger.warning("service-page guard replaced a free-form model reply (intent=%s)", intent)
         text = k["redirect_rules"][0]["reply"] or guardrails.default_redirect_reply(k)
         intent = "redirect"
-    bad = reply_check.reply_problem(k, text, customer_facts=customer_facts, extra_allowed=extra_allowed)
+    bad = reply_check.reply_problem(
+        k, text, customer_facts=customer_facts, extra_allowed=extra_allowed,
+        extra_allowed_links=extra_allowed_links,
+    )
     return text, intent, bad
+
+
+def _filter_buttons(
+    db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any], *,
+    buttons: list[dict[str, Any]], button_style: str, said: str,
+    extra_allowed: set[int], extra_allowed_links: set[str],
+) -> tuple[list[dict[str, Any]], str]:
+    """Validate button titles + URLs (shop-own hosts or exact order QR only)."""
+    style = button_style
+    # URL buttons need template style
+    if any(b.get("type") == "url" for b in buttons) and style != care_buttons.TEMPLATE:
+        style = care_buttons.TEMPLATE
+    max_items = care_buttons.MAX_BUTTONS.get(style, care_buttons.MAX_BUTTONS[care_buttons.QUICK])
+    cleaned, why = care_buttons.check(
+        db, shop, buttons, conv.page_pk, max_items=max_items, max_title=care_buttons.MAX_TITLE,
+        urls=(style == care_buttons.TEMPLATE),
+    )
+    if why:
+        logger.warning("agent buttons rejected: %s", why)
+        return [], style
+    safe: list[dict[str, Any]] = []
+    for b in cleaned:
+        title_bad = reply_check.reply_problem(
+            k, b.get("title") or "", customer_facts=said, extra_allowed=extra_allowed,
+            extra_allowed_links=extra_allowed_links,
+        )
+        if title_bad:
+            logger.warning("agent button title blocked (%s)", title_bad)
+            continue
+        url = (b.get("url") or "").strip()
+        if url:
+            url_bad = reply_check.reply_problem(
+                k, url, customer_facts=said, extra_allowed=extra_allowed,
+                extra_allowed_links=extra_allowed_links,
+            )
+            if url_bad:
+                logger.warning("agent button url blocked (%s)", url_bad)
+                continue
+        safe.append(b)
+    return care_buttons.usable(db, shop, safe, conv.page_pk), style
 
 
 def _finish_model_reply(
@@ -433,6 +496,9 @@ def _finish_model_reply(
     send_buttons: care_buttons.ButtonSender | None = None,
     buttons: list[dict[str, Any]] | None = None, button_style: str = "quick",
     prefer_shop_handoff: bool = False,
+    extra_allowed_links: set[str] | None = None,
+    payment_qr_url: str = "",
+    payment_qr_amount: int = 0,
 ) -> EngineResult:
     """Shared post-model path: order note, service guard, reply_check, deliver, consume once."""
     noted = ""
@@ -444,42 +510,50 @@ def _finish_model_reply(
         noted = loyal_note
 
     said = "\n".join([text, *(m["text"] for m in history if m["role"] == "customer")])
+    allowed_links = set(extra_allowed_links or set())
 
-    out_send = send
-    safe_buttons: list[dict[str, Any]] = []
-    if buttons:
-        # Only owner-defined / schema-valid buttons; drop anything that fails care validation.
-        max_items = care_buttons.MAX_BUTTONS.get(button_style, care_buttons.MAX_BUTTONS[care_buttons.QUICK])
-        cleaned, why = care_buttons.check(
-            db, shop, buttons, conv.page_pk, max_items=max_items, max_title=care_buttons.MAX_TITLE,
-            urls=(button_style == care_buttons.TEMPLATE),
-        )
-        if why:
-            logger.warning("agent buttons rejected: %s", why)
-            cleaned = []
-        for b in cleaned:
-            title_bad = reply_check.reply_problem(
-                k, b.get("title") or "", customer_facts=said, extra_allowed=extra_allowed)
-            if title_bad:
-                logger.warning("agent button title blocked (%s)", title_bad)
-                continue
-            safe_buttons.append(b)
-        safe_buttons = care_buttons.usable(db, shop, safe_buttons, conv.page_pk)
-        if safe_buttons and send_buttons is not None:
-            out_send = care_buttons.with_buttons(send, send_buttons, button_style, safe_buttons)
-            trace = {**trace, "buttons": [b["title"] for b in safe_buttons]}
+    # Server attaches the exact generated QR — never rely on the model to paste it.
+    if payment_qr_url:
+        allowed_links.add(payment_qr_url)
+        if payment_qr_amount:
+            extra_allowed = set(extra_allowed) | {payment_qr_amount}
+        if payment_qr_url not in (reply_text or ""):
+            amount_bit = f" {format_vnd(payment_qr_amount)}" if payment_qr_amount else ""
+            reply_text = (
+                f"{(reply_text or '').strip()}\n"
+                f"QR thanh toán{amount_bit}: {payment_qr_url}"
+            ).strip()
+        # Server-built payment button (exact allowlisted URL).
+        pay_btn = {"title": "Thanh toán QR", "type": "url", "url": payment_qr_url}
+        buttons = [*(buttons or []), pay_btn]
+        button_style = care_buttons.TEMPLATE
 
     shop_handoff = k.get("handoff_message") or DEFAULT_HANDOFF_MESSAGE
 
     if handoff or not (reply_text or "").strip():
         # Prefer the shop's configured handoff copy; never show unchecked model handoff text.
+        # Drop all *model* buttons on handoff; server QR may still be attached below.
         handoff_body = noted or shop_handoff
         if prefer_shop_handoff:
             handoff_body = noted or shop_handoff
         elif reply_text.strip():
             checked, _, bad = _safe_customer_text(
-                k, reply_text, customer_facts=said, extra_allowed=extra_allowed, intent=intent or "handoff")
+                k, reply_text, customer_facts=said, extra_allowed=extra_allowed,
+                extra_allowed_links=allowed_links, intent=intent or "handoff")
             handoff_body = noted or (checked if not bad else shop_handoff)
+        out_send = send
+        if payment_qr_url:
+            if payment_qr_url not in handoff_body:
+                amount_bit = f" {format_vnd(payment_qr_amount)}" if payment_qr_amount else ""
+                handoff_body = f"{handoff_body}\nQR thanh toán{amount_bit}: {payment_qr_url}".strip()
+            pay_btn = {"title": "Thanh toán QR", "type": "url", "url": payment_qr_url}
+            safe_btns, style = _filter_buttons(
+                db, shop, conv, k, buttons=[pay_btn], button_style=care_buttons.TEMPLATE,
+                said=said, extra_allowed=extra_allowed, extra_allowed_links=allowed_links,
+            )
+            if safe_btns and send_buttons is not None:
+                out_send = care_buttons.with_buttons(send, send_buttons, style, safe_btns)
+                trace = {**trace, "buttons": [b["title"] for b in safe_btns]}
         res = _handoff(
             db, shop, conv, k, out_send, text, handoff_reason or "model_handoff", now,
             reply=handoff_body, meta=trace,
@@ -490,15 +564,45 @@ def _finish_model_reply(
         return res
 
     reply_text, intent, bad = _safe_customer_text(
-        k, reply_text, customer_facts=said, extra_allowed=extra_allowed, intent=intent)
-    if bad:
-        logger.warning("reply check blocked a reply (%s)", bad)
-        res = _handoff(db, shop, conv, k, out_send, text, bad, now, reply=noted or shop_handoff,
-                       meta={**trace, "blocked_reply": reply_text[:1000]})
+        k, reply_text, customer_facts=said, extra_allowed=extra_allowed,
+        extra_allowed_links=allowed_links, intent=intent)
+    if bad or intent == "redirect":
+        # Drop all model buttons when reply is blocked or service-redirected.
+        if bad:
+            logger.warning("reply check blocked a reply (%s)", bad)
+            res = _handoff(db, shop, conv, k, send, text, bad, now, reply=noted or shop_handoff,
+                           meta={**trace, "blocked_reply": reply_text[:1000]})
+        else:
+            # Redirected: deliver redirect text without model buttons.
+            out_send = send
+            sent = _deliver(db, conv, k, out_send, reply_text, now, {"intent": intent, **trace}, shop=shop)
+            counted = False
+            crossed = False
+            if sent:
+                _, crossed = consume(db, shop, now, trace=(trace.get("trace") or {}), source="agent")
+                counted = True
+            db.commit()
+            if crossed:
+                emit(db, shop, "quota_warning", quota_status(db, shop, now))
+            res = EngineResult("replied" if sent else "send_failed", conv.id, reply_text,
+                               order_id=order_obj.id if order_obj else None, counted=counted,
+                               order_created=created)
         res.order_id = order_obj.id if order_obj else None
         res.order_created = created
         _emit_order(db, shop, order_obj, created and conv.channel != "playground")
         return res
+
+    safe_buttons: list[dict[str, Any]] = []
+    style = button_style
+    if buttons:
+        safe_buttons, style = _filter_buttons(
+            db, shop, conv, k, buttons=buttons, button_style=button_style, said=said,
+            extra_allowed=extra_allowed, extra_allowed_links=allowed_links,
+        )
+    out_send = send
+    if safe_buttons and send_buttons is not None:
+        out_send = care_buttons.with_buttons(send, send_buttons, style, safe_buttons)
+        trace = {**trace, "buttons": [b["title"] for b in safe_buttons]}
 
     extra = loyal_note or loyalty_chat.notice(db, shop, conv, now)
     if lead_line and order_obj is None:

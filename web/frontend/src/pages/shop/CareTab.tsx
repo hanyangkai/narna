@@ -246,13 +246,21 @@ function AgentMode({ shop, lang }: Props) {
   const [bankId, setBankId] = useState("");
   const [accountNo, setAccountNo] = useState("");
   const [accountName, setAccountName] = useState("");
+  const [shipFee, setShipFee] = useState("");
+  const [freeShipOver, setFreeShipOver] = useState("");
   useEffect(() => {
     const p = conf.data?.settings.payout;
     if (!p) return;
     setBankId(p.bank_id || "");
     setAccountNo(p.account_no || "");
     setAccountName(p.account_name || "");
-  }, [conf.data?.settings.payout?.bank_id, conf.data?.settings.payout?.account_no, conf.data?.settings.payout?.account_name]);
+    setShipFee(p.shipping_fee == null ? "" : String(p.shipping_fee));
+    setFreeShipOver(p.free_ship_over == null ? "" : String(p.free_ship_over));
+  }, [
+    conf.data?.settings.payout?.bank_id, conf.data?.settings.payout?.account_no,
+    conf.data?.settings.payout?.account_name, conf.data?.settings.payout?.shipping_fee,
+    conf.data?.settings.payout?.free_ship_over,
+  ]);
   return (
     <Card title={s("Agent AI (gọi tool)", "AI agent (tool calling)")}>
       {notice}
@@ -268,25 +276,39 @@ function AgentMode({ shop, lang }: Props) {
       )}
       <h4 className="shop-muted" style={{ marginTop: "1rem" }}>{s("Tài khoản nhận VietQR của shop", "Shop VietQR payout account")}</h4>
       <p className="shop-muted">{s(
-        "QR thanh toán đơn hàng dùng tài khoản này — không dùng tài khoản nạp tin NARNA. Để trống nếu chưa sẵn sàng; agent sẽ chuyển nhân viên.",
-        "Order payment QR uses this account — never NARNA top-up. Leave blank if not ready; the agent hands off to staff.",
+        "QR thanh toán đơn hàng dùng tài khoản này — không dùng tài khoản nạp tin NARNA. Chỉ chủ shop được đổi. Mã BIN và số TK chỉ gồm chữ số (không khoảng trắng). QR lấy đúng tổng đơn đã lưu; phí ship chỉ dùng số đã khai bên dưới, không đọc từ chính sách chữ.",
+        "Order payment QR uses this account — never NARNA top-up. Owner-only. BIN and account must be digits only. QR amount equals the stored order total; shipping fee is the numeric field below, never parsed from free-text policy.",
       )}</p>
       {conf.data && (
         <form className="care-form" onSubmit={(e) => {
           e.preventDefault();
+          const fee = shipFee.trim() === "" ? null : Number(shipFee);
+          const freeOver = freeShipOver.trim() === "" ? null : Number(freeShipOver);
           void act(() => api(`/shops/${shop.id}/care/settings`, {
             method: "PUT",
-            json: { payout: { bank_id: bankId, account_no: accountNo, account_name: accountName } },
+            json: {
+              payout: {
+                bank_id: bankId, account_no: accountNo, account_name: accountName,
+                shipping_fee: Number.isFinite(fee as number) ? fee : null,
+                free_ship_over: Number.isFinite(freeOver as number) ? freeOver : null,
+              },
+            },
           }), s("Đã lưu.", "Saved.")).then((ok) => { if (ok) conf.reload(); });
         }}>
-          <Field label={s("Mã ngân hàng (BIN)", "Bank BIN")}>
-            <input value={bankId} onChange={(e) => setBankId(e.target.value)} placeholder="970422" maxLength={16} />
+          <Field label={s("Mã ngân hàng (BIN 6–8 số)", "Bank BIN (6–8 digits)")}>
+            <input value={bankId} onChange={(e) => setBankId(e.target.value)} placeholder="970422" maxLength={16} inputMode="numeric" />
           </Field>
-          <Field label={s("Số tài khoản", "Account number")}>
-            <input value={accountNo} onChange={(e) => setAccountNo(e.target.value)} maxLength={32} />
+          <Field label={s("Số tài khoản (chỉ số)", "Account number (digits only)")}>
+            <input value={accountNo} onChange={(e) => setAccountNo(e.target.value)} maxLength={32} inputMode="numeric" />
           </Field>
           <Field label={s("Tên chủ tài khoản", "Account name")}>
             <input value={accountName} onChange={(e) => setAccountName(e.target.value)} maxLength={120} />
+          </Field>
+          <Field label={s("Phí ship (VND, để trống = chưa gồm phí ship trên QR)", "Shipping fee (VND; blank = QR states shipping excluded)")}>
+            <input value={shipFee} onChange={(e) => setShipFee(e.target.value)} placeholder="30000" inputMode="numeric" />
+          </Field>
+          <Field label={s("Miễn ship từ (VND, tùy chọn)", "Free ship over (VND, optional)")}>
+            <input value={freeShipOver} onChange={(e) => setFreeShipOver(e.target.value)} placeholder="500000" inputMode="numeric" />
           </Field>
           <button type="submit" className="btn btn-secondary" disabled={busy}>{s("Lưu tài khoản", "Save account")}</button>
         </form>
@@ -344,7 +366,10 @@ type Settings = {
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
   lead_confirm_reply: boolean;
   agent_mode?: boolean;
-  payout?: { bank_id: string; account_no: string; account_name: string };
+  payout?: {
+    bank_id: string; account_no: string; account_name: string;
+    shipping_fee?: number | null; free_ship_over?: number | null;
+  };
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

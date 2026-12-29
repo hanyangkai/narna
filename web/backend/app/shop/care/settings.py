@@ -25,8 +25,11 @@ DEFAULTS: dict[str, Any] = {
     "lead_confirm_reply": False,  # the bot adds one line when a customer leaves a phone or email
     # Tool-calling agent for customer chat. Off by default; enable per shop or via NANA_AGENT_MODE.
     "agent_mode": False,
-    # Shop-owned VietQR payout account for customer order payment (never NARNA platform bank).
-    "payout": {"bank_id": "", "account_no": "", "account_name": ""},
+    # Shop-owned VietQR payout + optional numeric shipping fee (never parse free-text policy).
+    "payout": {
+        "bank_id": "", "account_no": "", "account_name": "",
+        "shipping_fee": None, "free_ship_over": None,
+    },
 }
 
 
@@ -38,9 +41,12 @@ def parse(raw: str | None) -> dict[str, Any]:
         return out
     out["lead_confirm_reply"] = bool(saved.get("lead_confirm_reply"))
     out["agent_mode"] = bool(saved.get("agent_mode"))
-    from ..payout import normalize_payout
+    from ..payout import empty_payout, normalize_payout
 
-    out["payout"] = normalize_payout(saved.get("payout") if isinstance(saved.get("payout"), dict) else None)
+    try:
+        out["payout"] = normalize_payout(saved.get("payout") if isinstance(saved.get("payout"), dict) else None)
+    except Exception:
+        out["payout"] = empty_payout()
     for group in ("orders", "appointments"):
         items = out[group]
         for key, item in items.items():

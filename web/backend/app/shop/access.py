@@ -107,6 +107,8 @@ def allowed(role: str, method: str, path: str) -> bool:
     rest = match.group(2) or ""
     resource = _resource(rest)
     if role == "manager":
+        # Managers run day-to-day ops but cannot touch billing or rotate owner secrets.
+        # Payout bank changes are owner-only (enforced in care/settings PUT via current_actor).
         if resource == "billing":
             return False
         if rest.endswith("/password") or rest.endswith("/access-key"):

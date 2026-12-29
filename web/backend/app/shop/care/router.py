@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -275,6 +275,8 @@ class PayoutBody(BaseModel):
     bank_id: str = Field("", max_length=16)
     account_no: str = Field("", max_length=32)
     account_name: str = Field("", max_length=120)
+    shipping_fee: int | None = Field(None, ge=0, le=100_000_000)
+    free_ship_over: int | None = Field(None, ge=0, le=100_000_000)
 
 
 class SettingsBody(BaseModel):
@@ -292,8 +294,11 @@ def get_settings(shop_id: int, org: Organization = Depends(get_shop_org), db: Se
 
 
 @router.put("/shops/{shop_id}/care/settings")
-def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(get_shop_org),
+def put_settings(shop_id: int, body: SettingsBody, request: Request, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    from ..access import member_from_request
+    from ..payout import PayoutValidationError, validate_payout
+
     shop = _shop(db, org, shop_id)
     data = settings.load(db, shop.id)
     if body.orders is not None:
@@ -309,12 +314,13 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
     if body.agent_mode is not None:
         data["agent_mode"] = body.agent_mode
     if body.payout is not None:
-        from ..payout import normalize_payout, payout_configured
-
-        data["payout"] = normalize_payout(body.payout.model_dump())
-        # Allow clearing; if any field set, require a valid BIN + account
-        if any(data["payout"].values()) and not payout_configured(data["payout"]):
-            raise _bad("Tài khoản nhận VietQR cần mã ngân hàng (BIN 6–8 số) và số tài khoản hợp lệ")
+        # Owner API keys have no ShopMember row; any member key (manager/staff) is refused.
+        if member_from_request(request, db) is not None:
+            raise HTTPException(status_code=403, detail="Chỉ chủ shop mới đổi tài khoản nhận VietQR / phí ship")
+        try:
+            data["payout"] = validate_payout(body.payout.model_dump())
+        except PayoutValidationError as e:
+            raise _bad(str(e)) from e
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():

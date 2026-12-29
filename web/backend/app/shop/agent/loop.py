@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ..llm.base import AgentTurn, LLMProvider, ToolCall, customer_block
 from ..models import Shop, ShopConversation
 from .prompt import build_agent_prompt
-from .tools import ToolContext, call_tool, openai_tools_schema
+from .tools import SERVICE_READ_TOOLS, ToolContext, call_tool, openai_tools_schema
 
 logger = logging.getLogger("nana-shop")
 
@@ -33,12 +33,30 @@ class AgentOutcome:
     order: Any = None
     order_created: bool = False
     allowed_amounts: set[int] = field(default_factory=set)
+    allowed_links: set[str] = field(default_factory=set)
+    payment_qr_url: str = ""
+    payment_qr_amount: int = 0
     loyal_note: str = ""
     buttons: list[dict[str, Any]] = field(default_factory=list)
     button_style: str = "quick"
     trace: dict[str, Any] = field(default_factory=dict)
     used_agent: bool = True
     fallback: bool = False  # provider had no tools / budget → caller should use single-call path
+
+
+def _outcome_from_ctx(ctx: ToolContext, **kwargs: Any) -> AgentOutcome:
+    return AgentOutcome(
+        order=ctx.order,
+        order_created=ctx.order_created,
+        allowed_amounts=set(ctx.allowed_amounts),
+        allowed_links=set(ctx.allowed_links),
+        payment_qr_url=ctx.payment_qr_url,
+        payment_qr_amount=ctx.payment_qr_amount,
+        loyal_note=ctx.loyal_note,
+        buttons=list(ctx.buttons),
+        button_style=ctx.button_style,
+        **kwargs,
+    )
 
 
 def _history_messages(history: list[dict[str, str]]) -> list[dict[str, Any]]:
@@ -103,8 +121,14 @@ def run_agent(
         *_history_messages(history),
         {"role": "user", "content": customer_block(user_text)},
     ]
-    tools = openai_tools_schema()
-    ctx = ToolContext(db=db, shop=shop, conv=conv, knowledge=knowledge, now=now, user_text=user_text)
+    # Service pages: read-only tools only (no order / payment writes).
+    service_page = knowledge.get("business_type") != "retail" and bool(knowledge.get("redirect_rules"))
+    allowed_tools = SERVICE_READ_TOOLS if service_page else None
+    tools = openai_tools_schema(allowed_tools)
+    ctx = ToolContext(
+        db=db, shop=shop, conv=conv, knowledge=knowledge, now=now, user_text=user_text,
+        allowed_tool_names=allowed_tools,
+    )
     started = time.monotonic()
     deadline = started + budget_s
     tokens_in = tokens_out = 0
@@ -178,35 +202,16 @@ def run_agent(
 
     # Budget dead with no usable final answer: fall back to single-call unless tools already mutated state.
     if budget_hit and not final_text and not ctx.handoff and not ctx.stop:
-        if ctx.order_created or ctx.order is not None or ctx.traces:
-            return AgentOutcome(
-                intent="handoff",
-                handoff=True,
-                handoff_reason="agent_budget",
-                order=ctx.order,
-                order_created=ctx.order_created,
-                allowed_amounts=set(ctx.allowed_amounts),
-                loyal_note=ctx.loyal_note,
-                buttons=list(ctx.buttons),
-                button_style=ctx.button_style,
-                trace=trace,
+        if ctx.order_created or ctx.order is not None or ctx.traces or ctx.payment_qr_url:
+            return _outcome_from_ctx(
+                ctx, intent="handoff", handoff=True, handoff_reason="agent_budget", trace=trace,
             )
         return AgentOutcome(used_agent=False, fallback=True, trace=trace)
 
     if ctx.handoff:
-        return AgentOutcome(
-            reply_text="",
-            intent="handoff",
-            handoff=True,
-            handoff_reason=ctx.handoff_reason or "agent_handoff",
-            handoff_reply="",
-            order=ctx.order,
-            order_created=ctx.order_created,
-            allowed_amounts=set(ctx.allowed_amounts),
-            loyal_note=ctx.loyal_note,
-            buttons=list(ctx.buttons),
-            button_style=ctx.button_style,
-            trace=trace,
+        return _outcome_from_ctx(
+            ctx, reply_text="", intent="handoff", handoff=True,
+            handoff_reason=ctx.handoff_reason or "agent_handoff", handoff_reply="", trace=trace,
         )
 
     if not final_text and ctx.order is not None:
@@ -214,28 +219,14 @@ def run_agent(
 
     if not final_text.strip():
         # Never silent: handoff so engine sends shop handoff_message
-        return AgentOutcome(
-            intent="handoff",
-            handoff=True,
-            handoff_reason="agent_empty",
-            order=ctx.order,
-            order_created=ctx.order_created,
-            allowed_amounts=set(ctx.allowed_amounts),
-            loyal_note=ctx.loyal_note,
-            buttons=list(ctx.buttons),
-            button_style=ctx.button_style,
-            trace=trace,
+        return _outcome_from_ctx(
+            ctx, intent="handoff", handoff=True, handoff_reason="agent_empty", trace=trace,
         )
 
-    return AgentOutcome(
+    return _outcome_from_ctx(
+        ctx,
         reply_text=final_text,
         intent="order" if ctx.order_created else "other",
         handoff=False,
-        order=ctx.order,
-        order_created=ctx.order_created,
-        allowed_amounts=set(ctx.allowed_amounts),
-        loyal_note=ctx.loyal_note,
-        buttons=list(ctx.buttons),
-        button_style=ctx.button_style,
         trace=trace,
     )
