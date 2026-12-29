@@ -190,6 +190,14 @@ def _migrate_schema() -> None:
                 if name not in cols:
                     conn.execute(text(f"ALTER TABLE shop_orders ADD COLUMN {name} {decl}"))
 
+    if "shop_comments" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_comments")}
+        with engine.begin() as conn:
+            for name, decl in (("hidden", "BOOLEAN DEFAULT FALSE"), ("is_live", "BOOLEAN DEFAULT FALSE"),
+                               ("link", "VARCHAR(512) DEFAULT ''")):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_comments ADD COLUMN {name} {decl}"))
+
     if "shop_pages" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_pages")}
         if "last_error" not in cols:
@@ -214,6 +222,7 @@ def init_db() -> None:
     from .shop import models as shop_models  # noqa: F401
     from .shop.care import jobs as care_jobs  # noqa: F401  (tables and the order-status listener)
     from .shop.loyalty import models as loyalty_models  # noqa: F401
+    from .shop import comment_orders  # noqa: F401
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
     from .shop.video import models as video_models  # noqa: F401

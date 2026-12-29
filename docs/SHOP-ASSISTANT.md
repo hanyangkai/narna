@@ -77,6 +77,20 @@ To ship a planned capability: add `services/facebook/<name>.py` with a `Facebook
 `planned.py`. Router, webhook, manifest and Page subscription pick it up automatically
 (`test_new_service_plugs_in_without_touching_core` proves the contract).
 
+## Orders from Facebook comments
+
+`comment_orders.py`. A comment that orders something ("chốt 2 cái", "lấy 1 size M", or a phone number) is saved in
+`shop_comment_orders` before anything is sent. A second comment by the same person on the same post within 24 hours joins
+the first. The person gets one private reply per comment, within 7 days, which repeats what was understood and asks for
+what is missing. The draft goes into the Messenger conversation, so the normal engine makes the order once they answer.
+
+* Status: `lead` (saved, not messaged), `waiting_customer`, `needs_human`, `converted`. Add-on event: `comment_order`.
+* `GET /shops/{id}/comments/orders?status=&page_pk=`; `PATCH /shops/{id}/pages/{page_pk}/comment-settings` with
+  `hide_phone_comments` (needs `pages_manage_engagement`) and `order_public_reply`. Both are off by default.
+* An owner's keyword rule for comments still answers first; the order is saved and reported all the same.
+* `is_live` is true only if the webhook payload says so. Meta documents no such marker for `feed`, so false means unknown.
+* Facebook Pages only. Instagram and Threads comments keep the shared comment flow.
+
 ## Channels (Facebook · Instagram · Zalo OA · Threads)
 
 Every platform is a `ChannelAdapter` (`channels/base.py`): **verify webhook**, **parse inbound** message/comment into a

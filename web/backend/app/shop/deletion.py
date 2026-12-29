@@ -39,6 +39,7 @@ def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
     into it, so no customer data survives in the CRM.
     """
     from .care.jobs import purge_conversation as care_purge
+    from .comment_orders import erase as erase_comment_orders
     from .crm.privacy import erase_linked, purge_profiles
 
     purged = purge_profiles(db, psid, shop_id)
@@ -46,6 +47,7 @@ def erase_customer(db: Session, psid: str, shop_id: int | None = None) -> int:
     if shop_id is not None:
         q = q.filter(ShopConversation.shop_id == shop_id)
     convs = q.all()
+    erase_comment_orders(db, psid, [c.id for c in convs], shop_id)
     for c in convs:
         care_purge(db, c.id)
         db.query(ShopMessage).filter(ShopMessage.conversation_id == c.id).delete()

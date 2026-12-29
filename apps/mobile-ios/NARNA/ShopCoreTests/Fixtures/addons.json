@@ -22,6 +22,7 @@
       "enabled": false,
       "events": [
         "new_order",
+        "comment_order",
         "handoff",
         "quota_warning",
         "quota_exhausted"
@@ -54,6 +55,7 @@
       "enabled": false,
       "events": [
         "new_order",
+        "comment_order",
         "handoff",
         "quota_warning",
         "quota_exhausted"
@@ -87,6 +89,7 @@
       "enabled": false,
       "events": [
         "new_order",
+        "comment_order",
         "handoff",
         "quota_warning",
         "quota_exhausted"
