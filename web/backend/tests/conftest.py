@@ -160,7 +160,7 @@ class Shopper:
         from app.shop.models import Shop
 
         s = db.get(Shop, self.id)
-        s.plan, s.plan_expires_at = plan, None
+        s.plan, s.plan_expires_at, s.is_trial = plan, None, False
         db.commit()
 
 

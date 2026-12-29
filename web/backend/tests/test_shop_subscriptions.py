@@ -1,0 +1,307 @@
+"""USD subscriptions, Claude-style usage windows, Casso VietQR matching, unmatched review."""
+
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from app.shop.metering import micros_from_trace, to_micros
+from app.shop.migrate_subscriptions import run as run_migration
+from app.shop.models import Shop, ShopInvoice, ShopOrgBilling, ShopPaymentEvent
+from app.shop.plans import (
+    FREE_SESSION_MICROS,
+    FREE_WEEKLY_MICROS,
+    SESSION_HOURS,
+    TYPICAL_REPLY_MICROS,
+    usd_to_vnd,
+)
+from app.shop.usage import add_extra_usage, consume, get_billing, quota_status
+
+CASSO = {"secure-token": "casso-test-token"}
+SEPAY = {"Authorization": "Apikey sepay-test-key"}
+
+
+@pytest.fixture()
+def free_shop(client, make_shop, db):
+    shop = make_shop("bebe")
+    shop.set_plan(db, "free")
+    return shop
+
+
+def invoice(shop, plan="pro", period="month"):
+    r = shop.post("/billing/invoices", {"plan": plan, "period": period})
+    assert r.status_code == 200, r.text
+    return r.json()["invoice"]
+
+
+def casso_payload(inv, txn="555", amount=None, description=None):
+    return {
+        "error": 0,
+        "data": [{
+            "id": txn,
+            "tid": f"T{txn}",
+            "description": description if description is not None else f"CK {inv['ref_code']} thanh toan",
+            "amount": amount if amount is not None else inv["amount"],
+            "when": "2026-12-29 10:00:00",
+        }],
+    }
+
+
+def test_plans_catalogue_is_usd_subscriptions(client, db):
+    body = client.get("/v1/shop/plans").json()
+    keys = [p["key"] for p in body["plans"]]
+    assert keys == ["free", "pro", "business"]
+    by = {p["key"]: p for p in body["plans"]}
+    assert by["free"]["price_usd_month"] == 0 and by["pro"]["price_usd_month"] == 20
+    assert by["business"]["price_usd_month"] == 40 and by["pro"]["price_usd_year"] == 200
+    assert by["free"]["max_pages"] == 1 and by["business"]["max_pages"] == 3
+    assert by["free"]["max_staff"] == 1 and by["pro"]["max_staff"] == 3
+    assert by["free"]["features"]["branded_footer"] is True
+    assert by["pro"]["features"]["vouchers"] is True and by["free"]["features"]["posts"] is False
+    assert body["topup"]["retired"] is True
+    assert body["fx"]["usd_vnd"] >= 1000
+
+
+def test_usd_vnd_invoice_locking(free_shop, db, monkeypatch):
+    from app.shop import billing as billing_mod
+
+    billing_mod.set_fx_rate(db, 25_000)
+    inv = invoice(free_shop, "pro", "month")
+    assert inv["amount_usd_cents"] == 2000
+    assert inv["usd_vnd_rate"] == 25_000
+    assert inv["amount"] == usd_to_vnd(2000, 25_000) == 500_000
+    assert inv["ref_code"].startswith("NARNA") and inv["ref_code"] == f"NARNA{inv['id']}"
+    u = urlparse(inv["qr_url"])
+    q = parse_qs(u.query)
+    assert q["amount"] == [str(inv["amount"])] and q["addInfo"] == [inv["ref_code"]]
+    # Changing FX later must not alter an already-locked invoice.
+    billing_mod.set_fx_rate(db, 30_000)
+    status = free_shop.get(f"/billing/invoices/{inv['ref_code']}").json()["invoice"]
+    assert status["amount"] == 500_000 and status["usd_vnd_rate"] == 25_000
+
+
+def test_casso_webhook_matches_reference_and_activates(client, free_shop, db):
+    inv = invoice(free_shop)
+    # Messy bank formatting still finds NARNA…
+    messy = f"MBVCB.123.{inv['ref_code'][:5].lower()} {inv['ref_code'][5:].lower()} CK"
+    r = client.post("/v1/shop/billing/webhooks/casso", json=casso_payload(inv, description=messy), headers=CASSO)
+    assert r.status_code == 200 and r.json()["results"][0]["result"] == "confirmed"
+    db.expire_all()
+    s = db.get(Shop, free_shop.id)
+    assert s.plan == "pro" and s.plan_expires_at and s.is_trial is False
+    assert free_shop.get(f"/billing/invoices/{inv['ref_code']}").json()["invoice"]["status"] == "paid"
+
+
+def test_duplicate_casso_webhook_is_idempotent(client, free_shop, db):
+    inv = invoice(free_shop)
+    body = casso_payload(inv, txn="dup1")
+    first = client.post("/v1/shop/billing/webhooks/casso", json=body, headers=CASSO).json()
+    again = client.post("/v1/shop/billing/webhooks/casso", json=body, headers=CASSO).json()
+    assert first["results"][0]["result"] == "confirmed"
+    assert again["results"][0]["result"] == "duplicate"
+    assert db.query(ShopPaymentEvent).count() == 1
+    assert db.get(Shop, free_shop.id).plan == "pro"
+
+
+def test_wrong_amount_goes_to_admin_review_never_activates(client, free_shop, db):
+    inv = invoice(free_shop)
+    r = client.post(
+        "/v1/shop/billing/webhooks/casso",
+        json=casso_payload(inv, txn="wa1", amount=inv["amount"] - 1000),
+        headers=CASSO,
+    ).json()
+    assert r["results"][0]["result"] == "amount_mismatch"
+    assert r["results"][0]["needs_review"] is True
+    db.expire_all()
+    assert db.get(Shop, free_shop.id).plan == "free"
+    unmatched = client.get("/v1/shop/admin/payments/unmatched", headers={"X-Admin-Token": "admin-test-token"}).json()
+    assert any(p["txn_id"] == "wa1" and p["needs_review"] for p in unmatched["payments"])
+
+
+def test_missing_reference_goes_to_admin_review(client, free_shop, db):
+    inv = invoice(free_shop)
+    r = client.post(
+        "/v1/shop/billing/webhooks/casso",
+        json=casso_payload(inv, txn="nr1", description="chuyen tien an trua 599000"),
+        headers=CASSO,
+    ).json()
+    assert r["results"][0]["result"] == "no_reference"
+    assert db.get(Shop, free_shop.id).plan == "free"
+    unmatched = client.get("/v1/shop/admin/payments/unmatched", headers={"X-Admin-Token": "admin-test-token"}).json()
+    assert any(p["txn_id"] == "nr1" for p in unmatched["payments"])
+
+
+def test_backfill_existing_unmatched_casso_into_review_list(client, free_shop, db):
+    # Simulate a historical Casso row (e.g. 599k on 2026-12-15) stored before needs_review existed.
+    ev = ShopPaymentEvent(
+        provider="casso", txn_id="hist-599k", amount=599_000, ref_code="",
+        result="no_reference", needs_review=False, raw_json='{"amount":599000}',
+    )
+    db.add(ev)
+    db.commit()
+    from app.shop.billing import backfill_unmatched_review_flags
+
+    assert backfill_unmatched_review_flags(db) == 1
+    db.commit()
+    unmatched = client.get("/v1/shop/admin/payments/unmatched", headers={"X-Admin-Token": "admin-test-token"}).json()
+    assert any(p["txn_id"] == "hist-599k" and p["needs_review"] for p in unmatched["payments"])
+
+
+def test_sepay_optional_still_works_when_configured(client, free_shop, db):
+    inv = invoice(free_shop)
+    r = client.post(
+        "/v1/shop/billing/webhooks/sepay",
+        json={
+            "id": "s1", "transferType": "in", "transferAmount": inv["amount"],
+            "content": inv["ref_code"], "code": None,
+        },
+        headers=SEPAY,
+    )
+    assert r.status_code == 200 and r.json()["result"] == "confirmed"
+    assert db.get(Shop, free_shop.id).plan == "pro"
+
+
+def test_session_window_rollover(free_shop, db):
+    s = db.get(Shop, free_shop.id)
+    now = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+    # Fill most of the session.
+    row = get_billing(db, s, now)
+    row.session_started_at = now
+    row.session_used_micros = FREE_SESSION_MICROS - TYPICAL_REPLY_MICROS
+    db.commit()
+    consume(db, s, now, micros=TYPICAL_REPLY_MICROS)
+    db.commit()
+    assert quota_status(db, s, now)["session"]["exhausted"] is True
+    # After 5 hours the session rolls over.
+    later = now + timedelta(hours=SESSION_HOURS, minutes=1)
+    q = quota_status(db, s, later)
+    assert q["session"]["exhausted"] is False and q["session"]["percent"] == 0.0
+
+
+def test_weekly_reset(free_shop, db):
+    from app.shop.usage import week_key_of
+
+    s = db.get(Shop, free_shop.id)
+    now = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)  # Tuesday
+    row = get_billing(db, s, now)
+    row.week_key = week_key_of(now, s)
+    row.extra_usage_micros = 50_000
+    row.week_used_micros = FREE_WEEKLY_MICROS + 50_000  # plan + extra fully spent
+    db.commit()
+    assert quota_status(db, s, now)["week"]["exhausted"] is True
+    # Next ISO week clears weekly use and extra.
+    next_week = now + timedelta(days=7)
+    q = quota_status(db, s, next_week)
+    assert q["week"]["exhausted"] is False
+    assert get_billing(db, s, next_week).extra_usage_micros == 0
+
+
+def test_limit_hit_hands_off_to_human_inbox(client, free_shop, db, graph):
+    from app.shop.engine import handle_customer_message
+    from app.shop.models import ShopConversation, ShopPage
+    from app.shop.knowledge import save_knowledge
+
+    s = db.get(Shop, free_shop.id)
+    page = ShopPage(shop_id=s.id, page_id="111", name="P", status="connected", token_enc="x")
+    db.add(page)
+    # Confirmed knowledge so guardrails do not hand off before quota runs.
+    save_knowledge(db, s.id, {
+        "shop_name": "Test", "business_type": "retail", "products": [{"name": "Áo", "price": 100000}],
+        "unconfirmed": False,
+    })
+    row = get_billing(db, s)
+    row.session_started_at = datetime.now(timezone.utc)
+    row.session_used_micros = FREE_SESSION_MICROS
+    db.commit()
+
+    sent = []
+    result = handle_customer_message(
+        db, s, page=page, psid="cust1", text="Chao shop", mid="m1",
+        send=lambda t: sent.append(t), channel="messenger",
+    )
+    assert result.status == "quota_exhausted", result
+    db.expire_all()
+    conv = db.query(ShopConversation).filter_by(psid="cust1").one()
+    assert conv.status == "needs_human" and conv.handoff_reason == "quota_exhausted"
+    assert sent, "customer must still get a handoff reply — never silently drop"
+
+
+def test_trial_expiry_downgrades_to_free(free_shop, db):
+    from app.shop.plans import apply_trial, downgrade_if_expired
+
+    s = db.get(Shop, free_shop.id)
+    apply_trial(s, datetime.now(timezone.utc) - timedelta(days=8))
+    db.commit()
+    assert downgrade_if_expired(s) is True
+    db.commit()
+    assert s.plan == "free" and s.plan_expires_at is None
+    overview = free_shop.get("").json()
+    assert overview["shop"]["effective_plan"] == "free"
+
+
+def test_prepaid_balance_conversion(db, make_shop, owner):
+    shop = make_shop("bebe")
+    s = db.get(Shop, shop.id)
+    s.plan, s.reply_credits, s.replies_bought = "free", 500, 500
+    db.commit()
+    # Run migration logic for this org (simulate cutover).
+    summary = run_migration(db)
+    db.commit()
+    db.expire_all()
+    s = db.get(Shop, shop.id)
+    billing = get_billing(db, s)
+    assert s.reply_credits == 0
+    assert billing.extra_usage_micros == 500 * TYPICAL_REPLY_MICROS
+    assert summary["converted_replies"] >= 500
+
+
+def test_reviewer_shop_id_2_stays_business(db, make_shop, owner, other_owner, client):
+    # Create shops until id 2 exists for a dedicated org.
+    a = make_shop("bebe")
+    b = make_shop("huyenco", headers=other_owner["headers"])
+    # Ensure ids are 1 and 2 in fresh DB.
+    assert {a.id, b.id} == {1, 2} or b.id == 2 or a.id == 2
+    target_id = 2
+    target = db.get(Shop, target_id)
+    target.plan = "free"
+    target.reply_credits = 0
+    db.commit()
+    run_migration(db)
+    db.commit()
+    db.expire_all()
+    assert db.get(Shop, target_id).plan == "business"
+
+
+def test_new_org_gets_pro_trial(client, owner, db):
+    r = client.post("/v1/shop/shops", json={"name": "Trial Shop"}, headers=owner["headers"])
+    assert r.status_code == 200
+    shop = r.json()["shop"]
+    assert shop["effective_plan"] == "pro" and shop["is_trial"] is True
+    assert shop["plan_expires_at"]
+
+
+def test_metering_uses_token_trace(free_shop, db):
+    s = db.get(Shop, free_shop.id)
+    now = datetime.now(timezone.utc)
+    micros = micros_from_trace({"tokensIn": 1000, "tokensOut": 500, "model": "gemini-2.0-flash"})
+    assert micros >= 1
+    consume(db, s, now, trace={"tokensIn": 1000, "tokensOut": 500, "model": "gemini-2.0-flash"})
+    db.commit()
+    assert get_billing(db, s, now).session_used_micros == micros
+
+
+def test_admin_can_resolve_unmatched_to_invoice(client, free_shop, db):
+    inv = invoice(free_shop)
+    client.post(
+        "/v1/shop/billing/webhooks/casso",
+        json=casso_payload(inv, txn="fix1", description="no ref here", amount=inv["amount"]),
+        headers=CASSO,
+    )
+    ev = db.query(ShopPaymentEvent).filter_by(txn_id="fix1").one()
+    r = client.post(
+        f"/v1/shop/admin/payments/unmatched/{ev.id}/resolve",
+        json={"invoice_ref": inv["ref_code"]},
+        headers={"X-Admin-Token": "admin-test-token"},
+    )
+    assert r.status_code == 200 and r.json()["payment"]["result"] == "confirmed"
+    assert db.get(Shop, free_shop.id).plan == "pro"

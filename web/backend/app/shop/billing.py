@@ -1,10 +1,14 @@
-"""Top-ups, VietQR invoices and SePay / Casso payment webhooks (idempotent)."""
+"""Unified shop SaaS billing: subscriptions + optional extra usage, VietQR via Casso (SePay optional).
+
+One invoice system for chat, social/Facebook features, vouchers, posts. Webhooks match
+transfer description reference + exact locked VND amount. Unmatched transfers go to the
+admin review list (including historical Casso rows with no_reference / amount_mismatch).
+"""
 
 from __future__ import annotations
 
 import json
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -14,16 +18,27 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import config, security
-from .models import Shop, ShopConversation, ShopInvoice, ShopPaymentEvent
+from .models import Shop, ShopConversation, ShopFxRate, ShopInvoice, ShopPaymentEvent
 from .plans import (
-    MAX_TOPUP_VND, MIN_TOPUP_VND, PLAN_PERIOD_DAYS, PLANS, REPLY_PRICE_VND, aware, normalize_plan,
+    DEFAULT_USD_VND_RATE,
+    PAID_PLANS,
+    PLAN_PERIOD_DAYS,
+    PLANS,
+    VND_ROUND_TO,
+    aware,
+    normalize_plan,
+    price_usd_cents,
+    public_plan_dict,
+    usd_to_vnd,
 )
-from .usage import account_shops, get_usage, wallet_id
+from .usage import account_shops, add_extra_usage, get_billing
 
-REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-REF_RE = re.compile(r"NANA[A-Z0-9]{6}")
-TOPUP_PAUSED = "Đang tạm dừng nhận nạp tin nhắn. Bạn đừng chuyển tiền lúc này; tin tặng mỗi tháng vẫn dùng bình thường."
+# NARNA123 or legacy NANA + 6 chars. Tolerate bank spacing/case via find_ref().
+REF_RE = re.compile(r"(?:NARNA\d{1,12}|NANA[A-Z0-9]{6})", re.I)
 INVOICE_TTL = timedelta(hours=48)
+UNMATCHED_RESULTS = frozenset({
+    "no_reference", "unknown_reference", "amount_mismatch",
+})
 
 
 class BillingError(Exception):
@@ -31,6 +46,8 @@ class BillingError(Exception):
         super().__init__(message)
         self.code, self.status = code, status
 
+
+# --------------------------------------------------------------------------- bank / FX
 
 def bank_info() -> dict[str, str]:
     return {
@@ -44,18 +61,62 @@ def vietqr_url(amount: int, ref_code: str) -> str:
     b = bank_info()
     if not (b["bank_id"] and b["account_no"]):
         raise BillingError("vietqr_not_configured", "Chưa cấu hình tài khoản nhận tiền (NANA_VIETQR_*)", 503)
-    url = f"https://img.vietqr.io/image/{b['bank_id']}-{b['account_no']}-compact2.png?amount={int(amount)}&addInfo={quote(ref_code)}"
+    url = (
+        f"https://img.vietqr.io/image/{b['bank_id']}-{b['account_no']}-compact2.png"
+        f"?amount={int(amount)}&addInfo={quote(ref_code)}"
+    )
     if b["account_name"]:
         url += f"&accountName={quote(b['account_name'])}"
     return url
 
 
-def _new_ref(db: Session) -> str:
-    for _ in range(20):
-        ref = "NANA" + "".join(secrets.choice(REF_ALPHABET) for _ in range(6))
-        if db.query(ShopInvoice.id).filter(ShopInvoice.ref_code == ref).first() is None:
-            return ref
-    raise BillingError("ref_exhausted", "Không tạo được mã thanh toán", 500)
+def get_fx_rate(db: Session) -> int:
+    """Admin-editable USD→VND; falls back to env then DEFAULT_USD_VND_RATE."""
+    row = db.query(ShopFxRate).order_by(ShopFxRate.id.desc()).first()
+    if row is not None and row.usd_vnd > 0:
+        return int(row.usd_vnd)
+    try:
+        env_rate = int(config.env("NANA_USD_VND_RATE") or "0")
+    except ValueError:
+        env_rate = 0
+    return env_rate if env_rate > 0 else DEFAULT_USD_VND_RATE
+
+
+def set_fx_rate(db: Session, usd_vnd: int, updated_by: str = "admin") -> ShopFxRate:
+    if usd_vnd < 1_000 or usd_vnd > 100_000:
+        raise BillingError("bad_fx_rate", "Tỷ giá USD→VND không hợp lệ")
+    row = db.query(ShopFxRate).order_by(ShopFxRate.id.desc()).first()
+    if row is None:
+        row = ShopFxRate(usd_vnd=usd_vnd, updated_by=updated_by)
+        db.add(row)
+    else:
+        row.usd_vnd = usd_vnd
+        row.updated_by = updated_by
+        row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return row
+
+
+# --------------------------------------------------------------------------- invoices
+
+def _ref_for_id(invoice_id: int) -> str:
+    return f"NARNA{invoice_id}"
+
+
+def find_ref(*texts: str | None) -> str | None:
+    """Pull NARNA… / NANA… from transfer description; tolerate spaces and mixed case."""
+    for t in texts:
+        if not t:
+            continue
+        up = str(t).upper()
+        m = REF_RE.search(up)
+        if m:
+            return m.group(0).upper()
+        compact = re.sub(r"[^A-Z0-9]", "", up)
+        m = REF_RE.search(compact)
+        if m:
+            return m.group(0).upper()
+    return None
 
 
 def invoice_dict(inv: ShopInvoice) -> dict[str, Any]:
@@ -64,118 +125,220 @@ def invoice_dict(inv: ShopInvoice) -> dict[str, Any]:
         qr = vietqr_url(inv.amount, inv.ref_code)
     except BillingError:
         qr = ""
+    plan_name = PLANS.get(normalize_plan(inv.plan), {}).get("name") or inv.plan
+    if inv.plan == "extra":
+        plan_name = "Extra usage"
     return {
-        "ref_code": inv.ref_code, "plan": inv.plan, "plan_name": PLANS[inv.plan]["name"], "amount": inv.amount,
-        "replies": inv.amount // REPLY_PRICE_VND if inv.plan == "topup" else PLANS[inv.plan]["monthly_replies"],
-        "status": inv.status, "qr_url": qr, "transfer_content": inv.ref_code,
-        "bank_id": b["bank_id"], "account_no": b["account_no"], "account_name": b["account_name"],
+        "id": inv.id,
+        "ref_code": inv.ref_code,
+        "plan": inv.plan,
+        "plan_name": plan_name,
+        "period": getattr(inv, "period", None) or "month",
+        "amount_usd_cents": getattr(inv, "amount_usd_cents", 0) or 0,
+        "amount_usd": round((getattr(inv, "amount_usd_cents", 0) or 0) / 100.0, 2),
+        "usd_vnd_rate": getattr(inv, "usd_vnd_rate", 0) or 0,
+        "amount": inv.amount,
+        "amount_vnd": inv.amount,
+        "extra_micros": getattr(inv, "extra_micros", 0) or 0,
+        "status": inv.status,
+        "qr_url": qr,
+        "transfer_content": inv.ref_code,
+        "bank_id": b["bank_id"],
+        "account_no": b["account_no"],
+        "account_name": b["account_name"],
         "created_at": inv.created_at.isoformat() if inv.created_at else None,
         "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
         "paid_at": inv.paid_at.isoformat() if inv.paid_at else None,
     }
 
 
-def create_invoice(db: Session, shop: Shop, plan: str = "topup", amount: int | None = None,
-                   now: datetime | None = None) -> ShopInvoice:
-    """An invoice for a prepaid top-up. The old monthly plans are no longer sold."""
-    if plan == "free":
-        raise BillingError("free_plan", "300 tin miễn phí mỗi tháng không cần thanh toán")
-    if plan != "topup":
-        raise BillingError("plan_retired", "NARNA không bán gói tháng nữa. Hãy nạp tin nhắn: 100đ mỗi tin, từ 50.000đ.")
-    if not config.topup_open():
-        raise BillingError("topup_paused", TOPUP_PAUSED, 503)
-    amount = MIN_TOPUP_VND if amount is None else amount
-    if not MIN_TOPUP_VND <= amount <= MAX_TOPUP_VND or amount % REPLY_PRICE_VND:
-        raise BillingError("bad_amount", "Số tiền nạp từ 50.000đ đến 50.000.000đ và chia hết cho 100đ")
+def payments_open() -> bool:
+    """Checkout is open when Casso (prod) or optional SePay is configured; not gated on NANA_TOPUP_ENABLED."""
+    return bool(config.env("NANA_CASSO_SECURE_TOKEN") or config.env("NANA_SEPAY_API_KEY"))
+
+
+def create_invoice(
+    db: Session,
+    shop: Shop,
+    plan: str = "pro",
+    *,
+    period: str = "month",
+    amount_usd_cents: int | None = None,
+    extra_micros: int | None = None,
+    now: datetime | None = None,
+) -> ShopInvoice:
+    """Create a subscription or extra-usage invoice; lock VND from current FX rate."""
     now = now or datetime.now(timezone.utc)
-    vietqr_url(amount, "x")  # fail fast when bank details are missing
-    pending = db.query(ShopInvoice).filter(
-        ShopInvoice.shop_id == shop.id, ShopInvoice.plan == plan, ShopInvoice.amount == amount,
-        ShopInvoice.status == "pending"
-    ).order_by(ShopInvoice.id.desc()).first()
+    plan = (plan or "").strip().lower()
+    period = (period or "month").strip().lower()
+
+    if plan == "free":
+        raise BillingError("free_plan", "Gói Free không cần thanh toán")
+    if plan == "topup":
+        raise BillingError(
+            "plan_retired",
+            "NARNA không bán theo tin nhắn nữa. Hãy chọn gói Pro hoặc Business (USD, thanh toán VietQR).",
+        )
+    if plan == "extra":
+        if not config.extra_usage_open():
+            raise BillingError("extra_paused", "Mua thêm hạn mức đang tắt.", 503)
+        if not extra_micros or extra_micros <= 0:
+            raise BillingError("bad_extra", "Thiếu số đơn vị sử dụng thêm")
+        if amount_usd_cents is None or amount_usd_cents <= 0:
+            raise BillingError("bad_amount", "Thiếu số tiền USD cho extra usage")
+        period = "extra"
+    elif plan in PAID_PLANS:
+        if period not in ("month", "year"):
+            raise BillingError("bad_period", "Kỳ thanh toán phải là month hoặc year")
+        amount_usd_cents = price_usd_cents(plan, period)
+        extra_micros = 0
+    else:
+        raise BillingError("unknown_plan", f"Không có gói {plan}")
+
+    if not payments_open():
+        raise BillingError(
+            "payments_paused",
+            "Chưa cấu hình cổng nhận tiền (Casso). Bạn đừng chuyển khoản lúc này.",
+            503,
+        )
+
+    rate = get_fx_rate(db)
+    amount_vnd = usd_to_vnd(int(amount_usd_cents), rate, VND_ROUND_TO)
+    if amount_vnd < VND_ROUND_TO:
+        raise BillingError("bad_amount", "Số tiền VND khóa không hợp lệ")
+
+    vietqr_url(amount_vnd, "NARNA0")  # fail fast when bank details missing
+
+    pending = (
+        db.query(ShopInvoice)
+        .filter(
+            ShopInvoice.shop_id == shop.id,
+            ShopInvoice.plan == plan,
+            ShopInvoice.period == period,
+            ShopInvoice.amount_usd_cents == int(amount_usd_cents),
+            ShopInvoice.status == "pending",
+        )
+        .order_by(ShopInvoice.id.desc())
+        .first()
+    )
     if pending is not None and (aware(pending.expires_at) or now) > now:
-        return pending
-    inv = ShopInvoice(shop_id=shop.id, plan=plan, amount=amount, ref_code=_new_ref(db),
-                      created_at=now, expires_at=now + INVOICE_TTL)
+        # Reuse only when FX/amount still match (rate may have changed).
+        if pending.amount == amount_vnd and pending.usd_vnd_rate == rate:
+            return pending
+
+    inv = ShopInvoice(
+        shop_id=shop.id,
+        plan=plan,
+        period=period,
+        amount_usd_cents=int(amount_usd_cents),
+        usd_vnd_rate=rate,
+        amount=amount_vnd,
+        extra_micros=int(extra_micros or 0),
+        ref_code=f"PENDING{int(now.timestamp())}",  # replaced after flush with NARNA{id}
+        created_at=now,
+        expires_at=now + INVOICE_TTL,
+    )
     db.add(inv)
+    db.flush()
+    inv.ref_code = _ref_for_id(inv.id)
     db.commit()
     return inv
 
 
-def find_ref(*texts: str | None) -> str | None:
-    for t in texts:
-        if not t:
-            continue
-        up = str(t).upper()
-        m = REF_RE.search(up)
-        if m:
-            return m.group(0)
-        m = REF_RE.search(re.sub(r"[^A-Z0-9]", "", up))
-        if m:
-            return m.group(0)
-    return None
-
-
-def activate_plan(db: Session, shop: Shop, plan: str, now: datetime) -> None:
-    """An old monthly plan, for an invoice made before top-ups replaced them."""
+def activate_subscription(db: Session, shop: Shop, plan: str, period: str, now: datetime) -> None:
+    plan = normalize_plan(plan)
+    days = PLAN_PERIOD_DAYS.get(period, 30)
     current_exp = aware(shop.plan_expires_at)
     base = current_exp if (shop.plan == plan and current_exp and current_exp > now) else now
-    shop.plan = plan
-    shop.plan_expires_at = base + timedelta(days=PLAN_PERIOD_DAYS)
-
-
-def add_replies(db: Session, shop: Shop, replies: int) -> None:
-    """The whole account gets them: the balance on its first shop, the opened features on every shop."""
-    db.execute(update(Shop).where(Shop.id == wallet_id(db, shop)).values(
-        reply_credits=Shop.reply_credits + replies).execution_options(synchronize_session=False))
-    db.execute(update(Shop).where(Shop.org_id == shop.org_id).values(
-        replies_bought=Shop.replies_bought + replies).execution_options(synchronize_session=False))
-    db.expire_all()
+    for s in account_shops(db, shop):
+        s.plan = plan
+        s.plan_expires_at = base + timedelta(days=days)
+        s.is_trial = False
+    db.flush()
 
 
 def resume_bot(db: Session, shop: Shop, now: datetime) -> None:
-    """After a payment: warn again next time, and wake the chats that stopped when messages ran out."""
     shop_ids = []
     for s in account_shops(db, shop):
         shop_ids.append(s.id)
-        usage = get_usage(db, s, now)
-        usage.warned_80 = False
-        usage.exhausted_notified = False
+        billing = get_billing(db, s, now)
+        billing.warned_80 = False
+        billing.exhausted_notified = False
     for conv in db.query(ShopConversation).filter(
-        ShopConversation.shop_id.in_(shop_ids), ShopConversation.handoff_reason == "quota_exhausted"
+        ShopConversation.shop_id.in_(shop_ids),
+        ShopConversation.handoff_reason == "quota_exhausted",
     ):
         conv.bot_paused, conv.paused_until, conv.status, conv.handoff_reason = False, None, "open", ""
 
 
-def confirm_invoice(db: Session, inv: ShopInvoice, provider: str, txn_id: str, now: datetime | None = None) -> ShopInvoice:
+def confirm_invoice(
+    db: Session, inv: ShopInvoice, provider: str, txn_id: str, now: datetime | None = None
+) -> ShopInvoice:
     now = now or datetime.now(timezone.utc)
     if inv.status == "paid":
         return inv
     shop = db.get(Shop, inv.shop_id)
     assert shop is not None
-    # Whoever flips the status adds the messages, so two confirmations at once never add them twice.
-    flipped = db.execute(update(ShopInvoice).where(ShopInvoice.id == inv.id, ShopInvoice.status != "paid")
-                         .values(status="paid", provider=provider, txn_id=txn_id, paid_at=now)
-                         .execution_options(synchronize_session=False)).rowcount
+    flipped = db.execute(
+        update(ShopInvoice)
+        .where(ShopInvoice.id == inv.id, ShopInvoice.status != "paid")
+        .values(status="paid", provider=provider, txn_id=txn_id, paid_at=now)
+        .execution_options(synchronize_session=False)
+    ).rowcount
     db.refresh(inv)
     if not flipped:
         db.commit()
         return inv
-    if inv.plan == "topup":
-        add_replies(db, shop, inv.amount // REPLY_PRICE_VND)
+    if inv.plan == "extra":
+        add_extra_usage(db, shop, int(inv.extra_micros or 0))
+    elif inv.plan in PAID_PLANS or normalize_plan(inv.plan) in PAID_PLANS:
+        activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
+    elif inv.plan == "topup":
+        # Legacy prepaid invoice paid after the cutover: convert VND → extra micros at old rate.
+        from .plans import LEGACY_REPLY_PRICE_VND, TYPICAL_REPLY_MICROS
+
+        replies = int(inv.amount) // LEGACY_REPLY_PRICE_VND
+        add_extra_usage(db, shop, replies * TYPICAL_REPLY_MICROS)
     else:
-        activate_plan(db, shop, normalize_plan(inv.plan), now)
+        activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
     resume_bot(db, shop, now)
     db.commit()
     return inv
 
 
-def _process(db: Session, provider: str, txn_id: str, amount: int, texts: list[str | None],
-             raw: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """Ledger-first processing: the (provider, txn_id) unique row makes retries harmless."""
+# --------------------------------------------------------------------------- webhooks
+
+def _mark_review(ev: ShopPaymentEvent, result: str) -> None:
+    ev.result = result
+    ev.needs_review = result in UNMATCHED_RESULTS
+    if ev.needs_review and not ev.review_note:
+        ev.review_note = {
+            "no_reference": "Thiếu mã hóa đơn trong nội dung chuyển khoản",
+            "unknown_reference": "Mã hóa đơn không tồn tại",
+            "amount_mismatch": "Số tiền không khớp hóa đơn",
+        }.get(result, result)
+
+
+def _process(
+    db: Session,
+    provider: str,
+    txn_id: str,
+    amount: int,
+    texts: list[str | None],
+    raw: dict[str, Any],
+    now: datetime,
+) -> dict[str, Any]:
+    """Ledger-first: (provider, txn_id) unique → retries never double-activate."""
     ref = find_ref(*texts)
-    ev = ShopPaymentEvent(provider=provider, txn_id=txn_id, amount=amount, ref_code=ref or "",
-                          raw_json=json.dumps(raw, ensure_ascii=False)[:8000], result="processing")
+    ev = ShopPaymentEvent(
+        provider=provider,
+        txn_id=txn_id,
+        amount=amount,
+        ref_code=ref or "",
+        raw_json=json.dumps(raw, ensure_ascii=False)[:8000],
+        result="processing",
+        needs_review=False,
+    )
     db.add(ev)
     try:
         db.flush()
@@ -196,17 +359,52 @@ def _process(db: Session, provider: str, txn_id: str, amount: int, texts: list[s
             result = "amount_mismatch"
         else:
             result = "confirmed"
-    ev.result = result
+    _mark_review(ev, result)
     ev.invoice_id = inv.id if inv else None
     db.commit()
     if result == "confirmed":
         assert inv is not None
         confirm_invoice(db, inv, provider, txn_id, now)
-    return {"txn_id": txn_id, "result": result, "ref_code": ref}
+    return {"txn_id": txn_id, "result": result, "ref_code": ref, "needs_review": ev.needs_review}
 
 
-def handle_sepay(db: Session, authorization: str | None, payload: dict[str, Any],
-                 now: datetime | None = None) -> dict[str, Any]:
+def handle_casso(
+    db: Session, secure_token: str | None, payload: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    """Primary production webhook (NANA_CASSO_SECURE_TOKEN)."""
+    key = config.env("NANA_CASSO_SECURE_TOKEN")
+    if not key:
+        raise BillingError("casso_not_configured", "Casso chưa được cấu hình", 503)
+    if not security.safe_equals((secure_token or "").strip(), key):
+        raise BillingError("unauthorized", "Sai secure-token", 401)
+    data = payload.get("data")
+    txns = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
+    results = []
+    for t in txns:
+        txn = str(t.get("id") or t.get("tid") or t.get("reference") or "")
+        if not txn:
+            continue
+        amount = int(float(t.get("amount") or 0))
+        if amount <= 0:
+            continue
+        results.append(
+            _process(
+                db,
+                "casso",
+                txn,
+                amount,
+                [t.get("description"), t.get("content"), t.get("remark")],
+                t,
+                now or datetime.now(timezone.utc),
+            )
+        )
+    return {"error": 0, "message": "ok", "results": results}
+
+
+def handle_sepay(
+    db: Session, authorization: str | None, payload: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    """Optional: only active when NANA_SEPAY_API_KEY is set."""
     key = config.env("NANA_SEPAY_API_KEY")
     if not key:
         raise BillingError("sepay_not_configured", "SePay chưa được cấu hình", 503)
@@ -221,28 +419,222 @@ def handle_sepay(db: Session, authorization: str | None, payload: dict[str, Any]
     if not txn:
         raise BillingError("bad_payload", "Thiếu id giao dịch")
     amount = int(float(payload.get("transferAmount") or 0))
-    out = _process(db, "sepay", txn, amount, [payload.get("code"), payload.get("content"), payload.get("description")],
-                   payload, now or datetime.now(timezone.utc))
+    out = _process(
+        db,
+        "sepay",
+        txn,
+        amount,
+        [payload.get("code"), payload.get("content"), payload.get("description")],
+        payload,
+        now or datetime.now(timezone.utc),
+    )
     return {"success": True, **out}
 
 
-def handle_casso(db: Session, secure_token: str | None, payload: dict[str, Any],
-                 now: datetime | None = None) -> dict[str, Any]:
-    key = config.env("NANA_CASSO_SECURE_TOKEN")
-    if not key:
-        raise BillingError("casso_not_configured", "Casso chưa được cấu hình", 503)
-    if not security.safe_equals((secure_token or "").strip(), key):
-        raise BillingError("unauthorized", "Sai secure-token", 401)
-    data = payload.get("data")
-    txns = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
-    results = []
-    for t in txns:
-        txn = str(t.get("id") or t.get("tid") or t.get("reference") or "")
-        if not txn:
+# --------------------------------------------------------------------------- admin review
+
+def backfill_unmatched_review_flags(db: Session) -> int:
+    """Mark existing unmatched payment events for the admin review list (idempotent, no commit)."""
+    rows = (
+        db.query(ShopPaymentEvent)
+        .filter(ShopPaymentEvent.result.in_(tuple(UNMATCHED_RESULTS)))
+        .all()
+    )
+    n = 0
+    for ev in rows:
+        if not ev.needs_review:
+            _mark_review(ev, ev.result or "no_reference")
+            n += 1
+    if n:
+        db.flush()
+    return n
+
+
+def list_unmatched(db: Session, *, limit: int = 100) -> list[dict[str, Any]]:
+    if backfill_unmatched_review_flags(db):
+        db.commit()
+    rows = (
+        db.query(ShopPaymentEvent)
+        .filter(ShopPaymentEvent.needs_review.is_(True))
+        .order_by(ShopPaymentEvent.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return [payment_event_dict(r) for r in rows]
+
+
+def payment_event_dict(ev: ShopPaymentEvent) -> dict[str, Any]:
+    return {
+        "id": ev.id,
+        "provider": ev.provider,
+        "txn_id": ev.txn_id,
+        "amount": ev.amount,
+        "ref_code": ev.ref_code,
+        "result": ev.result,
+        "needs_review": bool(ev.needs_review),
+        "review_note": ev.review_note or "",
+        "reviewed_at": ev.reviewed_at.isoformat() if ev.reviewed_at else None,
+        "invoice_id": ev.invoice_id,
+        "created_at": ev.created_at.isoformat() if ev.created_at else None,
+        "raw": json.loads(ev.raw_json or "{}") if ev.raw_json else {},
+    }
+
+
+def resolve_unmatched(
+    db: Session,
+    event_id: int,
+    *,
+    invoice_ref: str | None = None,
+    dismiss: bool = False,
+    note: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    ev = db.get(ShopPaymentEvent, event_id)
+    if ev is None:
+        raise BillingError("not_found", "Không tìm thấy giao dịch", 404)
+    if dismiss:
+        ev.needs_review = False
+        ev.reviewed_at = now
+        ev.review_note = note or ev.review_note or "dismissed"
+        db.commit()
+        return payment_event_dict(ev)
+    if not invoice_ref:
+        raise BillingError("bad_request", "Cần invoice_ref hoặc dismiss")
+    inv = db.query(ShopInvoice).filter(ShopInvoice.ref_code == invoice_ref.upper()).first()
+    if inv is None:
+        raise BillingError("unknown_reference", "Hóa đơn không tồn tại", 404)
+    if ev.amount != inv.amount:
+        raise BillingError("amount_mismatch", "Số tiền giao dịch không khớp hóa đơn")
+    if inv.status == "paid":
+        ev.needs_review = False
+        ev.reviewed_at = now
+        ev.result = "already_paid"
+        ev.invoice_id = inv.id
+        db.commit()
+        return payment_event_dict(ev)
+    confirm_invoice(db, inv, ev.provider, ev.txn_id, now)
+    ev.needs_review = False
+    ev.reviewed_at = now
+    ev.result = "confirmed"
+    ev.invoice_id = inv.id
+    ev.ref_code = inv.ref_code
+    ev.review_note = note or "matched_by_admin"
+    db.commit()
+    return payment_event_dict(ev)
+
+
+def list_invoices_admin(db: Session, *, limit: int = 100, status: str | None = None) -> list[dict[str, Any]]:
+    q = db.query(ShopInvoice).order_by(ShopInvoice.id.desc())
+    if status:
+        q = q.filter(ShopInvoice.status == status)
+    return [invoice_dict(i) for i in q.limit(limit).all()]
+
+
+def plans_catalogue(db: Session | None = None) -> dict[str, Any]:
+    rate = get_fx_rate(db) if db is not None else DEFAULT_USD_VND_RATE
+    plans = []
+    for key in ("free", "pro", "business"):
+        d = public_plan_dict(key)
+        d["price_vnd_month"] = usd_to_vnd(price_usd_cents(key, "month"), rate) if key != "free" else 0
+        d["price_vnd_year"] = usd_to_vnd(price_usd_cents(key, "year"), rate) if key != "free" else 0
+        plans.append(d)
+    return {
+        "plans": plans,
+        "fx": {"usd_vnd": rate, "round_to": VND_ROUND_TO},
+        "payments_open": payments_open(),
+        "extra_usage_open": config.extra_usage_open(),
+        "trial_days": 7,
+        # Legacy key so older frontends that read topup.open keep working until updated.
+        "topup": {"open": False, "retired": True},
+    }
+
+
+def pay_link(shop_id: int, plan: str = "pro", period: str = "month") -> str:
+    base = config.workspace_url()
+    return f"{base}/shop?tab=billing&plan={plan}&period={period}&shop={shop_id}"
+
+
+def due_renewal_reminders(db: Session, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Shops whose paid/trial period ends in 3 days or 1 day — for cron / admin send."""
+    now = now or datetime.now(timezone.utc)
+    out: list[dict[str, Any]] = []
+    for shop in db.query(Shop).filter(Shop.plan.in_(PAID_PLANS), Shop.plan_expires_at.isnot(None)).all():
+        exp = aware(shop.plan_expires_at)
+        if exp is None or exp <= now:
             continue
-        amount = int(float(t.get("amount") or 0))
-        if amount <= 0:  # Casso also reports outgoing transfers as negative amounts
+        days = (exp.date() - now.astimezone(timezone.utc).date()).days
+        if days not in (1, 3):
             continue
-        results.append(_process(db, "casso", txn, amount, [t.get("description"), t.get("content")], t,
-                                now or datetime.now(timezone.utc)))
-    return {"error": 0, "message": "ok", "results": results}
+        billing_row = get_billing(db, shop, now)
+        field = "reminder_1d_sent_at" if days == 1 else "reminder_3d_sent_at"
+        if getattr(billing_row, field):
+            continue
+        out.append({
+            "shop_id": shop.id,
+            "org_id": shop.org_id,
+            "plan": shop.plan,
+            "days_left": days,
+            "expires_at": exp.isoformat(),
+            "pay_link": pay_link(shop.id, shop.plan, "month"),
+            "is_trial": bool(shop.is_trial),
+        })
+    return out
+
+
+def mark_reminder_sent(db: Session, shop: Shop, days_left: int, now: datetime | None = None) -> None:
+    now = now or datetime.now(timezone.utc)
+    row = get_billing(db, shop, now)
+    if days_left <= 1:
+        row.reminder_1d_sent_at = now
+    else:
+        row.reminder_3d_sent_at = now
+    db.commit()
+
+
+def admin_usage_report(db: Session, *, limit: int = 100) -> dict[str, Any]:
+    """AI cost (lifetime micros) vs paid invoice revenue per org and per plan."""
+    from sqlalchemy import func
+
+    from .models import ShopOrgBilling
+
+    paid = (
+        db.query(
+            Shop.org_id,
+            Shop.plan,
+            func.sum(ShopInvoice.amount_usd_cents).label("usd_cents"),
+            func.count(ShopInvoice.id).label("invoices"),
+        )
+        .join(ShopInvoice, ShopInvoice.shop_id == Shop.id)
+        .filter(ShopInvoice.status == "paid")
+        .group_by(Shop.org_id, Shop.plan)
+        .all()
+    )
+    costs = {
+        r.org_id: r.lifetime_cost_micros
+        for r in db.query(ShopOrgBilling).all()
+    }
+    by_org = []
+    by_plan: dict[str, dict[str, int]] = {}
+    for org_id, plan, usd_cents, invoices in paid:
+        cost = int(costs.get(org_id, 0))
+        by_org.append({
+            "org_id": org_id,
+            "plan": plan,
+            "revenue_usd_cents": int(usd_cents or 0),
+            "invoices": int(invoices or 0),
+            "ai_cost_micros": cost,
+            "ai_cost_usd": round(cost / 1_000_000, 4),
+        })
+        bucket = by_plan.setdefault(plan, {"revenue_usd_cents": 0, "ai_cost_micros": 0, "orgs": 0})
+        bucket["revenue_usd_cents"] += int(usd_cents or 0)
+        bucket["ai_cost_micros"] += cost
+        bucket["orgs"] += 1
+    return {
+        "orgs": by_org[:limit],
+        "by_plan": {
+            k: {**v, "ai_cost_usd": round(v["ai_cost_micros"] / 1_000_000, 4),
+                "revenue_usd": round(v["revenue_usd_cents"] / 100, 2)}
+            for k, v in by_plan.items()
+        },
+    }

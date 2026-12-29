@@ -79,7 +79,7 @@ def test_ads_question_on_free_plan_points_to_upgrade(client, make_shop, db):
     shop = bebe(make_shop)
     shop.set_plan(db, "free")
     out = chat(shop, "hiệu quả quảng cáo hôm nay")
-    assert out["action"] == "ads_locked" and "Nạp tin nhắn" in out["reply"]
+    assert out["action"] == "ads_locked" and "Thanh toán" in out["reply"]
 
 
 def test_update_price_command_changes_what_the_bot_quotes(client, make_shop, db, graph):
@@ -112,7 +112,9 @@ def test_add_faq_command_feeds_the_bot(client, make_shop, db, graph):
 
 def test_quota_question(client, make_shop):
     out = chat(bebe(make_shop), "Còn bao nhiêu tin nhắn AI tháng này?")
-    assert out["action"] == "quota" and out["data"]["limit"] == 3000 and "còn 3000" in out["reply"]
+    assert out["action"] == "quota"
+    assert "Phiên hiện tại" in out["reply"] and "Tuần này" in out["reply"]
+    assert "session" in out["data"] and "week" in out["data"]
 
 
 def test_history_is_persisted_and_empty_message_rejected(client, make_shop, db):

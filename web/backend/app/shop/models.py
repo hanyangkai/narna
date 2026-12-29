@@ -35,10 +35,10 @@ class Shop(Base):
     preset: Mapped[str] = mapped_column(String(32), default="custom")
     plan: Mapped[str] = mapped_column(String(16), default="free")
     plan_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Prepaid AI messages. reply_credits: what the account has left, kept on its first shop only.
-    # replies_bought: how many the account ever bought, copied to each of its shops (more than 0 opens every feature).
+    # Legacy prepaid AI replies (migrated into ShopOrgBilling.extra_usage_micros). Kept for back-compat reads.
     reply_credits: Mapped[int] = mapped_column(Integer, default=0)
     replies_bought: Mapped[int] = mapped_column(Integer, default=0)
+    is_trial: Mapped[bool] = mapped_column(Boolean, default=False)
     language: Mapped[str] = mapped_column(String(8), default="vi")
     currency: Mapped[str] = mapped_column(String(8), default="VND")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Ho_Chi_Minh")
@@ -172,6 +172,8 @@ class ShopOrder(Base):
 
 
 class ShopUsageMonthly(Base):
+    """Legacy monthly reply counter. New metering uses ShopOrgBilling (+ optional ledger rows)."""
+
     __tablename__ = "shop_usage_monthly"
     __table_args__ = (UniqueConstraint("shop_id", "period", name="uq_shop_usage"),)
 
@@ -181,6 +183,55 @@ class ShopUsageMonthly(Base):
     ai_replies: Mapped[int] = mapped_column(Integer, default=0)
     warned_80: Mapped[bool] = mapped_column(Boolean, default=False)
     exhausted_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ShopOrgBilling(Base):
+    """Account-level Claude-style usage windows + optional extra usage (org wallet)."""
+
+    __tablename__ = "shop_org_billing"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), unique=True, index=True)
+    session_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    session_used_micros: Mapped[int] = mapped_column(Integer, default=0)
+    week_key: Mapped[str] = mapped_column(String(16), default="")  # e.g. 2026-W01 (shop TZ Monday)
+    week_used_micros: Mapped[int] = mapped_column(Integer, default=0)
+    # Extra usage lasts until the current weekly reset; top-ups and prepaid conversion land here.
+    extra_usage_micros: Mapped[int] = mapped_column(Integer, default=0)
+    # Lifetime AI cost (pre-extra) for admin revenue vs cost reports.
+    lifetime_cost_micros: Mapped[int] = mapped_column(Integer, default=0)
+    warned_80: Mapped[bool] = mapped_column(Boolean, default=False)
+    exhausted_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    reminder_3d_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminder_1d_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+
+class ShopUsageLedger(Base):
+    """Exact per-consume audit trail (atomic metering evidence)."""
+
+    __tablename__ = "shop_usage_ledger"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
+    micros: Mapped[int] = mapped_column(Integer, default=0)
+    model: Mapped[str] = mapped_column(String(64), default="")
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    source: Mapped[str] = mapped_column(String(32), default="ai")  # ai | rule | cache | comment | ...
+    created_at: Mapped[datetime] = _dt()
+
+
+class ShopFxRate(Base):
+    """Admin-editable USD→VND rate used when locking invoice VND amounts."""
+
+    __tablename__ = "shop_fx_rates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usd_vnd: Mapped[int] = mapped_column(Integer, default=25000)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
 
 
 class ShopAddon(Base):
@@ -266,13 +317,19 @@ class ShopAdDraft(Base):
 
 
 class ShopInvoice(Base):
+    """Unified shop SaaS invoice (subscriptions + optional extra usage). VND amount is locked at create."""
+
     __tablename__ = "shop_invoices"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id"), index=True)
     ref_code: Mapped[str] = mapped_column(String(24), unique=True, index=True)
-    plan: Mapped[str] = mapped_column(String(16))
-    amount: Mapped[int] = mapped_column(Integer)
+    plan: Mapped[str] = mapped_column(String(16))  # free|pro|business|extra
+    period: Mapped[str] = mapped_column(String(12), default="month")  # month|year|extra
+    amount_usd_cents: Mapped[int] = mapped_column(Integer, default=0)
+    usd_vnd_rate: Mapped[int] = mapped_column(Integer, default=0)  # rate locked when invoice created
+    amount: Mapped[int] = mapped_column(Integer)  # VND locked (exact match required on webhook)
+    extra_micros: Mapped[int] = mapped_column(Integer, default=0)  # for plan=extra
     status: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending|paid|expired
     provider: Mapped[str] = mapped_column(String(16), default="")
     txn_id: Mapped[str] = mapped_column(String(128), default="")
@@ -282,7 +339,7 @@ class ShopInvoice(Base):
 
 
 class ShopPaymentEvent(Base):
-    """One row per distinct bank transaction seen on a payment webhook (idempotency ledger)."""
+    """One row per distinct bank transaction (Casso primary; SePay optional). Idempotency ledger + admin review."""
 
     __tablename__ = "shop_payment_events"
     __table_args__ = (UniqueConstraint("provider", "txn_id", name="uq_shop_payment_txn"),)
@@ -292,7 +349,11 @@ class ShopPaymentEvent(Base):
     txn_id: Mapped[str] = mapped_column(String(128))
     amount: Mapped[int] = mapped_column(Integer, default=0)
     ref_code: Mapped[str] = mapped_column(String(24), default="")
-    result: Mapped[str] = mapped_column(String(24), default="")
+    result: Mapped[str] = mapped_column(String(24), default="", index=True)
+    # needs_review when unmatched / wrong amount / missing ref — admin review queue
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    review_note: Mapped[str] = mapped_column(String(255), default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     invoice_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     raw_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = _dt()

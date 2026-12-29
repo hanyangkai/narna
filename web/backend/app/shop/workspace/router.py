@@ -150,12 +150,28 @@ def list_members(shop_id: int, org: Organization = Depends(get_shop_org),
 @router.post("/shops/{shop_id}/members")
 def create_member(shop_id: int, body: MemberBody, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
+    from ..plans import plan_spec
+    from ..models import Shop as ShopModel
+
     shop = _shop(db, org, shop_id)
     service.ensure_owner(db, shop, org)
     if body.role not in service.ROLES or body.role == "owner":
         raise HTTPException(status_code=422, detail="role must be manager or staff")
     if body.status not in ("active", "invited"):
         raise HTTPException(status_code=422, detail="invalid status")
+    # Seats are account-wide (owner counts).
+    max_staff = int(plan_spec(shop)["max_staff"])
+    shop_ids = [r[0] for r in db.query(ShopModel.id).filter(ShopModel.org_id == shop.org_id).all()]
+    active = (
+        db.query(ShopMember)
+        .filter(ShopMember.shop_id.in_(shop_ids), ShopMember.status.in_(("active", "invited")))
+        .count()
+    )
+    if active >= max_staff:
+        raise HTTPException(
+            status_code=402,
+            detail=f"Gói hiện tại cho phép tối đa {max_staff} chỗ ngồi. Nâng cấp giúp bạn nhé.",
+        )
     row = ShopMember(
         shop_id=shop.id, name=body.name.strip(), email=body.email.strip(),
         role=body.role, status=body.status, note=body.note.strip(),

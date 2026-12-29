@@ -21,7 +21,7 @@ PAGE = "100069381623482"
 SEPAY = {"Authorization": "Apikey sepay-test-key"}
 
 _TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)?$")
-_REF = re.compile(r"NANA[A-Z0-9]{6}")
+_REF = re.compile(r"(?:NARNA\d{1,12}|NANA[A-Z0-9]{6})")
 
 
 def normalize(value):
@@ -131,10 +131,13 @@ def scenario(client, make_shop, db, graph):
     rec("addon_test", shop.post("/addons/telegram/test"))
 
     shop.set_plan(db, "free")
-    inv = rec("invoice_created", shop.post("/billing/invoices", {"plan": "topup", "amount": 100_000}))["invoice"]
+    inv = rec("invoice_created", shop.post("/billing/invoices", {"plan": "pro", "period": "month"}))["invoice"]
     rec("invoice_pending", shop.get(f"/billing/invoices/{inv['ref_code']}"))
-    client.post("/v1/shop/billing/webhooks/sepay", headers=SEPAY, json={
-        "id": "t1", "transferType": "in", "transferAmount": inv["amount"], "content": inv["ref_code"]})
+    # Casso is the production webhook; SePay remains optional in tests when configured.
+    client.post("/v1/shop/billing/webhooks/casso", headers={"secure-token": "casso-test-token"}, json={
+        "error": 0,
+        "data": {"id": "t1", "description": inv["ref_code"], "amount": inv["amount"]},
+    })
     rec("invoice_paid", shop.get(f"/billing/invoices/{inv['ref_code']}"))
     return rec.captured
 

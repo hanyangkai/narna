@@ -144,5 +144,17 @@ def zalo_zns_mode() -> str:
 
 
 def topup_open() -> bool:
-    """Off unless set: shops may only be asked for money while the bank feed (Casso or SePay) reports transfers."""
-    return env("NANA_TOPUP_ENABLED").lower() in ("1", "true", "yes", "on")
+    """Deprecated pay-per-message flag. Kept so old deploys do not crash; always treat as retired."""
+    return False
+
+
+def extra_usage_open() -> bool:
+    """Optional one-off extra usage purchase (adds micros until weekly reset). Default off."""
+    return env("NANA_EXTRA_USAGE_ENABLED").lower() in ("1", "true", "yes", "on")
+
+
+def usd_vnd_rate_env() -> int:
+    try:
+        return int(env("NANA_USD_VND_RATE", "25000") or "25000")
+    except ValueError:
+        return 25_000

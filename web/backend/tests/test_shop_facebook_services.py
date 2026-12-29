@@ -204,14 +204,18 @@ def test_comment_with_unknown_topic_is_flagged_not_answered(client, make_shop, g
 
 
 def test_comment_automation_respects_quota(client, make_shop, graph, db):
-    from app.shop.models import ShopUsageMonthly
-    from app.shop.usage import period_of
+    from app.shop.plans import FREE_SESSION_MICROS
+    from app.shop.usage import get_billing
 
     shop = make_shop("bebe")
     shop.connect_page(BEBE_PAGE)
     s = db.get(Shop, shop.id)
     s.plan = "free"
-    db.add(ShopUsageMonthly(shop_id=s.id, period=period_of(datetime.now(timezone.utc)), ai_replies=300))
+    s.plan_expires_at = None
+    s.is_trial = False
+    row = get_billing(db, s)
+    row.session_started_at = datetime.now(timezone.utc)
+    row.session_used_micros = FREE_SESSION_MICROS
     db.commit()
     assert comment(client, "giá sao shop")["status"] == "skipped_quota"
     assert graph.of("private_reply") == []

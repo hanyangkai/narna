@@ -90,7 +90,13 @@ def connect_page(db: Session, shop: Shop, graph: FacebookGraph, page_id: str, ac
         raise PageError("page_taken", "Page này đã được kết nối với shop khác")
     if existing is None:
         limit = plan_spec(shop)["max_pages"]
-        count = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").count()
+        # Page seats are account-wide (every shop of the org shares the plan cap).
+        from ...models import Shop as ShopModel
+
+        shop_ids = [r[0] for r in db.query(ShopModel.id).filter(ShopModel.org_id == shop.org_id).all()]
+        count = db.query(ShopPage).filter(
+            ShopPage.shop_id.in_(shop_ids), ShopPage.status == "connected"
+        ).count()
         if count >= limit:
             raise PageError("plan_limit", f"Gói hiện tại cho phép tối đa {limit} Page")
     try:
