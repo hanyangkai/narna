@@ -3,7 +3,7 @@ import { canonicalSocialTab, SOCIAL_GROUPS, socialGroupFor } from "./socialNav";
 
 describe("embedded social navigation", () => {
   it("exposes the social groups", () => {
-    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["start", "overview", "teach", "inbox", "content", "affiliate", "commerce", "channels"]);
+    expect(SOCIAL_GROUPS.map((group) => group.id)).toEqual(["start", "overview", "teach", "inbox", "care", "content", "affiliate", "commerce", "channels"]);
     expect(canonicalSocialTab("start")).toBe("start");
   });
 

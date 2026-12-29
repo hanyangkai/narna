@@ -340,3 +340,33 @@ def test_engine_reads_the_page_not_the_shop(db, owner):
     out = []
     handle_customer_message(db, shop, page=page, psid="u", text="spa ở đâu", mid=None, send=out.append)
     assert "12 Lê Lợi" in out[-1] and "Shop chung" not in json.dumps(out, ensure_ascii=False)
+
+
+# ------------------------------------------------------------------ the owner's keyword rules
+def _rule(db, shop_id, **kw):
+    from app.shop.care.models import CareRule
+
+    db.add(CareRule(shop_id=shop_id, enabled=True, keywords_json='["menu"]', **kw))
+    db.commit()
+
+
+def test_keyword_rule_names_the_page_and_never_claims_a_failed_inbox(client, shop, db, graph):
+    confirm(shop, shop.connect_page(NANA)["id"], SPA)
+    _rule(db, shop.id, scope="message", dm_text="Dạ {shop} gửi menu ạ")
+    _rule(db, shop.id, scope="comment", public_text="Dạ {shop} đã inbox bạn ạ", dm_text="Menu {shop}")
+    fb_post(client, msg_event(NANA, "u1", "menu"))
+    assert "Spa Hoa gửi menu" in sent(graph) and "Công ty A" not in sent(graph)
+    comment(client, NANA, "menu")
+    assert graph.of("reply_comment")[0]["text"] == "Dạ Spa Hoa đã inbox bạn ạ"
+    graph.fail_next = "private_reply"
+    comment(client, NANA, "menu", cid="c2", psid="u2")
+    assert not wording.claims_dm(graph.of("reply_comment")[1]["text"])
+    assert last_comment(db).dm_sent is False
+
+
+def test_sample_rules_of_a_demo_shop_do_not_speak_for_a_real_page(client, make_shop, db, graph):
+    demo = make_shop("bebe")
+    demo.connect_page(NANA)
+    _rule(db, demo.id, scope="message", dm_text="Menu mẫu")
+    fb_post(client, msg_event(NANA, "u1", "menu"))
+    assert "Menu mẫu" not in sent(graph)

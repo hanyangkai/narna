@@ -289,6 +289,8 @@ def on_startup() -> None:
     start_video_worker()
     from .shop.services.facebook.webhook_jobs import start_worker as start_facebook_webhook_worker
     start_facebook_webhook_worker()
+    from .shop.care.worker import start_worker as start_care_worker
+    start_care_worker()
     from uap.run_engine import resume_open_runs
     from .tenants import cloud_data_root
 

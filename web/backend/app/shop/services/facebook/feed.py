@@ -87,6 +87,7 @@ class FeedService(FacebookService):
             private_reply=_private,
             public_reply=_public,
             conv_channel="messenger",
+            hide=lambda: ctx.graph.hide_comment(token, row.comment_id),
         )
         return process_comment(ctx.db, ctx.shop, ctx.page, row, ops, ctx.now)
 

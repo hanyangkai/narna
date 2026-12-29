@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import config, disclosure, guardrails, order_lookup, reply_check, wording
 from .addons import emit
+from .care import rules as care_rules
 from .channels import windows
 from .knowledge import build_system_prompt, match_products
 from .llm import ReplyRequest, get_provider
@@ -214,9 +215,10 @@ def handle_customer_message(
     asks_if_ai = not force_handoff and disclosure.asks_if_ai(text)
     reason = force_handoff or (None if asks_if_ai else guardrails.detect_handoff(k, text))
     order_question = order_lookup.asks_order_status(text)
-    if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or wording.is_greeting(text)):
+    rule = None if force_handoff or asks_if_ai else care_rules.match_message(db, shop, conv, text)
+    if k.get("unconfirmed") and not (reason or asks_if_ai or order_question or rule or wording.is_greeting(text)):
         reason = "no_profile"  # no confirmed facts about this Page: nothing for a model to answer from
-    if reason and not (order_question and reason.startswith("unknown_")):
+    if reason and not ((order_question or rule) and reason.startswith("unknown_")):
         return _handoff(db, shop, conv, k, send, text, reason, now)
 
     usage = get_usage(db, shop, now)
@@ -246,6 +248,12 @@ def handle_customer_message(
     if asks_if_ai:
         return answer(disclosure.ai_answer(k), "ai_disclosure",
                       {"intent": "faq", disclosure.META_KEY: 0, "trace": {"path": "rule"}})
+
+    if rule is not None:
+        said, meta = care_rules.message_reply(db, shop, conv, rule), {"rule_id": rule.id, "trace": {"path": "rule"}}
+        if rule.handoff:
+            return _handoff(db, shop, conv, k, send, text, "keyword_rule", now, reply=said, meta=meta)
+        return answer(said, "keyword_rule", meta)
 
     if k.get("unconfirmed") and not order_question:
         return answer(wording.greeting(k), "greeting", {"intent": "greeting", "trace": {"path": "rule"}})

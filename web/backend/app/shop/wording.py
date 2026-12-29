@@ -74,7 +74,7 @@ def claims_dm(text: str) -> bool:
     """The text tells the reader that a private message was sent to them."""
     # «Dạ» (yes) would read as «đã» (already) once the accents are gone.
     plain = re.sub(r"\bdạ\b", " ", unicodedata.normalize("NFC", text), flags=re.IGNORECASE)
-    return bool(_CLAIMS_DM.search(normalize(plain)))
+    return any(_CLAIMS_DM.search(normalize(sentence)) for sentence in re.split(r"[.!?\n]", plain))
 
 
 def public_comment_reply(k: dict[str, Any], comment: str, answer: str, dm_sent: bool) -> str:

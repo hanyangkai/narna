@@ -200,6 +200,7 @@ def _migrate_schema() -> None:
 def init_db() -> None:
     from . import models  # noqa: F401
     from .shop import models as shop_models  # noqa: F401
+    from .shop.care import jobs as care_jobs  # noqa: F401  (tables and the order-status listener)
     from .shop.commerce import models as commerce_models  # noqa: F401
     from .shop.workspace import models as workspace_models  # noqa: F401
     from .shop.video import models as video_models  # noqa: F401

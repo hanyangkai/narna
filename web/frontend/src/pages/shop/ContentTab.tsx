@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { fillReply, quickMatches, type QuickReply } from "./care";
+import "./care.css";
 import { api, fmtTime, notifySocialChannels, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, ChannelBadge, ChannelFilter, errMsg, Field, Notice, useAsync, type Lang } from "./ui";
 
@@ -231,7 +233,7 @@ export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
-  const convQuery = new URLSearchParams({ ...(filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
+  const convQuery = new URLSearchParams({ ...(filter === "unanswered" || filter === "has_phone" ? { view: filter } : filter ? { status: filter } : {}), ...(channel ? { channel } : {}) }).toString();
   const convs = useAsync(() => api<{ conversations: Conv[] }>(`/shops/${shop.id}/conversations${convQuery ? `?${convQuery}` : ""}`), [shop.id, convQuery]);
   const manyAccounts = new Set(convs.data?.conversations.map((c) => c.account_name).filter(Boolean)).size > 1;
   const thread = useAsync(
@@ -239,6 +241,8 @@ export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
     [shop.id, sel],
   );
   const conv = thread.data?.conversation;
+  const saved = useAsync(() => api<{ quick_replies: QuickReply[] }>(`/shops/${shop.id}/care/quick-replies`), [shop.id]);
+  const offered = quickMatches(saved.data?.quick_replies ?? [], reply);
 
   const act = async (fn: () => Promise<unknown>, success?: string) => {
     setError(null);
@@ -286,6 +290,8 @@ export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
             <option value="">{en ? "All" : "Tất cả"}</option>
             <option value="needs_human">{en ? "Needs a person" : "Cần người xử lý"}</option>
             <option value="open">{en ? "Open" : "Đang mở"}</option>
+            <option value="unanswered">{en ? "Not answered yet" : "Chưa trả lời"}</option>
+            <option value="has_phone">{en ? "Left a phone number" : "Có số điện thoại"}</option>
           </select>
         </>
       }
@@ -340,11 +346,24 @@ export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   {draftBusy ? "Đang soạn…" : "Soạn nháp AI"}
                 </button>
               </div>
+              {offered.length > 0 && (
+                <div className="care-quick">
+                  {offered.map((q) => (
+                    <button key={q.id} type="button" className="btn btn-secondary btn-sm" onClick={() => setReply(fillReply(q.text, conv.customer_name, shop.name))}>
+                      <strong>/{q.shortcut}</strong>&nbsp; {q.text.slice(0, 80)}
+                    </button>
+                  ))}
+                </div>
+              )}
               <form
                 className="shop-chat-input"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!reply.trim()) return;
+                  if (offered.length > 0) {  // Enter on "/gia" inserts the saved reply; the owner reads it, then sends
+                    setReply(fillReply(offered[0].text, conv.customer_name, shop.name));
+                    return;
+                  }
                   const text = reply.trim();
                   act(async () => {
                     await api(`/shops/${shop.id}/conversations/${conv.id}/reply`, { method: "POST", json: { text } });
@@ -352,7 +371,7 @@ export function Inbox({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
                   }, "Đã gửi trả lời");
                 }}
               >
-                <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={en ? "Reply to the customer (the bot pauses)…" : "Trả lời khách (bot sẽ tạm dừng)…"} aria-label={en ? "Reply to customer" : "Trả lời khách"} />
+                <input value={reply} onChange={(e) => setReply(e.target.value)} placeholder={en ? "Reply, or type / for a saved reply (the bot pauses)…" : "Trả lời khách (bot sẽ tạm dừng), gõ / để chèn câu soạn sẵn…"} aria-label={en ? "Reply to customer" : "Trả lời khách"} />
                 <button className="btn btn-primary" type="submit" disabled={!reply.trim()}>
                   {en ? "Send" : "Gửi"}
                 </button>

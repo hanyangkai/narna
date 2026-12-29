@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from .. import disclosure, guardrails, wording
 from ..addons import emit
+from ..care import rules as care_rules
 from ..engine import add_message, get_or_create_conversation
 from ..knowledge import knowledge_lines, match_products, product_price_line
 from ..llm import get_provider
@@ -102,6 +103,7 @@ class CommentOps:
     conv_channel: str = "messenger"
     max_public_chars: int | None = None
     account_id: str = ""  # set for channels without a Page
+    hide: Callable[[], Any] | None = None  # hide the comment from other visitors, where the channel allows it
 
 
 def _fit_public(text: str, limit: int | None) -> str:
@@ -125,6 +127,9 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         row.status, row.note = "skipped_spam", spam
         db.commit()
         return {"status": row.status, "reason": spam}
+    ruled = care_rules.apply_comment(db, shop, page, row, ops, k, now)
+    if ruled is not None:
+        return ruled
     if not guardrails.comment_wants_info(k, row.message):
         row.note = "no_intent"
         db.commit()
@@ -150,22 +155,11 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
         dm = wording.gap_reply(k, row.message)
     if reason or dm is None:
         reason = reason or "no_knowledge_match"
-        row.status, row.note = "needs_human", reason
-        db.commit()
-        emit(db, shop, "handoff", {"psid": row.from_id, "customer_name": row.from_name,
-                                   "reason": f"comment:{reason}", "text": row.message})
-        return {"status": "needs_human", "reason": reason}
+        return _to_person(db, shop, row, reason)
 
-    usage = get_usage(db, shop, now)
-    quota = quota_status(db, shop, now)
-    if quota["exhausted"]:
-        row.status = "skipped_quota"
-        notify = not usage.exhausted_notified
-        usage.exhausted_notified = True
-        db.commit()
-        if notify:
-            emit(db, shop, "quota_exhausted", quota)
-        return {"status": "skipped_quota"}
+    stopped = _quota_stop(db, shop, row, now)
+    if stopped:
+        return stopped
     bad = guardrails.invalid_amounts(k, dm)
     if bad:
         row.status, row.note = "needs_human", "unverified_price"
@@ -175,7 +169,7 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
     if ops.private_reply is None:
         return _answer_publicly(db, shop, row, ops, dm, now)
     public, private = ("", "") if gap else write_answer(k, row.message)
-    out = _answer_privately(db, shop, page, row, ops, private or dm, now, k, public)
+    out = _answer_privately(db, shop, page, row, ops, private or dm, now, k, answer=public)
     if gap:
         row.status, row.note = "needs_human", ("no_knowledge_match" + (f"; {row.note}" if row.note else ""))[:255]
         db.commit()
@@ -185,8 +179,32 @@ def process_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopCom
     return out
 
 
+def _to_person(db: Session, shop: Shop, row: ShopComment, reason: str) -> dict[str, Any]:
+    row.status, row.note = "needs_human", reason
+    db.commit()
+    emit(db, shop, "handoff", {"psid": row.from_id, "customer_name": row.from_name,
+                               "reason": f"comment:{reason}", "text": row.message})
+    return {"status": "needs_human", "reason": reason}
+
+
+def _quota_stop(db: Session, shop: Shop, row: ShopComment, now: datetime) -> dict[str, Any] | None:
+    usage = get_usage(db, shop, now)
+    quota = quota_status(db, shop, now)
+    if not quota["exhausted"]:
+        return None
+    row.status = "skipped_quota"
+    notify = not usage.exhausted_notified
+    usage.exhausted_notified = True
+    db.commit()
+    if notify:
+        emit(db, shop, "quota_exhausted", quota)
+    return {"status": "skipped_quota"}
+
+
 def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopComment, ops: CommentOps,
-                      dm: str, now: datetime, k: dict[str, Any], public: str = "") -> dict[str, Any]:
+                      dm: str, now: datetime, k: dict[str, Any], public: str | None = None,
+                      answer: str = "") -> dict[str, Any]:
+    """`public`: the owner's own public line for this comment. None = one written from the profile, around `answer`."""
     line = disclosure.intro(k)
     dm = line + dm
     row.dm_text = dm
@@ -197,9 +215,11 @@ def _answer_privately(db: Session, shop: Shop, page: ShopPage | None, row: ShopC
         row.dm_sent = True
     except Exception as e:  # noqa: BLE001
         logger.warning("private reply failed for %s: %s", row.comment_id, e)
-        row.note = f"private_reply_failed: {describe(e)}"[:255]
+        row.note = ((row.note + "; " if row.note else "") + f"private_reply_failed: {describe(e)}")[:255]
     # Written after the DM was tried, so it can say truthfully whether one arrived.
-    reply_text = wording.public_comment_reply(k, row.message, public, row.dm_sent)
+    reply_text = public or ""
+    if public is None or (not row.dm_sent and wording.claims_dm(public)):
+        reply_text = wording.public_comment_reply(k, row.message, answer, row.dm_sent)
     if ops.public_reply is not None:
         try:
             ops.public_reply(reply_text)
