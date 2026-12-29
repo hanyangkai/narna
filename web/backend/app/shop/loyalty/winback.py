@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from .. import page_profiles
 from ..care import audience, text
 from ..care.jobs import add_job
 from ..care.models import CareJob
@@ -122,8 +123,11 @@ def people(db: Session, shop: Shop, b: LoyaltyBatch) -> list[dict[str, Any]]:
     ids = [v.customer_id for v in rows if v.customer_id]
     names = dict(db.query(CrmCustomer.id, CrmCustomer.display_name).filter(CrmCustomer.id.in_(ids)))
     phones = dict(db.query(CrmIdentity.customer_id, CrmIdentity.value).filter(CrmIdentity.kind == "phone", CrmIdentity.customer_id.in_(ids)))
-    channels = dict(db.query(ShopConversation.id, ShopConversation.channel).filter(
-        ShopConversation.id.in_([v.conversation_id for v in rows if v.conversation_id])))
+    convs = {c.id: c for c in db.query(ShopConversation).filter(
+        ShopConversation.id.in_([v.conversation_id for v in rows if v.conversation_id]))}
+    page_pks = {c.page_pk for c in convs.values()}
+    known_as = {pk: page_profiles.name_for(db, shop, next((c for c in convs.values() if c.page_pk == pk), None))
+                for pk in page_pks | {None}}
     jobs = {j.ref_id: j for j in db.query(CareJob).filter(CareJob.shop_id == shop.id, CareJob.kind == "voucher",
                                                        CareJob.ref_id.in_([v.id for v in rows]))}
     used = vouchers.stats(db, rows)
@@ -134,7 +138,7 @@ def people(db: Session, shop: Shop, b: LoyaltyBatch) -> list[dict[str, Any]]:
                  "waiting" if job is not None and job.status in ("scheduled", "sending") else "by_hand")
         name = names.get(v.customer_id) or ""
         out.append({"voucher_id": v.id, "customer_id": v.customer_id, "name": name or phones.get(v.customer_id) or "Khách",
-                    "phone": phones.get(v.customer_id, ""), "channel": channels.get(v.conversation_id, ""), "code": v.code,
+                    "phone": phones.get(v.customer_id, ""), "channel": convs[v.conversation_id].channel if v.conversation_id in convs else "", "code": v.code,
                     "state": state, "detail": job.detail if job is not None else "",
-                    "text": text.render(b.text, {"ten": text.customer_name(name), "shop": shop.name, **vouchers.values(shop, v)}) + "\n" + OPT_OUT})
+                    "text": text.render(b.text, {"ten": text.customer_name(name), "shop": known_as[convs[v.conversation_id].page_pk if v.conversation_id in convs else None], **vouchers.values(shop, v)}) + "\n" + OPT_OUT})
     return out

@@ -165,6 +165,8 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN reply_credits INTEGER NOT NULL DEFAULT 0")
         if "replies_bought" not in cols:
             alterations.append("ADD COLUMN replies_bought INTEGER NOT NULL DEFAULT 0")
+        if "is_demo" not in cols:
+            alterations.append("ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:
@@ -222,6 +224,30 @@ def init_db() -> None:
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
     _record_schema_revision("2026-12-20-canonical-content-inbox")
+    _backfill_page_profiles()
+
+
+def _backfill_page_profiles() -> None:
+    """Runs once: the profiles and the revision row are written in the same transaction."""
+    import logging
+
+    from sqlalchemy.exc import IntegrityError
+
+    from .models import SchemaRevision
+    from .shop import page_profiles
+
+    db = SessionLocal()
+    try:
+        if db.query(SchemaRevision).filter(SchemaRevision.revision == page_profiles.MIGRATION).first() is not None:
+            return
+        db.add(SchemaRevision(revision=page_profiles.MIGRATION))
+        for row in page_profiles.backfill(db):
+            logging.getLogger("nana-shop").warning("page profile migration: %s", row)
+        db.commit()
+    except IntegrityError:  # another worker is doing the same
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _record_schema_revision(revision: str) -> None:

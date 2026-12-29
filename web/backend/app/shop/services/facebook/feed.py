@@ -11,7 +11,6 @@ from typing import Any
 
 from ... import security
 from ...channels.comments import (  # noqa: F401  (re-exported for backwards compatibility)
-    DEFAULT_PUBLIC_REPLY,
     MAX_AUTOMATIONS_PER_USER_PER_HOUR,
     CommentOps,
     build_comment_dm,
@@ -64,14 +63,16 @@ class FeedService(FacebookService):
 
     def _process(self, ctx: WebhookContext, row: ShopComment) -> dict[str, Any]:
         from .graph import GraphError
+        from .graph_errors import log_graph_failure
         from .pages import note_graph_error
 
         token = security.decrypt(ctx.page.token_enc)
 
         def _private(text: str):
             try:
-                return ctx.graph.private_reply(token, row.comment_id, text)
+                return ctx.graph.private_reply(token, ctx.page.page_id, row.comment_id, text)
             except GraphError as e:
+                log_graph_failure("private_reply", e, extra={"page_id": ctx.page.page_id, "comment_id": row.comment_id})
                 note_graph_error(ctx.db, ctx.page, e)
                 raise
 

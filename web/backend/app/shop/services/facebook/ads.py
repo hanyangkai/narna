@@ -165,7 +165,7 @@ def propose(db: Session, shop: Shop, provider: LLMProvider, goal: str = "") -> l
     require_ads(shop)
     k = load_knowledge(db, shop.id)
     name = k.get("shop_name") or shop.name
-    service = k.get("business_type") == "service"
+    retail = k.get("business_type", "retail") == "retail"
     link = k.get("website") or ""
     default_budget = min(100_000, config.ads_max_daily_budget())
 
@@ -182,12 +182,14 @@ def propose(db: Session, shop: Shop, provider: LLMProvider, goal: str = "") -> l
 
     if not drafts:
         drafts = []
-        if service:
+        if not retail:
+            about = str(k.get("description") or "").strip()
+            more = f"Xem thêm tại {link}." if link else "Nhắn tin cho Page để được giải đáp."
             drafts.append({
-                "name": f"{name} - Lập lá số",
-                "headline": f"Lập lá số cùng {name}",
-                "primary_text": f"Khám phá lá số Tử Vi / Bát Tự của riêng bạn tại {link}. Tự lập lá số và đọc luận giải theo quy tắc, nhanh chóng.",
-                "description": link,
+                "name": f"{name} - Giới thiệu",
+                "headline": f"Tìm hiểu {name}",
+                "primary_text": f"{about[:300]} {more}".strip(),
+                "description": link or name,
             })
         else:
             for p in [x for x in k.get("products", []) if x.get("price")][:3]:
@@ -206,7 +208,7 @@ def propose(db: Session, shop: Shop, provider: LLMProvider, goal: str = "") -> l
     for d in drafts[:3]:
         out.append({
             "name": str(d.get("name") or name)[:120],
-            "objective": "OUTCOME_TRAFFIC" if service else "OUTCOME_ENGAGEMENT",
+            "objective": "OUTCOME_ENGAGEMENT" if retail else "OUTCOME_TRAFFIC",
             "daily_budget": default_budget,
             "targeting": {"geo_locations": {"countries": ["VN"]}, "age_min": 18, "age_max": 55,
                           "publisher_platforms": ["facebook", "instagram"]},

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from .. import guardrails
 from ..models import Shop, ShopComment, ShopConversation, ShopPage
 from ..orders import extract_contact, load_draft
+from ..page_profiles import load_for_conversation, own
 from ..textutil import has_phrase, normalize
 from . import audience, text
 from .models import CareRule
@@ -51,9 +52,13 @@ def _find(db: Session, shop: Shop, scope: str, message: str, page_pk: int | None
         CareRule.shop_id == shop.id, CareRule.scope == scope, CareRule.enabled.is_(True)).order_by(CareRule.id).all()
     # A rule for one post beats one for the whole Page; keywords beat "any comment".
     rows.sort(key=lambda r: (not r.post_id, r.match == "any", r.page_pk is None, r.id))
+    page = db.get(ShopPage, page_pk) if rows and shop.is_demo and page_pk is not None else None
+    no_profile = page is not None and own(db, page) is None
     for r in rows:
         if r.page_pk is not None and r.page_pk != page_pk:
             continue
+        if r.page_pk is None and no_profile:
+            continue  # a demo shop's rules never speak for a Page whose owner has confirmed nothing
         if r.post_id and not _same_post(r.post_id, post_id):
             continue
         if matches(r, message):
@@ -66,8 +71,9 @@ def _same_post(wanted: str, post_id: str) -> bool:
     return wanted == post_id or (("_" not in wanted) and post_id.rsplit("_", 1)[-1] == wanted)
 
 
-def _values(shop: Shop, name: str | None) -> dict[str, str]:
-    return {"ten": text.customer_name(name), "shop": shop.name}
+def _values(shop: Shop, name: str | None, k: dict[str, Any]) -> dict[str, str]:
+    """{shop} is the name the Page introduces itself with."""
+    return {"ten": text.customer_name(name), "shop": k.get("shop_name") or shop.name}
 
 
 # ------------------------------------------------------------------------------- messages
@@ -82,7 +88,7 @@ def message_reply(db: Session, shop: Shop, conv: ShopConversation, rule: CareRul
     rule.hits = (rule.hits or 0) + 1
     if rule.tag and conv.channel != "playground":
         audience.add_tag(db, shop.id, conv, rule.tag)
-    return text.render(rule.dm_text, _values(shop, conv.customer_name))
+    return text.render(rule.dm_text, _values(shop, conv.customer_name, load_for_conversation(db, shop, conv)))
 
 
 # ------------------------------------------------------------------------------- comments
@@ -115,7 +121,7 @@ def apply_comment(db: Session, shop: Shop, page: ShopPage | None, row: ShopComme
     if stopped:
         return stopped
 
-    values = _values(shop, row.from_name)
+    values = _values(shop, row.from_name, k)
     public, dm = text.render(rule.public_text, values), text.render(rule.dm_text, values)
     row.note = mark
     rule.hits = (rule.hits or 0) + 1

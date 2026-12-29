@@ -12,10 +12,10 @@ from sqlalchemy.orm import Session
 
 from ...database import get_db
 from ...models import Organization
+from .. import page_profiles
 from ..access import get_shop_org
 from ..care.text import zone
 from ..crm.models import CrmCustomer
-from ..knowledge import load_knowledge
 from ..models import Shop, ShopConversation, ShopPage
 from ..plans import aware
 from . import commands, points, vouchers, winback
@@ -237,7 +237,9 @@ def public_voucher(token: str, db: Session = Depends(get_db)) -> dict[str, Any]:
     conv = db.get(ShopConversation, v.conversation_id) if v.conversation_id else None
     pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id, ShopPage.status == "connected").order_by(ShopPage.id).all()
     page = next((p for p in pages if conv is not None and p.id == conv.page_pk), pages[0] if pages else None)
-    return {"shop": load_knowledge(db, shop.id).get("shop_name") or shop.name, "code": v.code, "offer": vouchers.offer(v),
+    k = page_profiles.load_for_conversation(db, shop, conv) if conv else page_profiles.load_for_page(db, shop, page)
+    name = k.get("shop_name") or shop.name
+    return {"shop": name, "code": v.code, "offer": vouchers.offer(v),
             "terms": vouchers.terms(shop, v), "personal": v.source != "owner", "problem": vouchers.problem(db, v, _now()),
             "ends_at": aware(v.ends_at).isoformat() if v.ends_at else None,
             "chat": f"https://m.me/{page.page_id}?text={quote(f'Em muốn dùng mã {v.code}')}" if page else None}

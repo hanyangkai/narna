@@ -19,6 +19,7 @@
     "currency": "VND",
     "effective_plan": "free",
     "id": 1,
+    "is_demo": true,
     "language": "vi",
     "name": "BEBE STORE",
     "plan": "free",

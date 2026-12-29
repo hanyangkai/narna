@@ -4,6 +4,7 @@
       "currency": "VND",
       "effective_plan": "pro",
       "id": 1,
+      "is_demo": true,
       "language": "vi",
       "name": "BEBE STORE",
       "plan": "pro",

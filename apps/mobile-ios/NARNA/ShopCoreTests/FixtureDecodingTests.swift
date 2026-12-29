@@ -13,8 +13,8 @@ final class FixtureDecodingTests: XCTestCase {
         let presets = try Fixture.decode(ShopPresetsResponse.self, "presets").presets
         XCTAssertEqual(presets.map(\.key), ["huyenco", "bebe"])
         XCTAssertTrue(presets[0].primary)
-        XCTAssertEqual(presets[0].pageId, "61597278750535")
-        XCTAssertEqual(presets[0].pageUrl, "https://www.facebook.com/profile.php?id=61597278750535")
+        XCTAssertEqual(presets[0].pageId, "1524703890722861")
+        XCTAssertEqual(presets[0].pageUrl, "https://www.facebook.com/profile.php?id=1524703890722861")
     }
 
     func testOverview() throws {

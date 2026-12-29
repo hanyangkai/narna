@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from .. import page_profiles
 from ..care.text import zone
 from ..models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
 from ..orders import clean_phone
@@ -306,8 +307,9 @@ def _created(db: Session, shop: Shop, v: LoyaltyVoucher) -> dict[str, Any]:
                  else "Mã riêng: Nana không tự giới thiệu, khách có mã mới dùng được."]
     else:
         c = db.get(CrmCustomer, v.customer_id)
+        chat = db.get(ShopConversation, v.conversation_id) if v.conversation_id else None
         body = care_text.render("Dạ {ten} ơi, {shop} tặng riêng mình voucher {uu_dai}, mã {ma}, dùng đến {han}. Xem voucher: {link}",
-                                {"ten": care_text.customer_name(c.display_name if c else ""), "shop": shop.name, **vouchers.values(shop, v)})
+                                {"ten": care_text.customer_name(c.display_name if c else ""), "shop": page_profiles.name_for(db, shop, chat), **vouchers.values(shop, v)})
         said.append(f"{'Nana sẽ báo khi khách nhắn tin cho shop. ' if v.conversation_id else ''}Muốn gửi ngay thì anh/chị chép tin này:\n"
                     f"{body}\n{winback.OPT_OUT}")
     return _reply("\n".join(said), "voucher_created", voucher_id=v.id, code=v.code, link=vouchers.link(v))

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type ShopSummary } from "./shopApi";
 import { Card, errMsg, Notice, type Lang } from "./ui";
 
-export default function PlaygroundCard({ shop, lang }: { shop: ShopSummary; lang: Lang }) {
+export default function PlaygroundCard({ shop, lang, pagePk = null, pageName = "" }: { shop: ShopSummary; lang: Lang; pagePk?: number | null; pageName?: string }) {
   const en = lang === "en";
   const [log, setLog] = useState<{ who: "me" | "bot"; text: string; meta?: string }[]>([]);
   const [text, setText] = useState("");
@@ -16,7 +16,7 @@ export default function PlaygroundCard({ shop, lang }: { shop: ShopSummary; lang
     setBusy(true);
     setLog((l) => [...l, { who: "me", text: m }]);
     try {
-      const r = await api<{ status: string; reason: string; replies: string[]; order_id: number | null }>(`/shops/${shop.id}/playground`, { method: "POST", json: { message: m } });
+      const r = await api<{ status: string; reason: string; replies: string[]; order_id: number | null }>(`/shops/${shop.id}/playground`, { method: "POST", json: { message: m, page_pk: pagePk } });
       const meta = r.status === "handoff" ? (en ? `Handed to staff (${r.reason})` : `Chuyển nhân viên (${r.reason})`) : r.status === "paused" ? (en ? "Bot is paused" : "Bot đang tạm dừng") : r.order_id ? (en ? `Created order #${r.order_id}` : `Đã tạo đơn #${r.order_id}`) : undefined;
       setLog((l) => [...l, ...(r.replies.length ? r.replies : [en ? "(bot did not reply)" : "(bot không trả lời)"]).map((t) => ({ who: "bot" as const, text: t, meta }))]);
     } catch (e) {
@@ -33,13 +33,14 @@ export default function PlaygroundCard({ shop, lang }: { shop: ShopSummary; lang
         <button
           type="button"
           className="btn btn-secondary"
-          onClick={() => api(`/shops/${shop.id}/playground`, { method: "DELETE" }).then(() => setLog([])).catch((e) => setError(errMsg(e)))}
+          onClick={() => api(`/shops/${shop.id}/playground${pagePk === null ? "" : `?page_pk=${pagePk}`}`, { method: "DELETE" }).then(() => setLog([])).catch((e) => setError(errMsg(e)))}
         >
           {en ? "Reset" : "Làm mới"}
         </button>
       }
     >
-      <p className="shop-muted">{en ? "Test messages are not sent to Facebook." : "Tin nhắn thử không gửi lên Facebook."}</p>
+      <p className="shop-muted">{pageName && (en ? `Answers as ${pageName}, from the saved profile. ` : `Trả lời với tư cách ${pageName}, theo hồ sơ đã lưu. `)}
+        {en ? "Test messages are not sent to Facebook." : "Tin nhắn thử không gửi lên Facebook."}</p>
       {error && <Notice kind="error" onClose={() => setError(null)}>{error}</Notice>}
       <div className="shop-thread-log">
         {log.map((m, i) => (
@@ -56,7 +57,7 @@ export default function PlaygroundCard({ shop, lang }: { shop: ShopSummary; lang
           send();
         }}
       >
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Ask as a customer: “how much is this?”" : "Nhắn như khách: «giá sao shop?»"} aria-label={en ? "Test message" : "Tin nhắn thử"} />
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={en ? "Ask as a customer: “how much is this?”" : "Nhắn như khách: «giá bao nhiêu vậy?»"} aria-label={en ? "Test message" : "Tin nhắn thử"} />
         <button className="btn btn-primary" type="submit" disabled={busy || !text.trim()}>
           {en ? "Send" : "Gửi"}
         </button>
