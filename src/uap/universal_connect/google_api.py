@@ -6,7 +6,7 @@ import base64
 import os
 from email.message import EmailMessage
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from .http import request_json
 from .oauth import google_origin
@@ -380,13 +380,13 @@ def sheets_read(token: str, spreadsheet_id: str, range_name: str) -> dict[str, A
     chosen = str(range_name or "A1:Z50").strip() or "A1:Z50"
     params = urlencode({"ranges": chosen})
     status, payload = _get(
-        f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{spreadsheet_id}/values/{chosen}",
+        f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{quote(spreadsheet_id, safe='')}/values/{quote(chosen, safe='')}",
         token,
     )
     if status != 200 or not isinstance(payload, dict):
         # Range may contain characters that belong in the path; retry with query form only if the path form failed.
         status, payload = _get(
-            f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{spreadsheet_id}/values:batchGet?{params}",
+            f"{_host('https://sheets.googleapis.com')}/v4/spreadsheets/{quote(spreadsheet_id, safe='')}/values:batchGet?{params}",
             token,
         )
         if status != 200 or not isinstance(payload, dict):

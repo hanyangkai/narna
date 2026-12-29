@@ -231,10 +231,15 @@ class ActionPolicy:
 
             return change_level(self.workspace)
         if tool.startswith("mcp_"):
-            from .universal_connect.mcp_servers import tool_is_read_only
+            from .universal_connect.mcp_servers import runs_without_asking
 
-            return 2 if tool_is_read_only(self.workspace, tool) else 3
-        return int(TOOL_LEVELS.get(tool, 2))
+            return 2 if runs_without_asking(self.workspace, tool) else 3
+        if tool not in TOOL_LEVELS:
+            from .universal_connect.runtime import TOOL_ACTIONS, WRITE_ACTIONS
+
+            # An app tool that changes something always asks, also when nobody added it to the table above.
+            return 3 if TOOL_ACTIONS.get(tool) in WRITE_ACTIONS else 2
+        return int(TOOL_LEVELS[tool])
 
 
 def evaluate_tool_action(
@@ -304,6 +309,11 @@ def evaluate_tool_action(
     if needs_approval and may_skip and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
         needs_approval = False
     if needs_approval and not args.get("approved"):
+        label = tool
+        if tool.startswith("mcp_"):
+            from .universal_connect.mcp_servers import tool_label
+
+            label = tool_label(workspace, tool)
         held = store.create(
             tool=tool,
             args=args,
@@ -311,7 +321,7 @@ def evaluate_tool_action(
             reason=f"{tool} is action level {level}",
             session_id=session_id,
             adqa=adqa,
-            intended_outcome=f"Chạy công cụ {tool}",
+            intended_outcome=f"Chạy công cụ {label}",
             evidence=[f"tool:{tool}", f"level:{level}"],
             requesting_agent="narna-agent",
         )

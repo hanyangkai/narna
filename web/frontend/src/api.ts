@@ -2365,7 +2365,8 @@ export type ConnectMcpServer = {
   url: string;
   serverName?: string;
   status: string;
-  tools: Array<{ name: string; description?: string; readOnly?: boolean }>;
+  tools: Array<{ name: string; description?: string; readOnly?: boolean; autoRun?: boolean; review?: boolean }>;
+  needsReview?: boolean;
   lastError?: string;
 };
 
@@ -2433,8 +2434,16 @@ export async function connectMcpServer(
   return osJson("/v1/connect/mcp", apiKey, { method: "POST", body: JSON.stringify(body) });
 }
 
-export async function testMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean; error?: string }> {
+export async function testMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean; error?: string; changed?: string[] }> {
   return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/test`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function acceptMcpTools(apiKey: string, serverId: string): Promise<{ ok: boolean }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/accept`, apiKey, { method: "POST", body: "{}" });
+}
+
+export async function setMcpAutoRun(apiKey: string, serverId: string, tool: string, on: boolean): Promise<{ ok: boolean }> {
+  return osJson(`/v1/connect/mcp/${encodeURIComponent(serverId)}/auto-run`, apiKey, { method: "POST", body: JSON.stringify({ tool, on }) });
 }
 
 export async function disconnectMcpServer(apiKey: string, serverId: string): Promise<{ ok: boolean }> {
