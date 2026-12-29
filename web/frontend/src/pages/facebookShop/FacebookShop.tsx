@@ -4,7 +4,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { API_BASE } from "../shop/shopApi";
 import { CONTENT } from "./content";
-import { featuresForTopupState, pricingForTopupState } from "./topupCopy";
+import { featuresForPaymentsState, pricingForPaymentsState, pricingWithLivePlans, type LivePlan } from "./topupCopy";
 import {
   DEFAULT_META,
   DEFAULT_SEO,
@@ -107,28 +107,33 @@ function LangSwitch({ lang }: { lang: Lang }) {
 
 function Page({ lang }: { lang: Lang }) {
   const base = CONTENT[lang];
-  const [topupOpen, setTopupOpen] = useState(false);
+  const [paymentsOpen, setPaymentsOpen] = useState(false);
+  const [livePlans, setLivePlans] = useState<LivePlan[] | null>(null);
   useFacebookShopSeo(lang);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`${API_BASE}/v1/shop/plans`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body: { topup?: { open?: boolean } } | null) => {
-        if (!cancelled && body?.topup?.open) setTopupOpen(true);
+      .then((body: { payments_open?: boolean; plans?: LivePlan[] } | null) => {
+        if (cancelled || !body) return;
+        if (body.payments_open) setPaymentsOpen(true);
+        if (Array.isArray(body.plans)) setLivePlans(body.plans);
       })
       .catch(() => {
-        /* keep closed copy when plans cannot be loaded */
+        /* keep paused checkout copy when plans cannot be loaded */
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  const priced = pricingWithLivePlans(base.pricing, livePlans, lang === "vi");
+  const gated = { ...base, pricing: priced };
   const c = {
     ...base,
-    features: featuresForTopupState(base, topupOpen),
-    pricing: pricingForTopupState(base, topupOpen),
+    features: featuresForPaymentsState(base, paymentsOpen),
+    pricing: pricingForPaymentsState(gated, paymentsOpen),
   };
 
   return (

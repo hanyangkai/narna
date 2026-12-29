@@ -66,18 +66,71 @@ export type ShopSummary = {
   effective_plan: string;
   plan_name: string;
   plan_expires_at: string | null;
+  is_trial?: boolean;
   language?: string;
   currency?: string;
   timezone?: string;
 };
 
-export type Quota = { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean; free_limit?: number; free_remaining?: number; credits?: number };
+export type QuotaWindow = {
+  percent: number;
+  reset_at: string | null;
+  exhausted: boolean;
+};
+
+export type Quota = {
+  plan: string;
+  session: QuotaWindow;
+  week: QuotaWindow & { key: string };
+  percent: number;
+  exhausted: boolean;
+  warned: boolean;
+  has_extra: boolean;
+  renewal_at: string | null;
+  period?: string;
+  used?: number;
+  limit?: number;
+  remaining?: number;
+  free_limit?: number;
+  free_remaining?: number;
+  credits?: number;
+};
+
+export type ShopPlan = {
+  key: string;
+  name: string;
+  price_usd_month: number;
+  price_usd_year: number;
+  max_pages: number;
+  max_staff: number;
+  features: {
+    ads: boolean;
+    addons: boolean;
+    vouchers?: boolean;
+    points?: boolean;
+    posts?: boolean;
+    followups?: boolean;
+    branded_footer?: boolean;
+  };
+  perks: string[];
+  price_vnd_month?: number;
+  price_vnd_year?: number;
+};
+
+export type PlansCatalogue = {
+  plans: ShopPlan[];
+  fx: { usd_vnd: number; round_to: number };
+  payments_open: boolean;
+  extra_usage_open: boolean;
+  trial_days: number;
+  topup?: { open: boolean; retired?: boolean };
+};
 
 export type PageInfo = { id: number; page_id: string; name: string; status: string; token_last4: string };
 
 export type Overview = {
   shop: ShopSummary;
-  plan: { key: string; name: string; price_vnd: number; max_pages: number; monthly_replies: number; features: { ads: boolean; addons: boolean } };
+  plan: ShopPlan;
   quota: Quota;
   today_orders: number;
   new_orders: number;
@@ -126,6 +179,15 @@ export type Preset = { key: string; title: string; subtitle: string; page_id: st
 
 export const vnd = (n: number | null | undefined): string =>
   n === null || n === undefined ? "—" : `${Math.round(n).toLocaleString("vi-VN")}đ`;
+
+export const usd = (n: number | null | undefined): string => {
+  if (n === null || n === undefined) return "—";
+  const digits = Number.isInteger(n) ? 0 : 2;
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 2 })}`;
+};
+
+export const usageTone = (percent: number): "ok" | "warn" | "bad" =>
+  percent >= 100 ? "bad" : percent >= 80 ? "warn" : "ok";
 
 export const formatMoney = (n: number | null | undefined, currency = "VND", lang: "vi" | "en" = "vi"): string => {
   if (n === null || n === undefined) return "—";

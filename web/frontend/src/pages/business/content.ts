@@ -202,8 +202,8 @@ const vi: BizContent = {
     label: "Bảng giá",
     title: "Dùng chung bảng giá Nana Shop",
     body: [
-      "Tặng 300 tin nhắn AI mỗi tháng. Cần thêm thì nạp trước 100đ mỗi tin, từ 50.000đ, không hết hạn. Không có gói tháng. Thanh toán bằng VietQR.",
-      "Số tin nhắn AI dùng chung cho mọi kênh. Hiện chưa có phí riêng cho từng kênh.",
+      "Dùng thử Pro 7 ngày, không cần thẻ. Sau đó Free $0, Pro $20/tháng, Business $40/tháng. Gói năm bằng 10 lần giá tháng. Thanh toán bằng VietQR.",
+      "Hạn mức AI dùng chung cho mọi kênh. Hiện chưa có phí riêng cho từng kênh.",
     ],
     cta: "Dùng thử miễn phí",
     fbLink: "Xem chi tiết các gói",
@@ -411,8 +411,8 @@ const en: BizContent = {
     label: "Pricing",
     title: "Same pricing as Nana Shop",
     body: [
-      "300 free AI replies every month. Beyond that, prepay 100 VND per reply, from 50,000 VND, with no expiry. There is no monthly plan. Paid by VietQR bank transfer.",
-      "The AI reply allowance is shared across all channels. There is no per-channel fee today.",
+      "Try Pro free for 7 days, no card. Then Free $0, Pro $20/month, or Business $40/month. Yearly billing is 10× the monthly price. Paid by VietQR bank transfer.",
+      "The AI usage allowance is shared across all channels. There is no per-channel fee today.",
     ],
     cta: "Try it free",
     fbLink: "See plan details",
