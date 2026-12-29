@@ -75,3 +75,11 @@
 .crm-fu p { margin: 0; }
 .crm-fu textarea { width: 100%; resize: vertical; }
 .crm-fu-quote { color: var(--shop-muted); font-size: 14px; word-break: break-word; }
+.crm-fu-group { margin-top: 16px; }
+.crm-fu-group h4 { margin: 0; font-size: 15px; }
+.crm-fu-pick { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.crm-fu-pick input { width: 20px; height: 20px; flex: none; }
+.crm-fu-bar { position: sticky; bottom: 8px; z-index: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--shop-line); border-radius: 12px; background: #fff; }
+.crm-fu-auto { border: 1px solid var(--shop-line); border-radius: 12px; padding: 10px 12px; margin: 12px 0; }
+.crm-fu-auto p { margin: 0; }
+.crm-fu-results { margin: 6px 0 0; padding-left: 18px; }

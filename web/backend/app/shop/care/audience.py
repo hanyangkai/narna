@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from ..channels import windows
 from ..crm.identity import sync_shop
 from ..crm.models import CrmCustomer, CrmIdentity
 from ..models import Shop, ShopComment, ShopConversation, ShopMessage
 from ..orders import extract_contact
-from ..plans import aware
 from ..textutil import first_phrase, normalize
 from .text import zone
 
@@ -85,31 +83,22 @@ def refuses(db: Session, conv: ShopConversation, tags: list[str]) -> str | None:
 
 def can_send(db: Session, shop: Shop, conv: ShopConversation | None, now: datetime, *, promo: bool) -> str | None:
     """Reason the message cannot go now, or None when it can."""
-    from ..crm.followups import _send_state
+    from ..crm.followup_log import messaged_customers
+    from ..crm.followups import CAPPED, _send_state
 
     if conv is None:
         return "Khách chưa từng nhắn tin cho shop"
     if conv.channel not in (PROMO_CHANNELS if promo else SERVICE_CHANNELS):
         return "Kênh này không cho gửi tin tự động"
-    why = _send_state(db, shop, conv, now)["why"] or _only_commented(db, conv, now)
+    why = _send_state(db, shop, conv, now)["why"]
     if why or not promo:
         return why
     if conv.status != "open":
         return "Khách đang chờ nhân viên trả lời"
-    return refuses(db, conv, tags_of(customer_of(db, conv)))
-
-
-def _only_commented(db: Session, conv: ShopConversation, now: datetime) -> str | None:
-    """A comment lets the shop send one private reply; the window opens only when the person writes back."""
-    last = db.query(ShopMessage.created_at).filter(
-        ShopMessage.conversation_id == conv.id, ShopMessage.role == "customer",
-        ShopMessage.meta_json.notlike('%"source": "comment"%')).order_by(ShopMessage.id.desc()).first()
-    hours = windows.ZALO_FREE_WINDOW_H if conv.channel == "zalo" else windows.MESSENGER_WINDOW_H
-    if last is None:
-        return "Khách mới bình luận, chưa nhắn tin lại cho shop"
-    if now - aware(last[0]) > timedelta(hours=hours):
-        return f"Đã quá {hours} giờ kể từ tin nhắn cuối của khách"
-    return None
+    customer = customer_of(db, conv)
+    if customer is not None and customer.id in messaged_customers(db, shop.id, now, care=False):
+        return CAPPED
+    return refuses(db, conv, tags_of(customer))
 
 
 def pick(db: Session, shop: Shop, filters: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
@@ -157,10 +146,10 @@ def filter_inbox(db: Session, convs: list[ShopConversation], view: str) -> list[
     return [c for c in convs if c.id in keep]
 
 
-def quiet_until(shop: Shop, now: datetime) -> datetime | None:
-    """Offers wait for the morning between 22:00 and 08:00, shop time."""
-    local = now.astimezone(zone(shop))
-    if 8 <= local.hour < 22:
+def quiet_until(shop: Shop, now: datetime, *, evening: int = 22, tz: tzinfo | None = None) -> datetime | None:
+    """Offers wait for the morning between 22:00 (`evening`) and 08:00, shop time (or `tz`)."""
+    local = now.astimezone(tz or zone(shop))
+    if 8 <= local.hour < evening:
         return None
     morning = local.replace(hour=8, minute=0, second=0, microsecond=0)
-    return (morning + timedelta(days=1) if local.hour >= 22 else morning).astimezone(timezone.utc)
+    return (morning + timedelta(days=1) if local.hour >= evening else morning).astimezone(timezone.utc)

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from ..models import ShopConversation, ShopOrder
-from .models import CrmCustomer, CrmFollowupDone, CrmIdentity, CrmNote, CrmReminder
+from .models import CrmCustomer, CrmFollowupDone, CrmFollowupSend, CrmIdentity, CrmNote, CrmReminder
 from .records import norm_phone
 
 
@@ -52,6 +52,7 @@ def merge_customers(db: Session, shop_id: int, target_id: int, source_id: int) -
     db.query(CrmIdentity).filter(CrmIdentity.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmNote).filter(CrmNote.customer_id == source.id).update({"customer_id": target.id})
     db.query(CrmReminder).filter(CrmReminder.customer_id == source.id).update({"customer_id": target.id})
+    db.query(CrmFollowupSend).filter(CrmFollowupSend.customer_id == source.id).update({"customer_id": target.id})
     from ..loyalty.models import LoyaltyPoint, LoyaltyVoucher
 
     for model in (LoyaltyPoint, LoyaltyVoucher):
