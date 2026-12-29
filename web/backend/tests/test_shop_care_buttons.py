@@ -304,7 +304,8 @@ def test_menu_limits_and_a_rule_switched_off_before_applying(shop, graph):
 
 
 def test_other_tenants_and_other_pages_stay_apart(client, shop, db, graph, ai, make_shop, other_owner):
-    shop.set_plan(db, "pro")
+    # Business allows up to 3 Pages; Pro is capped at 1.
+    shop.set_plan(db, "business")
     second = shop.connect_page(PAGE_2)["id"]
     everywhere = rule(shop, ["chung"], "Mọi Page")
     # A Page with no confirmed profile on a sample shop does not get the shop-wide rule, typed or tapped.
