@@ -6,7 +6,7 @@ from typing import Any
 
 # Tools that return words written by strangers: web pages, customer messages, product reviews.
 _OUTSIDE_TEXT_TOOLS = {
-    "web_search", "service_search", "web_fetch", "http_request", "read_url_head", "social_inbox_read", "workspace_read", "knowledge_search",
+    "web_search", "service_search", "web_fetch", "http_request", "read_url_head", "social_inbox_read", "space_read", "workspace_read", "knowledge_search",
     "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_wait", "browser_vision",
 }
 _OPENS_ADDRESS = {"web_fetch", "read_url_head", "browser_navigate"}
@@ -48,7 +48,7 @@ def could_leak(tool: str, args: dict[str, Any], tool_trace: list[dict[str, Any]]
             return False
         if name.startswith("mcp_"):
             return name.split("_")[1] != server
-        return name == "social_inbox_read" or (name not in _OUTSIDE_TEXT_TOOLS and from_outside(name))
+        return name in {"social_inbox_read", "space_read"} or (name not in _OUTSIDE_TEXT_TOOLS and from_outside(name))
 
     return any(_private(row) for row in tool_trace)
 

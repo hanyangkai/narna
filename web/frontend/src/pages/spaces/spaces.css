@@ -1,0 +1,66 @@
+/* Pages inside NARNA: the list, the card in a chat, and one open page beside its chat. */
+.sp-home form { display: grid; gap: 8px; margin: 16px 0; }
+.sp-home label { font-weight: 600; }
+.sp-home textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--app-line-strong); border-radius: 12px; background: var(--app-surface); color: var(--app-text); font: inherit; resize: vertical; }
+.sp-home h2 { margin: 28px 0 10px; font-size: 1.05rem; }
+.sp-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sp-ideas .app-card-action { min-height: 40px; margin: 0; }
+.sp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.sp-list a, .sp-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--app-line); border-radius: 14px; background: var(--app-surface); color: var(--app-text); text-decoration: none; }
+.sp-list a:hover, .sp-card:hover { border-color: var(--app-line-strong); background: var(--app-hover); }
+.sp-list a > span:last-child, .sp-card > span:nth-child(2) { min-width: 0; flex: 1; }
+.sp-list strong, .sp-list small, .sp-card strong, .sp-card small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-list small, .sp-card small { color: var(--app-muted); font-size: 13px; }
+.sp-icon { display: grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px; border-radius: 12px; background: var(--app-hover); font-size: 22px; }
+.sp-card { max-width: 440px; margin: 10px 0 4px; }
+.sp-card b { flex: 0 0 auto; padding: 8px 12px; border-radius: 9px; background: var(--app-primary); color: var(--app-on-primary); font-size: 14px; font-weight: 600; }
+.sp-problem { margin: 8px 12px; color: var(--app-error); }
+
+.sp-view { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--app-bg); }
+.sp-top { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--app-line); }
+.sp-top h1 { flex: 1; min-width: 0; margin: 0 4px; overflow: hidden; font-size: 1.05rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.sp-side { display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--app-text); font: inherit; text-decoration: none; cursor: pointer; }
+.sp-side:hover, .sp-side[aria-expanded="true"] { background: var(--app-hover); }
+.sp-menu-box { position: relative; }
+.sp-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; width: 250px; max-height: calc(100dvh - 90px); overflow: auto; padding: 6px; border: 1px solid var(--app-line-strong); border-radius: 14px; background: var(--app-elevated); box-shadow: var(--app-shadow); }
+.sp-menu button { min-height: 40px; padding: 8px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--app-text); font: inherit; text-align: left; cursor: pointer; }
+.sp-menu button:hover, .sp-menu button:focus-visible { background: var(--app-hover); }
+.sp-menu .is-danger { color: var(--app-error); }
+.sp-menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--app-line); }
+.sp-body { display: flex; flex: 1; min-height: 0; }
+.sp-chat { display: none; min-width: 0; min-height: 0; }
+.is-chat > .sp-body > .sp-chat { display: flex; flex: 0 0 clamp(300px, 34%, 420px); border-right: 1px solid var(--app-line); }
+.sp-chat .app-chat { min-width: 0; }
+.sp-chat .app-log { padding: 12px 16px 20px; }
+.sp-chat .app-composer { padding: 8px 12px 12px; }
+.sp-chat .app-welcome { margin-top: 24px; }
+.sp-chat .app-welcome h2 { font-size: 1.2rem; }
+.sp-page { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.sp-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
+.sp-wait { margin: 20vh auto 0; padding: 0 20px; color: var(--app-muted); text-align: center; }
+.sp-hint { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 8px 12px; background: var(--app-accent-soft); }
+.sp-view.is-full { position: fixed; inset: 0; z-index: 60; }
+.sp-view.is-full .sp-chat { display: none; }
+.sp-url { margin: 0; overflow-wrap: anywhere; }
+.sp-panel.share-app { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
+.sp-panel form { display: grid; gap: 12px; }
+@media (max-width: 900px) {
+  .is-chat > .sp-body > .sp-chat { flex: 1; border-right: 0; }
+  .sp-view.is-chat:not(.is-full) > .sp-body > .sp-page { display: none; }
+}
+
+/* The pinned pages in the sidebar. */
+.app-spaces { display: grid; flex: 0 0 auto; gap: 2px; }
+.app-spaces > div { display: flex; align-items: center; justify-content: space-between; color: var(--app-sidebar-muted); font-size: 12px; font-weight: 600; }
+.app-spaces > div a { padding: 6px 10px; border-radius: 8px; color: inherit; text-decoration: none; }
+.app-spaces > div a:hover { background: var(--app-hover); color: var(--app-sidebar-text); }
+.app-spaces > a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border-radius: var(--app-radius-sm); color: inherit; font-size: 14px; text-decoration: none; }
+.app-spaces > a:hover { background: var(--app-hover); }
+.app-spaces > a.active { background: var(--app-accent-soft); font-weight: 600; }
+.app-spaces > div a:last-child { font-size: 18px; line-height: 1; }
+.app-spaces > a > span:first-child { flex: 0 0 20px; text-align: center; }
+.app-spaces > a > .app-nav-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 901px) {
+  .narna-app.is-collapsed .app-spaces > div a:first-child { display: none; }
+  .narna-app.is-collapsed .app-spaces > div, .narna-app.is-collapsed .app-spaces > a { justify-content: center; }
+}

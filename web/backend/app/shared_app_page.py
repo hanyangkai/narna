@@ -103,12 +103,17 @@ function ask(op,name,value){return new Promise(function(ok,no){var id=++turn;wai
 window.addEventListener("message",function(e){
   var m=e.data;if(e.source!==parent||!m||m[KEY]!==1)return;
   if(m.type==="pick"){picking=!!m.on;ring(null);return}
+  // The assistant changed the rows. A page that does not say how to draw them again is loaded again.
+  if(m.type==="changed"){if(typeof window.narna.onchange==="function")window.narna.onchange();else location.reload();return}
   if(m.type!=="answer"||!waiting[m.id])return;
   var w=waiting[m.id];delete waiting[m.id];if(m.error)w[1](new Error(m.error));else w[0](m.value);
 });
-window.narna={ask:function(q){return ask("ask","",String(q))},save:function(blob,name){return ask("file",name,blob)},data:{
+window.narna={inside:false,onchange:null,
+  read:function(what){return ask("read",what)},tell:function(text){tell({type:"tell",text:String(text)})},go:function(path){tell({type:"go",path:String(path)})},
+  ask:function(q){return ask("ask","",String(q))},save:function(blob,name){return ask("file",name,blob)},data:{
   add:function(name,row){return ask("add",name,row)},
   list:function(name){return ask("list",name)},
+  update:function(name,id,row){return ask("update",name,{id:id,row:row})},
   remove:function(name,id){return ask("remove",name,id)},
   photo:function(name,file){return ask("photo",name,file)},
   photoUrl:function(ref){return ask("photoUrl",ref)}
@@ -139,12 +144,14 @@ _HTML = re.compile(r"<html(?:\s[^>]*)?>", re.I)
 _DOCTYPE = re.compile(r"^\s*<!doctype[^>]*>", re.I)
 
 
-def content(app_html: str) -> str:
+def content(app_html: str, *, inside: bool = False) -> str:
+    """inside: opened by a signed-in person inside NARNA, where the page may read and change what its owner may."""
+    shim = _SHIM + ("<script>window.narna.inside=true</script>" if inside else "")
     for pattern in (_HEAD, _HTML, _DOCTYPE):
         found = pattern.search(app_html)
         if found:
-            return app_html[: found.end()] + _SHIM + app_html[found.end():]
-    return "<!doctype html>" + _SHIM + app_html
+            return app_html[: found.end()] + shim + app_html[found.end():]
+    return "<!doctype html>" + shim + app_html
 
 
 _STYLE = """

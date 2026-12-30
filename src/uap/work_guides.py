@@ -12,11 +12,38 @@ from .text_fold import fold
 
 MAX_GUIDES = 2
 
+_SPACE = (
+    "Page inside NARNA: the person wants a place of their own to open, use and manage here (an office, tasks, stock, customers, money, or anything else). "
+    "Return one complete HTML file in a single html code block, from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
+    'In the head put a <title> with the name of the page, <meta name="viewport" content="width=device-width, initial-scale=1">, '
+    '<meta name="narna-space" content="🗄️"> with one emoji that fits (write content="new 🗄️" when a page is already open or was made in this chat and this is a different one), '
+    'and <meta name="narna-data" content="viec:team, lich:team"> with the lists it keeps. team is seen only inside NARNA. private is what visitors send in when the person later shares the page by link. '
+    "shared is open to everyone with that link. "
+    "Rows: await narna.data.list('viec') gives the newest first, each {id, data, at}; await narna.data.add('viec', {'Tên việc': name, 'Hạn': '2026-01-31'}); "
+    "await narna.data.update('viec', id, {'Xong': true}) changes only the fields it names; await narna.data.remove('viec', id). Keep everything there and nothing in localStorage. "
+    "Set narna.onchange = load, so that the page draws again after you change rows from the chat. "
+    "The real work of the business, to read only: await narna.read('tasks') ({title, status, due, assignee}), 'approvals' ({title}), 'schedules' ({title, next}), 'goals' ({title, target, status}), "
+    "'sales' ({available, orders, revenue, currency, days}), 'orders' ({customer, phone, total, status, at}), 'quotes' ({code, customer, total, owed, status, dueOn}). All but sales are lists. "
+    "It fails once the page is shared outside: catch that and show a short line there. "
+    "narna.tell('...') puts a request to you in the chat box for the person to send, for buttons such as Giao việc. "
+    "narna.go('/runs') opens a NARNA screen: /runs (progress and approvals), /workflows, /money, /social-business, /documents. "
+    "Design: a calm working screen that fits 360 px wide and a desktop, white background, system font, the few numbers that matter on top, then the lists, tabs when there is more than one area, "
+    "a short form to add, and a way to edit, finish and delete each row. Do not make up rows, names or numbers: an empty list says what to do first. "
+    "Put what people typed into the page with textContent. Show a failure in words and keep what was typed. Confirm before deleting. Never ask for passwords, one-time codes, or card numbers. "
+    "After the code, say in one or two sentences what the page does and one useful thing to ask you to add. Do not explain the code."
+)
+
 # Words are compared without tone marks. The first match that fits best comes first.
 _GUIDES: tuple[tuple[str, str], ...] = (
     (
+        r"(?:lam|tao|viet|dung|xay|mo|lap|build|make|create|set up)(?: \w+){0,6} (?:(?<!thue )van phong(?! pham)|khong gian|workspace|office|trang (?:quan ly|theo doi|lam viec)|"
+        r"bang dieu khien|control panel|crm|so (?:kho|quy|khach hang|thu chi|cong no)|"
+        r"(?:app|ung dung|cong cu|phan mem|page|tool)(?: \w+){0,3} (?:quan ly|theo doi|ghi chep|noi bo|manage|manager|track|tracker))",
+        _SPACE,
+    ),
+    (
         r"(?:lam|tao|viet|dung|xay|build|make|create)(?: \w+){0,6} (?:mini app|app|ung dung|cong cu|form|quiz|trac nghiem|tro choi|khao sat|binh chon|game|tool)",
-        "Small app: return one complete HTML file in a single html code block, from <!doctype html> to </html>, for phones first, with its CSS and JavaScript inside "
+        "Small app for other people to open by a link: return one complete HTML file in a single html code block, from <!doctype html> to </html>, for phones first, with its CSS and JavaScript inside "
         "and no pictures from other sites. It must work as it is: leave out what the person did not give, with no placeholders. "
         "Do not make up staff names, phone numbers, addresses, reviews, or results: use a free text field, or say after the code what is missing. The person shares it as a link with the button under the answer. "
         "Keep what one visitor saves in localStorage, so that it is still there after a reload. "
@@ -109,6 +136,8 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     ),
 )
 
+_APP = _GUIDES[1][1]
+
 CHANGE_PAGE = (
     "- An app or page made earlier in this chat: when the person wants it changed, return the whole changed page again as one complete HTML file "
     "in a single html code block, from <!doctype html> to </html>. Never send only the changed part. Keep everything else as it was, with its narna-data tag."
@@ -117,8 +146,14 @@ CHANGE_PAGE = (
 
 def change_lines(guides: list[str]) -> list[str]:
     """For a chat that already holds an app. "Thêm ô hỏi AI" does not say that it is about an app, yet needs to know what an app can do."""
-    app = f"- {_GUIDES[0][1]}"
+    app = f"- {_APP}"
     return [*(line for line in guides if line != app), app, CHANGE_PAGE]
+
+
+def open_page_lines(guides: list[str]) -> list[str]:
+    """For a chat next to an open page inside NARNA."""
+    space = f"- {_SPACE}"
+    return [*(line for line in guides if line not in (space, f"- {_APP}")), space, CHANGE_PAGE]
 
 
 def guide_lines(message: str) -> list[str]:
@@ -130,6 +165,8 @@ def guide_lines(message: str) -> list[str]:
         if hits:
             ranked.append((-len(hits), order, guide))
     ranked.sort()
+    if any(guide == _SPACE for _hits, _order, guide in ranked):
+        ranked = [row for row in ranked if row[2] != _APP]  # it is for the person, not for visitors
     return [f"- {guide}" for _hits, _order, guide in ranked[:MAX_GUIDES]]
 
 

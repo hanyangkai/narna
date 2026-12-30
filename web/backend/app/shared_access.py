@@ -33,6 +33,8 @@ class Thing(NamedTuple):
     org_id: int
     title: str
     path: str  # where a person who was invited finds it on the site
+    # The one person of the owning workspace who may open it. Empty: everyone there.
+    private_to: str = ""
 
 
 # kind -> find it by id. None when it does not exist.
@@ -110,19 +112,20 @@ def forget(db: Session, kind: str, item_id: str) -> None:
         db.query(table).filter(table.kind == kind, table.item_id == item_id).delete(synchronize_session=False)
 
 
-def _signed_in(request: Request, org: Organization | None, db: Session, permission: str) -> Organization:
+def _signed_in(request: Request, org: Organization | None, db: Session, permission: str) -> tuple[Organization, str]:
     from .agent_os_api import _require
 
     if org is None:
         raise HTTPException(status_code=401, detail="sign in first")
-    return _require(request, org, db, permission)[0]
+    account, _ws, who = _require(request, org, db, permission)
+    return account, who
 
 
-def _thing(db: Session, kind: str, item_id: str, org_id: int, need: str) -> tuple[Thing, str]:
+def _thing(db: Session, kind: str, item_id: str, org_id: int, need: str, who: str) -> tuple[Thing, str]:
     find = KINDS.get(kind)
     thing = find(db, item_id) if find else None
     role = role_for(db, kind, item_id, thing.org_id, org_id) if thing else None
-    if thing is None or role is None:
+    if thing is None or role is None or (role == "owner" and thing.private_to not in ("", who)):
         raise HTTPException(status_code=404, detail="not found")
     if not may(role, need):
         raise HTTPException(status_code=403, detail="not allowed")
@@ -154,8 +157,8 @@ def _old(row: SharedAccess) -> bool:
 
 @router.get("/v1/access/{kind}/{item_id}/people")
 def people(kind: str, item_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.read")
-    _thing(db, kind, item_id, account.id, "owner")
+    account, who = _signed_in(request, org, db, "workspace.read")
+    _thing(db, kind, item_id, account.id, "owner", who)
     rows = db.query(SharedAccess).filter(SharedAccess.kind == kind, SharedAccess.item_id == item_id).order_by(SharedAccess.id).all()
     names = dict(db.query(Organization.id, Organization.name).filter(Organization.id.in_([row.guest_org_id for row in rows if row.guest_org_id])).all())
     return {"ok": True, "people": [_person(row, names) for row in rows]}
@@ -166,8 +169,8 @@ def invite(
     kind: str, item_id: str, body: dict[str, Any], request: Request,
     org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
-    _thing(db, kind, item_id, account.id, "owner")
+    account, who = _signed_in(request, org, db, "workspace.write")
+    _thing(db, kind, item_id, account.id, "owner", who)
     role = body.get("role")
     if role not in ROLES[:3]:
         raise HTTPException(status_code=400, detail="role must be view, comment or edit")
@@ -185,8 +188,8 @@ def invite(
 def remove_person(
     kind: str, item_id: str, person_id: int, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
-    _thing(db, kind, item_id, account.id, "owner")
+    account, who = _signed_in(request, org, db, "workspace.write")
+    _thing(db, kind, item_id, account.id, "owner", who)
     row = db.get(SharedAccess, person_id)
     if row is None or row.kind != kind or row.item_id != item_id:
         raise HTTPException(status_code=404, detail="not found")
@@ -212,7 +215,7 @@ def look_at_invite(body: dict[str, Any], db: Session = Depends(get_db)) -> dict[
 
 @router.post("/v1/access/accept")
 def accept(body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
+    account, _who = _signed_in(request, org, db, "workspace.write")
     row, thing = _invited(db, body)
     if account.id == row.org_id:
         return {"ok": True, "path": thing.path}  # the owner tried their own link; it stays good for the person
@@ -246,8 +249,8 @@ def _comment(row: SharedComment, org_id: int) -> dict[str, Any]:
 
 @router.get("/v1/access/{kind}/{item_id}/comments")
 def comments(kind: str, item_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.read")
-    _thing(db, kind, item_id, account.id, "view")
+    account, who = _signed_in(request, org, db, "workspace.read")
+    _thing(db, kind, item_id, account.id, "view", who)
     rows = db.query(SharedComment).filter(SharedComment.kind == kind, SharedComment.item_id == item_id).order_by(SharedComment.done, SharedComment.id.desc()).limit(200)
     return {"ok": True, "comments": [_comment(row, account.id) for row in rows]}
 
@@ -257,8 +260,8 @@ def add_comment(
     kind: str, item_id: str, body: dict[str, Any], request: Request,
     org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
-    thing, _role = _thing(db, kind, item_id, account.id, "comment")
+    account, who = _signed_in(request, org, db, "workspace.write")
+    thing, _role = _thing(db, kind, item_id, account.id, "comment", who)
     text = str(body.get("text") or "").strip()[:2000]
     if not text:
         raise HTTPException(status_code=400, detail="write something first")
@@ -286,8 +289,8 @@ def finish_comment(
     kind: str, item_id: str, comment_id: int, body: dict[str, Any], request: Request,
     org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
-    _thing(db, kind, item_id, account.id, "comment")
+    account, who = _signed_in(request, org, db, "workspace.write")
+    _thing(db, kind, item_id, account.id, "comment", who)
     row = _found(db, kind, item_id, comment_id)
     row.done = int(body.get("done") is True)
     db.commit()
@@ -298,8 +301,8 @@ def finish_comment(
 def delete_comment(
     kind: str, item_id: str, comment_id: int, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    account = _signed_in(request, org, db, "workspace.write")
-    _thing_, role = _thing(db, kind, item_id, account.id, "comment")
+    account, who = _signed_in(request, org, db, "workspace.write")
+    _thing_, role = _thing(db, kind, item_id, account.id, "comment", who)
     row = _found(db, kind, item_id, comment_id)
     if role != "owner" and row.author_org_id != account.id:
         raise HTTPException(status_code=403, detail="not allowed")

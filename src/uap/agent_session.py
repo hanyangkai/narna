@@ -129,6 +129,14 @@ class AgentSessionStore:
         self._write(row)
         return row
 
+    def note(self, session_id: str, name: str, value: Any) -> None:
+        """Add something to the newest answer that became known after it was saved."""
+        row = self.get(session_id)
+        last = (row or {}).get("messages") or []
+        if row and last and last[-1].get("role") == "assistant":
+            last[-1]["meta"] = {**(last[-1].get("meta") or {}), name: value}
+            self._write(row)
+
     def history_for_prompt(self, session_id: str, *, limit: int = 12) -> list[dict[str, str]]:
         row = self.get(session_id)
         if not row:

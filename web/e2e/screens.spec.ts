@@ -5,7 +5,7 @@ import { demoShop, signIn } from "./shop";
 // Every screen a shop owner can open. A new tab in socialNav.ts is covered without touching this file.
 const SCREENS = [
   "/", "/settings", "/companies", "/agents", "/runs", "/desk", "/connections", "/learn", "/projects", "/workflows",
-  "/documents", "/boards", "/knowledge", "/memory", "/notifications", "/network", "/money",
+  "/documents", "/spaces", "/boards", "/knowledge", "/memory", "/notifications", "/network", "/money",
   ...SOCIAL_GROUPS.flatMap((group) => group.views.map((view) => `/social-business?tab=${view.tab}`)),
 ];
 

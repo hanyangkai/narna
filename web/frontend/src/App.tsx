@@ -98,6 +98,8 @@ export default function App() {
             <Route path="/runs" element={<AppWorkspace />} />
             <Route path="/boards" element={<AppWorkspace />} />
             <Route path="/boards/:boardId" element={<BoardPage />} />
+            <Route path="/spaces" element={<AppWorkspace />} />
+            <Route path="/spaces/:spaceId" element={<AppWorkspace />} />
             <Route path="/desk" element={<AppWorkspace />} />
             <Route path="/memory" element={<AppWorkspace />} />
             <Route path="/notifications" element={<AppWorkspace />} />

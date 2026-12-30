@@ -31,6 +31,15 @@ class SharedApp(Base):
     reviewed: Mapped[int] = mapped_column(Integer, default=0)
     # 1: only the owner and the people they invited open it.
     invited_only: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # 1: a page that people open and work in inside NARNA. Its public link stays off until they turn it on.
+    is_space: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    icon: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    pinned: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Who made it. While team is 0, nobody else in the workspace sees it, like a chat. Empty: the whole workspace.
+    made_by: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    team: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # The chat that it was made in, to go on talking about it.
+    session_id: Mapped[str] = mapped_column(String(80), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 

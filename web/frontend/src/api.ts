@@ -517,6 +517,9 @@ export type AgentAskResponse = {
   files?: MadeFile[];
   serviceQuote?: QuoteOptions | null;
   formFill?: { url: string; details: string } | null;
+  /** The page inside NARNA that this answer made or changed. */
+  space?: { id: string; title: string; icon: string } | null;
+  spaceProblem?: string;
 };
 
 /** A file the answer made. It is built again from the saved text at each download. */
@@ -703,6 +706,8 @@ export async function askNarna(
     mode?: string;
     skillId?: string;
     projectId?: string;
+    /** The page inside NARNA that the person has open. */
+    spaceId?: string;
   responseFormat?: string;
   thinking?: boolean;
   signal?: AbortSignal;
@@ -736,6 +741,7 @@ export async function askNarna(
   if (opts?.mode) payload.mode = opts.mode;
   if (opts?.skillId) payload.skillId = opts.skillId;
   if (opts?.projectId) payload.projectId = opts.projectId;
+  if (opts?.spaceId) payload.spaceId = opts.spaceId;
   if (opts?.responseFormat) payload.responseFormat = opts.responseFormat;
   if (opts?.thinking) payload.thinking = true;
   if (opts?.llmProvider) payload.llmProvider = opts.llmProvider;
