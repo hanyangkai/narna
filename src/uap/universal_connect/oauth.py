@@ -396,6 +396,9 @@ def revoke_connection(workspace: Path, connector_id: str) -> dict[str, Any]:
             revoked = status in {200, 204}
             if not revoked:
                 revoke_error = f"Google revoke returned HTTP {status}"
+    elif tokens and ((vault.public_account(connector_id) or {}).get("meta") or {}).get("ownToken"):
+        # The person made this token and may use it elsewhere, so only the copy here goes.
+        revoke_error = "The token still works in the app. Delete it there if nothing else uses it."
     elif tokens and provider in {"slack", "salesforce"}:
         from .providers import endpoint, http_origin
 

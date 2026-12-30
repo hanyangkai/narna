@@ -629,6 +629,7 @@ export const vi: Record<TranslationKey, string> = {
   "conn.opSetup": "Thiết lập đăng nhập",
   "conn.oauthProvider": "Nhà cung cấp",
   "conn.opOk": "Đã sẵn sàng",
+  "conn.getToken": "Mở trang tạo mã",
   "conn.mcp": "Máy chủ MCP",
   "conn.mcpLead": "Máy chủ chỉ được lưu khi phản hồi đúng. Mọi công cụ đều hỏi bạn trước khi chạy, trừ công cụ chỉ đọc mà bạn cho chạy luôn.",
   "conn.mcpChanged": "Máy chủ này vừa đổi hoặc thêm công cụ. Hãy đọc lại mô tả rồi mới cho dùng tiếp.",
