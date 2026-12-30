@@ -216,8 +216,8 @@ def change_in_chat(
     if len(app.html) > MAX_CHAT_CHARS:
         raise HTTPException(status_code=400, detail="the app is too large to change in a chat")
     chats = AgentSessionStore(ws)
-    chat = chats.get_or_create()
-    made = ArtifactStore(ws).save(title=app.title, text=app.html, kind="html", session_id=chat["sessionId"])
+    chat = chats.get_or_create(owner=principal)
+    made = ArtifactStore(ws).save(title=app.title, text=app.html, kind="html", session_id=chat["sessionId"], owner=principal)
     file = {"artifactId": made["artifactId"], "title": app.title, "format": "html", "filename": "app.html"}
     chats.append(chat["sessionId"], role="assistant", content=f"{app.title}\n\n```html\n{app.html}\n```", meta={"files": [file], "appId": app.id})
     chats.rename(chat["sessionId"], f"Sửa app: {app.title}")

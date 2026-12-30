@@ -126,3 +126,15 @@ def test_the_agent_does_not_recall_someone_elses_chat(tmp_path):
         access = ChatAccess(ws, who, "org_7")
         found = str(fts.search("mật khẩu kho", allow=access.can_read_id, lessons=False))
         assert who in found and other not in found
+
+
+def test_a_member_can_open_the_chat_that_edits_a_shared_app(client, team):
+    boss, staff = team
+    page = "<!doctype html><html><body>Menu</body></html>"
+    made = client.post("/v1/agent/artifacts", json={"title": "Menu", "text": page, "kind": "html"}, headers=staff).json()["artifact"]
+    app = client.post("/v1/apps", json={"artifactId": made["artifactId"]}, headers=staff).json()["app"]
+    chat = client.post(f"/v1/apps/{app['id']}/chat", json={}, headers=staff)
+    assert chat.status_code == 200, chat.text
+    path = f"/v1/agent/sessions/{chat.json()['sessionId']}"
+    assert client.get(path, headers=staff).status_code == 200
+    assert client.get(path, headers=boss).status_code == 404
