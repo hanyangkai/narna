@@ -9,7 +9,9 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 DATABASE_URL = os.environ.get("UAP_DATABASE_URL", "sqlite:///./uap_cloud.db")
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+# FastAPI runs 40 requests at once. With fewer connections than that (the default is 15), they wait for each other.
+# The API and the gateway together stay under PostgreSQL's default of 100.
+engine = create_engine(DATABASE_URL, connect_args=connect_args, pool_size=5, max_overflow=40)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

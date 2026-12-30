@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -20,6 +21,11 @@ def role_for_request(request: Request, db: Session) -> str:
     return (record.role or "owner").strip() or "owner"
 
 
+def _role(request: Request) -> str:
+    with SessionLocal() as db:
+        return role_for_request(request, db)
+
+
 def install_shop_access(app: FastAPI) -> None:
     @app.middleware("http")
     async def shop_role_guard(request: Request, call_next):
@@ -28,11 +34,8 @@ def install_shop_access(app: FastAPI) -> None:
             return await call_next(request)
         if "webhook" in path or path.endswith("/oauth/callback") or "/oauth/" in path:
             return await call_next(request)
-        db = SessionLocal()
-        try:
-            role = role_for_request(request, db)
-        finally:
-            db.close()
+        # In a thread: waiting for a database connection here would stop every other request, also those about to free one.
+        role = await run_in_threadpool(_role, request)
         if role == "viewer":
             return JSONResponse(status_code=403, content={"detail": "viewer role cannot change shop data"})
         admin_path = "/members" in path or "/billing" in path or "/approvals/" in path
