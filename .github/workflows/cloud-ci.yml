@@ -1,12 +1,17 @@
 name: Cloud CI
 
 on:
+  # deploy-vps.yml runs these jobs on main and deploys only when they pass.
+  workflow_call:
   push:
+    branches-ignore: [main]
     paths:
       - "src/**"
       - "web/backend/**"
       - "web/frontend/**"
+      - "web/e2e/**"
       - "tests/**"
+      - "specs/formal/**"
       - "pyproject.toml"
       - ".github/workflows/cloud-ci.yml"
   pull_request:
@@ -14,14 +19,66 @@ on:
       - "src/**"
       - "web/backend/**"
       - "web/frontend/**"
+      - "web/e2e/**"
       - "tests/**"
+      - "specs/formal/**"
       - "pyproject.toml"
       - ".github/workflows/cloud-ci.yml"
 
 jobs:
+  rules:
+    name: Rules and payment model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.14.10 && ruff check
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Shop payments, model-checked with TLA+
+        run: specs/formal/check.sh
+
+  e2e:
+    name: Real browser (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/*/package-lock.json
+      - run: pip install -e ".[cloud]" -r web/backend/requirements.txt
+      - run: npm ci --prefix ../frontend && npm ci && npx playwright install --with-deps chromium
+        working-directory: web/e2e
+      - run: npm test
+        working-directory: web/e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-screens
+          path: web/e2e/.out
+          include-hidden-files: true
+
   shop-backend:
     name: Shop assistant (pytest)
     runs-on: ubuntu-latest
+    services:
+      postgres:  # payments are tested with real row locks
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: race
+          POSTGRES_DB: race
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,10 +87,12 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[dev,cloud]"
-          pip install -r web/backend/requirements.txt pytest
+          pip install -r web/backend/requirements.txt pytest pytest-xdist psycopg2-binary
       - name: Shop assistant end-to-end tests (mock mode, no network)
         working-directory: web/backend
-        run: python -m pytest tests -q
+        env:
+          NARNA_TEST_PG_URL: postgresql+psycopg2://postgres:race@127.0.0.1:5432/race
+        run: python -m pytest tests -q -n auto --dist loadfile
 
   shop-frontend:
     name: Web build (typecheck + vite)
@@ -46,6 +105,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/frontend/package-lock.json
       - run: npm ci
+        working-directory: web/frontend
+      - run: npm run lint
         working-directory: web/frontend
       - run: npm test
         working-directory: web/frontend
