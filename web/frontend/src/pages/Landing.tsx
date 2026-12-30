@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { BRAND, PRICING, SPEC } from "../brand";
 import ParticleNetwork from "../components/effects/ParticleNetwork";
 import Reveal, { RevealItem, RevealStagger } from "../components/effects/Reveal";

@@ -54,7 +54,7 @@ def test_plans_catalogue_is_usd_subscriptions(client, db):
     by = {p["key"]: p for p in body["plans"]}
     assert by["free"]["price_usd_month"] == 0 and by["pro"]["price_usd_month"] == 20
     assert by["business"]["price_usd_month"] == 40 and by["pro"]["price_usd_year"] == 200
-    assert by["free"]["max_pages"] == 1 and by["business"]["max_pages"] == 3
+    assert [by[k]["max_pages"] for k in keys] == [1, 5, 20]
     assert by["free"]["max_staff"] == 1 and by["pro"]["max_staff"] == 3
     assert by["free"]["features"]["branded_footer"] is True
     assert by["pro"]["features"]["vouchers"] is True and by["free"]["features"]["posts"] is False
@@ -191,9 +191,9 @@ def test_weekly_reset(free_shop, db):
     row.week_key = week_key_of(now, s)
     row.extra_usage_micros = 50_000
     row.prepaid_credit_micros = 80_000  # converted prepaid — must survive the reset
-    row.week_used_micros = FREE_WEEKLY_MICROS + 50_000 + 80_000
+    row.week_used_micros = FREE_WEEKLY_MICROS
     db.commit()
-    assert quota_status(db, s, now)["week"]["exhausted"] is True
+    assert quota_status(db, s, now)["week"]["exhausted"] is False  # the credits still cover replies
     # Next ISO week clears weekly use and purchased extra only.
     next_week = now + timedelta(days=7)
     q = quota_status(db, s, next_week)
@@ -397,3 +397,88 @@ def test_admin_can_resolve_unmatched_to_invoice(client, free_shop, db):
     )
     assert r.status_code == 200 and r.json()["payment"]["result"] == "confirmed"
     assert db.get(Shop, free_shop.id).plan == "pro"
+
+
+def test_usage_reaches_the_limit_when_costs_do_not_divide_it(free_shop, db):
+    """Each reply's cost is recorded even past the limit; otherwise the bar stops short and replies are free forever."""
+    s = db.get(Shop, free_shop.id)
+    now = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+    cost = FREE_SESSION_MICROS // 3 + 1
+    sent = 0
+    while not quota_status(db, s, now)["exhausted"]:
+        consume(db, s, now, micros=cost)
+        sent += 1
+        assert sent < 10
+    assert sent == 3
+
+
+def test_all_prepaid_credit_is_usable_within_one_week(free_shop, db):
+    from app.shop.usage import add_prepaid_credit
+
+    s = db.get(Shop, free_shop.id)
+    now = datetime(2026, 12, 29, 10, 0, tzinfo=timezone.utc)
+    add_prepaid_credit(db, s, 10 * TYPICAL_REPLY_MICROS)
+    get_billing(db, s, now).week_used_micros = FREE_WEEKLY_MICROS
+    db.commit()
+    sent = 0
+    while not quota_status(db, s, now)["week"]["exhausted"]:
+        consume(db, s, now, micros=TYPICAL_REPLY_MICROS)
+        sent += 1
+    assert sent == 10 and get_billing(db, s, now).prepaid_credit_micros == 0
+
+
+def test_second_shop_starts_on_the_account_plan(client, owner, db):
+    first = client.post("/v1/shop/shops", json={"name": "A"}, headers=owner["headers"]).json()["shop"]
+    s = db.get(Shop, first["id"])
+    s.plan, s.plan_expires_at, s.is_trial = "business", datetime.now(timezone.utc) + timedelta(days=9), False
+    db.commit()
+    second = client.post("/v1/shop/shops", json={"name": "B"}, headers=owner["headers"]).json()["shop"]
+    assert second["effective_plan"] == "business" and second["plan_expires_at"][:10] == s.plan_expires_at.date().isoformat()
+
+
+def test_switching_plans_keeps_the_value_of_paid_days(free_shop, db):
+    from app.shop.billing import activate_subscription
+    from app.shop.plans import aware
+
+    s = db.get(Shop, free_shop.id)
+    now = datetime.now(timezone.utc)
+    s.plan, s.plan_expires_at, s.is_trial = "pro", now + timedelta(days=20), False
+    activate_subscription(db, s, "business", "month", now)
+    assert round((aware(s.plan_expires_at) - now).total_seconds() / 86400) == 40  # 30 days + 20 Pro days at half the price
+    s.plan, s.plan_expires_at, s.is_trial = "pro", now + timedelta(days=5), True
+    activate_subscription(db, s, "pro", "month", now)
+    assert round((aware(s.plan_expires_at) - now).total_seconds() / 86400) == 30  # trial days are not paid days
+
+
+def test_migration_keeps_paid_plan_without_end_date(db, make_shop, owner):
+    shop = make_shop("bebe")
+    s = db.get(Shop, shop.id)
+    s.plan, s.plan_expires_at, s.is_trial = "pro", None, False
+    db.commit()
+    run_migration(db)
+    db.commit()
+    assert s.plan == "pro" and s.plan_expires_at is None
+
+
+def test_free_plan_cannot_schedule_posts(free_shop, db):
+    r = free_shop.post("/posts/1/schedule", {"scheduled_at": "2030-01-01T00:00:00Z"})
+    assert r.status_code == 402
+
+
+def test_quota_notice_for_comments_is_sent_once(free_shop, db):
+    from conftest import exhaust_usage
+
+    from app.shop.usage import mark_exhausted_notified
+
+    s = db.get(Shop, free_shop.id)
+    exhaust_usage(db, s)
+    assert mark_exhausted_notified(db, s) is True and mark_exhausted_notified(db, s) is False
+
+
+def test_telegram_quota_alerts_read_like_text(free_shop, db):
+    from app.shop.addons.telegram import format_alert
+
+    q = quota_status(db, db.get(Shop, free_shop.id))
+    for event in ("quota_warning", "quota_exhausted"):
+        text = format_alert(event, {"shop_name": "A", **q})
+        assert "nếu có" not in text and "+00:00" not in text

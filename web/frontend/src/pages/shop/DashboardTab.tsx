@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
+import { Money, Num } from "../../components/fx/Num";
 import "./crm.css";
 import { ChannelLegend, HBar, MiniBars, Ring, RevenueBars, SplitBar } from "./charts";
 import {
@@ -8,6 +9,8 @@ import {
 import { api, fmtTime, hasQuotaWindow, usageTone, type Overview, type ShopSummary } from "./shopApi";
 import { Badge, Card, errMsg, Notice, useAsync, type Lang } from "./ui";
 import { formatMoney } from "./shopApi";
+
+const SortableList = lazy(() => import("../../components/dnd/SortableList")) as typeof import("../../components/dnd/SortableList").default;
 
 type Preset = "7" | "30" | "90" | "month" | "custom";
 
@@ -29,7 +32,20 @@ function DeltaTag({ v, invert = false, lang = "en" }: { v: Delta | undefined; in
   );
 }
 
-function Kpi({ label, value, hint, delta, tone, lang = "en" }: { label: string; value: string; hint?: string; delta?: Delta; tone?: "alert"; lang?: Lang }) {
+type KpiProps = { label: string; value: ReactNode; hint?: string; delta?: Delta; tone?: "alert"; lang?: Lang };
+
+const KPI_ORDER = "narna_kpi_order";
+
+function readKpiOrder(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(KPI_ORDER) || "[]");
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function Kpi({ label, value, hint, delta, tone, lang = "en" }: KpiProps) {
   return (
     <div className="crm-kpi">
       <span>{label}</span>
@@ -47,6 +63,9 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
   const [gran, setGran] = useState<Granularity>("day");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useState<string[]>(readKpiOrder);
+  // A tile the saved order does not know yet goes last.
+  const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   const { from, to } = rangeFor(preset, custom, tz);
   const dash = useAsync(
     () => api<Dashboard>(`/shops/${shop.id}/dashboard?from=${from}&to=${to}&granularity=${gran}`),
@@ -73,6 +92,17 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
     );
 
   const k = d?.kpis;
+  const count = (n: number) => <Num value={n} lang={lang} />;
+  const cash = (n: number | null | undefined) => <Money value={n} currency={d?.currency || shop.currency || "VND"} lang={lang} />;
+  const tiles: (KpiProps & { id: string })[] = d && k ? [
+    { id: "revenue", label: en ? "Revenue" : "Doanh thu", value: cash(k.revenue), delta: k.delta_pct.revenue },
+    { id: "orders", label: en ? "Orders" : "Số đơn", value: count(k.orders), delta: k.delta_pct.orders },
+    { id: "average", label: en ? "Average order" : "Giá trị đơn TB", value: cash(k.avg_order_value), delta: k.delta_pct.avg_order_value },
+    { id: "conversion", label: en ? "Orders / conversations" : "Chốt đơn / hội thoại", value: <Num value={k.conversion_rate} lang={lang} suffix="%" />, delta: k.delta_pct.conversion_rate },
+    { id: "phones", label: en ? "Phone numbers collected" : "SĐT thu được", value: count(k.phones_captured), hint: k.emails_captured ? `+ ${k.emails_captured} email` : en ? "from chats" : "từ tin nhắn của khách" },
+    { id: "collect", label: en ? "To collect (unpaid + COD)" : "Cần thu (nợ + COD)", value: cash(d.receivables.total_outstanding), hint: `${d.receivables.unpaid_orders + d.receivables.cod_orders} ${en ? "orders" : "đơn"}`, tone: d.receivables.total_outstanding ? "alert" as const : undefined },
+    { id: "vietqr", label: en ? "Received via VietQR" : "Tiền về qua VietQR", value: cash(d.payments.vietqr_received_amount), hint: `${d.payments.vietqr_received_count} ${en ? "payments" : "giao dịch"}` },
+  ].sort((a, b) => place(a.id) - place(b.id)) : [];
   const maxCh = Math.max(1, ...(d?.by_channel.map((c) => c.revenue) ?? [0]));
   const maxProd = Math.max(1, ...(d?.top_products.map((p) => p.revenue) ?? [0]));
   const shipTotal = d ? Object.values(d.shipping.counts).reduce((a, b) => a + b, 0) : 0;
@@ -155,15 +185,22 @@ export default function DashboardTab({ shop, overview, goto, lang = "en" }: { sh
 
       {d && k && (
         <>
-          <div className="crm-kpis">
-            <Kpi lang={lang} label={en ? "Revenue" : "Doanh thu"} value={money(k.revenue)} delta={k.delta_pct.revenue} />
-            <Kpi lang={lang} label={en ? "Orders" : "Số đơn"} value={k.orders.toLocaleString(en ? "en-US" : "vi-VN")} delta={k.delta_pct.orders} />
-            <Kpi lang={lang} label={en ? "Average order" : "Giá trị đơn TB"} value={money(k.avg_order_value)} delta={k.delta_pct.avg_order_value} />
-            <Kpi lang={lang} label={en ? "Orders / conversations" : "Chốt đơn / hội thoại"} value={`${k.conversion_rate}%`} delta={k.delta_pct.conversion_rate} />
-            <Kpi lang={lang} label={en ? "Phone numbers collected" : "SĐT thu được"} value={k.phones_captured.toLocaleString(en ? "en-US" : "vi-VN")} hint={k.emails_captured ? `+ ${k.emails_captured} email` : en ? "from chats" : "từ tin nhắn của khách"} />
-            <Kpi lang={lang} label={en ? "To collect (unpaid + COD)" : "Cần thu (nợ + COD)"} value={money(d.receivables.total_outstanding)} hint={`${d.receivables.unpaid_orders + d.receivables.cod_orders} ${en ? "orders" : "đơn"}`} tone={d.receivables.total_outstanding ? "alert" : undefined} />
-            <Kpi lang={lang} label={en ? "Received via VietQR" : "Tiền về qua VietQR"} value={money(d.payments.vietqr_received_amount)} hint={`${d.payments.vietqr_received_count} ${en ? "payments" : "giao dịch"}`} />
-          </div>
+          <Suspense fallback={<div className="crm-kpis" />}>
+            <SortableList
+              as="div"
+              rowAs="div"
+              className="crm-kpis"
+              items={tiles}
+              idOf={(tile) => tile.id}
+              onReorder={(next) => {
+                const ids = next.map((tile) => tile.id);
+                setOrder(ids);
+                localStorage.setItem(KPI_ORDER, JSON.stringify(ids));
+              }}
+              handleLabel={en ? "Drag to reorder" : "Kéo để đổi thứ tự"}
+              render={(tile) => <Kpi lang={lang} {...tile} />}
+            />
+          </Suspense>
 
           <Card title={en ? "Revenue over time" : "Doanh thu theo thời gian"}>
             <RevenueBars series={d.series} granularity={d.range.granularity} lang={lang} money={(n) => money(n)} />

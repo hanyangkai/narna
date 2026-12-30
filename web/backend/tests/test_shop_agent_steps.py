@@ -174,9 +174,28 @@ def test_owner_can_trace_each_reply_and_blocked_ones(client, bebe, db):
     assert res["reason"] == "unverified_discount"
     messages = bebe.get(f"/conversations/{res['conversation_id']}").json()["messages"]
     bot = messages[-1]
-    assert bot["trace"]["model"] == "spy-1" and bot["trace"]["tokensIn"] == 90 and bot["trace"]["path"] == "model"
+    assert bot["trace"] == {"path": "model", "level": "easy", "tokensIn": 90, "tokensOut": 10, "ms": 5}
     assert bot["handoff"] == "unverified_discount" and "90%" in bot["blockedReply"]
     assert "trace" not in messages[0]
+
+
+def test_model_and_provider_names_stay_internal(client, bebe, db, monkeypatch):
+    set_provider(Spy("Dạ có ạ"))
+    res = say(client, "có loại nào mềm không shop")
+    owner_sees = bebe.get(f"/conversations/{res['conversation_id']}").text + json.dumps(res)
+    assert "spy" not in owner_sees and '"provider"' not in owner_sees
+    stored = db.query(ShopMessage).filter_by(role="bot").order_by(ShopMessage.id.desc()).first()
+    assert json.loads(stored.meta_json)["trace"]["model"] == "spy-1"  # kept for support
+
+    from app.shop.commerce import agents
+    from app.shop.llm import router_provider
+
+    def down(*_a, **_k):
+        raise RuntimeError("gemini-3.5-flash-lite: quota")
+
+    monkeypatch.setenv("UAP_ROUTER_PROVIDER", "gemini")
+    monkeypatch.setattr(router_provider.RouterProvider, "complete_json", down)
+    assert agents._model_note("seo_listing", "x", 1) == {"used": False, "reason": "model_unavailable"}
 
 
 # ---------------------------------------------------------------- reuse and routing

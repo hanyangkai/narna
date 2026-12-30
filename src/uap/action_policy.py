@@ -52,6 +52,10 @@ TOOL_LEVELS: dict[str, int] = {
     "computer_read": 0,
     "computer_write": 3,
     "computer_organize": 3,
+    "computer_apps": 0,
+    "computer_open_app": 1,
+    "computer_screen": 0,
+    "computer_act": 2,
     "web_search": 2,
     "service_search": 2,
     "web_fetch": 2,
@@ -227,10 +231,15 @@ class ActionPolicy:
 
             return change_level(self.workspace)
         if tool.startswith("mcp_"):
-            from .universal_connect.mcp_servers import tool_is_read_only
+            from .universal_connect.mcp_servers import runs_without_asking
 
-            return 2 if tool_is_read_only(self.workspace, tool) else 3
-        return int(TOOL_LEVELS.get(tool, 2))
+            return 2 if runs_without_asking(self.workspace, tool) else 3
+        if tool not in TOOL_LEVELS:
+            from .universal_connect.runtime import TOOL_ACTIONS, WRITE_ACTIONS
+
+            # An app tool that changes something always asks, also when nobody added it to the table above.
+            return 3 if TOOL_ACTIONS.get(tool) in WRITE_ACTIONS else 2
+        return int(TOOL_LEVELS[tool])
 
 
 def evaluate_tool_action(
@@ -241,8 +250,9 @@ def evaluate_tool_action(
     session_id: str | None = None,
     approved_id: str | None = None,
     require_approval_from: int | None = None,
+    may_skip: bool = True,
 ) -> dict[str, Any]:
-    """Return allow, hold, or deny before a tool runs."""
+    """Return allow, hold, or deny before a tool runs. ``may_skip`` off means that no setting lets it run unasked."""
     args = dict(args or {})
     policy = ActionPolicy(workspace)
     level = policy.level_for(tool)
@@ -296,9 +306,14 @@ def evaluate_tool_action(
         adqa is not None and str(adqa.get("guardian") or "").lower() in {"review", "ask", "escalate"}
     )
     autonomy = cfg.get("limitedAutonomy") if isinstance(cfg.get("limitedAutonomy"), dict) else {}
-    if needs_approval and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
+    if needs_approval and may_skip and _autonomy_allows(workspace, autonomy, tool=tool, level=level, args=args):
         needs_approval = False
     if needs_approval and not args.get("approved"):
+        label = tool
+        if tool.startswith("mcp_"):
+            from .universal_connect.mcp_servers import tool_label
+
+            label = tool_label(workspace, tool)
         held = store.create(
             tool=tool,
             args=args,
@@ -306,7 +321,7 @@ def evaluate_tool_action(
             reason=f"{tool} is action level {level}",
             session_id=session_id,
             adqa=adqa,
-            intended_outcome=f"Chạy công cụ {tool}",
+            intended_outcome=f"Chạy công cụ {label}",
             evidence=[f"tool:{tool}", f"level:{level}"],
             requesting_agent="narna-agent",
         )

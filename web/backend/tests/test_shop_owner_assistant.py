@@ -113,7 +113,7 @@ def test_add_faq_command_feeds_the_bot(client, make_shop, db, graph):
 def test_quota_question(client, make_shop):
     out = chat(bebe(make_shop), "Còn bao nhiêu tin nhắn AI tháng này?")
     assert out["action"] == "quota"
-    assert "Phiên hiện tại" in out["reply"] and "Tuần này" in out["reply"]
+    assert "Phiên 5 giờ" in out["reply"] and "Tuần này" in out["reply"]
     assert "session" in out["data"] and "week" in out["data"]
 
 

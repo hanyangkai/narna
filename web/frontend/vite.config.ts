@@ -103,7 +103,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) {
-            if (id.includes("framer-motion")) return "motion";
+            if (id.includes("framer-motion") || id.includes("/motion/") || id.includes("motion-dom") || id.includes("motion-utils")) return "motion";
+            if (id.includes("@dnd-kit") || id.includes("@preact/signals")) return "dnd";
             if (id.includes("react-router") || id.includes("react-dom") || id.includes("/react/")) {
               return "react-vendor";
             }

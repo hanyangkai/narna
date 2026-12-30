@@ -73,10 +73,10 @@ def plan_report(db: Session, now: datetime | None = None) -> dict[str, Any]:
         for s in shops:
             exp = aware(s.plan_expires_at)
             mapped = map_legacy_paid_plan(s.plan)
-            active_paid = mapped is not None and exp is not None and exp > now
+            active_paid = mapped is not None and (exp is None or exp > now)  # no end date = runs on
             if active_paid:
                 preserved_paid += 1
-                new_plan, new_exp, trial = mapped, exp, False
+                new_plan, new_exp, trial = mapped, exp, bool(s.is_trial)
             elif org_id in business_orgs:
                 new_plan, new_exp, trial = "business", now + timedelta(days=365), False
             else:
@@ -146,10 +146,9 @@ def run(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
             _snapshot_shop(db, s, converted_micros=micros if s.id == wallet.id else 0)
             exp = aware(s.plan_expires_at)
             mapped = map_legacy_paid_plan(s.plan)
-            if mapped is not None and exp is not None and exp > now:
+            if mapped is not None and (exp is None or exp > now):
                 s.plan = mapped
                 s.plan_expires_at = exp
-                s.is_trial = False
                 preserved_paid += 1
             elif org_id in business_orgs:
                 s.plan = "business"

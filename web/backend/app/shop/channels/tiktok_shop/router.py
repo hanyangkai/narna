@@ -106,16 +106,9 @@ def _conversation(db: Session, shop: Shop, cid: int) -> ShopConversation:
 # --------------------------------------------------------------------------- public
 @router.get("/capabilities")
 def capabilities() -> dict[str, Any]:
-    missing = config.missing_config() if config.is_live() else []
     return {
         "channel": CHANNEL, "mode": config.shop_mode(), "market": "VN", "capabilities": CAPABILITIES,
         "configured": config.is_configured(),
-        "missing_config": missing,
-        "env_vars": {
-            "app_key": ["NANA_TIKTOK_APP_KEY", "TIKTOK_SHOP_APP_KEY"],
-            "app_secret": ["NANA_TIKTOK_APP_SECRET", "TIKTOK_SHOP_APP_SECRET"],
-            "service_id": ["NANA_TIKTOK_SERVICE_ID", "TIKTOK_SHOP_SERVICE_ID"],
-        },
     }
 
 
@@ -246,7 +239,6 @@ def status(shop_id: int, org: Organization = Depends(get_shop_org),
     return {
         "mode": config.shop_mode(),
         "configured": config.is_configured(),
-        "missing_config": config.missing_config() if config.is_live() else [],
         "connections": [
             {**connection_dict(c), "webhook": _webhook_status(db, c)} for c in conns
         ],

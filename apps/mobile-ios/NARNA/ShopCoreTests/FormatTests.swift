@@ -48,6 +48,7 @@ final class FormatTests: XCTestCase {
         XCTAssertEqual(ShopFormat.orderStatuses.map(ShopFormat.orderStatusLabel), ["Mới", "Đã xác nhận", "Đang giao", "Hoàn thành", "Đã hủy"])
         XCTAssertEqual(ShopFormat.postStatusLabel("scheduled"), "Đã lên lịch")
         XCTAssertEqual(ShopFormat.commentStatusLabel("skipped_spam"), "Spam")
+        XCTAssertEqual(ShopFormat.commentStatusLabel("skipped_gone"), "Bỏ qua - bình luận không còn tồn tại")
         XCTAssertEqual(ShopFormat.percent(80), "80%")
         XCTAssertEqual(ShopFormat.percent(0.13), "0.1%")
     }

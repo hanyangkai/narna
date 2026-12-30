@@ -20,7 +20,7 @@ Use `--force` only if you intentionally re-run after clearing that revision.
 
 1. Writes a row per shop into `shop_subscription_migration_snapshots` (plan, expiry, credits).
 2. Converts wallet `reply_credits` → `shop_org_billing.prepaid_credit_micros` (non-expiring).
-3. Preserves active paid plans until expiry (`pro` → Pro, `pro_plus` → Business).
+3. Preserves active paid plans until expiry; a plan without an end date keeps running (`pro` → Pro, `pro_plus` → Business).
 4. Reviewer/demo shop id 2 (its org) stays Business for one year if it had no active paid plan.
 5. Other shops without an active paid plan become Free.
 6. Flags historical unmatched Casso events for admin review.

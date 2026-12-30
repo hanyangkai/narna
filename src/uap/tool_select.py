@@ -31,6 +31,8 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("may tinh", "tren may", "computer", "thu muc", "folder*", "desktop", "documents", "downloads", "man hinh", "file", "files", "tep",
       "excel", "xlsx", "csv", "word", "docx", "pdf", "sap xep", "don dep", "organi*", "doi ten", "rename*"),
      ("computer_list", "computer_read", "computer_find", "computer_organize", "computer_write", "computer_folders")),
+    (("ung dung", "phan mem", "app", "apps", "cua so", "man hinh", "tren may", "computer", "bam nut", "bam vao", "click", "mo app", "window*"),
+     ("computer_apps", "computer_open_app", "computer_screen", "computer_act")),
     (("excel", "xlsx", "bang tinh", "spreadsheet*", "word", "docx", "slide*", "powerpoint", "pptx", "thuyet trinh", "file", "tep",
       "tai ve", "xuat", "hop dong", "bao gia", "download*"), ("file_create",)),
     (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",
@@ -43,9 +45,9 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
      ("gmail_search", "gmail_read", "gmail_send", "outlook_search", "outlook_read", "outlook_send")),
     (("lich hen", "lich hop", "cuoc hop", "calendar", "meeting"),
      ("calendar_list", "calendar_create", "ms_calendar_list", "ms_calendar_create")),
-    (("bang tinh", "sheet*", "excel", "spreadsheet*"), ("sheets_search", "sheets_read", "excel_search", "excel_read")),
+    (("bang tinh", "sheet*", "excel", "spreadsheet*"), ("sheets_search", "sheets_read", "sheets_append", "sheets_update", "excel_search", "excel_read")),
     (("drive", "google docs", "tai lieu", "document*"),
-     ("drive_search", "drive_read", "docs_search", "docs_read", "knowledge_ingest", "artifact_save")),
+     ("drive_search", "drive_read", "drive_create", "docs_search", "docs_read", "knowledge_ingest", "artifact_save")),
     (("don hang", "order*", "shopify", "woocommerce", "san pham", "product*"),
      ("shopify_products", "shopify_orders", "woocommerce_orders", "social_inbox_read")),
     (("file", "tep", "thu muc", "folder"), ("workspace_list", "workspace_read", "workspace_write", "grep_workspace")),
@@ -59,6 +61,12 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("nhac", "moi ngay", "moi sang", "hang tuan", "quy trinh", "routine*", "schedule*"), ("workflow_manage", "jobs_list")),
     (("du an", "project*"), ("project_create", "project_list", "task_update")),
     (("viec", "task*"), ("task_create", "task_list", "task_update")),
+    (("khach hang", "crm", "lead*", "co hoi ban hang", "deal*", "contact*", "danh ba"),
+     ("hubspot_contacts", "hubspot_create", "hubspot_update", "pipedrive_deals", "pipedrive_contacts", "pipedrive_create_contact",
+      "pipedrive_create_deal", "salesforce_contacts")),
+    (("giao viec", "bang cong viec", "tien do", "deadline", "han chot"),
+     ("asana_tasks", "asana_projects", "asana_create", "clickup_tasks", "clickup_lists", "clickup_create", "trello_boards", "trello_lists",
+      "trello_create")),
     (("ky nang", "skill*"), ("skill_list", "skill_get", "skill_save", "skill_hub_list", "skill_hub_install")),
     (("nghien cuu", "doi thu", "research", "competitor*", "so sanh"), ("web_search", "web_fetch", "parallel_delegate")),
     (("dich vu", "tho sua", "gia su", "giup viec", "bao mau", "thue nguoi", "tim nguoi", "babysitter", "plumber", "cleaner", "repair*"),
@@ -70,6 +78,7 @@ _PRODUCTS = {
     "slack": "slack_", "teams": "teams_", "notion": "notion_", "linear": "linear_", "asana": "asana_",
     "hubspot": "hubspot_", "salesforce": "salesforce_", "trello": "trello_", "shopify": "shopify_",
     "woocommerce": "woocommerce_", "telegram": "telegram_", "stripe": "stripe_", "discord": "discord_",
+    "clickup": "clickup_", "pipedrive": "pipedrive_", "airtable": "airtable_",
     "sharepoint": "sharepoint_", "onedrive": "onedrive_", "gmail": "gmail_", "outlook": "outlook_",
 }
 
@@ -134,7 +143,7 @@ def select_tools(
     for words, names in _GROUPS:
         if any(_hit(text, word) for word in words):
             chosen.extend(name for name in names if name not in offline)
-    chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith("mcp_")], message)[:4])
+    chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith(("mcp_", "computer_tool_"))], message)[:4])
     room = limit - 1
     picked = [name for name in dict.fromkeys(chosen) if name in by_name][: room - 3]
     picked = [name for name in dict.fromkeys([*picked, *_CORE]) if name in by_name][:room]

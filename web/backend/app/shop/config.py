@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import os
+
+logger = logging.getLogger("nana-shop")
 
 
 def env(name: str, default: str = "") -> str:
@@ -168,3 +171,17 @@ def usd_vnd_rate_env() -> int | None:
 def agent_mode_env() -> str:
     """Per-shop tool-calling agent. Empty = off unless care settings.agent_mode; see agent.flags."""
     return env("NANA_AGENT_MODE")
+
+
+# --------------------------------------------------------------------------- channels waiting for the operator
+CHANNEL_SOON = "Kênh này sắp ra mắt."  # what a shop reads; which settings are missing is for the server log only
+_reported: dict[str, set[str]] = {}
+
+
+def report_missing(channel: str, names: list[str]) -> bool:
+    """Log which settings a channel still needs, each one once per process. True when something is missing."""
+    new = [n for n in names if n not in _reported.setdefault(channel, set())]
+    if new:
+        _reported[channel].update(new)
+        logger.warning("channel %s is not configured on this server, missing: %s", channel, ", ".join(new))
+    return bool(names)

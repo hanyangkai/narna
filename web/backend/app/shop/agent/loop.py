@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from ..llm.base import AgentTurn, LLMProvider, ToolCall, customer_block
 from ..models import Shop, ShopConversation
 from .prompt import build_agent_prompt
-from .tools import SERVICE_READ_TOOLS, ToolContext, call_tool, openai_tools_schema
+from ..plans import plan_allows
+from .tools import LOYALTY_TOOL_NAMES, SERVICE_READ_TOOLS, ToolContext, call_tool, openai_tools_schema
 
 logger = logging.getLogger("nana-shop")
 
@@ -127,7 +128,11 @@ def run_agent(
     # capture_lead stays off on service pages — lead_confirm_reply is manager-editable and only
     # controls a confirmation line, so it must not unlock lead capture here.
     service_page = knowledge.get("business_type") != "retail"
-    allowed_tools = SERVICE_READ_TOOLS if service_page else None
+    allowed_tools: frozenset[str] | None = SERVICE_READ_TOOLS if service_page else None
+    # #197 plan gating: vouchers/points are Pro/Business only — hide tools on Free.
+    if not service_page and not plan_allows(shop, "vouchers"):
+        from .tools import HANDLERS
+        allowed_tools = frozenset(n for n in HANDLERS if n not in LOYALTY_TOOL_NAMES)
     tools = openai_tools_schema(allowed_tools)
     ctx = ToolContext(
         db=db, shop=shop, conv=conv, knowledge=knowledge, now=now, user_text=user_text,

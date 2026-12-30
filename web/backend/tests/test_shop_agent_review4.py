@@ -208,3 +208,76 @@ def test_merge_then_filter_prefers_qr_over_title_clash(shop_row, db):
         said="thanh toán", extra_allowed={150000}, extra_allowed_links={qr_url}, qr_url=qr_url,
     )
     assert any(b.get("url") == qr_url for b in safe)
+
+
+# ---------------------------------------------------------------- plan gating (#197)
+def test_loyalty_tools_locked_on_free_plan(shop_row, db):
+    from app.shop.agent import run_agent
+    from app.shop.agent.tools import LOYALTY_LOCKED, ToolContext, check_voucher, get_points
+    from app.shop.llm import AgentTurn, LLMProvider, ReplyResult, ToolCall
+
+    shop_row.plan, shop_row.plan_expires_at, shop_row.is_trial = "free", None, False
+    db.commit()
+    conv = _conv(db, shop_row, "free-loyalty")
+    ctx = ToolContext(
+        db=db, shop=shop_row, conv=conv, knowledge=KNOWLEDGE,
+        now=datetime.now(timezone.utc), user_text="mã SALE10",
+    )
+    assert check_voucher(ctx, {"code": "SALE10"})["message"] == LOYALTY_LOCKED
+    assert get_points(ctx, {})["message"] == LOYALTY_LOCKED
+
+    class Scripted(LLMProvider):
+        name = "scripted"
+        supports_tools = True
+
+        def __init__(self):
+            self.tools_seen = None
+
+        def generate_reply(self, req):
+            return ReplyResult(reply_text="ok")
+
+        def generate_agent_turn(self, messages, tools, *, timeout_s=8.0):
+            self.tools_seen = [t["function"]["name"] for t in tools]
+            return AgentTurn(tool_calls=[ToolCall("1", "check_voucher", {"code": "SALE10"})])
+
+    provider = Scripted()
+    out = run_agent(
+        db, shop_row, conv, knowledge=KNOWLEDGE, history=[], user_text="mã SALE10",
+        provider=provider, now=datetime.now(timezone.utc),
+    )
+    assert provider.tools_seen is not None
+    assert "check_voucher" not in provider.tools_seen
+    assert "apply_voucher" not in provider.tools_seen
+    assert "get_points" not in provider.tools_seen
+    lead = next(t for t in (out.trace.get("tools") or []) if t["name"] == "check_voucher")
+    assert lead["ok"] is False
+    assert "Pro" in (lead.get("result") or "")
+
+
+def test_free_footer_appended_on_agent_reply(shop_row, db, monkeypatch):
+    """Free plan branded footer still applies after agent replies (via _deliver)."""
+    from app.shop.engine import FREE_FOOTER, handle_customer_message
+    from app.shop.llm import AgentTurn, LLMProvider, ReplyResult, set_provider
+
+    monkeypatch.delenv("NANA_AGENT_MODE", raising=False)
+    care_settings.save(db, shop_row.id, {**care_settings.load(db, shop_row.id), "agent_mode": True})
+    shop_row.plan, shop_row.plan_expires_at, shop_row.is_trial = "free", None, False
+    db.commit()
+
+    class Done(LLMProvider):
+        name = "done"
+        supports_tools = True
+
+        def generate_reply(self, req):
+            return ReplyResult(reply_text="legacy")
+
+        def generate_agent_turn(self, messages, tools, *, timeout_s=8.0):
+            return AgentTurn(content="Dạ sản phẩm còn hàng ạ")
+
+    sent: list[str] = []
+    set_provider(Done())
+    handle_customer_message(
+        db, shop_row, page=None, psid="footer-1", text="còn hàng không", mid="m-footer",
+        send=sent.append, channel="playground", knowledge=KNOWLEDGE,
+    )
+    assert sent and FREE_FOOTER.strip() in sent[0]

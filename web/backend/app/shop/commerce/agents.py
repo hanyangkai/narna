@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
@@ -11,6 +12,8 @@ from ..models import Shop
 from . import analytics, campaigns, catalog, content, inbox, orders_intel, registry, sync
 from .models import CommerceAgentRun
 from .util import dumps, iso, loads
+
+logger = logging.getLogger("nana-shop")
 
 AGENTS: dict[str, dict[str, str]] = {
     "social_media_manager": {"title": "Social Media Manager", "does": "Lịch nội dung và kênh đã kết nối"},
@@ -187,8 +190,9 @@ def _model_note(agent_key: str, command: str, task_count: int) -> dict[str, Any]
             "Return JSON {\"note\": string}. Do not invent sales, spend, or connection status.",
             f"Agent {agent_key} finished {task_count} local tasks for: {command}",
         )
-    except Exception as exc:  # noqa: BLE001
-        return {"used": False, "reason": str(exc)[:200]}
+    except Exception as exc:  # noqa: BLE001 - the error can name the model or provider, so the shop gets a code
+        logger.warning("commerce agent %s: model note failed: %s", agent_key, exc)
+        return {"used": False, "reason": "model_unavailable"}
     return {"used": True, "note": (note or {}).get("note") or ""}
 
 

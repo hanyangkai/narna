@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   arriveWorkflow,
@@ -17,6 +17,8 @@ import { AskMarkdown } from "../../components/AskMarkdown";
 import { useT } from "../../i18n";
 import type { TranslationKey } from "../../i18n/en";
 import { ShopRoutines } from "./ShopRoutines";
+
+const SortableList = lazy(() => import("../../components/dnd/SortableList")) as typeof import("../../components/dnd/SortableList").default;
 
 type StartWhen = "manual" | "hourly" | "daily" | "weekdays" | "monday" | "once" | "location" | "event";
 type StepType = "action" | "task" | "condition" | "approval";
@@ -630,33 +632,40 @@ export function WorkflowBoard({ apiKey, companyId }: { apiKey: string; companyId
           <p className="app-muted">{t("workflow.stepsLead")}</p>
           <label>{t("workflow.sources")}<textarea value={sources} onChange={(event) => setSources(event.target.value)} rows={2} placeholder={t("workflow.sourcesHint")} /></label>
           <label>{t("workflow.boundaries")}<textarea value={boundaries} onChange={(event) => setBoundaries(event.target.value)} rows={2} placeholder={t("workflow.boundariesHint")} /></label>
-          <ol className="app-workflow-steps">
-            {steps.map((step, index) => (
-              <li key={step.key}>
-                <div className="app-workflow-step-head">
-                  <strong>{t("workflow.step")} {index + 1}</strong>
-                  <div className="app-workflow-step-tools">
-                    <button type="button" className="app-card-action app-card-action-ghost" disabled={index === 0} onClick={() => moveStep(index, -1)}>{t("workflow.up")}</button>
-                    <button type="button" className="app-card-action app-card-action-ghost" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)}>{t("workflow.down")}</button>
-                    <button type="button" className="app-card-action app-card-action-ghost" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((item) => item.key !== step.key))}>{t("workflow.remove")}</button>
+          <Suspense fallback={<p className="app-muted">{t("workflow.loadingSteps")}</p>}>
+            <SortableList
+              className="app-workflow-steps"
+              items={steps}
+              idOf={(step) => step.key}
+              onReorder={setSteps}
+              handleLabel={t("workflow.drag")}
+              render={(step, index) => (
+                <>
+                  <div className="app-workflow-step-head">
+                    <strong>{t("workflow.step")} {index + 1}</strong>
+                    <div className="app-workflow-step-tools">
+                      <button type="button" className="app-card-action app-card-action-ghost" disabled={index === 0} onClick={() => moveStep(index, -1)}>{t("workflow.up")}</button>
+                      <button type="button" className="app-card-action app-card-action-ghost" disabled={index === steps.length - 1} onClick={() => moveStep(index, 1)}>{t("workflow.down")}</button>
+                      <button type="button" className="app-card-action app-card-action-ghost" disabled={steps.length === 1} onClick={() => setSteps(steps.filter((item) => item.key !== step.key))}>{t("workflow.remove")}</button>
+                    </div>
                   </div>
-                </div>
-                <label>
-                  {t("workflow.stepType")}
-                  <select value={step.type} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, type: event.target.value as StepType } : item))}>
-                    {STEP_TYPES.map((type) => <option key={type} value={type}>{t(`workflow.type.${type}` as TranslationKey)}</option>)}
-                  </select>
-                </label>
-                <p className="app-muted">{t(`workflow.typeNote.${step.type}` as TranslationKey)}</p>
-                <label>{t("workflow.stepTitle")}<input value={step.title} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, title: event.target.value } : item))} /></label>
-                <label>
-                  {step.type === "condition" ? t("workflow.contains") : t("workflow.instruction")}
-                  <textarea value={step.prompt} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, prompt: event.target.value } : item))} rows={3} required readOnly={Boolean(step.shopData)} />
-                  {step.shopData ? <small className="app-muted">{t("shopRoutine.fixedStep")}</small> : null}
-                </label>
-              </li>
-            ))}
-          </ol>
+                  <label>
+                    {t("workflow.stepType")}
+                    <select value={step.type} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, type: event.target.value as StepType } : item))}>
+                      {STEP_TYPES.map((type) => <option key={type} value={type}>{t(`workflow.type.${type}` as TranslationKey)}</option>)}
+                    </select>
+                  </label>
+                  <p className="app-muted">{t(`workflow.typeNote.${step.type}` as TranslationKey)}</p>
+                  <label>{t("workflow.stepTitle")}<input value={step.title} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, title: event.target.value } : item))} /></label>
+                  <label>
+                    {step.type === "condition" ? t("workflow.contains") : t("workflow.instruction")}
+                    <textarea value={step.prompt} onChange={(event) => setSteps(steps.map((item) => item.key === step.key ? { ...item, prompt: event.target.value } : item))} rows={3} required readOnly={Boolean(step.shopData)} />
+                    {step.shopData ? <small className="app-muted">{t("shopRoutine.fixedStep")}</small> : null}
+                  </label>
+                </>
+              )}
+            />
+          </Suspense>
           <button type="button" className="app-card-action" onClick={() => setSteps([...steps, blankStep()])}>{t("workflow.addStep")}</button>
         </section>
 

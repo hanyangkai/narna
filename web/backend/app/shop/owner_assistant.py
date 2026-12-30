@@ -20,11 +20,11 @@ from .llm import LLMProvider
 from .loyalty import commands as loyalty_commands
 from .models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
 from .orders import order_dict
-from .plans import plan_allows
+from .plans import plan_allows, plan_spec
 from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
 from .services.facebook.graph import FacebookGraph
-from .textutil import extract_amounts, first_phrase, format_vnd, normalize
+from .textutil import extract_amounts, first_phrase, format_vnd, local_time, normalize
 from .usage import quota_status
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -40,7 +40,7 @@ HELP = (
     "• «Tạo voucher giảm 10% cho đơn từ 300k, hết hạn 31/12»\n"
     "• «Tặng voucher 50k cho khách cũ 60 ngày chưa mua»\n"
     "• «Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 300đ»\n"
-    "• «Còn bao nhiêu tin nhắn AI tháng này?»"
+    "• «Còn bao nhiêu hạn mức AI?»"
 )
 
 
@@ -177,9 +177,9 @@ def _quota(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
     sess = q.get("session") or {}
     week = q.get("week") or {}
     text = (
-        f"Phiên hiện tại: {sess.get('percent', 0)}% — làm mới lúc {sess.get('reset_at', '—')}. "
-        f"Tuần này: {week.get('percent', 0)}% — làm mới {week.get('reset_at', '—')}. "
-        f"Gói {q.get('plan', shop.plan)}."
+        f"Gói {plan_spec(shop, now)['name']}. "
+        f"Phiên 5 giờ: đã dùng {round(sess.get('percent') or 0)}%, làm mới lúc {local_time(sess.get('reset_at'), shop.timezone)}. "
+        f"Tuần này: đã dùng {round(week.get('percent') or 0)}%, làm mới lúc {local_time(week.get('reset_at'), shop.timezone)}."
     )
     return _reply(text, "quota", q)
 

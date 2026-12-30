@@ -52,8 +52,9 @@ describe("facebook-shop subscription copy", () => {
     expect(pricing.plans.find((p) => p.id === "pro")?.replies).toContain("10×");
   });
 
-  it("leaves placeholders when the catalogue is unavailable", () => {
-    expect(CONTENT.vi.pricing.plans.find((p) => p.id === "pro")?.price).toBe("—");
-    expect(CONTENT.en.pricing.plans.find((p) => p.id === "business")?.price).toBe("—");
+  it("shows list prices, and no technical wording, when the catalogue is unavailable", () => {
+    expect(CONTENT.vi.pricing.plans.find((p) => p.id === "pro")?.price).toBe("$20");
+    expect(CONTENT.en.pricing.plans.find((p) => p.id === "business")?.price).toBe("$40");
+    expect(JSON.stringify(CONTENT)).not.toMatch(/GET \/|NANA_/);
   });
 });

@@ -25,7 +25,11 @@ from ..orders import (
     upsert_order_from_draft,
 )
 from .. import payout as shop_payout
+from ..plans import plan_allows
 from ..textutil import format_vnd
+
+LOYALTY_LOCKED = "Voucher và điểm mở trên gói Pro và Business. Nâng cấp giúp bạn nhé."
+LOYALTY_TOOL_NAMES = frozenset({"check_voucher", "apply_voucher", "get_points"})
 
 # OpenAI-style tool definitions (Gemini maps these to function_declarations).
 TOOL_SPECS: list[dict[str, Any]] = [
@@ -435,9 +439,11 @@ def confirm_order(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "message": "Không tạo được đơn", "missing": draft_missing(draft)}
     ctx.order, ctx.order_created = order, created or ctx.order_created
     ctx.allowed_amounts.add(int(order.total_amount or 0))
-    note = loyalty_vouchers.on_order(ctx.db, ctx.conv, order, ctx.now) or ""
-    if note:
-        ctx.loyal_note = note
+    note = ""
+    if plan_allows(ctx.shop, "vouchers"):
+        note = loyalty_vouchers.on_order(ctx.db, ctx.conv, order, ctx.now) or ""
+        if note:
+            ctx.loyal_note = note
     missing = draft_missing(draft)
     d = order_dict(order)
     return {
@@ -472,6 +478,8 @@ def lookup_order_status(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any
 
 
 def check_voucher(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if not plan_allows(ctx.shop, "vouchers"):
+        return {"ok": False, "message": LOYALTY_LOCKED}
     code = str(args.get("code") or "").strip().upper()
     if not code:
         return {"ok": False, "message": "Thiếu mã"}
@@ -491,6 +499,8 @@ def check_voucher(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_voucher(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if not plan_allows(ctx.shop, "vouchers"):
+        return {"ok": False, "message": LOYALTY_LOCKED}
     code = str(args.get("code") or "").strip().upper()
     v = loyalty_vouchers.by_code(ctx.db, ctx.shop.id, code)
     if v is None:
@@ -514,6 +524,8 @@ def apply_voucher(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_points(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if not plan_allows(ctx.shop, "points"):
+        return {"ok": False, "enabled": False, "message": LOYALTY_LOCKED}
     p = loyalty_points.program(ctx.db, ctx.shop.id)
     if not p.enabled:
         return {"enabled": False, "message": "Shop chưa bật tích điểm"}
@@ -697,7 +709,10 @@ def call_tool(ctx: ToolContext, name: str, args: dict[str, Any] | None) -> dict[
     args = args if isinstance(args, dict) else {}
     started = time.monotonic()
     if ctx.allowed_tool_names is not None and name not in ctx.allowed_tool_names:
-        result = {"ok": False, "error": "tool_not_allowed", "message": f"Tool {name} không dùng trên page dịch vụ"}
+        if name in LOYALTY_TOOL_NAMES:
+            result = {"ok": False, "error": "tool_not_allowed", "message": LOYALTY_LOCKED}
+        else:
+            result = {"ok": False, "error": "tool_not_allowed", "message": f"Tool {name} không dùng trên page dịch vụ"}
         ok = False
         ms = int((time.monotonic() - started) * 1000)
         ctx.traces.append(ToolTrace(

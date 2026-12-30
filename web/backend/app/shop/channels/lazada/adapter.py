@@ -20,7 +20,7 @@ from . import config
 DOC = "https://open.lazada.com/apps/doc/api"
 IM_REQUIREMENTS = (
     "Cần app category 'ERP IM Chat' (hoặc 'In-house IM Chat' cho shop tự dùng), vai trò Service Provider (không thể đổi lại), "
-    "và Lazada duyệt quyền IM API. Bật bằng NANA_LAZADA_IM_ENABLED=1. Nana chỉ soạn nháp; chủ shop bấm gửi.")
+    "và Lazada duyệt quyền IM API. Nana chỉ soạn nháp; chủ shop bấm gửi.")
 
 PUSH_ORDER, PUSH_IM_MESSAGE, PUSH_TOKEN_EXPIRY, PUSH_IM_SESSION = 0, 2, 8, 19
 

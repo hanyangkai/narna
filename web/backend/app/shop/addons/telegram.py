@@ -6,7 +6,7 @@ from typing import Any
 
 from .. import config
 from ..http import Transport, urllib_transport
-from ..textutil import format_vnd
+from ..textutil import format_vnd, local_time
 from .base import Addon
 
 CHANNEL_NAMES = {"messenger": "Messenger", "instagram": "Instagram", "zalo": "Zalo OA"}
@@ -51,13 +51,13 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"Kênh: {CHANNEL_NAMES.get(p.get('channel', ''), p.get('channel'))} · Hội thoại #{p.get('conversation_id')}"
         )
     if event == "quota_warning":
-        pct = p.get("percent")
         return (
-            f"⚠️ [{shop}] Sắp hết hạn mức dùng AI ({pct}% nếu có)."
+            f"⚠️ [{shop}] Sắp hết hạn mức AI: đã dùng {round(p.get('percent') or 0)}%."
             f" Nâng cấp gói ở Bán hàng › Thanh toán để bot không tạm dừng."
         )
     if event == "quota_exhausted":
-        reset = (p.get("week") or {}).get("reset_at") or (p.get("session") or {}).get("reset_at") or ""
+        window = p.get("week") if (p.get("week") or {}).get("exhausted") else p.get("session")
+        reset = local_time((window or {}).get("reset_at"), p.get("timezone"))
         return (
             f"⛔ [{shop}] Hết hạn mức dùng AI. Bot đã chuyển hội thoại sang hộp thư nhân viên."
             f" Nâng cấp gói hoặc đợi làm mới{(' lúc ' + reset) if reset else ''}."

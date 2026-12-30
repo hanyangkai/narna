@@ -10,10 +10,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@dnd-kit/helpers": "^0.5.4",
+    "@dnd-kit/react": "^0.5.4",
     "@fontsource/be-vietnam-pro": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@number-flow/react": "^0.6.2",
     "@types/qrcode": "^1.5.6",
-    "framer-motion": "^13.1.1",
+    "bezier-easing": "^3.2.0",
+    "liquid-glass-react": "^1.1.1",
+    "motion": "^15.0.3",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -26,5 +31,11 @@
     "typescript": "~5.6.2",
     "vite": "^5.4.10",
     "vitest": "^2.1.9"
+  },
+  "overrides": {
+    "liquid-glass-react": {
+      "react": "$react",
+      "react-dom": "$react-dom"
+    }
   }
 }

@@ -2,11 +2,11 @@
 .crm-filters { display: flex; flex-direction: column; gap: 10px; }
 .crm-inline { display: flex; align-items: center; gap: 8px; }
 .crm-inline select { min-width: 110px; }
-.shop-chip.crm-chip-on { background: var(--shop-brand); color: #fff; border-color: var(--shop-brand); }
+.shop-chip.crm-chip-on { background: var(--shop-brand); color: var(--shop-on-brand, #fff); border-color: var(--shop-brand); }
 .crm-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 .crm-range { margin: 8px 0 0; }
 .crm-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.crm-kpi { background: #fff; border: 1px solid var(--shop-line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.crm-kpi { background: var(--shop-card, #fff); border: 1px solid var(--shop-line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .crm-kpi > span { font-size: 12.5px; color: var(--shop-muted); }
 .crm-kpi > strong { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
 .crm-up { color: #15803d; font-weight: 600; } .crm-down { color: #b91c1c; font-weight: 600; }
@@ -26,7 +26,7 @@
 .crm-conv { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
 .crm-conv p { margin: 0 0 4px; }
 .crm-ring { width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; flex: none; }
-.crm-ring > div { width: 78px; height: 78px; border-radius: 50%; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+.crm-ring > div { width: 78px; height: 78px; border-radius: 50%; background: var(--shop-card, #fff); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
 .crm-ring strong { font-size: 20px; } .crm-ring small { font-size: 11px; color: var(--shop-muted); }
 .crm-ship { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
 .crm-ship > div { background: var(--shop-bg); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; border-left: 4px solid #94a3b8; }
@@ -41,7 +41,7 @@
 .crm-toolbar { display: flex; flex-direction: column; gap: 10px; }
 .crm-search { display: flex; gap: 8px; flex-wrap: wrap; } .crm-search input { flex: 1 1 200px; }
 .crm-cards { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.crm-card { width: 100%; text-align: left; font: inherit; border: 1px solid var(--shop-line); background: #fff; border-radius: 12px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; }
+.crm-card { width: 100%; text-align: left; font: inherit; border: 1px solid var(--shop-line); background: var(--shop-card, #fff); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: grid; gap: 4px; }
 .crm-card:hover { border-color: var(--shop-accent); } .crm-card-on { border-color: var(--shop-accent); background: #f0fbfd; }
 .crm-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .crm-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; color: var(--shop-muted); }
@@ -71,7 +71,7 @@
 
 /* who to message next */
 .crm-views { display: flex; gap: 6px; }
-.crm-fu { border: 1px solid var(--shop-line); border-radius: 12px; padding: 12px; background: #fff; display: grid; gap: 8px; }
+.crm-fu { border: 1px solid var(--shop-line); border-radius: 12px; padding: 12px; background: var(--shop-card, #fff); display: grid; gap: 8px; }
 .crm-fu p { margin: 0; }
 .crm-fu textarea { width: 100%; resize: vertical; }
 .crm-fu-quote { color: var(--shop-muted); font-size: 14px; word-break: break-word; }
@@ -79,7 +79,14 @@
 .crm-fu-group h4 { margin: 0; font-size: 15px; }
 .crm-fu-pick { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .crm-fu-pick input { width: 20px; height: 20px; flex: none; }
-.crm-fu-bar { position: sticky; bottom: 8px; z-index: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--shop-line); border-radius: 12px; background: #fff; }
+.crm-fu-bar { position: sticky; bottom: 8px; z-index: 2; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--shop-line); border-radius: 12px; background: var(--shop-card, #fff); }
 .crm-fu-auto { border: 1px solid var(--shop-line); border-radius: 12px; padding: 10px 12px; margin: 12px 0; }
 .crm-fu-auto p { margin: 0; }
 .crm-fu-results { margin: 6px 0 0; padding-left: 18px; }
+
+/* KPI tiles the person can put in their own order. */
+.crm-kpis > .dnd-row > .crm-kpi { height: 100%; }
+.crm-kpis > .dnd-row { border-radius: 14px; min-width: 0; }
+.crm-kpis > .dnd-row > .dnd-handle { position: absolute; z-index: 1; top: 6px; right: 6px; opacity: 0.45; }
+.crm-kpis > .dnd-row > .dnd-handle:hover, .crm-kpis > .dnd-row > .dnd-handle:focus-visible { opacity: 1; }
+.crm-kpis > .dnd-row .crm-kpi > span:first-child { padding-right: 26px; }

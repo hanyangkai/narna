@@ -35,7 +35,7 @@ To provide and secure the service, apply plan limits, process and confirm paymen
 
 ## 5. Where it is stored
 
-Production API and web hosting run on a VPS operated by Hetzner (European data centres). *[Exact data-centre location for server 46.62.163.209 — confirm country with the host before publish if required for your jurisdiction.]*
+NARNA's servers are hosted by Hetzner Online GmbH (Germany) in a data centre in Helsinki, Finland (EU). AI replies are generated via Google's Gemini API (Google LLC, United States); message content sent to it is processed under Google's Gemini API terms.
 
 ## 6. How long we keep it
 

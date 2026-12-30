@@ -25,6 +25,7 @@ from . import page_profiles
 from . import setup as setup_service
 from .channels import registry as channel_registry
 from .channels import service as channel_service
+from .channels.comments import owner_result
 from .channels.router import channels_router, install_channel_errors
 from .disclosure import without_intro
 from .engine import handle_customer_message, owner_reply, set_takeover
@@ -80,7 +81,8 @@ def install_shop(app: FastAPI) -> None:
 
     @app.exception_handler(ShopSecretMissing)
     async def _shop_secret(_: Request, exc: ShopSecretMissing) -> JSONResponse:
-        return JSONResponse(status_code=503, content={"detail": str(exc), "code": exc.code})
+        logger.error("shop secret missing: %s", exc)
+        return JSONResponse(status_code=503, content={"detail": "Chưa kết nối được lúc này. Bạn liên hệ hỗ trợ Nana nhé.", "code": exc.code})
 
     from .channels.marketplace import install_marketplaces  # Shopee / Lazada: see docs/channels/
     from .crm.router import router as crm_router
@@ -379,6 +381,10 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
     shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free")
     if not siblings:
         apply_trial(shop)  # every new org gets a 7-day Pro trial, no card
+    else:  # the plan belongs to the account, so another shop starts on the plan already running
+        best = max(siblings, key=lambda s: list(PLANS).index(effective_plan(s)))
+        if effective_plan(best) != "free":
+            shop.plan, shop.plan_expires_at, shop.is_trial = best.plan, best.plan_expires_at, best.is_trial
     db.add(shop)
     db.commit()
     return {"shop": shop_dict(shop), "created": True}
@@ -726,6 +732,8 @@ def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_sho
 def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    if not plan_allows(shop, "posts"):
+        raise HTTPException(status_code=402, detail="Đăng bài mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     from .workspace.spec_ops import post_needs_approval
 
     if post_needs_approval(db, shop, post_id):
@@ -743,7 +751,7 @@ def list_comments(shop_id: int, channel: str | None = None, org: Organization = 
     out = [{
         "id": c.id, "comment_id": c.comment_id, "post_id": c.post_id, "from_name": c.from_name, "message": c.message,
         "channel": _comment_platform(c.comment_id),
-        "status": c.status, "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent, "note": c.note,
+        **owner_result(c), "reply_text": c.reply_text, "dm_text": c.dm_text, "dm_sent": c.dm_sent,
         "created_at": _iso(c.created_at)} for c in rows]
     if channel:
         out = [c for c in out if c["channel"] == channel][:100]
@@ -805,6 +813,10 @@ def list_conversations(shop_id: int, status: str | None = None, channel: str | N
     return {"conversations": [{**conv_dict(db, c), "account_name": channel_service.account_name(names, c)} for c in rows]}
 
 
+# What the owner may read about a reply. Model and provider names stay in the database and the server log.
+_TRACE_FIELDS = ("path", "level", "tokensIn", "tokensOut", "cachedTokens", "ms")
+
+
 def _reply_log(m: ShopMessage) -> dict[str, Any]:
     """How a bot reply was made, so the owner can trace a wrong answer."""
     if m.role != "bot":
@@ -814,6 +826,8 @@ def _reply_log(m: ShopMessage) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     keys = {"trace": "trace", "handoff": "handoff", "blocked_reply": "blockedReply", "send_error": "sendError"}
+    if isinstance(meta.get("trace"), dict):
+        meta["trace"] = {f: meta["trace"][f] for f in _TRACE_FIELDS if f in meta["trace"]}
     return {name: meta[key] for key, name in keys.items() if meta.get(key)}
 
 

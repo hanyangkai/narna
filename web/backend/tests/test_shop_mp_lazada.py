@@ -336,7 +336,7 @@ def test_chat_is_flagged_off_by_default_and_documents_requirements(client, make_
     aid = connect(client, shop, "lazada")
     chat = _caps(shop)["chat"]
     assert chat["status"] == "flagged" and chat["enabled"] is False
-    assert "ERP IM Chat" in chat["reason"] and "Service Provider" in chat["reason"] and "NANA_LAZADA_IM_ENABLED" in chat["reason"]
+    assert "ERP IM Chat" in chat["reason"] and "Service Provider" in chat["reason"] and "NANA_" not in chat["reason"]
     r = shop.get(acc_url("lazada", aid, "/chat/sessions"))
     assert r.status_code == 409 and r.json()["code"] == "chat_disabled"
     assert shop.post(acc_url("lazada", aid, "/chat/sync")).json()["code"] == "chat_disabled"

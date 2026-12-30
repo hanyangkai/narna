@@ -270,10 +270,9 @@ export type ChannelInfo = {
   connect_mode: "page" | "link_instagram" | "oauth";
   connect_steps: string[];
   review_requirements: string[];
-  env_vars: { name: string; purpose: string; required_live: boolean; secret: boolean }[];
   status: "not_connected" | "connected" | "needs_reauth";
   accounts: ChannelAccount[];
   live_ready: boolean;
-  missing_env: string[];
+  coming_soon: boolean;  // the operator has not opened this channel yet
   mode: "mock" | "live";
 };

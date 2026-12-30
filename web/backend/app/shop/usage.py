@@ -15,7 +15,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .metering import micros_from_trace
@@ -134,7 +133,7 @@ def quota_status(db: Session, shop: Shop, now: datetime | None = None) -> dict[s
     downgrade_if_expired(shop, now)
     row = get_billing(db, shop, now)
     session_limit, weekly_limit = _limits(shop, now)
-    weekly_cap = weekly_limit + _credit_pool(row)
+    weekly_cap = max(weekly_limit, int(row.week_used_micros or 0)) + _credit_pool(row)
     session_cap = session_limit  # session is plan-only; credits expand the weekly bar
     session_pct = _pct(row.session_used_micros, session_cap)
     weekly_pct = _pct(row.week_used_micros, weekly_cap)
@@ -176,20 +175,6 @@ def quota_status(db: Session, shop: Shop, now: datetime | None = None) -> dict[s
     }
 
 
-def can_consume(db: Session, shop: Shop, micros: int, now: datetime | None = None) -> bool:
-    now = now or datetime.now(timezone.utc)
-    q = quota_status(db, shop, now)
-    if q["exhausted"]:
-        return False
-    row = get_billing(db, shop, now)
-    session_limit, weekly_limit = _limits(shop, now)
-    weekly_cap = weekly_limit + _credit_pool(row)
-    return (
-        row.session_used_micros + micros <= session_limit
-        and row.week_used_micros + micros <= weekly_cap
-    )
-
-
 def consume(
     db: Session,
     shop: Shop,
@@ -199,51 +184,35 @@ def consume(
     trace: dict[str, Any] | None = None,
     source: str = "ai",
 ) -> tuple[ShopOrgBilling, bool]:
-    """Atomically meter `micros` (or cost from trace / typical reply). Returns (row, crossed_80_just_now)."""
+    """Meter `micros` (or cost from trace / typical reply). Returns (row, crossed_80_just_now).
+
+    Called after the reply went out, so the cost is always recorded, even when it runs past a limit:
+    refusing it would leave the bar just under 100% and let every later reply go out for free.
+    The row is locked, so replies sent at the same moment are all counted.
+    """
     units = micros if micros is not None else micros_from_trace(trace)
     units = max(1, int(units))
-    row = get_billing(db, shop, now)
-    session_limit, weekly_limit = _limits(shop, now)
+    get_billing(db, shop, now)
+    row = (
+        db.query(ShopOrgBilling)
+        .filter(ShopOrgBilling.org_id == shop.org_id)
+        .populate_existing()
+        .with_for_update()
+        .one()
+    )
+    _session_limit, weekly_limit = _limits(shop, now)
     week_before = int(row.week_used_micros or 0)
 
     if row.session_started_at is None:
         row.session_started_at = now
-        db.flush()
-
-    weekly_cap_expr = (
-        weekly_limit
-        + ShopOrgBilling.prepaid_credit_micros
-        + ShopOrgBilling.extra_usage_micros
-    )
-    flipped = db.execute(
-        update(ShopOrgBilling)
-        .where(
-            ShopOrgBilling.id == row.id,
-            ShopOrgBilling.session_used_micros + units <= session_limit,
-            ShopOrgBilling.week_used_micros + units <= weekly_cap_expr,
-        )
-        .values(
-            session_used_micros=ShopOrgBilling.session_used_micros + units,
-            week_used_micros=ShopOrgBilling.week_used_micros + units,
-            lifetime_cost_micros=ShopOrgBilling.lifetime_cost_micros + units,
-        )
-        .execution_options(synchronize_session=False)
-    ).rowcount
-    db.refresh(row)
-    if not flipped:
-        db.add(ShopUsageLedger(
-            org_id=shop.org_id, shop_id=shop.id, micros=0, source=f"{source}_blocked",
-            model=str((trace or {}).get("model") or ""),
-            tokens_in=int((trace or {}).get("tokensIn") or 0),
-            tokens_out=int((trace or {}).get("tokensOut") or 0),
-        ))
-        db.flush()
-        return row, False
-
-    # Burn prepaid/extra only for the portion past the plan weekly allowance.
-    overflow_before = max(0, week_before - weekly_limit)
-    overflow_after = max(0, int(row.week_used_micros or 0) - weekly_limit)
-    _burn_credits(row, overflow_after - overflow_before)
+    row.session_used_micros = int(row.session_used_micros or 0) + units
+    row.lifetime_cost_micros = int(row.lifetime_cost_micros or 0) + units
+    # The plan's weekly allowance is used first. What it cannot cover comes out of the credits, and is not
+    # added to the weekly bar as well: counted twice, a prepaid balance would stop halfway.
+    from_plan = min(units, max(0, weekly_limit - week_before))
+    from_credits = min(units - from_plan, _credit_pool(row))
+    row.week_used_micros = week_before + units - from_credits
+    _burn_credits(row, from_credits)
 
     db.add(ShopUsageLedger(
         org_id=shop.org_id, shop_id=shop.id, micros=units, source=source,

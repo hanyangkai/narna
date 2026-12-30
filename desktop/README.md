@@ -69,3 +69,28 @@ that lead out of a folder stay out of reach. Nothing is deleted, and the last 50
   and other machines on the network never get them.
 - Permissions change only through `DesktopBridge`, from the app's own page. There is no HTTP route for it.
 - The local API refuses calls from other web pages (Origin and Host checks).
+
+## Other apps on this computer
+
+The agent works only in apps the person added under **Quyền trên máy**. It reads a window as text and presses items through
+the accessibility service, so it never clicks a point on the screen and takes no screenshots. Each app is "Chỉ xem",
+"Hỏi từng bước" (the default), or "Chỉ hỏi bước quan trọng".
+
+- Rules and tools: `src/uap/computer_apps.py`. Windows and macOS code: `src/uap/app_control.py`.
+- In every mode, a step that could send, save, delete or pay waits for approval, and so does any button NARNA does not know.
+- An approval covers those exact items. If the window changed since then, nothing runs.
+- Password managers, terminals, file managers, system settings and remote control apps can never be added.
+- macOS needs the Accessibility permission for NARNA. An update of an app that is not notarized may ask again.
+- `python desktop/check_app_control.py` works in Notepad or TextEdit once. CI runs it on both systems.
+
+## Tools that run on this computer
+
+MCP servers started as a local program (stdio), from a short catalog with exact versions or from a pasted `mcpServers` block.
+
+- Rules: `src/uap/local_tools.py`. Choices: `~/.narna/local-tools.json`. Keys: `~/.narna/secrets/`.
+- A program runs with the person's own rights, outside the folder limits. The dialog says so and shows the command.
+- Every operation starts at "Hỏi từng lần". What a tool says about itself is not believed. A changed operation is off until
+  the person looks at it.
+- The catalog needs Node.js (`npx`) or uv (`uvx`) on the computer.
+
+**Dừng ngay** in the chat, or "Dừng điều khiển máy" in the tray, ends all steps and local programs at once.

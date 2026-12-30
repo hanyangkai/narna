@@ -102,12 +102,15 @@ _add(_connector(
 ))
 _add(_connector(
     "drive", "Google Drive", "google",
-    "Find files and read text or Google Docs content.",
+    "Find files and read text or Google Docs content. Creating a file or a Google Doc requires approval.",
     auth_type="oauth2", provider="google",
     read_scopes=["https://www.googleapis.com/auth/drive.readonly"],
+    # This permission covers only the files that NARNA makes, not the rest of the Drive.
+    write_scopes=["https://www.googleapis.com/auth/drive.file"],
     actions=[
         _action("drive.search", "drive_search", "read", "Search files", "https://www.googleapis.com/auth/drive.readonly"),
         _action("drive.read", "drive_read", "read", "Read file text", "https://www.googleapis.com/auth/drive.readonly"),
+        _action("drive.create", "drive_create", "write", "Create a file or Google Doc after approval", "https://www.googleapis.com/auth/drive.file"),
     ],
 ))
 _add(_connector(
@@ -133,12 +136,15 @@ _add(_connector(
 ))
 _add(_connector(
     "sheets", "Google Sheets", "google",
-    "Find spreadsheets and read cell values.",
+    "Find spreadsheets and read cell values. Adding rows or changing cells requires approval.",
     auth_type="oauth2", provider="google",
     read_scopes=["https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/drive.readonly"],
+    write_scopes=["https://www.googleapis.com/auth/spreadsheets"],
     actions=[
         _action("sheets.search", "sheets_search", "read", "Search spreadsheets", "https://www.googleapis.com/auth/drive.readonly"),
         _action("sheets.read", "sheets_read", "read", "Read spreadsheet values", "https://www.googleapis.com/auth/spreadsheets.readonly"),
+        _action("sheets.append", "sheets_append", "write", "Add rows after approval", "https://www.googleapis.com/auth/spreadsheets"),
+        _action("sheets.update", "sheets_update", "write", "Change cells after approval", "https://www.googleapis.com/auth/spreadsheets"),
     ],
 ))
 
@@ -225,12 +231,15 @@ _add(_connector(
 ))
 _add(_connector(
     "notion", "Notion", "productivity",
-    "Search pages the Notion integration can access and read page text.",
+    "Search pages the Notion integration can access and read page text. Creating a page or adding text requires approval.",
     auth_type="oauth2", provider="notion",
     read_scopes=["read"],
+    write_scopes=["write"],
     actions=[
         _action("notion.search", "notion_search", "read", "Search pages", "read"),
         _action("notion.read", "notion_read", "read", "Read a page", "read"),
+        _action("notion.create", "notion_create", "write", "Create a page after approval", "write"),
+        _action("notion.append", "notion_append", "write", "Add text to a page after approval", "write"),
     ],
 ))
 _add(_connector(
@@ -242,19 +251,25 @@ _add(_connector(
 ))
 _add(_connector(
     "asana", "Asana", "productivity",
-    "List tasks assigned to the connected Asana user.",
+    "List tasks assigned to the connected Asana user. Creating a task requires approval.",
     auth_type="oauth2", provider="asana",
     read_scopes=["default"],
-    actions=[_action("asana.tasks", "asana_tasks", "read", "List tasks", "default")],
+    write_scopes=["default"],
+    actions=[
+        _action("asana.tasks", "asana_tasks", "read", "List tasks", "default"),
+        _action("asana.projects", "asana_projects", "read", "List projects", "default"),
+        _action("asana.create", "asana_create", "write", "Create a task after approval", "default"),
+    ],
 ))
 _add(_connector(
     "hubspot", "HubSpot", "business",
-    "Read CRM contacts. Updating a contact requires approval.",
+    "Read CRM contacts. Adding or updating a contact requires approval.",
     auth_type="oauth2", provider="hubspot",
     read_scopes=["crm.objects.contacts.read"],
     write_scopes=["crm.objects.contacts.write"],
     actions=[
         _action("hubspot.contacts", "hubspot_contacts", "read", "List contacts", "crm.objects.contacts.read"),
+        _action("hubspot.create", "hubspot_create", "write", "Add a contact after approval", "crm.objects.contacts.write"),
         _action("hubspot.update", "hubspot_update", "write", "Update a contact after approval", "crm.objects.contacts.write"),
     ],
 ))
@@ -267,9 +282,10 @@ _add(_connector(
 ))
 _add(_connector(
     "trello", "Trello", "productivity",
-    "Connect with a Trello token and list boards and cards.",
+    "Connect with a Trello token and list boards and cards. Creating a card requires approval.",
     auth_type="api_key", provider="trello",
     read_scopes=["trello.read"],
+    write_scopes=["trello.write"],
     credential_fields=[
         {"id": "token", "label": "Trello token", "secret": True},
         {"id": "apiKey", "label": "Trello API key", "secret": True, "optional": True},
@@ -277,6 +293,8 @@ _add(_connector(
     actions=[
         _action("trello.boards", "trello_boards", "read", "List boards", "trello.read"),
         _action("trello.cards", "trello_cards", "read", "List cards on a board", "trello.read"),
+        _action("trello.lists", "trello_lists", "read", "List columns on a board", "trello.read"),
+        _action("trello.create", "trello_create", "write", "Create a card after approval", "trello.write"),
     ],
 ))
 _add(_connector(
@@ -343,6 +361,46 @@ _add(_connector(
     ],
 ))
 _add(_connector(
+    "clickup", "ClickUp", "productivity",
+    "Connect with a ClickUp personal token to read lists and tasks. Creating a task requires approval.",
+    auth_type="api_key", provider="clickup",
+    read_scopes=["clickup.read"],
+    write_scopes=["clickup.write"],
+    credential_fields=[{"id": "token", "label": "ClickUp personal token (pk_...)", "secret": True}],
+    actions=[
+        _action("clickup.lists", "clickup_lists", "read", "List task lists", "clickup.read"),
+        _action("clickup.tasks", "clickup_tasks", "read", "List tasks", "clickup.read"),
+        _action("clickup.create", "clickup_create", "write", "Create a task after approval", "clickup.write"),
+    ],
+))
+_add(_connector(
+    "pipedrive", "Pipedrive", "business",
+    "Connect with a Pipedrive API token to read deals and contacts. Adding a deal or a contact requires approval.",
+    auth_type="api_key", provider="pipedrive",
+    read_scopes=["pipedrive.read"],
+    write_scopes=["pipedrive.write"],
+    credential_fields=[{"id": "token", "label": "Pipedrive API token", "secret": True}],
+    actions=[
+        _action("pipedrive.deals", "pipedrive_deals", "read", "List deals", "pipedrive.read"),
+        _action("pipedrive.contacts", "pipedrive_contacts", "read", "List contacts", "pipedrive.read"),
+        _action("pipedrive.create_contact", "pipedrive_create_contact", "write", "Add a contact after approval", "pipedrive.write"),
+        _action("pipedrive.create_deal", "pipedrive_create_deal", "write", "Add a deal after approval", "pipedrive.write"),
+    ],
+))
+_add(_connector(
+    "airtable", "Airtable", "productivity",
+    "Connect with an Airtable personal access token to read tables. Adding records requires approval.",
+    auth_type="api_key", provider="airtable",
+    read_scopes=["airtable.read"],
+    write_scopes=["airtable.write"],
+    credential_fields=[{"id": "token", "label": "Airtable personal access token (pat...)", "secret": True}],
+    actions=[
+        _action("airtable.tables", "airtable_tables", "read", "List bases and tables", "airtable.read"),
+        _action("airtable.records", "airtable_records", "read", "Read records", "airtable.read"),
+        _action("airtable.create", "airtable_create", "write", "Add records after approval", "airtable.write"),
+    ],
+))
+_add(_connector(
     "meta", "Facebook Pages", "social",
     "Facebook Page connection stays in Social business. This row reports the connected Page, and never copies its token.",
     auth_type="shop", provider="meta",
@@ -377,9 +435,7 @@ for _row in (
     _directory("linkedin", "LinkedIn", "social", "LinkedIn posting and messaging are not implemented.", auth_type="oauth2", provider="linkedin", implemented=False, setup_note="Requires LinkedIn product approval. No adapter is registered."),
     _directory("x", "X", "social", "X posting and messages are not a Universal Connect adapter.", auth_type="oauth2", provider="x", implemented=False, setup_note="No X adapter is registered."),
     _directory("amazon", "Amazon Seller Central", "commerce", "Amazon Seller Central is not implemented.", auth_type="oauth2", provider="amazon", implemented=False, setup_note="Requires Amazon SP-API approval. No adapter is registered."),
-    _directory("pipedrive", "Pipedrive", "business", "Pipedrive is not implemented. HubSpot and Salesforce are the CRM connectors that can run.", auth_type="oauth2", provider="pipedrive", implemented=False, setup_note="No Pipedrive adapter is registered."),
     _directory("zoho", "Zoho CRM", "business", "Zoho CRM is not implemented.", auth_type="oauth2", provider="zoho", implemented=False, setup_note="No Zoho CRM adapter is registered."),
-    _directory("clickup", "ClickUp", "productivity", "ClickUp is not implemented. Linear, Asana, Trello, and Notion can run.", auth_type="oauth2", provider="clickup", implemented=False, setup_note="No ClickUp adapter is registered."),
     _directory("ga4", "Google Analytics 4", "analytics", "Analytics reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Analytics adapter is registered."),
     _directory("search_console", "Google Search Console", "analytics", "Search Console reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Search Console adapter is registered."),
     _directory("google_ads", "Google Ads", "analytics", "Google Ads reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="Requires a Google Ads developer token. No adapter is registered."),

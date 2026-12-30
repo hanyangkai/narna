@@ -61,7 +61,7 @@ def bank_info() -> dict[str, str]:
 def vietqr_url(amount: int, ref_code: str) -> str:
     b = bank_info()
     if not (b["bank_id"] and b["account_no"]):
-        raise BillingError("vietqr_not_configured", "Chưa cấu hình tài khoản nhận tiền (NANA_VIETQR_*)", 503)
+        raise BillingError("vietqr_not_configured", "Chưa cấu hình tài khoản nhận tiền", 503)
     url = (
         f"https://img.vietqr.io/image/{b['bank_id']}-{b['account_no']}-compact2.png"
         f"?amount={int(amount)}&addInfo={quote(ref_code)}"
@@ -85,7 +85,7 @@ def require_fx_rate(db: Session) -> int:
     if rate is None:
         raise BillingError(
             "fx_unset",
-            "Chưa có tỷ giá USD→VND. Admin cần đặt tỷ giá (PUT /v1/shop/admin/fx-rate hoặc NANA_USD_VND_RATE) trước khi mở thanh toán.",
+            "Thanh toán đang tạm dừng. Bạn đừng chuyển khoản lúc này.",
             503,
         )
     return rate
@@ -220,7 +220,7 @@ def create_invoice(
     if not payments_open():
         raise BillingError(
             "payments_paused",
-            "Chưa cấu hình cổng nhận tiền (Casso). Bạn đừng chuyển khoản lúc này.",
+            "Thanh toán đang tạm dừng. Bạn đừng chuyển khoản lúc này.",
             503,
         )
 
@@ -270,11 +270,20 @@ def activate_subscription(db: Session, shop: Shop, plan: str, period: str, now: 
     plan = normalize_plan(plan)
     days = PLAN_PERIOD_DAYS.get(period, 30)
     current_exp = aware(shop.plan_expires_at)
-    base = current_exp if (shop.plan == plan and current_exp and current_exp > now) else now
+    base = now
+    if current_exp and current_exp > now:
+        old = normalize_plan(shop.plan)
+        if old == plan and not shop.is_trial:
+            base = current_exp
+        elif old in PAID_PLANS and not shop.is_trial:
+            # Days already paid on the other plan carry over at their value, so a switch loses no money.
+            base = now + (current_exp - now) * (price_usd_cents(old) / price_usd_cents(plan))
     for s in account_shops(db, shop):
         s.plan = plan
         s.plan_expires_at = base + timedelta(days=days)
         s.is_trial = False
+    row = get_billing(db, shop, now)
+    row.reminder_3d_sent_at = row.reminder_1d_sent_at = None  # remind again before the new end date
     db.flush()
 
 

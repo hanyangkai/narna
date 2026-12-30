@@ -438,6 +438,7 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None, hos
             agent = NarnaAgent(workspace=ws, router=router)
         else:
             agent = make_agent(ws)
+        computer_access.begin_request()
         try:
             out = agent.ask(
                 body.message,
@@ -841,6 +842,12 @@ def create_app(*, workspace: Path | None = None, runtime: Any | None = None, hos
             raise HTTPException(status_code=403, detail="only on this computer")
         return {"ok": True, **computer_access.state(ws)}
 
+    @app.post("/v1/desktop/computer/stop")
+    def computer_stop() -> dict[str, Any]:
+        """Stopping only takes something away, so it needs no permission dialog."""
+        computer_access.stop()
+        return {"ok": True}
+
     @app.get("/v1/desktop/workspace")
     def get_workspace_target() -> dict[str, Any]:
         cfg = load_config(ws)
@@ -1049,7 +1056,7 @@ load();
                 '<p style="margin:0;padding:10px 16px;background:#e6f7fa;font:14px sans-serif">'
                 '<a href="/business">Open business workspace</a> · local agent stays on this page</p>'
             )
-            return HTMLResponse(banner + html.read_text(encoding="utf-8"))
+            return HTMLResponse(html.read_text(encoding="utf-8-sig").replace("<body>", "<body>\n" + banner, 1))
         return HTMLResponse("<h1>NARNA Desktop</h1><p>UI missing.</p>")
 
     @app.get("/ask")

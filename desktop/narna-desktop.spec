@@ -10,7 +10,7 @@ from PyInstaller.utils.hooks import collect_data_files
 block_cipher = None
 IS_MAC = sys.platform == 'darwin'
 ICON = '../apps/store-assets/icon-1024.png'
-VERSION = '0.4.0'
+VERSION = '0.5.1'
 
 a = Analysis(
     ['run_desktop.py'],
@@ -48,6 +48,10 @@ a = Analysis(
         'uap.adqa',
         'uap.agent_tools',
         'uap.computer_access',
+        'uap.computer_apps',
+        'uap.app_control',
+        'uap.local_tools',
+        *(['ApplicationServices', 'HIServices', 'Quartz', 'AppKit'] if IS_MAC else ['comtypes', 'comtypes.client', 'comtypes.stream']),
         'openpyxl',
         'docx',
         'pptx',

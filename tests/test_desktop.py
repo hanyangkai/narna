@@ -102,6 +102,9 @@ class DesktopServerTests(unittest.TestCase):
             self.assertEqual(deleted.status_code, 200)
             page = client.get("/")
             self.assertIn("Conversations", page.text)
+            # The bar goes inside the page: above the doctype it pushed the chat buttons out of the window.
+            self.assertTrue(page.text.lstrip().lower().startswith("<!doctype html>"))
+            self.assertLess(page.text.index("<body>"), page.text.index("Open business workspace"))
             project = client.post("/v1/agent/projects", json={"name": "Báo cáo tuần", "goal": "Tóm tắt"})
             self.assertEqual(project.status_code, 200)
             skill = client.post(

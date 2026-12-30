@@ -11,7 +11,7 @@ from typing import Any, Callable, TypeVar
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ... import security
+from ... import config, security
 from ...knowledge import load_knowledge, save_knowledge
 from ...models import Shop, ShopOrder
 from ...plans import aware
@@ -106,9 +106,8 @@ def store_tokens(acc: ShopMpAccount, t: TokenSet) -> None:
 
 def begin_authorization(shop: Shop, adapter: MarketplaceAdapter, redirect_uri: str) -> dict[str, str]:
     if not adapter.is_configured():
-        raise MarketplaceError(
-            f"{adapter.display_name} is not configured on this server (missing: {', '.join(adapter.missing_config())})",
-            "not_configured", 503)
+        config.report_missing(adapter.channel, adapter.missing_config())
+        raise MarketplaceError(config.CHANNEL_SOON, "not_configured", 503)
     st = oauth_state.make_state(shop.id, adapter.channel)
     return {"authorize_url": adapter.authorize_url(st, redirect_uri), "state": st}
 

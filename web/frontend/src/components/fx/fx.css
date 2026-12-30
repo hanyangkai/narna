@@ -1,0 +1,10 @@
+/* Shared pieces of the motion layer. */
+.fx-beam { position: absolute; inset: -1px; border: 1.5px solid transparent; border-radius: inherit; pointer-events: none; overflow: hidden; -webkit-mask: linear-gradient(transparent, transparent) padding-box, linear-gradient(#000, #000) border-box; mask: linear-gradient(transparent, transparent) padding-box, linear-gradient(#000, #000) border-box; -webkit-mask-composite: source-in; mask-composite: intersect; }
+.fx-beam > div { position: absolute; aspect-ratio: 1; background: linear-gradient(to left, var(--beam-from), var(--beam-to), transparent); }
+.fx-wire { position: absolute; inset: 0; pointer-events: none; }
+.fx-glass { position: relative; width: 46px; height: 46px; }
+.fx-glass button { width: 46px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #fff; cursor: pointer; }
+.fx-glass button.is-light { background: rgba(255, 255, 255, 0.42); color: #0b3444; }
+.fx-glass .glass { box-shadow: 0 8px 24px rgba(4, 16, 24, 0.22) !important; }
+.fx-glass.is-large, .fx-glass.is-large button { width: 84px; height: 84px; }
+.fx-glass.is-large button { font: inherit; font-weight: 700; }

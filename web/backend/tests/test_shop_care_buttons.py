@@ -304,7 +304,7 @@ def test_menu_limits_and_a_rule_switched_off_before_applying(shop, graph):
 
 
 def test_other_tenants_and_other_pages_stay_apart(client, shop, db, graph, ai, make_shop, other_owner):
-    # Free/Pro max_pages=1 blocks *new* Pages only. Grandfather a second connected Page
+    # Free max_pages=1 blocks *new* Pages only. Grandfather a second connected Page
     # (pre-limit multi-Page shop) so replies keep working without upgrading the plan.
     from app.shop import security
 

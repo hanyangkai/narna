@@ -108,7 +108,7 @@ def resume_approval(
     else:
         from . import computer_access
 
-        if tool in computer_access.COMPUTER_TOOLS:
+        if computer_access.is_computer_tool(tool):
             result = (
                 computer_access.run_tool(root, tool, args)
                 if computer_access.allowed_for(root, str((run or {}).get("channel") or ""))
@@ -127,11 +127,13 @@ def resume_approval(
         trace.append({"tool": tool, "args": args, "result": result, "approvalId": approval_id})
         run["toolTrace"] = trace
         messages = list(run.get("messages") or [])
+        from .narna_agent import _for_model
+
         messages.append(
             {
                 "role": "user",
                 "content": "Approved tool result (JSON). Continue the task.\n"
-                + json.dumps({"tool": tool, "result": result}, ensure_ascii=False)[:8000],
+                + json.dumps({"tool": tool, "result": _for_model(tool, result)}, ensure_ascii=False)[:8000],
             }
         )
         run["messages"] = messages

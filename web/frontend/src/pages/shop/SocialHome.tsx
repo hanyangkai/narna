@@ -1,5 +1,6 @@
 import { useT, useLang } from "../../i18n";
 import { api, fmtTime, hasQuotaWindow, usageTone, type Overview, type ShopSummary } from "./shopApi";
+import { Num } from "../../components/fx/Num";
 import { SetupNudge } from "./SetupCard";
 import { Card, useAsync } from "./ui";
 
@@ -18,7 +19,7 @@ export default function SocialHome({
   const { lang } = useLang();
   const posts = useAsync(() => api<{ posts: Post[] }>(`/shops/${shop.id}/posts`), [shop.id]);
   const scheduled = (posts.data?.posts || []).filter((post) => post.status === "scheduled").length;
-  const n = (value: number) => value.toLocaleString(lang === "en" ? "en-US" : "vi-VN");
+  const n = (value: number) => <Num value={value} lang={lang === "en" ? "en" : "vi"} />;
 
   return (
     <div className="shop-social-home">
