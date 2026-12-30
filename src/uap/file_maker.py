@@ -8,7 +8,7 @@ from typing import Any
 
 from .text_fold import fold
 
-FORMATS = {"xlsx", "docx", "pptx", "html", "csv", "md"}
+FORMATS = {"xlsx", "docx", "pptx", "pdf", "html", "csv", "md"}
 _MAX_EXTRA_ROWS = 500
 _INK = "0F172A"
 _ACCENT = "0F766E"
@@ -444,10 +444,11 @@ _ASKED = (
     ("xlsx", r"excel|xlsx|bang tinh|spreadsheet"),
     ("docx", r"(?:file|ban|bang|dang|sang|ra) word|docx|word (?:cho|de|file)|word\b"),
     ("pptx", r"slides?|power ?point|pptx|bai thuyet trinh|pitch deck"),
+    ("pdf", r"(?:file|ban|dang|sang|ra) pdf|pdf (?:cho|de|file)|pdf\b"),
     ("csv", r"file csv|ra csv"),
 )
 _MAKE = r"\b(lam|tao|soan|xuat|viet|lap|thiet ke|dung|chuyen|make|create|build|export|write|prepare|cho (?:anh|chi|em|minh|toi) (?:xin )?(?:\d+ |mot )?(?:file|bo|cai|bang))\b"
-_NOT_MAKE = r"\b(lam sao|lam the nao|cach (?:lam|tao|dung|viet)|the nao|how (?:to|do|can)|la gi|what is|doc (?:giup |ho )?(?:file|cai|bo)|tom tat (?:file|bo|slide)|(?:file|bo|bang) (?:excel|word|slides?|tinh)? ?(?:nay|dinh kem|o tren|kia))\b"
+_NOT_MAKE = r"\b(lam sao|lam the nao|cach (?:lam|tao|dung|viet)|the nao|how (?:to|do|can)|la gi|what is|doc (?:giup |ho )?(?:file|cai|bo)|tom tat (?:file|bo|slide)|(?:file|bo|bang) (?:excel|word|pdf|slides?|tinh)? ?(?:nay|dinh kem|o tren|kia))\b"
 
 
 def wanted_format(message: str) -> str | None:

@@ -1211,12 +1211,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "file_create",
         "description": (
-            "Make a real file the person can download: xlsx, docx, pptx, html, csv, or md. "
-            "Use it whenever they ask for an Excel, Word, or PowerPoint file. "
+            "Make a real file the person can download: xlsx, docx, pptx, pdf, html, csv, or md. "
+            "Use it whenever they ask for an Excel, Word, PowerPoint, or PDF file. "
             "title is a normal title in the person's language, with its accents and spaces. text is the complete content in Markdown. "
             "xlsx: one Markdown table per sheet, with a ## heading as the sheet name. The header is row 1 and the first data row is row 2. "
             "Write live formulas in cells, such as =C2-D2, and a last row that starts with Tổng for totals, such as =SUM(C2:C6). "
-            "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
+            "docx and pdf: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
             "html: one complete page from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
             "Use it for a small app, such as a calculator, a quiz, a size chart, or a tracker. The person can share it as a link. "
             "extra_rows adds empty rows with the same formulas to the first sheet, for a tracker the person fills in. "
@@ -2104,7 +2104,7 @@ class AgentToolbelt:
             fmt = "html"
         if fmt not in FORMATS:
             return {"ok": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}
-        title = re.sub(r"\.(xlsx|docx|pptx|html|csv|md)$", "", str(args.get("title") or "").strip())
+        title = re.sub(r"\.(xlsx|docx|pptx|pdf|html|csv|md)$", "", str(args.get("title") or "").strip())
         if " " not in title:
             title = title.replace("_", " ")
         try:

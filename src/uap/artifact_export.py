@@ -45,6 +45,7 @@ def text_pdf(title: str, text: str) -> bytes:
 
 
 _OFFICE = {
+    "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -60,6 +61,10 @@ def _built(kind: str, title: str, text: str, extra_rows: int) -> bytes | None:
     try:
         if kind == "xlsx":
             return file_maker.xlsx(title, text, extra_rows=extra_rows)
+        if kind == "pdf":
+            from . import pdf_maker
+
+            return pdf_maker.pdf(title, text)
         return file_maker.docx(title, text) if kind == "docx" else file_maker.pptx(title, text)
     except ImportError:
         return None

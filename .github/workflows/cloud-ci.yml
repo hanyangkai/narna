@@ -30,7 +30,7 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[dev,cloud]"
-          pip install -r web/backend/requirements.txt pytest
+          pip install -r web/backend/requirements.txt pytest pypdf
       - name: Shop assistant end-to-end tests (mock mode, no network)
         working-directory: web/backend
         run: python -m pytest tests -q
