@@ -3157,6 +3157,8 @@ table.data-table th {
 .share-app .app-editor-pick input { width: 1.1rem; min-height: 1.1rem; margin: 0; }
 .app-editor-frame { width: 100%; height: min(28rem, 60vh); border: 1px solid var(--app-line, var(--border)); border-radius: 8px; background: #fff; }
 .share-app .share-app-plain { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.app-templates { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.app-templates button { width: 100%; text-align: left; white-space: normal; }
 .join-card { margin: 0 auto; }
 .join-card h1 { margin: 0; font-size: 1.3rem; }
 

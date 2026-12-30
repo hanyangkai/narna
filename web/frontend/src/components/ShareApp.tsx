@@ -4,6 +4,7 @@ import { appPhoto, appRowsCsv, getAppLinks, listAppRows, listAppVersions, listSh
 import { useLang } from "../i18n";
 import type { TranslationKey } from "../i18n/en";
 import { AccessPeople, roleName } from "./AccessPeople";
+import { AppAnswers, AppTemplates } from "./AppAnswers";
 import { AppEditor } from "./AppEditor";
 
 export function shareErrorKey(error: unknown): TranslationKey {
@@ -228,7 +229,7 @@ function AppLink({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; on
           <AccessPeople kind="app" id={app.id} apiKey={apiKey} />
         </>
       )}
-      {shown === "links" && <AppLinks app={app} apiKey={apiKey} />}
+      {shown === "links" && <><AppLinks app={app} apiKey={apiKey} /><AppAnswers app={app} apiKey={apiKey} /></>}
       {shown === "versions" && <AppVersions app={app} apiKey={apiKey} onChange={onChange} />}
       {error && <p role="alert">{t(error)}</p>}
     </div>
@@ -301,10 +302,10 @@ export function SharedApps({ apiKey }: { apiKey: string }) {
   const [apps, setApps] = useState<SharedApp[]>([]);
   const load = useCallback(() => { listSharedApps(apiKey).then(setApps).catch(() => setApps([])); }, [apiKey]);
   useEffect(load, [load]);
-  if (!apps.length) return null;
   return (
     <section>
       <h3>{t("share.mine")}</h3>
+      <AppTemplates apiKey={apiKey} />
       {apps.map((app) => <AppLink key={app.id} app={app} apiKey={apiKey} onChange={(next) => setApps((rows) => rows.map((row) => (row.id === next.id ? next : row)))} />)}
     </section>
   );
