@@ -17,13 +17,18 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     (
         r"(?:lam|tao|viet|dung|xay|build|make|create)(?: \w+){0,6} (?:mini app|app|ung dung|cong cu|form|quiz|trac nghiem|tro choi|khao sat|binh chon|game|tool)",
         "Small app: return one complete HTML file in a single html code block, from <!doctype html> to </html>, for phones first, with its CSS and JavaScript inside "
-        "and no pictures from other sites. It must work as it is: leave out what the person did not give, with no placeholders. The person shares it as a link with the button under the answer. "
+        "and no pictures from other sites. It must work as it is: leave out what the person did not give, with no placeholders. "
+        "Do not make up staff names, phone numbers, addresses, reviews, or results: use a free text field, or say after the code what is missing. The person shares it as a link with the button under the answer. "
         "Keep what one visitor saves in localStorage, so that it is still there after a reload. "
         "When visitors send something to the owner or to each other (orders, bookings, sign-ups, votes, scores), put "
         '<meta name="narna-data" content="orders:private, votes:shared"> in the head, with only the lists the app needs: private is seen by the sender and the owner, shared by everyone. '
         "Then use await narna.data.add('orders', {'Tên': name}), await narna.data.list('votes') (newest first, each {id, data, at, mine}), and await narna.data.remove('orders', id). "
+        "For a picture from a visitor, use a file input with accept image/*, and in a private list only: const ref = await narna.data.photo('orders', file), "
+        "put ref in a field of the row, and show it with img.src = await narna.data.photoUrl(ref). "
+        "To give the visitor a file, such as a csv or a picture, call await narna.save(blob, 'name.csv'); download links do not work in the shared link. "
         "When add fails, say that it was not sent, show the error, and keep what was typed. Never save it on the device instead, because the owner would not get it. "
-        "Use the person's language for the field names, because the owner reads them in a table. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
+        "Use the person's language for the field names, because the owner reads them in a table. For an order or a booking use exactly these names where they fit: "
+        "Tên, Số điện thoại, Địa chỉ, Sản phẩm (or Dịch vụ), Số lượng, Tổng tiền (a number, in dong); NARNA then turns it into an order for the shop. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
         "Never ask for passwords, one-time codes, or card numbers. After the code, say in one or two sentences what the app does and where the owner sees the data (Cài đặt, App đã chia sẻ, Dữ liệu nhận được). Do not explain the code.",
     ),
     (

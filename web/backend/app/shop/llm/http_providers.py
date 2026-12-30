@@ -8,8 +8,16 @@ import time
 from typing import Any
 
 from .. import config
-from ..http import Transport, urllib_transport
-from .base import LLMProvider, ReplyRequest, ReplyResult, chat_messages, customer_block
+from ..http import Transport, transport_call, urllib_transport
+from .base import (
+    AgentTurn,
+    LLMProvider,
+    ReplyRequest,
+    ReplyResult,
+    ToolCall,
+    chat_messages,
+    customer_block,
+)
 from .routing import reply_cache
 
 
@@ -72,20 +80,92 @@ DEFAULT_OPENROUTER_MODEL = "openrouter/free"
 CLAUDE_MAX_TOKENS = 2000  # thinking counts toward this cap
 
 
+def _gemini_decls(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    decls = []
+    for spec in tools:
+        fn = spec.get("function") if isinstance(spec, dict) else None
+        if not isinstance(fn, dict) or not fn.get("name"):
+            continue
+        decls.append({
+            "name": fn["name"],
+            "description": fn.get("description") or "",
+            "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+        })
+    return decls
+
+
+def _openai_msgs_to_gemini(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+    """Split system text and map OpenAI-style chat (incl. tool turns) to Gemini contents."""
+    system = ""
+    contents: list[dict[str, Any]] = []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            system = str(m.get("content") or "")
+            continue
+        if role == "tool":
+            contents.append({
+                "role": "user",
+                "parts": [{
+                    "functionResponse": {
+                        "name": m.get("name") or "",
+                        "response": _parse_json(str(m.get("content") or "")) or {"result": m.get("content")},
+                    },
+                }],
+            })
+            continue
+        if role == "assistant":
+            parts: list[dict[str, Any]] = []
+            if m.get("content"):
+                parts.append({"text": str(m["content"])})
+            for tc in m.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                args = fn.get("arguments")
+                if isinstance(args, str):
+                    args = _parse_json(args) or {}
+                fc: dict[str, Any] = {
+                    "name": fn.get("name") or tc.get("name") or "",
+                    "args": args or {},
+                }
+                # Gemini 2.5/3 thinking: must echo thoughtSignature when sending functionResponse turns.
+                sig = tc.get("thoughtSignature") or tc.get("thought_signature")
+                part: dict[str, Any] = {"functionCall": fc}
+                if sig:
+                    part["thoughtSignature"] = sig
+                parts.append(part)
+            if parts:
+                contents.append({"role": "model", "parts": parts})
+            continue
+        # user
+        contents.append({"role": "user", "parts": [{"text": str(m.get("content") or "")}]})
+    return system, contents
+
+
+def _parse_tool_args(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        return _parse_json(raw) or {}
+    return {}
+
+
 class GeminiProvider(LLMProvider):
     name = "gemini"
+    supports_tools = True
 
     def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL, transport: Transport | None = None):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
-    def _generate(self, system: str, contents: list[dict[str, Any]]) -> tuple[str, dict[str, int]]:
+    def _generate(
+        self, system: str, contents: list[dict[str, Any]], *, timeout_s: float | None = None,
+    ) -> tuple[str, dict[str, int]]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
-        out = self._t("POST", url, {
+        out = transport_call(self._t, "POST", url, {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": contents,
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3, "maxOutputTokens": 600},
-        }, {"x-goog-api-key": self.api_key})
+        }, {"x-goog-api-key": self.api_key}, timeout=timeout_s)
         meta = out.get("usageMetadata") or {}
         usage = _usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount"))
         try:
@@ -103,25 +183,83 @@ class GeminiProvider(LLMProvider):
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents))
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        contents = [
+            {"role": "user", "parts": [{"text": customer_block(m["text"])}]} if m["role"] == "customer"
+            else {"role": "model", "parts": [{"text": m["text"]}]}
+            for m in req.history
+        ]
+        contents.append({"role": "user", "parts": [{"text": customer_block(req.user_text)}]})
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._generate(req.system_prompt, contents, timeout_s=budget))
+        if time.monotonic() > deadline:
+            raise TimeoutError("gemini_reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._generate(system, [{"role": "user", "parts": [{"text": prompt}]}])[0])
+
+    def generate_agent_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
+    ) -> AgentTurn:
+        system, contents = _openai_msgs_to_gemini(messages)
+        decls = _gemini_decls(tools)
+        body: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": contents,
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 800},
+        }
+        if decls:
+            body["tools"] = [{"functionDeclarations": decls}]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        out = transport_call(self._t, "POST", url, body, {"x-goog-api-key": self.api_key}, timeout=timeout_s)
+        meta = out.get("usageMetadata") or {}
+        usage = {
+            **_usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"), meta.get("cachedContentTokenCount")),
+            "model": self.model,
+        }
+        try:
+            parts = out["candidates"][0]["content"]["parts"]
+        except (KeyError, IndexError, TypeError):
+            return AgentTurn(usage=usage)
+        text_bits: list[str] = []
+        calls: list[ToolCall] = []
+        for i, part in enumerate(parts):
+            if not isinstance(part, dict):
+                continue
+            if part.get("text"):
+                text_bits.append(str(part["text"]))
+            fc = part.get("functionCall")
+            if isinstance(fc, dict) and fc.get("name"):
+                sig = part.get("thoughtSignature") or fc.get("thoughtSignature")
+                calls.append(ToolCall(
+                    id=f"gemini-{i}-{fc['name']}",
+                    name=str(fc["name"]),
+                    arguments=_parse_tool_args(fc.get("args") or fc.get("arguments")),
+                    thought_signature=str(sig) if sig else None,
+                ))
+        return AgentTurn(content="".join(text_bits).strip(), tool_calls=calls, usage=usage)
 
 
 class OpenAICompatProvider(LLMProvider):
     """OpenAI, DeepSeek or any /chat/completions-compatible endpoint."""
 
     name = "openai"
+    supports_tools = True
 
     def __init__(self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1",
                  transport: Transport | None = None):
         self.api_key, self.model, self.base_url = api_key, model, base_url.rstrip("/")
         self._t = transport or urllib_transport
 
-    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
-        out = self._t("POST", f"{self.base_url}/chat/completions", {
+    def _chat(self, messages: list[dict[str, str]], *, timeout_s: float | None = None) -> tuple[str, dict[str, int]]:
+        out = transport_call(self._t, "POST", f"{self.base_url}/chat/completions", {
             "model": self.model, "messages": messages, "temperature": 0.3,
             "response_format": {"type": "json_object"}, "max_tokens": 600,
-        }, {"Authorization": f"Bearer {self.api_key}"})
+        }, {"Authorization": f"Bearer {self.api_key}"}, timeout=timeout_s)
         raw = out.get("usage") or {}
         cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
         usage = _usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached)
@@ -134,8 +272,52 @@ class OpenAICompatProvider(LLMProvider):
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._chat(chat_messages(req), timeout_s=budget))
+        if time.monotonic() > deadline:
+            raise TimeoutError("openai_reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
+
+    def generate_agent_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
+    ) -> AgentTurn:
+        # Drop response_format so the model may emit tool_calls or plain text.
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": 0.3,
+            "max_tokens": 800,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        out = transport_call(
+            self._t, "POST", f"{self.base_url}/chat/completions", payload,
+            {"Authorization": f"Bearer {self.api_key}"}, timeout=timeout_s,
+        )
+        raw = out.get("usage") or {}
+        cached = (raw.get("prompt_tokens_details") or {}).get("cached_tokens") or raw.get("prompt_cache_hit_tokens")
+        usage = {**_usage(raw.get("prompt_tokens"), raw.get("completion_tokens"), cached), "model": self.model}
+        try:
+            msg = out["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            return AgentTurn(usage=usage)
+        calls: list[ToolCall] = []
+        for i, tc in enumerate(msg.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            calls.append(ToolCall(
+                id=str(tc.get("id") or f"call-{i}"),
+                name=str(fn.get("name") or ""),
+                arguments=_parse_tool_args(fn.get("arguments")),
+            ))
+        return AgentTurn(content=str(msg.get("content") or "").strip(), tool_calls=calls, usage=usage)
 
 
 class ClaudeProvider(LLMProvider):
@@ -147,15 +329,15 @@ class ClaudeProvider(LLMProvider):
         self.api_key, self.model = api_key, model
         self._t = transport or urllib_transport
 
-    def _chat(self, messages: list[dict[str, str]]) -> tuple[str, dict[str, int]]:
+    def _chat(self, messages: list[dict[str, str]], *, timeout_s: float | None = None) -> tuple[str, dict[str, int]]:
         turns = [m for m in messages[1:] if m["content"].strip()]
         while turns and turns[0]["role"] != "user":  # the conversation has to open with the customer
             turns.pop(0)
-        out = self._t("POST", "https://api.anthropic.com/v1/messages", {
+        out = transport_call(self._t, "POST", "https://api.anthropic.com/v1/messages", {
             "model": self.model, "max_tokens": CLAUDE_MAX_TOKENS, "output_config": {"effort": "low"},
             "system": [{"type": "text", "text": messages[0]["content"], "cache_control": {"type": "ephemeral"}}],
             "messages": turns,
-        }, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        }, {"x-api-key": self.api_key, "anthropic-version": "2023-06-01"}, timeout=timeout_s)
         raw = out.get("usage") or {}
         cached = int(raw.get("cache_read_input_tokens") or 0)
         tokens_in = int(raw.get("input_tokens") or 0) + int(raw.get("cache_creation_input_tokens") or 0) + cached
@@ -167,6 +349,16 @@ class ClaudeProvider(LLMProvider):
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
         started = time.monotonic()
         return _traced(self.name, self.model, started, *self._chat(chat_messages(req)))
+
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Pass timeout per call — never mutate the shared provider transport."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        started = time.monotonic()
+        res = _traced(self.name, self.model, started, *self._chat(chat_messages(req), timeout_s=budget))
+        if time.monotonic() > deadline:
+            raise TimeoutError("claude_reply_late")
+        return res
 
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return _parse_json(self._chat([{"role": "system", "content": system}, {"role": "user", "content": prompt}])[0])
@@ -181,15 +373,28 @@ class FallbackProvider(LLMProvider):
     def __init__(self, providers: list[LLMProvider]):
         self.providers = providers
         self.name = "+".join(p.name for p in providers)
+        self.supports_tools = any(getattr(p, "supports_tools", False) for p in providers)
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
+        return self.generate_reply_within(req, timeout_s=20.0)
+
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Try providers sharing one wall-clock budget; pass remaining time into each child."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
         last: ReplyResult | None = None
         err: Exception | None = None
         for p in self.providers:
+            left = deadline - time.monotonic()
+            if left <= 0.01:
+                raise TimeoutError("fallback_reply_deadline")
             try:
-                res = p.generate_reply(req)
+                res = p.generate_reply_within(req, timeout_s=left)
             except Exception as e:  # noqa: BLE001
                 err = e
+                continue
+            if time.monotonic() > deadline:
+                err = TimeoutError("fallback_reply_late")
                 continue
             if res.handoff_reason not in ("llm_unparseable", "llm_empty"):
                 return res
@@ -208,6 +413,30 @@ class FallbackProvider(LLMProvider):
                 return out
         return None
 
+    def generate_agent_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
+    ) -> AgentTurn:
+        """Share the step timeout across fallback providers; do not give each a full fresh budget."""
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        err: Exception | None = None
+        for p in self.providers:
+            left = deadline - time.monotonic()
+            if left <= 0.01:
+                raise TimeoutError("fallback_agent_deadline")
+            if not getattr(p, "supports_tools", False):
+                continue
+            try:
+                turn = p.generate_agent_turn(messages, tools, timeout_s=left)
+            except Exception as e:  # noqa: BLE001
+                err = e
+                continue
+            if time.monotonic() > deadline:
+                err = TimeoutError("fallback_agent_late")
+                continue
+            return turn
+        raise err or NotImplementedError("no tool-capable provider")
+
 
 class RoutedProvider(LLMProvider):
     """Everyday questions on the small model; hard ones on the larger, with the small one as its backup."""
@@ -215,12 +444,22 @@ class RoutedProvider(LLMProvider):
     def __init__(self, small: LLMProvider, large: LLMProvider):
         self.small, self.large = small, FallbackProvider([large, small])
         self.name = small.name
+        self.supports_tools = bool(getattr(small, "supports_tools", False))
 
     def generate_reply(self, req: ReplyRequest) -> ReplyResult:
         return (self.large if req.hard else self.small).generate_reply(req)
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        target = self.large if req.hard else self.small
+        return target.generate_reply_within(req, timeout_s=timeout_s)
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         return self.small.complete_json(system, prompt)
+
+    def generate_agent_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
+    ) -> AgentTurn:
+        return self.small.generate_agent_turn(messages, tools, timeout_s=timeout_s)
 
 
 _provider: LLMProvider | None = None
