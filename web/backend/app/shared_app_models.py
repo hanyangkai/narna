@@ -140,3 +140,17 @@ class SharedAppPass(Base):
     org_id: Mapped[int] = mapped_column(Integer, index=True)
     guest_org_id: Mapped[int] = mapped_column(Integer, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SharedAppAi(Base):
+    """The owner lets NARNA answer the visitors of an app, from what the owner wrote here."""
+
+    __tablename__ = "shared_app_ai"
+
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    active: Mapped[int] = mapped_column(Integer, default=0)
+    facts: Mapped[str] = mapped_column(Text, default="")
+    per_day: Mapped[int] = mapped_column(Integer, default=50)
+    day: Mapped[str] = mapped_column(String(10), default="")
+    used: Mapped[int] = mapped_column(Integer, default=0)

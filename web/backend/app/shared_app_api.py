@@ -18,18 +18,21 @@ from sqlalchemy.orm import Session
 
 from . import shared_app_page as pages
 from .agent_os_api import _audit, _require
+from .app_templates import TEMPLATES
 from .auth import get_org_optional
 from .database import get_db
 from .guest_chat import _private_peer
 from .mail import _send, site_url
 from .models import Organization
 from .shared_access import KINDS, Thing, may, role_for, router as access_router, shared_with
+from .shared_app_ai import ai_on, router as ai_router
 from .shared_app_data import PASS_COOKIE, _iso, collections, let_in, router as data_router
 from .shared_app_models import SharedApp, SharedAppPass, SharedAppReport, SharedAppVersion
 
 router = APIRouter()
 router.include_router(data_router)
 router.include_router(access_router)
+router.include_router(ai_router)
 logger = logging.getLogger("uap-cloud")
 
 MAX_APPS = 50
@@ -206,21 +209,45 @@ def change_in_chat(
     app_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """Start a chat that holds the page as it is now. What the chat makes reaches the link only when the person updates it."""
-    from uap.agent_artifacts import ArtifactStore
-    from uap.agent_session import AgentSessionStore
-
     resolved, ws, principal = _account(request, org, db, "workspace.write")
     app = _allowed(db, resolved.id, app_id, "edit")
     if len(app.html) > MAX_CHAT_CHARS:
         raise HTTPException(status_code=400, detail="the app is too large to change in a chat")
-    chats = AgentSessionStore(ws)
-    chat = chats.get_or_create()
-    made = ArtifactStore(ws).save(title=app.title, text=app.html, kind="html", session_id=chat["sessionId"])
-    file = {"artifactId": made["artifactId"], "title": app.title, "format": "html", "filename": "app.html"}
-    chats.append(chat["sessionId"], role="assistant", content=f"{app.title}\n\n```html\n{app.html}\n```", meta={"files": [file], "appId": app.id})
-    chats.rename(chat["sessionId"], f"Sửa app: {app.title}")
+    chat = _chat_with(ws, app.title, app.html, f"Sửa app: {app.title}")
     _audit(ws, "app.chat", {"appId": app.id, "principal": principal})
-    return {"ok": True, "sessionId": chat["sessionId"]}
+    return {"ok": True, "sessionId": chat}
+
+
+def _chat_with(ws: Any, title: str, page: str, name: str) -> str:
+    from uap.agent_artifacts import ArtifactStore
+    from uap.agent_session import AgentSessionStore
+
+    chats = AgentSessionStore(ws)
+    chat = chats.get_or_create()["sessionId"]
+    made = ArtifactStore(ws).save(title=title, text=page, kind="html", session_id=chat)
+    file = {"artifactId": made["artifactId"], "title": title, "format": "html", "filename": "app.html"}
+    chats.append(chat, role="assistant", content=f"{title}\n\n```html\n{page}\n```", meta={"files": [file]})
+    chats.rename(chat, name)
+    return chat
+
+
+@router.get("/v1/app-templates")
+def app_templates() -> dict[str, Any]:
+    return {"ok": True, "templates": [{"id": key, "title": row["title"], "about": row["about"], "ask": row["ask"]} for key, row in TEMPLATES.items()]}
+
+
+@router.post("/v1/app-templates/{template_id}")
+def use_template(
+    template_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """A chat with a finished app in it. The person shares it as it is, or tells NARNA what to change first."""
+    _resolved, ws, principal = _account(request, org, db, "workspace.write")
+    row = TEMPLATES.get(template_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="template not found")
+    chat = _chat_with(ws, row["title"], row["page"], row["title"])
+    _audit(ws, "app.template", {"template": template_id, "principal": principal})
+    return {"ok": True, "sessionId": chat}
 
 
 # ------------------------------------------------------------------ operator
@@ -297,7 +324,8 @@ def open_app(app_id: str, request: Request, db: Session = Depends(get_db)) -> Re
         if closed is not None and closed.status == "on":
             return HTMLResponse(pages.invited_page(lang, nonce, app_id), status_code=403, headers=headers)
         return HTMLResponse(pages.gone_page(lang, nonce), status_code=404, headers=headers)
-    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce, keeps_data=bool(collections(app.html)), invited=bool(app.invited_only))
+    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce, keeps_data=bool(collections(app.html)) or ai_on(db, app.id), invited=bool(app.invited_only),
+        answers=ai_on(db, app.id))
     db.execute(update(SharedApp).where(SharedApp.id == app_id).values(opens=SharedApp.opens + 1, updated_at=SharedApp.updated_at))
     db.commit()
     return HTMLResponse(body, headers=headers)
