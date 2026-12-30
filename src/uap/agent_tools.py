@@ -1217,6 +1217,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "xlsx: one Markdown table per sheet, with a ## heading as the sheet name. The header is row 1 and the first data row is row 2. "
             "Write live formulas in cells, such as =C2-D2, and a last row that starts with Tổng for totals, such as =SUM(C2:C6). "
             "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
+            "html: one complete page from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
+            "Use it for a small app, such as a calculator, a quiz, a size chart, or a tracker. The person can share it as a link. "
             "extra_rows adds empty rows with the same formulas to the first sheet, for a tracker the person fills in. "
             "summary is one or two sentences, in the person's language, on what the file holds and what they must fill in."
         ),

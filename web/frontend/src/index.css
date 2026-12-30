@@ -3105,6 +3105,55 @@ table.data-table th {
   font-size: 0.78rem;
 }
 
+.share-app {
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+  max-width: 30rem;
+  margin: 0 0 0.6rem;
+  padding: 0.8rem;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 10px;
+  background: var(--app-surface, #fff);
+  color: var(--app-text, inherit);
+  font-size: 0.9rem;
+}
+
+.share-app p { margin: 0; }
+.share-app p span { color: var(--app-muted, var(--muted)); }
+.share-app label { display: grid; gap: 0.3rem; }
+
+.share-app input,
+.share-app select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 8px;
+  background: var(--app-surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.share-app-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.share-app-actions button,
+.share-app-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.share-app-actions .is-main { border-color: var(--app-primary, #0e7490); background: var(--app-primary, #0e7490); color: var(--app-on-primary, #fff); }
+
 .ask-artifact-pane {
   position: sticky;
   top: 4.75rem;

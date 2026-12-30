@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { createMemberInvite, fetchMembers, fetchOrganization, listWorkflows, loanStatus, saveOrganization, type WorkflowRecord } from "../../api";
+import { SharedApps } from "../../components/ShareApp";
 import { useT } from "../../i18n";
 
 export function SettingsExtras({ apiKey }: { apiKey: string }) {
@@ -60,6 +61,7 @@ export function SettingsExtras({ apiKey }: { apiKey: string }) {
         </li>
       ))}</ul>
       <p><Link to="/workflows">{t("settings.openRoutines")}</Link> · <Link to="/">{t("workflow.commandHint")}</Link></p>
+      <SharedApps apiKey={apiKey} />
       <h3>{t("settings.members")}</h3>
       <ul>{members.map((member) => <li key={member.principal}>{member.name} · {member.role === "owner" ? t("settings.roleOwner") : member.role === "member" ? t("settings.roleMember") : member.role}</li>)}</ul>
       <button type="button" className="app-card-action" onClick={() => {

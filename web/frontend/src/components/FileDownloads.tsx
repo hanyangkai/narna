@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { exportArtifactFile, type MadeFile } from "../api";
 import { useLang } from "../i18n";
+import { ShareApp } from "./ShareApp";
 
 const KIND: Record<string, string> = { xlsx: "Excel", docx: "Word", pptx: "PowerPoint", html: "HTML", csv: "CSV", md: "Markdown" };
 
@@ -42,6 +43,7 @@ export function FileDownloads({ files, apiKey }: { files?: MadeFile[]; apiKey?: 
           </span>
         </button>
       ))}
+      {files.filter((file) => file.format === "html").map((file) => <ShareApp key={`share-${file.artifactId}`} file={file} apiKey={apiKey} />)}
     </div>
   );
 }
