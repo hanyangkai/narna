@@ -54,7 +54,7 @@ def test_plans_catalogue_is_usd_subscriptions(client, db):
     by = {p["key"]: p for p in body["plans"]}
     assert by["free"]["price_usd_month"] == 0 and by["pro"]["price_usd_month"] == 20
     assert by["business"]["price_usd_month"] == 40 and by["pro"]["price_usd_year"] == 200
-    assert by["free"]["max_pages"] == 1 and by["business"]["max_pages"] == 3
+    assert [by[k]["max_pages"] for k in keys] == [1, 5, 20]
     assert by["free"]["max_staff"] == 1 and by["pro"]["max_staff"] == 3
     assert by["free"]["features"]["branded_footer"] is True
     assert by["pro"]["features"]["vouchers"] is True and by["free"]["features"]["posts"] is False

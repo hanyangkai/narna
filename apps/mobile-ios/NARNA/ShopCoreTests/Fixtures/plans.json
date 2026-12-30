@@ -55,11 +55,11 @@
         "vouchers": true
       },
       "key": "pro",
-      "max_pages": 1,
+      "max_pages": 5,
       "max_staff": 3,
       "name": "Pro",
       "perks": [
-        "1 Facebook Page",
+        "5 Facebook Page",
         "3 chỗ ngồi",
         "Khoảng 10× hạn mức Free",
         "Voucher, điểm, đăng bài, hàng chờ follow-up"
@@ -82,11 +82,11 @@
         "vouchers": true
       },
       "key": "business",
-      "max_pages": 3,
+      "max_pages": 20,
       "max_staff": 10,
       "name": "Business",
       "perks": [
-        "3 Facebook Page",
+        "20 Facebook Page",
         "10 chỗ ngồi",
         "Khoảng 35× hạn mức Free",
         "Mọi tính năng Pro"

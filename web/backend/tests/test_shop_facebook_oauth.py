@@ -46,7 +46,12 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
     assert graph.of("get_page")[-1]["page_id"] == "222222222222222"
     assert graph.of("subscribe_page")[-1]["page_id"] == "222222222222222"
 
-    # Free/Pro allow only 1 Page for *new* connections (existing Pages stay grandfathered).
+    # Free allows only 1 Page for *new* connections (existing Pages stay grandfathered).
+    from app.shop.models import Shop as ShopModel
+
+    s = db.get(ShopModel, shop_id)
+    s.plan, s.plan_expires_at, s.is_trial = "free", None, False
+    db.commit()
     blocked = client.post(
         f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
         params={"pick": pick},
@@ -55,11 +60,8 @@ def test_mock_facebook_login_connects_the_chosen_page(client, owner, graph, db):
     )
     assert blocked.status_code == 402 and blocked.json()["code"] == "plan_limit"
     assert db.query(ShopPage).filter(ShopPage.shop_id == shop_id, ShopPage.status == "connected").count() == 1
-    # Same OAuth pick can still connect the remaining Page after upgrading to Business.
-    from app.shop.models import Shop as ShopModel
-
-    s = db.get(ShopModel, shop_id)
-    s.plan, s.plan_expires_at, s.is_trial = "business", None, False
+    # Same OAuth pick can still connect the remaining Page after upgrading to Pro.
+    s.plan = "pro"
     db.commit()
     again = client.post(
         f"/v1/shop/shops/{shop_id}/facebook/oauth/pages",
