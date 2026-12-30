@@ -244,9 +244,9 @@ def test_a_cut_or_impossible_request_is_refused(docs, model):
 
 def test_sheet_changes_are_checked(docs, model):
     doc = docs.new(kind="sheet", content=_sheet({"A1": {"v": "Giá"}, "A2": {"v": "100"}}))
-    model.answer = 'Đây: {"note": "Thêm tổng", "cells": {"$b$2": "=A2*2", "ZZZ9": "x", "A3": null, "C1": 5}, "formats": {"B2:B9": "vnd", "C1": "lạ"}, "bold": ["C1"]}'
+    model.answer = 'Đây: {"note": "Thêm tổng", "title": " Thu  chi ", "cells": {"$b$2": "=A2*2", "ZZZ9": "x", "A3": null, "C1": 5}, "formats": {"B2:B9": "vnd", "C1": "lạ"}, "bold": ["C1"]}'
     changes = docs.call("POST", f"/{doc['id']}/ask", instruction="thêm tổng").json()["changes"]
-    assert changes == {"sheet": "Bán hàng", "note": "Thêm tổng", "cells": {"B2": {"v": "=A2*2", "f": "vnd"}, "A3": {"v": ""}, "C1": {"v": "5", "b": 1}}}
+    assert changes == {"sheet": "Bán hàng", "note": "Thêm tổng", "title": "Thu chi", "cells": {"B2": {"v": "=A2*2", "f": "vnd"}, "A3": {"v": ""}, "C1": {"v": "5", "b": 1}}}
     assert 'A2="100"' in model.asked["messages"][1]["content"]
     model.answer = "xin lỗi"
     assert docs.call("POST", f"/{doc['id']}/ask", instruction="thêm").status_code == 422

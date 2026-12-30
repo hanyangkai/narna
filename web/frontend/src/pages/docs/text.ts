@@ -6,7 +6,10 @@ const vi = {
   title: "Tài liệu và bảng tính", newDoc: "Tài liệu mới", newSheet: "Bảng tính mới", untitledDoc: "Tài liệu chưa đặt tên", untitledSheet: "Bảng tính chưa đặt tên",
   askNew: "Nhờ NARNA làm giúp", askNewHint: "Ví dụ: hợp đồng chụp ảnh sản phẩm, 5 triệu, trả trước 50%", makeDoc: "Viết tài liệu", makeSheet: "Lập bảng tính",
   ideas: ["Hợp đồng dịch vụ có chỗ trống để điền", "Báo giá gửi khách", "Bảng theo dõi thu chi trong tháng", "Kế hoạch bán hàng tháng tới"],
-  empty: "Chưa có tài liệu nào. Tạo tài liệu trống, hoặc nhờ NARNA viết bản đầu.", emptyTrash: "Thùng rác trống.", trash: "Thùng rác", backToList: "Tất cả tài liệu",
+  empty: "Chưa có tài liệu nào. Tạo tài liệu trống, hoặc nhờ NARNA viết bản đầu.", upload: "Tải file lên", uploadHint: "Có sẵn file Word, Excel hay CSV? Bấm “Tải file lên” hoặc kéo file vào trang này để sửa.", uploading: "Đang đọc {name}…", dropHere: "Thả file vào đây để mở",
+  leftPictures: "{n} hình ảnh hoặc biểu đồ chưa đưa vào được", leftRows: "phần vượt quá 20 trang, 2.000 hàng hoặc 52 cột đã bị bỏ", leftValues: "{n} ô được giữ kết quả thay cho công thức", leftOut: "Đã mở file. Lưu ý: {what}. File gốc trên máy không thay đổi.",
+  eOldFile: "File đời cũ (.doc, .xls) hoặc có mật khẩu nên chưa đọc được. Hãy mở bằng Word hoặc Excel, bỏ mật khẩu, lưu thành .docx hoặc .xlsx rồi tải lên lại.", eFileKind: "Chỉ nhận file .docx, .xlsx, .csv, .md và .txt.", eFileBad: "File này bị hỏng hoặc không đọc được. Hãy mở ra và lưu lại rồi thử lần nữa.", eFileBig: "File quá lớn. Hãy giảm còn dưới 10 MB, hoặc tách thành nhiều file.",
+  emptyTrash: "Thùng rác trống.", trash: "Thùng rác", backToList: "Tất cả tài liệu",
   copy: "Tạo bản sao", copyOf: "Bản sao của {name}", toTrash: "Bỏ vào thùng rác", restore: "Lấy lại", forever: "Xóa hẳn", foreverAsk: "Xóa hẳn “{name}” cùng mọi phiên bản? Không lấy lại được.",
   doc: "Tài liệu", sheet: "Bảng tính", edited: "Sửa {when}", loading: "Đang mở…", retry: "Thử lại", more: "Thêm",
   saved: "Đã lưu", saving: "Đang lưu…", unsaved: "Chưa lưu", offline: "Mất kết nối. Bài viết vẫn giữ trên máy này và sẽ tự lưu lại.", tooLarge: "Tài liệu quá lớn nên chưa lưu được. Hãy bớt nội dung hoặc tách làm hai.",
@@ -36,7 +39,10 @@ const en: DocText = {
   title: "Documents and sheets", newDoc: "New document", newSheet: "New sheet", untitledDoc: "Untitled document", untitledSheet: "Untitled sheet",
   askNew: "Ask NARNA to make one", askNewHint: "For example: a product photo contract, $200, half up front", makeDoc: "Write a document", makeSheet: "Make a sheet",
   ideas: ["A service contract with blanks to fill in", "A quotation for a customer", "A monthly income and expense tracker", "A sales plan for next month"],
-  empty: "No documents yet. Start an empty one, or ask NARNA for a first draft.", emptyTrash: "The trash is empty.", trash: "Trash", backToList: "All documents",
+  empty: "No documents yet. Start an empty one, or ask NARNA for a first draft.", upload: "Upload a file", uploadHint: "Have a Word, Excel or CSV file? Press “Upload a file” or drop it on this page to edit it.", uploading: "Reading {name}…", dropHere: "Drop the file here to open it",
+  leftPictures: "{n} pictures or charts were left out", leftRows: "anything past 20 sheets, 2,000 rows or 52 columns was left out", leftValues: "{n} cells keep their result instead of the formula", leftOut: "The file is open. Note: {what}. The file on your computer has not changed.",
+  eOldFile: "This is an old file (.doc, .xls) or it has a password. Open it in Word or Excel, remove the password, save it as .docx or .xlsx, and upload it again.", eFileKind: "Only .docx, .xlsx, .csv, .md and .txt files work.", eFileBad: "This file is damaged or could not be read. Open it, save it again, and retry.", eFileBig: "The file is too large. Make it smaller than 10 MB or split it.",
+  emptyTrash: "The trash is empty.", trash: "Trash", backToList: "All documents",
   copy: "Make a copy", copyOf: "Copy of {name}", toTrash: "Move to trash", restore: "Restore", forever: "Delete for good", foreverAsk: "Delete “{name}” and all its versions? This cannot be undone.",
   doc: "Document", sheet: "Sheet", edited: "Edited {when}", loading: "Opening…", retry: "Try again", more: "More",
   saved: "Saved", saving: "Saving…", unsaved: "Not saved", offline: "No connection. Your text is kept on this device and will be saved when it is back.", tooLarge: "The document is too large to save. Shorten it or split it in two.",
@@ -72,6 +78,10 @@ export function problem(x: DocText, error: unknown): string {
   if (!(error instanceof DocError)) return x.eOther;
   if (error.status === 402) return x.eQuota;
   if (error.status === 404) return x.eMissing;
+  if (error.message.includes("file is too large")) return x.eFileBig;
+  if (error.message.includes("old or locked")) return x.eOldFile;
+  if (error.message.includes("unknown kind of file")) return x.eFileKind;
+  if (error.message.includes("file could not be read")) return x.eFileBad;
   if (error.status === 413) return x.tooLarge;
   if (error.message.includes("too long to rewrite")) return x.eLong;
   if (error.message.includes("was cut")) return x.eCut;

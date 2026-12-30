@@ -1,5 +1,5 @@
 import { type ClipboardEvent, type KeyboardEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { askDoc, canEdit, downloadDoc, type OpenDoc, saveBlob, type SheetChanges } from "./docsApi";
+import { askDoc, canEdit, downloadDoc, type OpenDoc, saveBlob, type SheetChanges, saveDoc } from "./docsApi";
 import { address, Calc, type Cell, columnName, isFail, movedFormula, readAddress, type SheetData, show } from "./formula";
 import { mergeSheets } from "./merge";
 import { AskPanel, NotesPanel, PeoplePanel, VersionsPanel } from "./Panels";
@@ -613,6 +613,10 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
               const { at, next } = applied(changes, now.current);
               change(next);
               setTab(at);
+              if (!title && changes.title) {
+                setTitle(changes.title);
+                saveDoc(apiKey, doc.id, { title: changes.title }).catch(() => undefined);
+              }
               if (window.innerWidth < 900) setPanel("");
             })} />
         )}
