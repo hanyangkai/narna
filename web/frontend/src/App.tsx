@@ -102,6 +102,8 @@ export default function App() {
             <Route path="/money" element={<AppWorkspace />} />
             <Route path="/bao-gia/:id" element={<QuotePage />} />
             <Route path="/learn" element={<AppWorkspace />} />
+            <Route path="/documents" element={<AppWorkspace />} />
+            <Route path="/documents/:docId" element={<AppWorkspace />} />
             <Route path="/projects" element={<AppWorkspace />} />
             <Route path="/projects/:projectId" element={<AppWorkspace />} />
             <Route path="/v/:token" element={<VoucherPage />} />

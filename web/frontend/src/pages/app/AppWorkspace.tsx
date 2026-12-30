@@ -87,6 +87,7 @@ import { markShopEntry, homeAfterSignIn } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
+const DocsPane = lazy(() => import("../docs/DocsPane"));
 const GlassButton = lazy(() => import("../../components/fx/GlassButton"));
 const NavLink = motion.create(Link);
 
@@ -274,7 +275,7 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "money" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "documents" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "money" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
@@ -285,6 +286,7 @@ function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" 
   if (pathname.startsWith("/money")) return "money";
   if (pathname.startsWith("/runs")) return "runs";
   if (pathname.startsWith("/learn")) return "learn";
+  if (pathname.startsWith("/documents")) return "documents";
   if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/agents") || pathname.startsWith("/app/agents")) return "agents";
   if (pathname.startsWith("/companies/") || pathname.startsWith("/app/companies/")) return "company";
@@ -1198,6 +1200,7 @@ export default function AppWorkspace() {
         {apiKey && page === "network" && <NetworkPane apiKey={apiKey} />}
         {apiKey && page === "money" && <MoneyPane apiKey={apiKey} />}
         {apiKey && page === "learn" && <LearnPane apiKey={apiKey} />}
+        {apiKey && page === "documents" && <Suspense fallback={null}><DocsPane apiKey={apiKey} docId={params.docId} /></Suspense>}
         {apiKey && page === "companies" && (
           <CompanyDirectory
             apiKey={apiKey}

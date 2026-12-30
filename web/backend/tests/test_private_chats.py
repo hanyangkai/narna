@@ -138,3 +138,16 @@ def test_a_member_can_open_the_chat_that_edits_a_shared_app(client, team):
     path = f"/v1/agent/sessions/{chat.json()['sessionId']}"
     assert client.get(path, headers=staff).status_code == 200
     assert client.get(path, headers=boss).status_code == 404
+
+
+def test_a_file_from_a_private_chat_does_not_open_as_a_document_for_others(client, team):
+    boss, staff = team
+    page = "<!doctype html><html><body>x</body></html>"
+    made = client.post("/v1/agent/artifacts", json={"title": "Menu", "text": page, "kind": "html"}, headers=staff).json()["artifact"]
+    app = client.post("/v1/apps", json={"artifactId": made["artifactId"]}, headers=staff).json()["app"]
+    chat = client.post(f"/v1/apps/{app['id']}/chat", json={}, headers=staff).json()["sessionId"]
+    file = client.post("/v1/agent/artifacts", json={"title": "Lương", "text": "Bí mật", "kind": "markdown", "sessionId": chat}, headers=staff)
+    assert file.status_code == 200, file.text
+    body = {"artifactId": file.json()["artifact"]["artifactId"]}
+    assert client.post("/v1/docs", json=body, headers=boss).status_code == 404
+    assert client.post("/v1/docs", json=body, headers=staff).status_code == 200

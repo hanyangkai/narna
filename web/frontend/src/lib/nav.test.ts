@@ -5,7 +5,7 @@ describe("menu", () => {
   it("has five items and keeps every former page", () => {
     expect(NAV.map((item) => item.id)).toEqual(["chat", "work", "team", "sales", "settings"]);
     const reachable = NAV.flatMap((item) => [item.path, ...item.tabs.map((tab) => tab.path)]);
-    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/social-business", "/money", "/connections", "/network", "/learn", "/settings"]) {
+    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/documents", "/social-business", "/money", "/connections", "/network", "/learn", "/settings"]) {
       expect(reachable).toContain(old);
     }
   });
