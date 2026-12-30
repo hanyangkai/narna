@@ -195,6 +195,9 @@ app.include_router(form_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)
+from .shared_app_api import router as shared_app_router, visitor_address
+
+app.include_router(shared_app_router)
 from .shop_routines import router as shop_routines_router
 
 app.include_router(shop_routines_router)
@@ -224,6 +227,9 @@ def _rate_key(req: Request) -> str:
     auth = req.headers.get("authorization") or ""
     if auth.lower().startswith("bearer "):
         return auth[7:]
+    # Shared apps arrive through the web container, so all visitors have the same peer address.
+    if req.url.path.startswith("/a/"):
+        return f"app:{visitor_address(req)}"
     return req.client.host if req.client else "anon"
 
 

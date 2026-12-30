@@ -20,7 +20,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.pathname.startsWith("/v1/") || url.hostname.includes("api.")) {
+  if (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/a/") || url.hostname.includes("api.")) {
     return; // never cache API
   }
   event.respondWith(

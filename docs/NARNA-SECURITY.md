@@ -31,3 +31,13 @@ Deleting a conversation removes that session file for the current tenant. It doe
 An organization manager can delete conversations, knowledge documents, artifacts, and scoped memory for that workspace. The audit chain and member list stay. OAuth tokens are stored in the tenant workspace and are removed when the connector is disconnected.
 
 Connector sync sends the stored token to the provider and saves only a short summary. The sync response does not return the token.
+
+## Shared apps (`/a/<id>`)
+
+A page made in the chat can be shared by link. The code is untrusted, so:
+
+- It runs in a sandboxed frame without `allow-same-origin`. It cannot read the NARNA sign-in, cookies, or files on the device.
+- Its policy blocks network requests, outside images, form posts, and moving its frame to another site. Scripts and fonts from a few public CDNs are allowed.
+- `RTCPeerConnection` is only removed by script, because browsers do not all support a policy for it. Do not treat the frame as proof against a determined leak.
+- The page around the app shows who made it, a warning about passwords, and a report button. A link out of the app needs a confirmation.
+- Reports from five different addresses pause an app. The operator lists them with `GET /v1/apps/admin/reported` and decides with `POST /v1/apps/admin/<id>` `{"block": true|false}` (`X-Admin-Token`). Set `NARNA_REPORT_EMAIL` to get each report by mail.

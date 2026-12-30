@@ -430,7 +430,7 @@ class NarnaAgent:
             out = self.tools.call("file_create", {"title": title[1].strip() if title else "Trang web", "format": "html", "text": page[1]})
             if out.get("ok"):
                 tool_trace.append({"tool": "file_create", "args": {"format": "html"}, "result": out})
-                return f"{draft.rstrip()}\n\nBấm nút bên dưới để tải trang này về, rồi mở bằng trình duyệt để xem."
+                return f"{draft.rstrip()}\n\nBấm nút bên dưới để tải trang này về, hoặc tạo link để gửi cho người khác."
         if not machine and not saved and claims_file(draft):
             return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa lưu file nào. Nội dung nằm ngay trong tin nhắn trên."
         return draft

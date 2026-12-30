@@ -117,6 +117,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      "/a/": { target: process.env.VITE_PROXY_TARGET || "http://localhost:8000", changeOrigin: true },
       "/v1": { target: process.env.VITE_PROXY_TARGET || "http://localhost:8000", changeOrigin: true },
     },
   },

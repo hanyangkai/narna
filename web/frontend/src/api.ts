@@ -522,6 +522,21 @@ export type AgentAskResponse = {
 /** A file the answer made. It is built again from the saved text at each download. */
 export type MadeFile = { artifactId: string; title: string; format: string; filename: string };
 
+/** An app that anyone with the link can open. "blocked" means it is paused after reports. */
+export type SharedApp = { id: string; title: string; url: string; status: "on" | "off" | "blocked"; opens: number; artifactId: string; updatedAt: string };
+
+export async function listSharedApps(apiKey: string): Promise<SharedApp[]> {
+  return (await osJson<{ apps: SharedApp[] }>("/v1/apps", apiKey)).apps;
+}
+
+export async function shareApp(body: { artifactId: string; title: string; appId?: string }, apiKey: string): Promise<SharedApp> {
+  return (await osJson<{ app: SharedApp }>("/v1/apps", apiKey, { method: "POST", body: JSON.stringify(body) })).app;
+}
+
+export async function switchSharedApp(appId: string, on: boolean, apiKey: string): Promise<SharedApp> {
+  return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}`, apiKey, { method: "PATCH", body: JSON.stringify({ on }) })).app;
+}
+
 export async function deleteAgentSkill(skillId: string, apiKey?: string): Promise<void> {
   const res = await fetch(`${API_BASE}/v1/agent/skills/${encodeURIComponent(skillId)}`, {
     method: "DELETE",

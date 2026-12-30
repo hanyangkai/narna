@@ -57,6 +57,8 @@ services:
       UAP_RESEND_API_KEY: ${UAP_RESEND_API_KEY:-}
       UAP_RESEND_FROM: ${UAP_RESEND_FROM:-NARNA <noreply@99x.exchange>}
       UAP_SITE_URL: ${UAP_SITE_URL:-https://narna.org}
+      # Reports about shared apps are mailed here. Empty: they are only logged and listed.
+      NARNA_REPORT_EMAIL: ${NARNA_REPORT_EMAIL:-}
       # Social login OAuth clients: only via env_file (.env / .deploy-oauth-env).
       # Do not list empty ${VAR:-} here — that would override env_file with blanks.
       UAP_SMTP_HOST: ${UAP_SMTP_HOST:-}
