@@ -54,3 +54,43 @@ test("a bank transfer turns the plan on, and the bank repeating itself changes n
   await page.reload();
   await expect(page.getByText("Pro").first()).toBeVisible();
 });
+
+test("the owner writes and approves a quote, and the customer opens it without signing in", async ({ page, request, browser }) => {
+  await signIn(page, await newShop(request));
+  await page.goto("/money");
+  await page.getByRole("button", { name: "Lập báo giá" }).click();
+  await page.getByLabel("Tên khách").fill("Chị Hoa");
+  await page.getByLabel("Tên hàng").fill("Áo thun");
+  await page.getByLabel("Số lượng").fill("3");
+  await page.getByLabel("Đơn giá").fill("150.000");
+  await page.getByRole("button", { name: "Lưu nháp" }).dblclick();
+  const row = page.locator("article.money-row");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("450.000đ");
+  await row.getByRole("button", { name: "Duyệt" }).click();
+  const link = await row.getByRole("link", { name: "Xem như khách" }).getAttribute("href");
+
+  const customer = await (await browser.newContext()).newPage();
+  await customer.goto(link!);
+  await expect(customer.getByText("Áo thun")).toBeVisible();
+  await expect(customer.getByText("450.000đ").first()).toBeVisible();
+  const pdf = await request.get(`${await customer.getByRole("link", { name: "Tải PDF" }).evaluate((a: HTMLAnchorElement) => a.href)}`);
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.reload();
+  await expect(row).toHaveCount(1);
+});
+
+test("the owner brings products in from a spreadsheet, and the same file twice adds nothing", async ({ page, request }) => {
+  await signIn(page, await newShop(request));
+  await page.goto("/social-business?tab=sc-products");
+  const file = { name: "hang.csv", mimeType: "text/csv", buffer: Buffer.from("Tên hàng,Giá bán,Tồn kho\nNón len xanh,89.000,12\nKhăn choàng đỏ,120.000,5\n") };
+  await page.locator('input[type="file"][accept=".xlsx,.csv"]').setInputFiles(file);
+  await expect(page.getByText("Sẽ thêm 2 mới")).toBeVisible();
+  await page.getByRole("button", { name: "Nhập", exact: true }).click();
+  await expect(page.getByText("Đã nhập: 2 mới")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Nón len xanh").first()).toBeVisible();
+  await page.locator('input[type="file"][accept=".xlsx,.csv"]').setInputFiles(file);
+  await expect(page.getByText("giữ nguyên 2")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Nhập", exact: true })).toBeDisabled();
+});
