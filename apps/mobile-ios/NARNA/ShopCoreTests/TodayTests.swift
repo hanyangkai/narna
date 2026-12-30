@@ -1,8 +1,8 @@
 import XCTest
 @testable import ShopCore
 
-@MainActor
 final class TodayTests: XCTestCase {
+    @MainActor
     func testCountsForTheWidget() async throws {
         let h = Harness()
         h.transport.route("GET", shopPrefix, fixture: "overview")
