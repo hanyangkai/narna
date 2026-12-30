@@ -6,7 +6,7 @@ export type DocKind = "doc" | "sheet";
 export type LiveDoc = { id: string; kind: DocKind; title: string; rev: number; trashed: boolean; role: AccessRole; from?: string; createdAt: string; updatedAt: string; content?: string };
 export type OpenDoc = LiveDoc & { content: string };
 export type DocVersion = { id: number; reason: "auto" | "ask" | "restore" | "conflict" | "named"; name: string; at: string };
-export type SheetChanges = { sheet: string; note: string; cells: Record<string, { v: string; f?: string; b?: 1 }> };
+export type SheetChanges = { sheet: string; note: string; title?: string; cells: Record<string, { v: string; f?: string; b?: 1 }> };
 export type AskBody = { instruction: string; mode?: "part" | "insert" | "all"; selection?: string; before?: string; sheet?: string };
 
 export const canEdit = (doc: LiveDoc) => doc.role === "owner" || doc.role === "edit";
@@ -18,11 +18,11 @@ export class DocError extends Error {
   }
 }
 
-async function call(path: string, apiKey: string, init?: { method?: string; body?: unknown }): Promise<Response> {
+async function call(path: string, apiKey: string, init?: { method?: string; body?: unknown; file?: File }): Promise<Response> {
   const res = await fetch(`${API_BASE}/v1/docs${path}`, {
-    method: init?.method || (init?.body ? "POST" : "GET"),
-    headers: { Authorization: `Bearer ${apiKey}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
-    body: init?.body ? JSON.stringify(init.body) : undefined,
+    method: init?.method || (init?.body || init?.file ? "POST" : "GET"),
+    headers: { Authorization: `Bearer ${apiKey}`, ...(init?.file ? { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(init.file.name.slice(-200)) } : init?.body ? { "Content-Type": "application/json" } : {}) },
+    body: init?.file ?? (init?.body ? JSON.stringify(init.body) : undefined),
   });
   if (res.ok) return res;
   if (res.status === 429) throw new RateLimitError((Number(res.headers.get("Retry-After")) || 60) * 1000);
@@ -35,6 +35,14 @@ const at = (id: string) => `/${encodeURIComponent(id)}`;
 
 export const listDocs = async (apiKey: string, trash = false) => ((await (await call(trash ? "?trash=true" : "", apiKey)).json()) as { docs: LiveDoc[] }).docs;
 export const createDoc = (apiKey: string, body: { kind?: DocKind; title?: string; copyOf?: string; artifactId?: string }) => one(call("", apiKey, { body }));
+/** What a file held that the document or sheet does not: pictures, rows, and formulas kept as their result. */
+export type LeftOut = { pictures: number; rows: number; values: number };
+export const FILE_TYPES = ".docx,.xlsx,.xlsm,.csv,.tsv,.md,.txt";
+export const FILE_LIMIT = 10_000_000;
+export async function importDoc(apiKey: string, file: File) {
+  if (file.size > FILE_LIMIT) throw new DocError(413, "the file is too large");
+  return (await (await call("/import", apiKey, { file })).json()) as { doc: OpenDoc; left: LeftOut };
+}
 export const openDoc = (apiKey: string, id: string) => one(call(at(id), apiKey));
 /** The content comes only when it is newer than rev. */
 export const checkDoc = (apiKey: string, id: string, rev: number) => one<LiveDoc>(call(`${at(id)}?rev=${rev}`, apiKey));

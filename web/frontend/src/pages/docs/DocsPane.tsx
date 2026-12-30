@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { createDoc, type DocKind, listDocs, type LiveDoc, openDoc, type OpenDoc, removeDoc, saveDoc } from "./docsApi";
+import { createDoc, type DocKind, FILE_TYPES, importDoc, type LeftOut, listDocs, type LiveDoc, openDoc, type OpenDoc, removeDoc, saveDoc } from "./docsApi";
 import DocEditor from "./DocEditor";
 import SheetEditor from "./SheetEditor";
 import { Item, Menu } from "./Shell";
@@ -13,21 +13,28 @@ function OneDoc({ apiKey, id }: { apiKey: string; id: string }) {
   const [error, setError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
-  // What the person asked on the list page. It runs once, not again after a reload.
-  const [first] = useState(() => (location.state as { ask?: string } | null)?.ask);
+  // What the person asked on the list page, or what their file held that is missing here. Only once, not again after a reload.
+  const [{ ask: first, left: missing }] = useState(() => (location.state as { ask?: string; left?: LeftOut } | null) || {});
+  const [left, setLeft] = useState(missing);
   const load = useCallback(() => {
     setError("");
     openDoc(apiKey, id).then(setDoc).catch((err: unknown) => setError(problem(x, err)));
   }, [apiKey, id]);
   useEffect(() => {
     load();
-    if (first) navigate(location.pathname, { replace: true, state: null });
+    if (first || missing) navigate(location.pathname, { replace: true, state: null });
   }, [load]);
   if (error) return <div className="app-panel"><p role="alert">{error}</p><div className="docs-row"><button type="button" onClick={load}>{x.retry}</button><Link to="/documents">{x.backToList}</Link></div></div>;
   if (!doc) return <div className="app-panel"><p className="app-muted" aria-live="polite">{x.loading}</p></div>;
   if (doc.trashed) return <div className="app-panel"><p>{x.gone}</p><div className="docs-row"><button type="button" className="is-main" onClick={() => void saveDoc(apiKey, id, { trashed: false }).then(load).catch((err: unknown) => setError(problem(x, err)))}>{x.restore}</button><Link to="/documents">{x.backToList}</Link></div></div>;
   const Editor = doc.kind === "sheet" ? SheetEditor : DocEditor;
-  return <Editor key={doc.id} doc={doc} apiKey={apiKey} first={first} />;
+  const what = left ? [left.pictures && put(x.leftPictures, left.pictures), left.rows && x.leftRows, left.values && put(x.leftValues, left.values)].filter(Boolean).join("; ") : "";
+  return (
+    <>
+      {what && <p className="docs-note" role="status">{put(x.leftOut, what)} <button type="button" onClick={() => setLeft(undefined)}>{x.close}</button></p>}
+      <Editor key={doc.id} doc={doc} apiKey={apiKey} first={first} />
+    </>
+  );
 }
 
 export default function DocsPane({ apiKey, docId }: { apiKey: string; docId?: string }) {
@@ -61,20 +68,39 @@ function DocList({ apiKey }: { apiKey: string }) {
   }, [load]);
 
   const make = (kind: DocKind, ask?: string) => run(async () => navigate(`/documents/${(await createDoc(apiKey, { kind })).id}`, { state: ask ? { ask } : null }));
+  const picker = useRef<HTMLInputElement>(null);
+  const [reading, setReading] = useState("");
+  const [over, setOver] = useState(false);
+  const upload = (file?: File) => {
+    if (!file || busy) return;
+    setReading(file.name);
+    void run(async () => {
+      const { doc, left } = await importDoc(apiKey, file);
+      navigate(`/documents/${doc.id}`, { state: { left } });
+    }).finally(() => setReading(""));
+  };
+  const holdsFile = (event: DragEvent) => !trash && event.dataTransfer.types.includes("Files");
   const name = (doc: LiveDoc) => doc.title || (doc.kind === "sheet" ? x.untitledSheet : x.untitledDoc);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === "vi" ? "vi-VN" : "en-US", { dateStyle: "short", timeStyle: "short" });
 
   return (
-    <div className="app-panel">
+    <div className="app-panel"
+      onDragOver={(event) => { if (holdsFile(event)) { event.preventDefault(); setOver(true); } }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={(event) => { if (holdsFile(event)) { event.preventDefault(); setOver(false); upload(event.dataTransfer.files[0]); } }}>
+      {over && <div className="docs-drop" aria-hidden="true">{x.dropHere}</div>}
       <div className="app-panel-inner app-panel-wide docs-list">
         <div className="docs-list-head">
           <h2>{trash ? x.trash : x.title}</h2>
           <div className="docs-row">
             {!trash && <button type="button" disabled={busy} onClick={() => void make("doc")}>+ {x.newDoc}</button>}
             {!trash && <button type="button" disabled={busy} onClick={() => void make("sheet")}>+ {x.newSheet}</button>}
+            {!trash && <button type="button" disabled={busy} onClick={() => picker.current?.click()}>↑ {x.upload}</button>}
+            <input ref={picker} type="file" hidden accept={FILE_TYPES} aria-label={x.upload} onChange={(event) => { upload(event.target.files?.[0]); event.target.value = ""; }} />
             <button type="button" className="is-plain" onClick={() => setTrash(!trash)}>{trash ? x.backToList : x.trash}</button>
           </div>
         </div>
+        {!trash && <p className="docs-hint" role="status">{reading ? put(x.uploading, reading) : x.uploadHint}</p>}
         {!trash && (
           <form className="docs-new" onSubmit={(event) => { event.preventDefault(); if (want.trim()) void make("doc", want.trim()); }}>
             <label htmlFor="docs-want">{x.askNew}</label>

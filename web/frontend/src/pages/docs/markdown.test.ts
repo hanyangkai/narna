@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { Editor } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
+import importTest from "../../../../backend/tests/test_live_docs_import.py?raw";
 import { applyMarkdown, chosenRange, extensions, mergeMarkdown, parse, putMarkdown, rangeMarkdown, spaced } from "./markdown";
 
 const make = (markdown = "") => {
@@ -100,5 +101,16 @@ describe("a change by NARNA", () => {
     const editor = make();
     putMarkdown(editor, { from: 0, to: editor.state.doc.content.size }, "# A\n\nb");
     expect(editor.getMarkdown()).toBe("# A\n\nb");
+  });
+});
+
+describe("an uploaded Word file", () => {
+  // The same text as CONTRACT in web/backend/tests/test_live_docs_import.py, which reads it out of a real file.
+  const file = importTest.split('CONTRACT = """')[1].split('"""')[0].replaceAll("\\\\", "\\");
+  it("opens with its headings, marks, lists, and table", () => {
+    const html = make(file).getHTML();
+    for (const part of ["HỢP ĐỒNG DỊCH VỤ</h1>", "1. Bên A: <strong>Công ty</strong> ", " * [x] &lt;b&gt;", "<u>trả trước</u>", "Điều 1. Phạm vi</h2>", "a|b", "Trả tiền"]) expect(html).toContain(part);
+    expect(html).toMatch(/<ul>.*Chụp ảnh.*<ul>.*Ảnh mẫu.*<\/ul>.*<\/ul>.*<ol>.*Ký/s);
+    expect(round(round(file))).toBe(round(file));
   });
 });

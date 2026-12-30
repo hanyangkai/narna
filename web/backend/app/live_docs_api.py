@@ -13,7 +13,7 @@ from fastapi.responses import Response
 from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
-from . import live_docs_ask, live_docs_export, live_docs_sheet
+from . import live_docs_ask, live_docs_export, live_docs_import, live_docs_sheet
 from .agent_os_api import _audit, _require
 from .auth import get_org_optional
 from .database import SessionLocal, get_db
@@ -111,8 +111,25 @@ def _write(db: Session, doc: LiveDoc, role: str, rev: int, content: str) -> None
         raise HTTPException(status_code=409, detail={"message": "changed elsewhere", "doc": _row(doc, role, content=True)})
 
 
+def _room(db: Session, org_id: int) -> None:
+    if db.query(func.count(LiveDoc.id)).filter(LiveDoc.org_id == org_id).scalar() >= MAX_DOCS:
+        raise HTTPException(status_code=400, detail=f"up to {MAX_DOCS} documents for one account")
+
+
 Org = Depends(get_org_optional)
 Db = Depends(get_db)
+
+
+async def _upload(request: Request, org: Organization | None = Org) -> bytes:
+    """The file as sent. Nothing is read for somebody who is not signed in, and never more than the limit."""
+    if org is None:
+        raise HTTPException(status_code=401, detail="sign in first")
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > live_docs_import.MAX_FILE:
+            raise HTTPException(status_code=413, detail="the file is too large")
+    return bytes(raw)
 
 
 @router.get("/v1/docs")
@@ -151,13 +168,31 @@ def create_doc(body: dict[str, Any], request: Request, org: Organization | None 
         raise HTTPException(status_code=400, detail="kind must be doc or sheet")
     else:
         content = _content(kind, body["content"]) if body.get("content") else live_docs_sheet.empty() if kind == "sheet" else ""
-    if db.query(func.count(LiveDoc.id)).filter(LiveDoc.org_id == resolved.id).scalar() >= MAX_DOCS:
-        raise HTTPException(status_code=400, detail=f"up to {MAX_DOCS} documents for one account")
+    _room(db, resolved.id)
     doc = LiveDoc(id=secrets.token_urlsafe(12), org_id=resolved.id, kind=kind, title=title, content=content, artifact_id=artifact_id)
     db.add(doc)
     db.commit()
     _audit(ws, "doc.created", {"docId": doc.id, "kind": kind, "principal": principal})
     return {"ok": True, "doc": _row(doc, content=True)}
+
+
+@router.post("/v1/docs/import")
+def import_doc(request: Request, raw: bytes = Depends(_upload), org: Organization | None = Org, db: Session = Db) -> dict[str, Any]:
+    """A Word, Excel, CSV or text file from the person's computer becomes a document or sheet. The file itself is not kept."""
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
+    _room(db, resolved.id)
+    try:
+        made = live_docs_import.read_file(request.headers.get("x-file-name", "")[:2000], raw)
+    except live_docs_import.ImportProblem as exc:
+        raise HTTPException(status_code=413 if "too large" in str(exc) else 400, detail=str(exc)) from exc
+    content = made["content"].replace("\x00", "")
+    if len(content.encode()) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail="the file is too large")
+    doc = LiveDoc(id=secrets.token_urlsafe(12), org_id=resolved.id, kind=made["kind"], title=_title(made["title"]), content=content)
+    db.add(doc)
+    db.commit()
+    _audit(ws, "doc.created", {"docId": doc.id, "kind": doc.kind, "from": "file", "principal": principal})
+    return {"ok": True, "doc": _row(doc, content=True), "left": made["left"]}
 
 
 @router.get("/v1/docs/{doc_id}")
