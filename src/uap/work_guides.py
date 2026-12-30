@@ -22,6 +22,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         "When visitors send something to the owner or to each other (orders, bookings, sign-ups, votes, scores), put "
         '<meta name="narna-data" content="orders:private, votes:shared"> in the head, with only the lists the app needs: private is seen by the sender and the owner, shared by everyone. '
         "Then use await narna.data.add('orders', {'Tên': name}), await narna.data.list('votes') (newest first, each {id, data, at, mine}), and await narna.data.remove('orders', id). "
+        "When add fails, say that it was not sent, show the error, and keep what was typed. Never save it on the device instead, because the owner would not get it. "
         "Use the person's language for the field names, because the owner reads them in a table. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
         "Never ask for passwords, one-time codes, or card numbers. After the code, say in one or two sentences what the app does and where the owner sees the data (Cài đặt, App đã chia sẻ, Dữ liệu nhận được). Do not explain the code.",
     ),
