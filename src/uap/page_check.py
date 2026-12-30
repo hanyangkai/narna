@@ -27,5 +27,5 @@ def script_error(page: str) -> str:
             if inner is None:
                 break
             node = inner
-        return code.split("\n")[node.start_point[0]].strip()[:400] or "(empty line)"
+        return code.split("\n")[node.start_point[0]].strip() or "(empty line)"
     return ""

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
 import os
 import time
@@ -229,8 +230,41 @@ def _finished_calls(partial: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
     return calls
 
 
+class ModelHTTPError(RuntimeError):
+    """A refusal from a provider. retry_after is in seconds, when the same provider says it answers again soon."""
+
+    retry_after: float | None = None
+
+
+def _http_error(error: urllib.error.HTTPError) -> ModelHTTPError:
+    body = error.read().decode("utf-8", errors="replace")
+    out = ModelHTTPError(f"router HTTP {error.code}: {body[:500]}")
+    # A quota for the whole day also comes with a short wait, which is of no use.
+    if error.code == 429 and "PerDay" not in body:
+        told = re.search(r"retry in ([\d.]+)s", body, re.I) or re.search(r'"retryDelay":\s*"([\d.]+)s"', body)
+        value = told[1] if told else str((error.headers or {}).get("Retry-After") or "")
+        if re.fullmatch(r"\d+(\.\d+)?", value):
+            out.retry_after = float(value)
+    return out
+
+
+def _read_within(resp: Any, seconds: float) -> bytes:
+    """The whole answer, or a timeout. A provider that sends blanks while it works never trips the socket's own one."""
+    read = getattr(resp, "read1", None)
+    if read is None:
+        return resp.read()
+    started, parts = time.monotonic(), []
+    while part := read(65536):
+        parts.append(part)
+        if time.monotonic() - started > seconds:
+            raise TimeoutError("the model timed out")
+    return b"".join(parts)
+
+
 class ModelRouter:
     """Select and invoke a chat model for a cognitive task tag."""
+
+    WRITE_WITHIN = 240.0  # Seconds for a streamed answer that has started.
 
     def __init__(
         self,
@@ -245,6 +279,7 @@ class ModelRouter:
         self.base_url = base_url
         self.models = models or {}
         self.fallback_providers: list[str] = []
+        self.answer_within = 90.0  # Seconds until the first word, or until the whole answer when it is not streamed.
         self._align_provider_to_key()
 
     def _align_provider_to_key(self) -> None:
@@ -389,8 +424,10 @@ class ModelRouter:
                 if "http 5" not in text and "timed out" not in text and "timeout" not in text:
                     raise
                 result = _call()
-        except Exception:
-            breaker.failure(self.provider)
+        except Exception as exc:
+            # A full minute quota is not an outage: it must not close the provider for everyone.
+            if getattr(exc, "retry_after", None) is None:
+                breaker.failure(self.provider)
             fallback = self._fallback_complete(
                 messages=messages,
                 task=tag,
@@ -723,11 +760,10 @@ class ModelRouter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with urllib.request.urlopen(req, timeout=self.answer_within) as resp:
+                data = json.loads(_read_within(resp, self.answer_within).decode("utf-8"))
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+            raise _http_error(e) from e
         content_parts: list[str] = []
         native_calls: list[dict[str, Any]] = []
         for block in data.get("content") or []:
@@ -801,9 +837,13 @@ class ModelRouter:
         )
         chunks: list[str] = []
         partial: dict[int, dict[str, Any]] = {}
+        opened = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
+            with urllib.request.urlopen(req, timeout=self.answer_within) as resp:
                 for raw in resp:
+                    # Some providers send a sign of life for minutes and never an answer, so the socket never times out.
+                    if time.monotonic() - opened > (self.WRITE_WITHIN if chunks else self.answer_within):
+                        raise TimeoutError("the model timed out")
                     line = raw.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -829,8 +869,7 @@ class ModelRouter:
                         chunks.append(str(delta))
                         yield str(delta)
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+            raise _http_error(e) from e
         calls = _finished_calls(partial)
         if sink is not None:
             sink["toolCalls"] = calls
@@ -870,9 +909,13 @@ class ModelRouter:
             method="POST",
         )
         chunks: list[str] = []
+        opened = time.monotonic()
         try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
+            with urllib.request.urlopen(req, timeout=self.answer_within) as resp:
                 for raw in resp:
+                    # Some providers send a sign of life for minutes and never an answer, so the socket never times out.
+                    if time.monotonic() - opened > (self.WRITE_WITHIN if chunks else self.answer_within):
+                        raise TimeoutError("the model timed out")
                     line = raw.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
                         continue
@@ -886,8 +929,7 @@ class ModelRouter:
                             chunks.append(str(delta))
                             yield str(delta)
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+            raise _http_error(e) from e
 
     def _openai_compat_complete(
         self,
@@ -940,11 +982,10 @@ class ModelRouter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with urllib.request.urlopen(req, timeout=self.answer_within) as resp:
+                data = json.loads(_read_within(resp, self.answer_within).decode("utf-8"))
         except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", errors="replace")[:500]
-            raise RuntimeError(f"router HTTP {e.code}: {detail}") from e
+            raise _http_error(e) from e
 
         choices = data.get("choices") or []
         content = ""
@@ -1007,10 +1048,13 @@ def model_error_text(exc: BaseException, message: str = "") -> str:
 class FallbackRouter:
     """Try routers in order. Used for hosted free Ask: Gemini, then OpenRouter free.
 
-    Free tiers limit requests per minute, so when every router is busy the round runs again.
+    Free tiers limit requests per minute. When the first one says that it answers again in a few seconds, waiting is
+    faster than the free fallback, which takes 30 seconds or more for a page. When every router is busy the round runs again.
     """
 
     RETRY_WAITS = (3.0, 9.0)
+    WAIT_FOR_FIRST = 25.0
+    GIVE_UP_AFTER = 75.0  # No new round after this many seconds: the person is better served by "try again".
 
     def __init__(self, routers: list[Any]) -> None:
         if not routers:
@@ -1070,13 +1114,22 @@ class FallbackRouter:
 
     def _rounds(self, error: Callable[[], Exception | None]):
         """Yield each router, then the whole list again after a wait while the last error is a busy one."""
-        yield from self.routers
-        for wait in self.RETRY_WAITS:
-            last = error()
-            if last is None or not is_busy_error(last):
-                return
-            time.sleep(wait)
-            yield from self.routers
+        started, waited = time.monotonic(), False
+        for wait in (0.0, *self.RETRY_WAITS):
+            if wait:
+                last = error()
+                if last is None or not is_busy_error(last) or time.monotonic() - started > self.GIVE_UP_AFTER:
+                    return
+                time.sleep(wait)
+            for router in self.routers:
+                before = error()
+                yield router
+                now = error()
+                soon = getattr(now, "retry_after", None) if now is not before else None
+                if router is self.routers[0] and not waited and soon is not None and soon <= self.WAIT_FOR_FIRST:
+                    waited = True
+                    time.sleep(soon + random.uniform(0.2, 1.5))  # Not everyone who waits comes back at the same moment.
+                    yield router
 
     def _call(self, method: str, **kwargs: Any) -> RouterResult:
         last_error: Exception | None = None

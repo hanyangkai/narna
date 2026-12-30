@@ -37,16 +37,24 @@ def test_the_wrong_line_is_named_and_good_pages_pass():
     assert [script_error(row["page"]) for row in TEMPLATES.values()] == [""] * len(TEMPLATES)
 
 
-def test_a_broken_page_is_written_again(tmp_path):
-    router = Router(page(BAD), page(GOOD))
+def test_only_the_wrong_line_is_asked_for(tmp_path):
+    router = Router(page(BAD), "```js\nconst b=list['x'].value;\n```")
     out = NarnaAgent(workspace=tmp_path, router=router).ask("Làm app đặt bánh cho khách")
-    assert "const b=list['x'].value];" in router.sent[1]["messages"][-1]["content"]
+    assert len(router.sent) == 2 and len(router.sent[1]["messages"]) == 1
+    assert out["files"] and "const a=1;\nconst b=list['x'].value;\n" in out["answer"] and BAD not in out["answer"]
+
+
+@pytest.mark.parametrize("line", ["Dòng này thiếu ngoặc.", "", BAD.split("\n")[1], "const b=1;"])
+def test_a_line_that_does_not_help_leads_to_the_whole_page(tmp_path, line):
+    router = Router(page(BAD), line, page(GOOD))
+    out = NarnaAgent(workspace=tmp_path, router=router).ask("Làm app đặt bánh cho khách")
+    assert "const b=list['x'].value];" in router.sent[2]["messages"][-1]["content"]
     assert out["files"] and GOOD in out["answer"] and BAD not in out["answer"]
 
 
-@pytest.mark.parametrize("second", [page(BAD), "Dạ em chịu."])
-def test_a_page_that_stays_broken_is_not_handed_over(tmp_path, second):
-    out = NarnaAgent(workspace=tmp_path, router=Router(page(BAD), second)).ask("Làm app đặt bánh cho khách")
+@pytest.mark.parametrize("last", [page(BAD), "Dạ em chịu."])
+def test_a_page_that_stays_broken_is_not_handed_over(tmp_path, last):
+    out = NarnaAgent(workspace=tmp_path, router=Router(page(BAD), "", last)).ask("Làm app đặt bánh cho khách")
     assert not out["files"] and "chưa dùng được" in out["answer"] and "<script>" not in out["answer"]
 
 

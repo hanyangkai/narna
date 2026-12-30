@@ -126,4 +126,6 @@ def hosted_free_router() -> Any | None:
         return None
     if len(routers) == 1:
         return routers[0]
+    # A page takes the first one 5 to 10 seconds and the free fallback 30 to 40.
+    routers[0].answer_within, routers[1].answer_within = 45.0, 60.0
     return FallbackRouter(routers)
