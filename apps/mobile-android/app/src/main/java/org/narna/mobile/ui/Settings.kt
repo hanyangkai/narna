@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -50,7 +49,6 @@ import org.narna.mobile.data.display
 import org.narna.mobile.data.get
 import org.narna.mobile.data.int
 import org.narna.mobile.data.str
-import org.narna.mobile.widget.TodayWidget
 
 private fun roleLabel(r: String) = when (r) {
     "owner" -> "Chủ shop"
@@ -65,7 +63,6 @@ fun SettingsTab() {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val context = LocalContext.current
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -100,15 +97,6 @@ fun SettingsTab() {
                         }
                         if (i < session.shops.lastIndex) HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     }
-                }
-            }
-            item(key = "home") {
-                SectionTitle("Màn hình chính")
-                Group {
-                    NavRow("Thêm widget Hôm nay", detail = "Đơn mới, khách chờ trả lời, việc cần duyệt", divider = session.role == "owner") {
-                        if (!TodayWidget.askToAdd(context)) session.error = "Giữ ngón tay trên màn hình chính, chọn Widget rồi tìm Nana Shop."
-                    }
-                    if (session.role == "owner") NavRow("App đã chia sẻ", detail = "Đưa app của bạn ra màn hình chính", divider = false) { nav.navigate("apps") }
                 }
             }
             item(key = "account") {

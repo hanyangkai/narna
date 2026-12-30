@@ -2,7 +2,4 @@
 <resources>
     <color name="ic_launcher_background">#01344F</color>
     <color name="nana_bg">#F6F7F9</color>
-    <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_text">#14202A</color>
-    <color name="widget_muted">#52606B</color>
 </resources>

@@ -124,9 +124,6 @@ class ShopApi(
     suspend fun agents(shopId: Int) = get(shop(shopId, "/agents"))
     suspend fun setAgentEnabled(shopId: Int, id: Int, enabled: Boolean) = request("PATCH", shop(shopId, "/agents/$id"), jsonOf("enabled" to enabled))
 
-    // Apps shared by link (the account's own key only, not a member's)
-    suspend fun sharedApps() = get("/v1/apps")["apps"].arr
-
     // Knowledge
     suspend fun knowledge(shopId: Int) = get(shop(shopId, "/knowledge"))["knowledge"].obj ?: JsonObject(emptyMap())
     suspend fun saveKnowledge(shopId: Int, knowledge: JsonObject) = request("PUT", shop(shopId, "/knowledge"), jsonOf("knowledge" to knowledge))

@@ -25,8 +25,7 @@ vẫn nằm trong code nhưng bị tắt bằng `AppEdition.appStoreShopOnly` (`
 3. **Apple Developer**: đăng nhập developer.apple.com, tạo App ID `org.narna.mobile` nếu chưa có.
 4. **App Store Connect → My Apps → +**: tên `Nana Shop: AI bán hàng`, ngôn ngữ chính **Vietnamese**,
    bundle `org.narna.mobile`, SKU `nana-shop-ios`. Category: Business.
-5. **Build trên Mac** (Xcode 16+): mở `apps/mobile-ios/NARNA/NARNA.xcodeproj`, Signing → chọn Team cho cả hai
-   target `NARNA` và `NanaShopWidget` (widget màn hình chính),
+5. **Build trên Mac** (Xcode 16+): mở `apps/mobile-ios/NARNA/NARNA.xcodeproj`, Signing → chọn Team,
    Product → Archive → Distribute → App Store Connect. (Hoặc `bundle exec fastlane ios release` từ
    `apps/mobile-ios` nếu đã có API key ASC.)
 6. **Điền form ASC**:

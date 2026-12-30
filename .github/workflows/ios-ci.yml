@@ -47,9 +47,3 @@ jobs:
           grep -E "warning:" /tmp/build.log | grep -E "Shop|ShopCore" | sort -u | head -40
           tail -5 /tmp/build.log
           exit $status
-      - name: The widget is inside the app
-        working-directory: apps/mobile-ios/NARNA
-        run: |
-          APP=$(xcodebuild -project NARNA.xcodeproj -scheme NARNA -sdk iphonesimulator -showBuildSettings 2>/dev/null | awk '/ BUILT_PRODUCTS_DIR = /{print $3; exit}')/NARNA.app
-          test -x "$APP/PlugIns/NanaShopWidget.appex/NanaShopWidget"
-          plutil -p "$APP/PlugIns/NanaShopWidget.appex/Info.plist" | grep widgetkit-extension

@@ -1,11 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nana Shop</string>
-    <string name="widget_name">Hôm nay</string>
-    <string name="widget_description">Đơn mới, khách chờ trả lời và việc cần duyệt</string>
-    <string name="widget_updated">Lúc %1$s</string>
-    <string name="widget_sign_in">Mở Nana Shop và đăng nhập để xem số liệu ở đây.</string>
-    <string name="widget_orders_label">Đơn mới</string>
-    <string name="widget_inbox_label">Khách chờ</string>
-    <string name="widget_approvals_label">Cần duyệt</string>
 </resources>

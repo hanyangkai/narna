@@ -7,7 +7,6 @@
 //
 
 import SwiftUI
-import WidgetKit
 
 struct ShopMainView: View {
     @EnvironmentObject var session: ShopSession
@@ -42,15 +41,7 @@ struct ShopMainView: View {
             }
             .id(shop.id)
             .task(id: shop.id) { await loadRole(shopId: shop.id) }
-            .onAppear { openAskedTab() }
-            .onChange(of: session.askedTab) { _ in openAskedTab() }
         }
-    }
-
-    private func openAskedTab() {
-        guard let asked = session.askedTab else { return }
-        tab = asked
-        session.askedTab = nil
     }
 
     private func loadRole(shopId: Int) async {
@@ -63,7 +54,6 @@ struct ShopMainView: View {
         } else {
             pendingApprovals = 0
         }
-        WidgetCenter.shared.reloadTimelines(ofKind: "today")
     }
 }
 
