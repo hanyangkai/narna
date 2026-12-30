@@ -12,6 +12,11 @@ describe("AskMarkdown", () => {
     expect(out).toContain('<ol start="1"><li>Chụp ảnh</li><li>Viết bài</li><li>Đăng bài</li></ol>');
   });
 
+  it("folds the code of a whole web page and nothing else", () => {
+    expect(html("Đây ạ:\n```html\n<!DOCTYPE html>\n<html></html>\n```")).toContain("<details");
+    expect(html("```html\n<b>x</b>\n```")).not.toContain("<details");
+  });
+
   it("nests bullets under a numbered item", () => {
     const out = html("1. **Tuần 1**\n   - Đăng 5 bài\n   - Trả lời khách\n2. Tuần 2");
     expect(out).toContain('<ol start="1"><li><strong>Tuần 1</strong><ul><li>Đăng 5 bài</li><li>Trả lời khách</li></ul></li><li>Tuần 2</li></ol>');

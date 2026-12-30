@@ -3152,6 +3152,9 @@ table.data-table th {
   cursor: pointer;
 }
 
+.ask-code-page { margin: 0.5rem 0; }
+.ask-code-page summary { min-height: 32px; cursor: pointer; color: var(--app-muted, var(--muted)); }
+
 .share-app-rows { display: grid; gap: 0.6rem; }
 .share-app-rows ul { display: grid; gap: 0.5rem; max-height: 24rem; margin: 0; padding: 0; overflow: auto; list-style: none; }
 .share-app-rows li { padding: 0.6rem; border: 1px solid var(--app-line, var(--border)); border-radius: 8px; }

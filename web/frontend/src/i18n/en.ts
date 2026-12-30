@@ -203,6 +203,7 @@ export const en = {
   "share.rows.confirm": "Delete this row? It cannot be restored.",
   "share.rows.csv": "Download CSV",
   "share.rows.more": "Showing the newest {n} of {total} rows. Download the file to see all.",
+  "share.code": "Show the code",
   "file.download": "Download",
   "file.busy": "Downloading…",
   "file.failed": "Download failed, tap to try again",

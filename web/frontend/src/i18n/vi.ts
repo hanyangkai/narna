@@ -205,6 +205,7 @@ export const vi: Record<TranslationKey, string> = {
   "share.rows.confirm": "Xóa dòng này? Không khôi phục lại được.",
   "share.rows.csv": "Tải file CSV",
   "share.rows.more": "Đang hiện {n} dòng mới nhất trong {total} dòng. Tải file để xem hết.",
+  "share.code": "Xem mã của app",
   "file.download": "Tải file",
   "file.busy": "Đang tải…",
   "file.failed": "Chưa tải được, bấm để thử lại",

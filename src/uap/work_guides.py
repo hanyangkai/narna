@@ -15,6 +15,17 @@ MAX_GUIDES = 2
 # Words are compared without tone marks. The first match that fits best comes first.
 _GUIDES: tuple[tuple[str, str], ...] = (
     (
+        r"(?:lam|tao|viet|dung|xay|build|make|create)(?: \w+){0,6} (?:mini app|app|ung dung|cong cu|form|quiz|trac nghiem|tro choi|khao sat|binh chon|game|tool)",
+        "Small app: return one complete HTML file in a single html code block, from <!doctype html> to </html>, for phones first, with its CSS and JavaScript inside "
+        "and no pictures from other sites. It must work as it is: leave out what the person did not give, with no placeholders. The person shares it as a link with the button under the answer. "
+        "Keep what one visitor saves in localStorage, so that it is still there after a reload. "
+        "When visitors send something to the owner or to each other (orders, bookings, sign-ups, votes, scores), put "
+        '<meta name="narna-data" content="orders:private, votes:shared"> in the head, with only the lists the app needs: private is seen by the sender and the owner, shared by everyone. '
+        "Then use await narna.data.add('orders', {'Tên': name}), await narna.data.list('votes') (newest first, each {id, data, at, mine}), and await narna.data.remove('orders', id). "
+        "Use the person's language for the field names, because the owner reads them in a table. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
+        "Never ask for passwords, one-time codes, or card numbers. After the code, say in one or two sentences what the app does and where the owner sees the data (Cài đặt, App đã chia sẻ, Dữ liệu nhận được). Do not explain the code.",
+    ),
+    (
         r"phan tich|so lieu|doanh thu|bao cao ban hang|du lieu ban|analy[sz]e|dataset",
         "Data analysis: use the computed totals as they are. Lead with the one finding that matters for the money. "
         "Give a small table with the ranking. Say what drives the result (volume, price, or margin). "

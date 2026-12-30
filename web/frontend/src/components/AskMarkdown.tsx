@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useLang } from "../i18n";
 
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
@@ -65,7 +66,8 @@ function highlightCode(source: string): ReactNode[] {
 
 function CodeBlock({ language, code }: { language: string; code: string }) {
   const [copied, setCopied] = useState(false);
-  return (
+  const { t } = useLang();
+  const block = (
     <div className="ask-code-wrap">
       <div className="ask-code-bar">
         <span className="ask-code-lang">{language || "code"}</span>
@@ -87,6 +89,9 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
       </pre>
     </div>
   );
+  // A whole web page is opened or shared with the buttons under the answer. Its code only gets in the way.
+  if (/^\s*<!doctype html/i.test(code)) return <details className="ask-code-page"><summary>{t("share.code")}</summary>{block}</details>;
+  return block;
 }
 
 const LIST_ITEM = /^(\s*)([-*•]|\d{1,3}[.)])\s+(.*)$/;
