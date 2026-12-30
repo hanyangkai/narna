@@ -63,7 +63,7 @@ export default function AskArtifactPanel({
         <iframe
           title={artifact.title}
           className="ask-artifact-frame"
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-downloads"
           srcDoc={artifact.content}
         />
       );

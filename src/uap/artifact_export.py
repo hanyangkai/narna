@@ -5,7 +5,9 @@ from __future__ import annotations
 import csv
 import html
 import io
+import re
 import zipfile
+from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -65,6 +67,22 @@ def _built(kind: str, title: str, text: str, extra_rows: int) -> bytes | None:
         return None
 
 
+_KIT_TAG = re.compile(r"<script\b[^>]*\bsrc\s*=\s*[\"']?[^\"'\s>]*visual-kit\.js[^>]*>\s*</script\s*>", re.I)
+
+
+def visual_kit() -> str:
+    """The player and the MP4, GIF, and STL writers for pages that move or show 3D."""
+    return (Path(__file__).parent / "visual_kit.js").read_text(encoding="utf-8")
+
+
+def with_kit(page: str) -> str:
+    """Writes the kit into a page that names it, so the file also works as a download and in a shared app, which may not load other sites."""
+    if not _KIT_TAG.search(page):
+        return page
+    code = f"<script>\n{visual_kit()}</script>"
+    return _KIT_TAG.sub("", _KIT_TAG.sub(lambda _found: code, page, count=1))
+
+
 def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str]:
     title = str(artifact.get("title") or "artifact")
     text = str(artifact.get("text") or "")
@@ -77,7 +95,7 @@ def export_artifact(artifact: dict[str, Any], fmt: str) -> tuple[bytes, str, str
         return body, "text/markdown; charset=utf-8", f"{title}.md"
     if kind == "html" and "<html" in text.lower():
         page = text.split("```html", 1)[-1].split("```", 1)[0] if "```html" in text else text
-        return page.strip().encode("utf-8"), "text/html; charset=utf-8", f"{title}.html"
+        return with_kit(page.strip()).encode("utf-8"), "text/html; charset=utf-8", f"{title}.html"
     if kind == "html":
         body = (
             "<!doctype html><html><head><meta charset='utf-8'><title>"

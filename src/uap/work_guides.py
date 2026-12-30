@@ -9,11 +9,13 @@ from __future__ import annotations
 import re
 
 from .text_fold import fold
+from .visual_guides import VISUAL_GUIDES
 
 MAX_GUIDES = 2
 
 # Words are compared without tone marks. The first match that fits best comes first.
 _GUIDES: tuple[tuple[str, str], ...] = (
+    *VISUAL_GUIDES,
     (
         r"(?:lam|tao|viet|dung|xay|build|make|create)(?: \w+){0,6} (?:mini app|app|ung dung|cong cu|form|quiz|trac nghiem|tro choi|khao sat|binh chon|game|tool)",
         "Small app: return one complete HTML file in a single html code block, from <!doctype html> to </html>, for phones first, with its CSS and JavaScript inside "

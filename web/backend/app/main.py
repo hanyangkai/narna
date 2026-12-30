@@ -198,6 +198,9 @@ app.include_router(network_router)
 from .shared_app_api import router as shared_app_router, visitor_address
 
 app.include_router(shared_app_router)
+from .visual_kit_api import router as visual_kit_router
+
+app.include_router(visual_kit_router)
 from .shop_routines import router as shop_routines_router
 
 app.include_router(shop_routines_router)
