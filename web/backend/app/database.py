@@ -281,6 +281,7 @@ def init_db() -> None:
     from . import loan_models  # noqa: F401
     from . import service_models  # noqa: F401
     from . import shared_app_models  # noqa: F401
+    from . import live_board_models  # noqa: F401
     from . import customer_quote_models  # noqa: F401
     from . import live_docs_models  # noqa: F401
 

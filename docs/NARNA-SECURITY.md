@@ -50,3 +50,13 @@ A page made in the chat can be shared by link. The code is untrusted, so:
 - An app cannot start a download. `narna.save` shows the name and size, and the person presses Save. Only media, data, and model files are allowed, no pages, scripts, or programs.
 - Pictures go to private lists only. The page makes them small, and the server draws them again, so no location data is left. Only the visitor who sent one and the owner can open it. One that no row names is deleted when a later picture arrives more than an hour after it. An account holds up to 300.
 - Reports from five different addresses pause an app. The operator lists them with `GET /v1/apps/admin/reported` and decides with `POST /v1/apps/admin/<id>` `{"block": true|false}` (`X-Admin-Token`). Set `NARNA_REPORT_EMAIL` to get each report by mail.
+
+## Boards (`/boards`)
+
+Slides, dashboards, whiteboards and designs are stored as plain fields, never as code or HTML.
+
+- The server rebuilds every document from a list of known fields (`clean_doc` in `live_boards.py`), whoever sent it: the page, a guest, or the model.
+- A board that was not shared answers like one that does not exist. Guests come from `shared_access.py`; only the owner can delete a board or invite people.
+- Pictures belong to the owner of the board. A guest can open only those that are on the shared board.
+- A dashboard keeps which shop figures it shows, not the figures. They are read again on each opening. A guest gets only the kinds of figures that the owner put on the board, and cannot add others.
+- A chart or number that NARNA writes is dropped when its digits are not in what the person gave.

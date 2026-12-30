@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { exportArtifactFile, type MadeFile } from "../api";
 import { useLang } from "../i18n";
+import { OpenBoard } from "../pages/boards/OpenBoard";
 import { EditFile } from "../pages/docs/EditFile";
 import { ShareApp } from "./ShareApp";
 
@@ -44,6 +45,7 @@ export function FileDownloads({ files, apiKey }: { files?: MadeFile[]; apiKey?: 
           </span>
         </button>
       ))}
+      {apiKey && files.filter((file) => ["pptx", "xlsx", "csv"].includes(file.format)).map((file) => <OpenBoard key={`board-${file.artifactId}`} file={file} />)}
       {files.filter((file) => file.format === "html").map((file) => <ShareApp key={`share-${file.artifactId}`} file={file} apiKey={apiKey} />)}
       {apiKey && files.filter((file) => ["docx", "xlsx", "csv", "md"].includes(file.format)).map((file) => <EditFile key={`edit-${file.artifactId}`} file={file} apiKey={apiKey} />)}
     </div>
