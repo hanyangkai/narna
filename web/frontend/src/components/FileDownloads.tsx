@@ -4,7 +4,7 @@ import { useLang } from "../i18n";
 import { EditFile } from "../pages/docs/EditFile";
 import { ShareApp } from "./ShareApp";
 
-const KIND: Record<string, string> = { xlsx: "Excel", docx: "Word", pptx: "PowerPoint", html: "HTML", csv: "CSV", md: "Markdown" };
+const KIND: Record<string, string> = { xlsx: "Excel", docx: "Word", pptx: "PowerPoint", pdf: "PDF", html: "HTML", csv: "CSV", md: "Markdown" };
 
 /** Download buttons for the files an answer made. */
 export function FileDownloads({ files, apiKey }: { files?: MadeFile[]; apiKey?: string }) {

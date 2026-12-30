@@ -262,16 +262,16 @@ function AgentMode({ shop, lang }: Props) {
     conf.data?.settings.payout?.free_ship_over,
   ]);
   return (
-    <Card title={s("Agent AI (gọi tool)", "AI agent (tool calling)")}>
+    <Card title={s("Nana tự làm việc khi trả lời", "Let Nana act while it answers")}>
       {notice}
       {conf.error && <Notice kind="error">{conf.error}</Notice>}
       <p className="shop-muted">{s(
-        "Khi bật, NARNA dùng vòng lặp gọi tool (tra giá, lên đơn, voucher…) thay vì một lần gọi LLM. Tắt = cách cũ. Có thể ép bằng biến môi trường NANA_AGENT_MODE.",
-        "When on, NARNA runs a tool-calling loop (lookup price, create order, vouchers…) instead of one LLM call. Off = legacy path. Override with NANA_AGENT_MODE.",
+        "Khi bật, Nana tự tra giá, lên đơn và dùng voucher trong lúc trả lời khách. Khi tắt, Nana trả lời theo cách cũ.",
+        "When on, Nana looks up prices, creates orders and applies vouchers while it answers a customer. When off, it answers the old way.",
       )}</p>
       {conf.data && (
         <Check on={!!conf.data.settings.agent_mode} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { agent_mode: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
-          {s("Bật agent gọi tool cho chat khách của shop này", "Enable tool-calling agent for this shop’s customer chat")}
+          {s("Cho Nana tự làm việc trong chat với khách của shop này", "Let Nana act in this shop’s customer chats")}
         </Check>
       )}
       <h4 className="shop-muted" style={{ marginTop: "1rem" }}>{s("Tài khoản nhận VietQR của shop", "Shop VietQR payout account")}</h4>

@@ -17,7 +17,7 @@ from .. import config, security
 from ..models import ShopPage
 from ..services.facebook.graph import GraphError, get_graph
 from .base import (
-    ChannelAccountRef, ChannelAdapter, ChannelCapabilities, EnvVar, InboundEvent, PublishRequest, PublishResult,
+    ChannelAccountRef, ChannelAdapter, ChannelCapabilities, ChannelError, EnvVar, InboundEvent, PublishRequest, PublishResult,
     Unsupported, WebhookAuthError,
 )
 from .registry import register

@@ -1,3 +1,4 @@
+import SheetImport from "./SheetImport";
 import { useEffect, useRef, useState } from "react";
 import "./crm.css";
 import {
@@ -292,6 +293,7 @@ export default function CustomersTab({ shop, lang = "en" }: { shop: ShopSummary;
           </button>
         }
       >
+        <SheetImport shop={shop} lang={lang} kind="customers" onDone={reloadAll} />
         <div className="crm-toolbar">
           <form className="crm-search" onSubmit={(e) => { e.preventDefault(); setQuery(q.trim()); }}>
             <input type="search" aria-label={en ? "Search customers" : "Tìm khách hàng"} placeholder={en ? "Search by name, phone, email, or tag…" : "Tìm theo tên, SĐT, email, thẻ…"} value={q} onChange={(e) => setQ(e.target.value)} />

@@ -12,6 +12,7 @@ const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
+const QuotePage = lazy(() => import("./pages/QuotePage"));
 const VoucherPage = lazy(() => import("./pages/VoucherPage"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
 const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
@@ -98,6 +99,8 @@ export default function App() {
             <Route path="/memory" element={<AppWorkspace />} />
             <Route path="/notifications" element={<AppWorkspace />} />
             <Route path="/network" element={<AppWorkspace />} />
+            <Route path="/money" element={<AppWorkspace />} />
+            <Route path="/bao-gia/:id" element={<QuotePage />} />
             <Route path="/learn" element={<AppWorkspace />} />
             <Route path="/documents" element={<AppWorkspace />} />
             <Route path="/documents/:docId" element={<AppWorkspace />} />

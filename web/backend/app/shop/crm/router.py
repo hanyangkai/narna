@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import time
@@ -62,6 +64,29 @@ def _range(start: date | None, end: date | None) -> tuple[date, date]:
         return resolve_range(start, end)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+# --------------------------------------------------------------------------- import from Excel or CSV
+@router.post("/shops/{shop_id}/import/{step}")
+def import_sheet(shop_id: int, step: str, body: dict[str, Any], org: Organization = Depends(get_shop_org),
+                 db: Session = Depends(get_db)) -> dict[str, Any]:
+    """step `preview` saves nothing. The file comes again with step `run`, so the server never keeps it."""
+    from .. import sheet_import
+
+    shop = _shop(db, org, shop_id)
+    if step not in {"preview", "run"}:
+        raise HTTPException(status_code=404, detail="not found")
+    try:
+        content = str(body.get("content") or "")
+        if len(content) > sheet_import.MAX_BYTES * 1.4:
+            raise sheet_import.ImportProblem("File lớn hơn 5 MB. Hãy tách thành nhiều file.")
+        data = base64.b64decode(content, validate=True)
+        do = sheet_import.run if step == "run" else sheet_import.preview
+        return do(db, shop.id, str(body.get("kind") or ""), str(body.get("filename") or ""), data, body.get("mapping"))
+    except sheet_import.ImportProblem as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except binascii.Error as exc:
+        raise HTTPException(status_code=400, detail="Chưa nhận đủ file, bạn chọn lại file nhé.") from exc
 
 
 # --------------------------------------------------------------------------- dashboard

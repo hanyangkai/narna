@@ -60,7 +60,7 @@ class AskJobStore:
         rows.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return rows[: max(1, min(int(limit or 30), 100))]
 
-    def create(self, *, message: str, session_id: str | None = None) -> dict[str, Any]:
+    def create(self, *, message: str, session_id: str | None = None, owner: str | None = None) -> dict[str, Any]:
         text = str(message or "").strip()
         if not text:
             raise ValueError("message is required")
@@ -68,6 +68,7 @@ class AskJobStore:
             "jobId": new_id("askjob"),
             "message": text[:8000],
             "sessionId": session_id,
+            "owner": owner,
             "status": "queued",
             "cancelRequested": False,
             "result": None,

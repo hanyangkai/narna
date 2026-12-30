@@ -57,6 +57,7 @@ class AgentSessionStore:
         *,
         channel: str = "web",
         external_id: str | None = None,
+        owner: str | None = None,
     ) -> dict[str, Any]:
         if session_id:
             if not valid_session_id(session_id):
@@ -85,6 +86,8 @@ class AgentSessionStore:
             "createdAt": _now(),
             "updatedAt": _now(),
         }
+        if owner:
+            row["owner"] = owner
         self._write(row)
         return row
 
@@ -155,6 +158,7 @@ class AgentSessionStore:
             "preview": _preview_from_messages(messages),
             "archived": bool(row.get("archived")),
             "folder": str(row.get("folder") or ""),
+            "shared": bool(row.get("shared")),
         }
 
     def list_sessions(
@@ -165,6 +169,7 @@ class AgentSessionStore:
         include_children: bool = False,
         include_archived: bool = False,
         folder: str | None = None,
+        access: Any = None,
     ) -> list[dict[str, Any]]:
         needle = (query or "").strip().lower()
         rows: list[dict[str, Any]] = []
@@ -174,6 +179,8 @@ class AgentSessionStore:
             except Exception:
                 continue
             if not isinstance(row, dict) or not valid_session_id(str(row.get("sessionId") or "")):
+                continue
+            if access is not None and not access.can_read(row):
                 continue
             channel = str(row.get("channel") or "")
             if not include_children and (
@@ -185,6 +192,8 @@ class AgentSessionStore:
             if folder and str(row.get("folder") or "") != folder:
                 continue
             summary = self.summarize(row)
+            if access is not None:
+                summary["mine"] = access.owns(row)
             if needle:
                 hay = " ".join(
                     [
@@ -218,12 +227,15 @@ class AgentSessionStore:
         *,
         archived: bool | None = None,
         folder: str | None = None,
+        shared: bool | None = None,
     ) -> dict[str, Any] | None:
         row = self.get(session_id)
         if not row:
             return None
         if archived is not None:
             row["archived"] = bool(archived)
+        if shared is not None:
+            row["shared"] = bool(shared)
         if folder is not None:
             row["folder"] = " ".join(str(folder).split())[:40]
         self._write(row)
@@ -256,7 +268,7 @@ class AgentSessionStore:
         self._write(row)
         return row
 
-    def branch(self, session_id: str, *, through_index: int | None = None) -> dict[str, Any] | None:
+    def branch(self, session_id: str, *, through_index: int | None = None, owner: str | None = None) -> dict[str, Any] | None:
         row = self.get(session_id)
         if not row:
             return None
@@ -265,7 +277,7 @@ class AgentSessionStore:
             through_index = len(messages) - 1
         if messages and (through_index < 0 or through_index >= len(messages)):
             raise ValueError("message index out of range")
-        child = self.get_or_create(None, channel=str(row.get("channel") or "web"))
+        child = self.get_or_create(None, channel=str(row.get("channel") or "web"), owner=owner)
         child["title"] = f"{row.get('title') or 'Conversation'} · nhánh"
         child["branchedFrom"] = session_id
         child["messages"] = messages[: through_index + 1] if messages else []

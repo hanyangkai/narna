@@ -689,3 +689,6 @@
   .shop-video-composer { position: static; }
   .shop-video-turn video { max-height: 50vh; }
 }
+.sheet-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 12px 0; }
+.sheet-map label { display: grid; gap: 4px; font-size: 13px; }
+.sheet-actions { display: flex; gap: 8px; margin-top: 12px; }

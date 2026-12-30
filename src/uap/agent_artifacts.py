@@ -38,6 +38,7 @@ class ArtifactStore:
         session_id: str | None = None,
         project_id: str | None = None,
         extra_rows: int = 0,
+        owner: str | None = None,
     ) -> dict[str, Any]:
         cleaned = " ".join(str(title or "").split())[:160]
         body = str(text or "")
@@ -53,6 +54,7 @@ class ArtifactStore:
             "path": str(file_path.relative_to(self.workspace)),
             "sessionId": session_id,
             "projectId": project_id,
+            **({"owner": owner} if owner else {}),
             "extraRows": max(0, int(extra_rows or 0)),
             "bytes": file_path.stat().st_size,
             "createdAt": _now(),

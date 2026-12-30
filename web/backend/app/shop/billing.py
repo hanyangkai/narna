@@ -32,7 +32,7 @@ from .plans import (
     public_plan_dict,
     usd_to_vnd,
 )
-from .usage import account_shops, add_extra_usage, add_prepaid_credit, get_billing
+from .usage import account_shops, add_extra_usage, add_prepaid_credit, get_billing, locked_billing
 
 # NARNA123 or legacy NANA + 6 chars. Tolerate bank spacing/case via find_ref().
 REF_RE = re.compile(r"(?:NARNA\d{1,12}|NANA[A-Z0-9]{6})", re.I)
@@ -301,12 +301,9 @@ def resume_bot(db: Session, shop: Shop, now: datetime) -> None:
         conv.bot_paused, conv.paused_until, conv.status, conv.handoff_reason = False, None, "open", ""
 
 
-def confirm_invoice(
-    db: Session, inv: ShopInvoice, provider: str, txn_id: str, now: datetime | None = None
-) -> ShopInvoice:
-    now = now or datetime.now(timezone.utc)
-    if inv.status == "paid":
-        return inv
+def _settle(db: Session, inv: ShopInvoice, provider: str, txn_id: str, now: datetime) -> bool:
+    """Mark the invoice paid and give the shop what it bought, without committing: both reach the database
+    together or not at all. False when another payment settled this invoice first."""
     shop = db.get(Shop, inv.shop_id)
     assert shop is not None
     flipped = db.execute(
@@ -317,12 +314,13 @@ def confirm_invoice(
     ).rowcount
     db.refresh(inv)
     if not flipped:
-        db.commit()
-        return inv
+        return False
+    # One payment at a time per account: two invoices paid together must both extend the plan.
+    locked_billing(db, shop, now)
+    for s in account_shops(db, shop):
+        db.refresh(s)
     if inv.plan == "extra":
         add_extra_usage(db, shop, int(inv.extra_micros or 0))
-    elif inv.plan in PAID_PLANS or normalize_plan(inv.plan) in PAID_PLANS:
-        activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
     elif inv.plan == "topup":
         # Legacy prepaid invoice paid after the cutover → non-expiring prepaid credit.
         from .plans import LEGACY_REPLY_PRICE_VND, TYPICAL_REPLY_MICROS
@@ -332,7 +330,16 @@ def confirm_invoice(
     else:
         activate_subscription(db, shop, inv.plan, getattr(inv, "period", None) or "month", now)
     resume_bot(db, shop, now)
-    db.commit()
+    db.flush()
+    return True
+
+
+def confirm_invoice(
+    db: Session, inv: ShopInvoice, provider: str, txn_id: str, now: datetime | None = None
+) -> ShopInvoice:
+    if inv.status != "paid":
+        _settle(db, inv, provider, txn_id, now or datetime.now(timezone.utc))
+        db.commit()
     return inv
 
 
@@ -358,7 +365,11 @@ def _process(
     raw: dict[str, Any],
     now: datetime,
 ) -> dict[str, Any]:
-    """Ledger-first: (provider, txn_id) unique → retries never double-activate."""
+    """Ledger-first: (provider, txn_id) unique → retries never double-activate.
+
+    The ledger row and the activation share one commit. The bank feed retries only until it is answered, and a
+    retry of a recorded transaction is a "duplicate": a row saved before the activation would, if the server
+    stopped in between, leave a customer who paid with no plan and nothing in the review list."""
     ref = find_ref(*texts)
     ev = ShopPaymentEvent(
         provider=provider,
@@ -388,13 +399,14 @@ def _process(
         elif amount != inv.amount:
             result = "amount_mismatch"
         else:
-            result = "confirmed"
+            result = "confirmed" if _settle(db, inv, provider, txn_id, now) else "already_paid"
     _mark_review(ev, result)
+    if result == "already_paid" and inv is not None and inv.provider != "manual":
+        # Real money for an invoice another transfer already paid. After a manual confirm it is the same transfer.
+        ev.needs_review = True
+        ev.review_note = "Hóa đơn đã được trả trước đó, khách có thể đã chuyển hai lần"
     ev.invoice_id = inv.id if inv else None
     db.commit()
-    if result == "confirmed":
-        assert inv is not None
-        confirm_invoice(db, inv, provider, txn_id, now)
     return {"txn_id": txn_id, "result": result, "ref_code": ref, "needs_review": ev.needs_review}
 
 
@@ -520,7 +532,7 @@ def resolve_unmatched(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
-    ev = db.get(ShopPaymentEvent, event_id)
+    ev = db.get(ShopPaymentEvent, event_id, with_for_update=True)
     if ev is None:
         raise BillingError("not_found", "Không tìm thấy giao dịch", 404)
     if dismiss:
@@ -536,14 +548,15 @@ def resolve_unmatched(
         raise BillingError("unknown_reference", "Hóa đơn không tồn tại", 404)
     if ev.amount != inv.amount:
         raise BillingError("amount_mismatch", "Số tiền giao dịch không khớp hóa đơn")
-    if inv.status == "paid":
+    if ev.result == "confirmed":
+        raise BillingError("already_matched", "Giao dịch này đã được ghép với một hóa đơn", 409)
+    if not _settle(db, inv, ev.provider, ev.txn_id, now):
         ev.needs_review = False
         ev.reviewed_at = now
         ev.result = "already_paid"
         ev.invoice_id = inv.id
         db.commit()
         return payment_event_dict(ev)
-    confirm_invoice(db, inv, ev.provider, ev.txn_id, now)
     ev.needs_review = False
     ev.reviewed_at = now
     ev.result = "confirmed"
