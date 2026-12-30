@@ -93,4 +93,17 @@ MCP servers started as a local program (stdio), from a short catalog with exact 
   the person looks at it.
 - The catalog needs Node.js (`npx`) or uv (`uvx`) on the computer.
 
+## Shared apps in their own window
+
+**App đã cài** takes a link like `https://narna.org/a/<id>`. The app then opens in a window of its own and gets an icon: Start menu
+and desktop on Windows, `~/Applications` on macOS, the application menu on Linux.
+
+- Code: `src/uap/desktop_apps.py`. The list and what each app saved: `~/.narna/shared-apps/`.
+- The app is a stranger's code. Its window is a separate process (`NARNA --app=<id>`) without a local server and without a bridge to
+  Python. The local API refuses it like any other web page.
+- Only links of narna.org are accepted. A link out of the app opens in the normal browser.
+- Apps are added and removed only through `DesktopBridge`, from the app's own page. There is no HTTP route for it.
+- Shortcuts end in "(NARNA)" and never replace a file that is already there.
+- `python desktop/check_app_window.py <program>` starts a test app through its shortcut and lets it try to get out. CI runs it on both systems.
+
 **Dừng ngay** in the chat, or "Dừng điều khiển máy" in the tray, ends all steps and local programs at once.

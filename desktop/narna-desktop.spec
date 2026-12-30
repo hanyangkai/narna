@@ -10,7 +10,7 @@ from PyInstaller.utils.hooks import collect_data_files
 block_cipher = None
 IS_MAC = sys.platform == 'darwin'
 ICON = '../apps/store-assets/icon-1024.png'
-VERSION = '0.5.1'
+VERSION = '0.6.0'
 
 a = Analysis(
     ['run_desktop.py'],
@@ -51,7 +51,8 @@ a = Analysis(
         'uap.computer_apps',
         'uap.app_control',
         'uap.local_tools',
-        *(['ApplicationServices', 'HIServices', 'Quartz', 'AppKit'] if IS_MAC else ['comtypes', 'comtypes.client', 'comtypes.stream']),
+        'uap.desktop_apps',
+        *(['ApplicationServices', 'HIServices', 'Quartz', 'AppKit'] if IS_MAC else ['comtypes', 'comtypes.client', 'comtypes.stream', 'comtypes.persist', 'comtypes.shelllink']),
         'openpyxl',
         'docx',
         'pptx',
@@ -64,6 +65,9 @@ a = Analysis(
         'PIL',
         'PIL.Image',
         'PIL.ImageDraw',
+        'PIL.ImageFont',
+        'PIL.IcoImagePlugin',
+        'PIL.IcnsImagePlugin',
     ],
     hookspath=[],
     hooksconfig={},
@@ -122,6 +126,8 @@ if IS_MAC:
             'NSDocumentsFolderUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
             'NSDownloadsFolderUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
             'NSRemovableVolumesUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
+            'NSCameraUsageDescription': 'App được chia sẻ mà anh/chị mở có thể xin dùng camera.',
+            'NSMicrophoneUsageDescription': 'App được chia sẻ mà anh/chị mở có thể xin dùng micro.',
             'NSNetworkVolumesUsageDescription': 'NARNA chỉ đọc và sắp xếp file trong thư mục anh/chị đã chọn.',
         },
     )

@@ -306,6 +306,8 @@ def _write_helper(folder: Path, payload: Path, root: Path) -> Path:
         helper.write_text(
             "@echo off\r\n"
             "timeout /t 2 /nobreak >nul\r\n"
+            # Windows of shared apps run the same program and would keep its files locked.
+            "taskkill /F /IM NARNA.exe >nul 2>&1\r\n"
             f'xcopy /E /I /Y "{payload}" "{root}"\r\n'
             f'start "" "{root / "NARNA.exe"}"\r\n',
             encoding="utf-8",

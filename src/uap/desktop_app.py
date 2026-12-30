@@ -366,6 +366,23 @@ def _run_in_window(uvicorn, app, host: str, port: int, url: str, workspace: Path
     return 0
 
 
+def _run_shared_app(identifier: str, workspace: str | None) -> int:
+    from .desktop_apps import AppError, run_app_window
+    from .desktop_server import default_workspace
+
+    try:
+        return run_app_window(Path(workspace) if workspace else default_workspace(), identifier)
+    except AppError as exc:
+        _show_error("NARNA", str(exc))
+        return 1
+    except Exception as exc:  # pragma: no cover - depends on the OS webview
+        import traceback
+
+        print("App window failed:\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+        _window_error_dialog(exc)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="narna desktop", description="Run NARNA on your PC")
     p.add_argument("--host", default="127.0.0.1")
@@ -378,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--daemon", action="store_true", help="Run in background (no browser open, writes ~/.narna/desktop.pid)")
     p.add_argument("--setup-browser", action="store_true", help="Install Playwright + Chromium then exit")
     p.add_argument("--business", action="store_true", help="Open the shared business workspace launcher")
+    p.add_argument("--app", default=None, help="Open one shared app (its id) in a window of its own, without the local agent")
     p.add_argument(
         "--window",
         action=argparse.BooleanOptionalAction,
@@ -385,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Show the UI in its own app window (default for the packaged app; needs pywebview)",
     )
     args = p.parse_args(argv)
+    if args.app is not None:
+        return _run_shared_app(args.app, args.workspace)
     if args.business:
         os.environ["NARNA_DESKTOP_MODE"] = "workspace"
     return run_desktop(
