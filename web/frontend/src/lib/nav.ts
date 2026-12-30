@@ -23,6 +23,7 @@ export const NAV: NavItem[] = [
       { path: "/workflows", label: "nav.workflows" },
       { path: "/documents", label: "nav.documents" },
       { path: "/projects", label: "nav.projects" },
+      { path: "/boards", label: "nav.boards" },
       { path: "/desk", label: "nav.tabGoals" },
     ],
   },
