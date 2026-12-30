@@ -405,3 +405,205 @@ def sheets_read(token: str, spreadsheet_id: str, range_name: str) -> dict[str, A
 
 def using_test_origin() -> bool:
     return bool(os.environ.get("NARNA_CONNECT_GOOGLE_ORIGIN"))
+
+
+# --- Business data ---
+
+def _days(value: Any) -> int:
+    try:
+        return max(1, min(int(value or 28), 365))
+    except (TypeError, ValueError):
+        return 28
+
+
+def _post(url: str, token: str, payload: dict[str, Any]) -> tuple[int, Any]:
+    return request_json("POST", url, headers={"Authorization": f"Bearer {token}"}, payload=payload)
+
+
+def ga4_properties(token: str, _args: dict[str, Any]) -> dict[str, Any]:
+    status, payload = _get(f"{_host('https://analyticsadmin.googleapis.com')}/v1beta/accountSummaries?pageSize=50", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Google Analytics properties could not be listed")
+    rows = [
+        {"id": str(item.get("property") or "").removeprefix("properties/"), "name": item.get("displayName"), "account": account.get("displayName")}
+        for account in payload.get("accountSummaries") or []
+        for item in account.get("propertySummaries") or []
+    ]
+    return {"ok": True, "source": "ga4", "properties": rows}
+
+
+_GA4_BY = {
+    "day": "date", "channel": "sessionDefaultChannelGroup", "source": "sessionSourceMedium", "page": "pagePath",
+    "country": "country", "device": "deviceCategory",
+}
+_GA4_METRICS = ("activeUsers", "sessions", "screenPageViews", "keyEvents", "totalRevenue")
+
+
+def ga4_report(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    prop = str(args.get("property_id") or "").strip().removeprefix("properties/")
+    by = str(args.get("breakdown") or "channel").strip().lower()
+    if not prop.isdigit() or by not in _GA4_BY:
+        return {"ok": False, "code": "invalid_argument", "error": f"property_id is a number, and breakdown is one of {', '.join(_GA4_BY)}"}
+    days = _days(args.get("days"))
+    order = {"dimension": {"dimensionName": "date"}} if by == "day" else {"metric": {"metricName": "sessions"}, "desc": True}
+    status, payload = _post(
+        f"{_host('https://analyticsdata.googleapis.com')}/v1beta/properties/{prop}:runReport",
+        token,
+        {
+            "dateRanges": [{"startDate": f"{days}daysAgo", "endDate": "yesterday"}],
+            "dimensions": [{"name": _GA4_BY[by]}],
+            "metrics": [{"name": name} for name in _GA4_METRICS],
+            "metricAggregations": ["TOTAL"],
+            "orderBys": [order],
+            "limit": 60 if by == "day" else 25,
+        },
+    )
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Google Analytics did not return the report")
+
+    def _row(row: dict[str, Any]) -> dict[str, Any]:
+        return dict(zip(_GA4_METRICS, (cell.get("value") for cell in row.get("metricValues") or []), strict=False))
+
+    totals = payload.get("totals") or []
+    return {
+        "ok": True, "source": "ga4", "days": days, "breakdown": by,
+        "currency": (payload.get("metadata") or {}).get("currencyCode") or "",
+        "total": _row(totals[0]) if totals else {},
+        "rows": [{by: ((row.get("dimensionValues") or [{}])[0]).get("value"), **_row(row)} for row in payload.get("rows") or []],
+        "rowsFound": payload.get("rowCount") or 0,
+    }
+
+
+def search_console_sites(token: str, _args: dict[str, Any]) -> dict[str, Any]:
+    status, payload = _get(f"{_host('https://searchconsole.googleapis.com')}/webmasters/v3/sites", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Search Console sites could not be listed")
+    return {
+        "ok": True, "source": "search_console",
+        "sites": [{"site": row.get("siteUrl"), "permission": row.get("permissionLevel")} for row in payload.get("siteEntry") or []],
+    }
+
+
+def search_console_report(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    from datetime import date, timedelta
+
+    site = str(args.get("site") or "").strip()
+    by = str(args.get("breakdown") or "query").strip().lower()
+    if not site or by not in {"query", "page", "date", "country", "device"}:
+        return {"ok": False, "code": "invalid_argument", "error": "site is required, and breakdown is one of query, page, date, country, device"}
+    days = _days(args.get("days"))
+    # Google needs two to three days before the numbers of a day are final.
+    end = date.today() - timedelta(days=3)
+    start = end - timedelta(days=days - 1)
+    status, payload = _post(
+        f"{_host('https://searchconsole.googleapis.com')}/webmasters/v3/sites/{quote(site, safe='')}/searchAnalytics/query",
+        token,
+        {"startDate": start.isoformat(), "endDate": end.isoformat(), "dimensions": [by], "rowLimit": 60 if by == "date" else 25},
+    )
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Search Console did not return the report")
+    rows = [
+        {
+            by: (row.get("keys") or [""])[0], "clicks": row.get("clicks"), "impressions": row.get("impressions"),
+            "ctrPercent": round(float(row.get("ctr") or 0) * 100, 2), "position": round(float(row.get("position") or 0), 1),
+        }
+        for row in payload.get("rows") or []
+    ]
+    return {"ok": True, "source": "search_console", "from": start.isoformat(), "to": end.isoformat(), "rows": rows}
+
+
+def forms_responses(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    """The answers of one form, with the question text in place of Google's question ids."""
+    import re
+
+    raw = str(args.get("form") or "").strip()
+    if "/d/e/" in raw:
+        return {"ok": False, "code": "invalid_argument", "error": "This is the link for respondents. Use the link of the form's edit page."}
+    found = re.search(r"/forms/(?:u/\d+/)?d/([\w-]+)", raw)
+    form_id = found.group(1) if found else raw
+    if not re.fullmatch(r"[\w-]{10,}", form_id):
+        return {"ok": False, "code": "invalid_argument", "error": "form must be the edit link or the id of a Google Form"}
+    base = f"{_host('https://forms.googleapis.com')}/v1/forms/{form_id}"
+    status, form = _get(base, token)
+    if status != 200 or not isinstance(form, dict):
+        return _error(status, form, "The form could not be read")
+    titles: dict[str, str] = {}
+    for item in form.get("items") or []:
+        title = str(item.get("title") or "")
+        questions = [item.get("questionItem") or {}, *((item.get("questionGroupItem") or {}).get("questions") or [])]
+        for holder in questions:
+            question = holder.get("question") or holder
+            if question.get("questionId"):
+                row_title = str((question.get("rowQuestion") or {}).get("title") or "")
+                titles[str(question["questionId"])] = f"{title}: {row_title}" if row_title else title
+    status, payload = _get(f"{base}/responses?pageSize=200", token)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "The answers could not be read")
+    answers = sorted(payload.get("responses") or [], key=lambda row: str(row.get("lastSubmittedTime") or ""), reverse=True)
+
+    def _values(answer: dict[str, Any]) -> str:
+        texts = [str(row.get("value") or "") for row in (answer.get("textAnswers") or {}).get("answers") or []]
+        files = [str(row.get("fileName") or "") for row in (answer.get("fileUploadAnswers") or {}).get("answers") or []]
+        return ", ".join([*texts, *files])[:1000]
+
+    try:
+        cap = max(1, min(int(args.get("limit") or 20), 50))
+    except (TypeError, ValueError):
+        cap = 20
+    return {
+        "ok": True, "source": "google_forms", "title": (form.get("info") or {}).get("title") or "",
+        "responsesRead": len(answers), "moreResponses": bool(payload.get("nextPageToken")),
+        "responses": [
+            {"at": row.get("lastSubmittedTime"), "answers": {titles.get(key, key): _values(value) for key, value in (row.get("answers") or {}).items()}}
+            for row in answers[:cap]
+        ],
+    }
+
+
+def _person(row: dict[str, Any]) -> dict[str, Any]:
+    def _first(key: str, field: str) -> str:
+        return str(((row.get(key) or [{}])[0]).get(field) or "")
+
+    return {
+        "name": _first("names", "displayName"), "phone": _first("phoneNumbers", "value"),
+        "email": _first("emailAddresses", "value"), "company": _first("organizations", "name"),
+    }
+
+
+_PERSON_FIELDS = "names,phoneNumbers,emailAddresses,organizations"
+
+
+def contacts_search(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    base = f"{_host('https://people.googleapis.com')}/v1/people"
+    query = str(args.get("query") or "").strip()
+    if query:
+        # Google asks for one empty search first, so that its search index is fresh.
+        _get(f"{base}:searchContacts?query=&readMask=names", token)
+        status, payload = _get(f"{base}:searchContacts?{urlencode({'query': query, 'readMask': _PERSON_FIELDS, 'pageSize': 20})}", token)
+        rows = [row.get("person") or {} for row in payload.get("results") or []] if isinstance(payload, dict) else []
+    else:
+        status, payload = _get(
+            f"{base}/me/connections?{urlencode({'personFields': _PERSON_FIELDS, 'pageSize': 20, 'sortOrder': 'LAST_MODIFIED_DESCENDING'})}", token
+        )
+        rows = payload.get("connections") or [] if isinstance(payload, dict) else []
+    if status != 200:
+        return _error(status, payload, "Google Contacts could not be read")
+    return {"ok": True, "source": "google_contacts", "contacts": [_person(row) for row in rows]}
+
+
+def contacts_create(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    name = str(args.get("name") or "").strip()
+    phone, email, company = (str(args.get(key) or "").strip() for key in ("phone", "email", "company"))
+    if not name or not (phone or email):
+        return {"ok": False, "code": "invalid_argument", "error": "name and a phone number or an email are required"}
+    body: dict[str, Any] = {"names": [{"unstructuredName": name[:200]}]}
+    if phone:
+        body["phoneNumbers"] = [{"value": phone}]
+    if email:
+        body["emailAddresses"] = [{"value": email}]
+    if company:
+        body["organizations"] = [{"name": company}]
+    status, payload = _post(f"{_host('https://people.googleapis.com')}/v1/people:createContact?personFields=names", token, body)
+    if status != 200 or not isinstance(payload, dict):
+        return _error(status, payload, "Google Contacts did not save the contact")
+    return {"ok": True, "source": "google_contacts", "contactId": payload.get("resourceName")}
