@@ -34,6 +34,7 @@ bad code, and add a row here. A rule that only lives in prose gets forgotten.
 | New React code follows the Rules of React as React Compiler checks them | `npm run lint` |
 | A new column on an existing table is also added in `database._migrate_schema` | `web/backend/tests/test_schema_upgrade.py` |
 | No new `except Exception: pass` | `tests/test_repo_rules.py` |
+| A chat or file is private to the person who made it: pass `owner=`, and ask `ChatAccess` before reading a file | `tests/test_repo_rules.py`, `web/backend/tests/test_private_chats.py` |
 | Shop owners never see AI model or provider names, or server setting names | `web/frontend/src/rules.test.ts`, `web/e2e/screens.spec.ts` |
 | One place to sign in; a signed-in person is never asked again | same two files |
 | Every screen opens in Vietnamese, English and on a phone with no error, blank page or sideways scroll | `web/e2e/screens.spec.ts` |

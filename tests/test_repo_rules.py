@@ -19,7 +19,40 @@ def _swallows(node: ast.AST) -> bool:
     return node.type is None or getattr(node.type, "id", "") in ("Exception", "BaseException")
 
 
+def _on_store(call: ast.Call, method: str) -> bool:
+    """ArtifactStore(...).<method>(...)"""
+    func = call.func
+    return (isinstance(func, ast.Attribute) and func.attr == method and isinstance(func.value, ast.Call)
+            and getattr(func.value.func, "id", "") == "ArtifactStore")
+
+
+def open_to_the_team(source: str) -> list[int]:
+    """Lines that make a chat or file without its owner, or read a file without asking who may see it."""
+    found = []
+    for func in ast.walk(ast.parse(source)):
+        if not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        calls = [node for node in ast.walk(func) if isinstance(node, ast.Call)]
+        checked = any(getattr(call.func, "attr", "") == "can_see_file" for call in calls)
+        for call in calls:
+            owned = any(keyword.arg == "owner" for keyword in call.keywords)
+            if (getattr(call.func, "attr", "") == "get_or_create" or _on_store(call, "save")) and not owned:
+                found.append(call.lineno)
+            elif _on_store(call, "get") and not checked:
+                found.append(call.lineno)
+    return sorted(set(found))
+
+
 class RepoRules(unittest.TestCase):
+    def test_chats_and_files_keep_their_owner(self) -> None:
+        self.assertEqual(open_to_the_team("def f():\n    chats.get_or_create()\n    ArtifactStore(ws).save(title='a')\n    ArtifactStore(ws).get('b')"), [2, 3, 4])
+        found = [
+            f"{path.relative_to(REPO)}:{line}"
+            for path in sorted((REPO / "web/backend/app").rglob("*.py"))
+            for line in open_to_the_team(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [], "Pass owner=principal, or check ChatAccess.can_see_file before using the file")
+
     def test_no_new_silent_failures(self) -> None:
         for root, allowed in SILENT.items():
             found = []
