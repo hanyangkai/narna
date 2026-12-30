@@ -115,6 +115,12 @@ CHANGE_PAGE = (
 )
 
 
+def change_lines(guides: list[str]) -> list[str]:
+    """For a chat that already holds an app. "Thêm ô hỏi AI" does not say that it is about an app, yet needs to know what an app can do."""
+    app = f"- {_GUIDES[0][1]}"
+    return [*(line for line in guides if line != app), app, CHANGE_PAGE]
+
+
 def guide_lines(message: str) -> list[str]:
     """The working methods that fit this message, best match first."""
     text = fold(message)[:600]
