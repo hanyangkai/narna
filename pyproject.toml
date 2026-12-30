@@ -40,7 +40,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["jsonschema>=4.23.0", "build>=1.0.0"]
+dev = ["jsonschema>=4.23.0", "build>=1.0.0", "ruff==0.14.10"]
 tui = ["textual>=0.80.0"]
 desktop = [
   "fastapi>=0.115.0",
@@ -90,4 +90,16 @@ include = [
   "/desktop",
   "/README.md",
   "/pyproject.toml",
+]
+
+# Only mistakes that break at run time, so that a red lint is always worth reading. Run: ruff check
+[tool.ruff]
+include = ["src/**/*.py", "web/backend/**/*.py"]
+
+[tool.ruff.lint]
+select = [
+  "F63", "F7", "F811", "F82",  # names that do not exist, functions defined twice
+  "PLE",
+  "ASYNC210", "ASYNC251",      # a blocking call in an async handler stops the whole server
+  "S113",                      # a request without a timeout can hang a worker forever
 ]
