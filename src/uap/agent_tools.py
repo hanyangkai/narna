@@ -1259,7 +1259,7 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "name": "cash_entry_add",
         "description": (
             "Write one amount that came in or went out into the income and expense book of this business. Use it when the person says that they paid, spent, bought, "
-            "received, or collected money, one call for each amount. Only money that has already moved, never a plan, an example, or a number of your own. "
+            "received, or collected money, one call for each amount. Only money that has already moved, never a plan, an example, a price, or a number of your own, and not when the person only asks a question about numbers. "
             "kind is in or out. amount is in VND: 500k is 500000, 1 triệu 2 is 1200000. "
             "category for in: sales, other_in, owner_in (the owner adds capital), loan_in. "
             "category for out: goods, payroll, rent, utilities, ads, shipping, fees, tax, equipment, other_out, owner_out (the owner takes money for private use), loan_out. "
