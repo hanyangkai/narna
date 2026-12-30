@@ -7,11 +7,12 @@ import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from uap.agent_skills import SkillStore, skill_catalog
-from uap.agent_tools import TOOL_SPECS
+from uap.agent_tools import TOOL_SPECS, AgentToolbelt
 from uap.business_skills import BUSINESS_SKILLS, _TOOLS, business_tools, ensure_business_skills
 from uap.model_router import ModelRouter, RouterResult
 from uap.narna_agent import NarnaAgent
@@ -103,6 +104,19 @@ class BusinessSkillsTest(unittest.TestCase):
         prompt = router.sent[0]["messages"][-1]["content"]
         self.assertIn("Loaded skill Dự báo dòng tiền 13 tuần (follow this method", prompt)
         self.assertIn("file_create", str(router.sent[0].get("tools")))
+
+    def test_money_that_moved_reaches_the_cash_book(self):
+        for asked in ("hôm nay chi 500k tiền điện", "vừa trả tiền mặt bằng 12 triệu", "tháng này thu chi thế nào", "I paid 2 million for rent"):
+            with self.subTest(asked):
+                names = {row["name"] for row in select_tools(TOOL_SPECS, asked)}
+                self.assertTrue({"cash_entry_add", "cash_book_read"} <= names)
+
+    def test_the_model_cannot_say_who_is_asking_for_the_totals(self):
+        with mock.patch("uap.social_outbox.write_request", return_value={"ok": True}) as wrote:
+            tools = AgentToolbelt(workspace=self.tmp.name)
+            tools.chat_owner = "member:7"
+            tools.call("cash_book_read", {"principal": "owner:1"})
+        self.assertEqual(wrote.call_args.args[2]["principal"], "member:7")
 
 
 class FakeRouter(ModelRouter):

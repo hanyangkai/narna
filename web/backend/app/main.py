@@ -196,6 +196,7 @@ app.include_router(form_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)
+from .cash_book_api import router as cash_book_router
 from .customer_quote_api import router as customer_quote_router
 from .shared_app_api import router as shared_app_router, visitor_address
 
@@ -204,6 +205,7 @@ from .live_boards_api import router as live_boards_router
 
 app.include_router(live_boards_router)
 app.include_router(customer_quote_router)
+app.include_router(cash_book_router)
 from .live_docs_api import router as live_docs_router
 
 app.include_router(live_docs_router)

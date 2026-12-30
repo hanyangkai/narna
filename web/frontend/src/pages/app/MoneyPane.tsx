@@ -1,6 +1,8 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useLang } from "../../i18n";
-import { API_BASE } from "../shop/shopApi";
+import { CashBook } from "./CashBook";
+import { useMoneyApi, vnd } from "./moneyApi";
 import "./money.css";
 
 type Item = { name: string; unit: string; quantity: number | string; unitPrice: number | string | null };
@@ -16,12 +18,24 @@ type Draft = { id?: string; customer: string; phone: string; email: string; titl
 
 const EMPTY: Item = { name: "", unit: "", quantity: 1, unitPrice: "" };
 const BLANK: Draft = { customer: "", phone: "", email: "", title: "", items: [EMPTY], discount: "", vatPercent: "", dueOn: "", note: "" };
-export const vnd = (value: number) => `${Math.round(value).toLocaleString("vi-VN")}đ`;
 const day = (iso: string) => iso.split("-").reverse().join("/");
 /** Zalo opens a chat by phone number. It cannot take the text, so the text is copied first. */
 const zalo = (phone: string) => `https://zalo.me/${phone.replace(/\D/g, "").replace(/^84/, "0")}`;
 
 export function MoneyPane({ apiKey }: { apiKey: string }) {
+  const { lang } = useLang();
+  const [params] = useSearchParams();
+  const book = params.get("tab") === "book";
+  const tabs = (
+    <nav className="money-tabs" aria-label={lang === "vi" ? "Tiền" : "Money"}>
+      <Link to="/money" aria-current={book ? undefined : "page"}>{lang === "vi" ? "Báo giá và công nợ" : "Quotes and debts"}</Link>
+      <Link to="/money?tab=book" aria-current={book ? "page" : undefined}>{lang === "vi" ? "Sổ thu chi" : "Income and expenses"}</Link>
+    </nav>
+  );
+  return book ? <CashBook apiKey={apiKey} tabs={tabs} /> : <Quotes apiKey={apiKey} tabs={tabs} />;
+}
+
+function Quotes({ apiKey, tabs }: { apiKey: string; tabs: ReactNode }) {
   const { lang } = useLang();
   const L = (vi: string, en: string) => (lang === "vi" ? vi : en);
   const [data, setData] = useState<Data | null>(null);
@@ -34,21 +48,7 @@ export function MoneyPane({ apiKey }: { apiKey: string }) {
   const [filter, setFilter] = useState("all");
   const [part, setPart] = useState<{ id: string; amount: string } | null>(null);
 
-  const call = useCallback(async (path: string, method = "GET", body?: unknown) => {
-    const res = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const reason = typeof out.detail === "string" ? out.detail : "";
-      throw new Error(res.status === 403 ? L("Bạn chưa có quyền làm việc này. Hãy nhờ chủ tài khoản.", "You do not have permission for this. Ask the account owner.") : reason || L("Chưa làm được, bạn thử lại nhé.", "That did not work. Please try again."));
-    }
-    return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiKey, lang]);
-
+  const call = useMoneyApi(apiKey);
   const load = useCallback(() => call("/v1/receivables").then(setData).catch((err: Error) => setError(err.message)), [call]);
   useEffect(() => { void load(); }, [load]);
 
@@ -67,7 +67,7 @@ export function MoneyPane({ apiKey }: { apiKey: string }) {
   };
   const copy = (key: string, text: string) => navigator.clipboard?.writeText(text).then(() => setCopied(key), () => setError(L("Chưa chép được.", "Could not copy.")));
 
-  if (!data) return <section className="app-panel">{error ? <p className="app-error-inline" role="alert">{error}</p> : <p className="app-muted">{L("Đang tải…", "Loading…")}</p>}</section>;
+  if (!data) return <section className="app-panel money">{tabs}{error ? <p className="app-error-inline" role="alert">{error}</p> : <p className="app-muted">{L("Đang tải…", "Loading…")}</p>}</section>;
 
   const status = (quote: Quote) => {
     if (quote.overdueDays) return L(`Quá hạn ${quote.overdueDays} ngày`, `${quote.overdueDays} days overdue`);
@@ -93,6 +93,7 @@ export function MoneyPane({ apiKey }: { apiKey: string }) {
 
   return (
     <section className="app-panel money">
+      {tabs}
       {error ? <p className="app-error-inline" role="alert">{error}</p> : null}
       <div className="money-sums">
         <div><span>{L("Khách còn nợ", "Customers owe")}</span><strong>{vnd(data.owed)}</strong></div>

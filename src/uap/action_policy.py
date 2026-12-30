@@ -65,6 +65,8 @@ TOOL_LEVELS: dict[str, int] = {
     "customer_quote_draft": 2,
     "customer_quote_list": 2,
     "debt_reminder_draft": 2,
+    "cash_entry_add": 2,
+    "cash_book_read": 2,
     "social_schedule": 3,
     "social_reply": 3,
     "social_voucher": 3,
