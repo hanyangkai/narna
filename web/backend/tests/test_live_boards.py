@@ -231,6 +231,16 @@ def test_narna_changes_only_what_is_selected(call, model):
     assert _texts(doc) == ["Hai", "Khóa", "Trang mới", "- Ý"]
 
 
+@pytest.mark.parametrize("after, place", [(3, 3), (0, 0), (None, 1), (9, 1), (True, 1), ("3", 1)])
+def test_new_slides_go_where_the_person_said(call, model, after, place):
+    pages = [{"id": f"p{n}", "items": [{"id": f"t{n}", "type": "text", "text": f"Trang {n}"}]} for n in range(1, 4)]
+    board = call("POST", body={"kind": "slides", "doc": {"pages": pages}})["board"]
+    asked = model({"say": "Đã thêm", "after": after, "slides": [{"title": "Hỏi đáp", "points": ["Ý"]}]})
+    doc = call("POST", f"/{board['id']}/ask", {"ask": "thêm trang hỏi đáp", "baseVersion": 1, "pageId": "p1"})["board"]["doc"]
+    assert [page["items"][0]["text"] for page in doc["pages"]].index("Hỏi đáp") == place and len(doc["pages"]) == 4
+    assert "Trang 3" in str(asked)  # it reads the other slides to write the new one
+
+
 def test_a_dashboard_uses_only_columns_that_exist(call, model):
     model({"title": "Bán hàng", "widgets": [
         {"type": "kpi", "title": "Tổng", "values": ["Doanh thu"], "unit": "đ"}, {"type": "line", "title": "Theo tháng", "label": "Tháng", "values": ["Doanh thu", "Lãi"]},

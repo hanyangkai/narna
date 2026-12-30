@@ -248,6 +248,9 @@ def test_sheet_changes_are_checked(docs, model):
     changes = docs.call("POST", f"/{doc['id']}/ask", instruction="thêm tổng").json()["changes"]
     assert changes == {"sheet": "Bán hàng", "note": "Thêm tổng", "title": "Thu chi", "cells": {"B2": {"v": "=A2*2", "f": "vnd"}, "A3": {"v": ""}, "C1": {"v": "5", "b": 1}}}
     assert 'A2="100"' in model.asked["messages"][1]["content"]
+    # The live model left every row name as [......] when this stood only in the system message.
+    assert "write the usual labels" in model.asked["messages"][1]["content"].split("Request: thêm tổng")[1]
+    assert "[......]" not in model.asked["messages"][0]["content"]
     model.answer = "xin lỗi"
     assert docs.call("POST", f"/{doc['id']}/ask", instruction="thêm").status_code == 422
 

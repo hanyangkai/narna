@@ -16,7 +16,7 @@ from . import live_boards as boards
 
 _RULES = (
     "Write in the language of the request, with correct Vietnamese tone marks. Use only facts and numbers that the person gave. "
-    "Where a number or name is missing, write a blank such as [doanh thu tháng]. Never make up figures, customers, quotes, reviews, or prices. "
+    "Write real wording, not a template. Only where one number, name or date is missing inside a line, write a blank such as [doanh thu tháng]. A line is never only a blank. Never make up figures, customers, quotes, reviews, or prices. "
     "Return one JSON object and nothing else."
 )
 
@@ -226,11 +226,12 @@ def change_page(router: Any, kind: str, doc: dict[str, Any], page_id: str, chose
     place = doc["pages"].index(page)
     items = [_short(item) for item in page["items"][:250]]
     more = "" if kind != "slides" else (
-        ", \"notes\": new speaker notes if asked, \"slides\": whole new slides to put after this one, only if asked, each {{\"title\", \"notes\"}} with one of "
+        ", \"notes\": new speaker notes if asked, \"after\": number of the slide that new ones follow (this one unless the person says where, the last one for the end), \"slides\": whole new slides, only if asked, each {{\"title\", \"notes\"}} with one of "
         "\"points\", \"numbers\": [{{value,label}}], \"steps\": [{{title,text}}], \"columns\": [{{title,text}}], \"table\", \"chart\"")
     where = f"\nThe person selected these items, and \"this\" means them: {json.dumps(chosen)}" if chosen else ""
-    titles = [next((item["text"][:80] for item in row["items"] if item.get("text")), "") for row in doc["pages"]] if kind == "slides" else []
-    context = json.dumps({"page": place + 1, "all slides": titles, "notes": page["notes"], "items": items}, ensure_ascii=False)
+    # What the other slides say, so that a new one (questions, a summary) can be written from them.
+    others = [{"slide": n, "text": "\n".join(item["text"] for item in row["items"] if item.get("text"))[:600]} for n, row in enumerate(doc["pages"], 1)] if kind == "slides" else []
+    context = json.dumps({"page": place + 1, "all slides": others, "notes": page["notes"], "items": items}, ensure_ascii=False)
     size = ("no edge, so any", "size") if kind == "whiteboard" else (doc["w"], doc["h"])
     given = _complete(router, _EDIT.format(kind=kind, w=size[0], h=size[1], slides=more.replace("{{", "{").replace("}}", "}")),
                       f"Request:\n{ask}{where}\n\n{fence_untrusted('page', context)}")
@@ -267,7 +268,9 @@ def change_page(router: Any, kind: str, doc: dict[str, Any], page_id: str, chose
         if isinstance(given.get("notes"), str) and given["notes"].strip():
             page["notes"], changed = given["notes"], changed + 1
         extra = [boards.slide(row) for row in _honest_slides(given.get("slides"), known)[:15]]
-        doc["pages"][place + 1 : place + 1] = extra
+        after = given.get("after")
+        spot = after if type(after) is int and 0 <= after <= len(doc["pages"]) else place + 1
+        doc["pages"][spot:spot] = extra
         changed += len(extra)
     if not changed:
         raise AskProblem("nothing_changed")
