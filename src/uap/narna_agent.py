@@ -570,6 +570,7 @@ class NarnaAgent:
             for p in priors
         ]
         from .agent_skills import skill_catalog
+        from .business_skills import business_tools
 
         skill_lines, skill_sources = skill_catalog(self.skills, msg, active_skill_id=skill_id)
         sources.extend(skill_sources)
@@ -880,6 +881,7 @@ class NarnaAgent:
                     *([str(item.get("tool") or "") for item in (run.get("toolTrace") or [])] if resume_run_id else []),
                     *(computer_access.wanted(self.workspace, msg) if on_computer else []),
                 ],
+                wanted=[] if machine else business_tools(msg),
                 connected=self._connected_tools(),
             )
             if use_tools
