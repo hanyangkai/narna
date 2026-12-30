@@ -302,6 +302,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.app-history-row > button > small { color: var(--app-accent); font-size: 12px; }
 .app-history-row span, .app-muted, .app-kicker { color: var(--app-muted); }
 .app-sidebar .app-muted, .app-history-row span { color: var(--app-sidebar-muted); font-size: 12px; }
 .app-history-row strong { font-size: 13px; font-weight: 600; }
@@ -839,7 +840,8 @@
   overflow: hidden;
   box-shadow: var(--app-shadow);
 }
-.app-menu button { border: 0; border-radius: 0; background: transparent; text-align: left; }
+.app-history-row .app-menu button { padding: 8px 10px; border: 0; border-radius: 0; background: transparent; color: var(--app-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.app-history-row .app-menu button:hover { background: var(--app-hover); }
 .app-agent-card {
   max-width: var(--app-content);
   margin: 0 auto;
@@ -1543,3 +1545,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .app-connect-filters .app-connect-check input { flex: 0 0 auto; width: auto; }
 @media (max-width: 520px) { .app-plan-price { font-size: 0.93rem; } .app-plan-card { padding-left: 12px; padding-right: 12px; } }
 .app-welcome h2 { margin-top: 18px; }
+.app-shared-note { width: 100%; max-width: 808px; margin: 0 auto; }

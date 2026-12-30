@@ -39,6 +39,8 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("khach", "tin nhan", "inbox", "comment", "binh luan", "shop", "ban hang", "facebook", "zalo", "instagram", "tiktok",
       "customer*", "fanpage", "page"),
      ("social_channels_list", "social_inbox_read", "social_reply", "social_draft_create", "social_schedule")),
+    (("bao gia", "thu tien", "vietqr", "chuyen khoan", "con no", "cong no", "khach no", "no tien", "chua tra", "nhac no", "doi no", "qua han", "thanh toan",
+      "quote", "quotes", "invoice*", "owe*", "unpaid", "overdue", "payment*"), ("customer_quote_draft", "customer_quote_list", "debt_reminder_draft")),
     (("voucher*", "vouch*", "coupon*", "ma giam", "giam gia", "tich diem", "diem thuong", "khach cu", "khach quen", "loyalty"), ("social_voucher",)),
     (("dang bai", "bai dang", "bai viet", "caption", "content", "post", "len lich"),
      ("social_channels_list", "social_draft_create", "social_schedule", "artifact_save")),

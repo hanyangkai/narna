@@ -1,0 +1,29 @@
+.money { display: grid; gap: 16px; align-content: start; }
+.money h2 { font-size: 16px; margin: 8px 0 0; }
+.money-sums { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: end; }
+.money-sums span { display: block; color: var(--app-muted); font-size: 13px; }
+.money-sums strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.money-sums .money-actions { margin-left: auto; }
+.money-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.money button, .money-actions a { min-height: 38px; padding: 8px 14px; border: 1px solid var(--app-line); border-radius: 10px; background: var(--app-elevated); color: var(--app-text); font: inherit; font-size: 14px; text-decoration: none; cursor: pointer; }
+.money button:hover, .money-actions a:hover, .money button[aria-pressed="true"] { background: var(--app-hover); }
+.money button.is-main { background: var(--app-primary); border-color: var(--app-primary); color: #fff; }
+.money button:disabled { opacity: .5; cursor: default; }
+.money .is-late, .money .is-late strong { color: var(--app-danger, #b42318); }
+.money-form, .money-row { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--app-line); border-radius: 14px; background: var(--app-elevated); }
+.money-row p { margin: 0; }
+.money-row header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.money-row header span { color: var(--app-muted); font-size: 14px; }
+.money-row header b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.money-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.money label { display: grid; gap: 4px; font-size: 13px; color: var(--app-muted); }
+.narna-app .money :is(input, select, textarea) { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--app-line); border-radius: 10px; background: var(--app-bg); color: var(--app-text); font: inherit; font-size: 15px; }
+.money-item { display: grid; grid-template-columns: minmax(0, 1fr) 90px 80px 130px 40px; gap: 8px; }
+.money-item button { padding: 0; }
+.money-paid { display: flex; gap: 8px; }
+.money-paid input { width: 140px; }
+@media (max-width: 640px) {
+  .money-sums .money-actions { margin-left: 0; }
+  .money-item { grid-template-columns: 1fr 1fr 1fr 40px; padding-bottom: 8px; border-bottom: 1px solid var(--app-line); }
+  .money-item input:first-child { grid-column: 1 / -1; }
+}

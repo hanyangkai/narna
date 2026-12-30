@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .agent_os_api import _require
+from .agent_os_api import _approvals_for, _chats, _require
 from .auth import get_org_optional
 from .database import get_db
 from .models import Organization
@@ -107,9 +107,10 @@ def runs_board(
     from uap.approval_store import ApprovalStore, approval_detail
     from uap.run_store import RunStore
 
-    resolved, ws, _principal = _require(request, org, db, "workspace.read")
-    runs = RunStore(ws).list_runs()
-    approvals = ApprovalStore(ws).list_approvals(status="pending")
+    resolved, ws, principal = _require(request, org, db, "workspace.read")
+    access = _chats(ws, principal)
+    runs = [row for row in RunStore(ws).list_runs() if access.can_see_run(row)]
+    approvals = _approvals_for(request, access, ApprovalStore(ws).list_approvals(status="pending"))
     jobs = AgentJobStore(ws).list_jobs()
     from uap.agent_workflows import WorkflowStore
 
@@ -231,9 +232,9 @@ def run_detail(
 ) -> dict[str, Any]:
     from uap.run_store import RunStore
 
-    _resolved, ws, _principal = _require(request, org, db, "workspace.read")
+    _resolved, ws, principal = _require(request, org, db, "workspace.read")
     row = RunStore(ws).get(run_id)
-    if not row:
+    if not row or not _chats(ws, principal).can_see_run(row):
         raise HTTPException(status_code=404, detail="run not found")
     return {"ok": True, "run": _public_run(row)}
 
@@ -247,10 +248,10 @@ def run_cancel(
 ) -> dict[str, Any]:
     from uap.run_store import RunStore
 
-    _resolved, ws, _principal = _require(request, org, db, "workspace.write")
+    _resolved, ws, principal = _require(request, org, db, "workspace.write")
     store = RunStore(ws)
     row = store.get(run_id)
-    if not row:
+    if not row or not _chats(ws, principal).can_see_run(row):
         raise HTTPException(status_code=404, detail="run not found")
     row["status"] = "cancelled"
     store.save(row)
@@ -271,10 +272,10 @@ def run_resume(
     from .main import _router_for_org
     from .tenants import tenant_id_for_org
 
-    resolved, ws, _principal = _require(request, org, db, "workspace.write")
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
     store = RunStore(ws)
     row = store.get(run_id)
-    if not row:
+    if not row or not _chats(ws, principal).can_see_run(row):
         raise HTTPException(status_code=404, detail="run not found")
     if row.get("status") == "needs_human":
         raise HTTPException(status_code=409, detail="run needs a person")

@@ -23,6 +23,7 @@ export const NAV: NavItem[] = [
       { path: "/workflows", label: "nav.workflows" },
       { path: "/documents", label: "nav.documents" },
       { path: "/projects", label: "nav.projects" },
+      { path: "/boards", label: "nav.boards" },
       { path: "/desk", label: "nav.tabGoals" },
     ],
   },
@@ -37,7 +38,10 @@ export const NAV: NavItem[] = [
       { path: "/network", label: "nav.network" },
     ],
   },
-  { id: "sales", path: "/social-business", label: "nav.social", icon: "shop", tabs: [] },
+  { id: "sales", path: "/social-business", label: "nav.social", icon: "shop", tabs: [
+    { path: "/social-business", label: "nav.social" },
+    { path: "/money", label: "nav.money" },
+  ] },
   {
     id: "settings",
     path: "/settings",

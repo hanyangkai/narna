@@ -12,8 +12,10 @@ const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
 const DataDeletion = lazy(() => import("./pages/DataDeletion"));
+const QuotePage = lazy(() => import("./pages/QuotePage"));
 const VoucherPage = lazy(() => import("./pages/VoucherPage"));
 const AppWorkspace = lazy(() => import("./pages/app/AppWorkspace"));
+const BoardPage = lazy(() => import("./pages/boards/BoardPage"));
 const BusinessVi = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessVi })));
 const BusinessEn = lazy(() => import("./pages/business/Business").then((m) => ({ default: m.BusinessEn })));
 const FacebookShopVi = lazy(() => import("./pages/facebookShop/FacebookShop").then((m) => ({ default: m.FacebookShopVi })));
@@ -94,10 +96,14 @@ export default function App() {
             <Route path="/admin/integrations" element={<AppWorkspace />} />
             <Route path="/settings" element={<AppWorkspace />} />
             <Route path="/runs" element={<AppWorkspace />} />
+            <Route path="/boards" element={<AppWorkspace />} />
+            <Route path="/boards/:boardId" element={<BoardPage />} />
             <Route path="/desk" element={<AppWorkspace />} />
             <Route path="/memory" element={<AppWorkspace />} />
             <Route path="/notifications" element={<AppWorkspace />} />
             <Route path="/network" element={<AppWorkspace />} />
+            <Route path="/money" element={<AppWorkspace />} />
+            <Route path="/bao-gia/:id" element={<QuotePage />} />
             <Route path="/learn" element={<AppWorkspace />} />
             <Route path="/documents" element={<AppWorkspace />} />
             <Route path="/documents/:docId" element={<AppWorkspace />} />

@@ -136,13 +136,14 @@ def create_doc(body: dict[str, Any], request: Request, org: Organization | None 
         kind, content, title = source.kind, source.content, title or source.title
     elif body.get("artifactId"):
         from uap.agent_artifacts import ArtifactStore
+        from uap.chat_access import ChatAccess
 
         artifact_id = str(body["artifactId"])
         same = db.query(LiveDoc).filter(LiveDoc.org_id == resolved.id, LiveDoc.artifact_id == artifact_id, LiveDoc.trashed == 0).first()
         if same is not None:
             return {"ok": True, "doc": _row(same, content=True)}
         made = ArtifactStore(ws).get(artifact_id)
-        if not made or made.get("kind") not in _TABLE_KINDS | _TEXT_KINDS:
+        if not made or not ChatAccess(ws, principal, f"org_{resolved.id}").can_see_file(made) or made.get("kind") not in _TABLE_KINDS | _TEXT_KINDS:
             raise HTTPException(status_code=404, detail="file not found")
         title, text = title or _title(made.get("title")), str(made.get("text") or "")
         kind = "sheet" if made["kind"] in _TABLE_KINDS else "doc"
