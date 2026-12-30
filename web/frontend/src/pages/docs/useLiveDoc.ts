@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePolling } from "../../hooks/usePolling";
-import { checkDoc, DocError, type LiveDoc, type OpenDoc, saveDoc } from "./docsApi";
+import { canEdit, checkDoc, DocError, type LiveDoc, type OpenDoc, saveDoc } from "./docsApi";
 
 export type SaveState = "saved" | "unsaved" | "saving" | "offline" | "tooLarge" | "gone";
 type Editor = {
@@ -80,7 +80,7 @@ export function useLiveDoc(doc: OpenDoc, apiKey: string, editor: Editor, onTitle
             incoming(error.doc);
             continue;
           }
-          if (error instanceof DocError && (error.status === 404 || error.status === 409)) {
+          if (error instanceof DocError && (error.status === 403 || error.status === 404 || error.status === 409)) {
             now.over = true;
             setState("gone");
             return;
@@ -155,7 +155,7 @@ export function useLiveDoc(doc: OpenDoc, apiKey: string, editor: Editor, onTitle
 
   useEffect(() => {
     const draft = readDraft(doc.id);
-    if (draft && draft.content !== doc.content) {
+    if (draft && draft.content !== doc.content && canEdit(doc)) {
       // Work from an earlier visit that never reached the server.
       const joined = screen.current.merge(draft.base, draft.content, doc.content);
       screen.current.apply(joined.content);

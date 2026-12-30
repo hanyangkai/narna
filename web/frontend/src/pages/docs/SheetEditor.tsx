@@ -1,10 +1,10 @@
 import { type ClipboardEvent, type KeyboardEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { askDoc, downloadDoc, type OpenDoc, saveBlob, type SheetChanges } from "./docsApi";
+import { askDoc, canEdit, downloadDoc, type OpenDoc, saveBlob, type SheetChanges } from "./docsApi";
 import { address, Calc, type Cell, columnName, isFail, movedFormula, readAddress, type SheetData, show } from "./formula";
 import { mergeSheets } from "./merge";
-import { AskPanel, VersionsPanel } from "./Panels";
+import { AskPanel, NotesPanel, PeoplePanel, VersionsPanel } from "./Panels";
 import { type Area, areaName, areaOf, cellFormat, eachCell, EMPTY, extend, fromTsv, hasHeader, LIMIT, newSheet, renameSheet, setCells, shift, sortArea, toCsv, toTsv, typed, usedArea } from "./sheetOps";
-import { DocHead, Item, Menu } from "./Shell";
+import { DocHead, Item, Menu, type PanelName } from "./Shell";
 import { put, useDocText } from "./text";
 import { useLiveDoc } from "./useLiveDoc";
 
@@ -43,8 +43,9 @@ export function SheetView({ content }: { content: string }) {
 
 export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiKey: string; first?: string }) {
   const { x, lang } = useDocText();
+  const may = canEdit(doc);
   const [title, setTitle] = useState(doc.title);
-  const [panel, setPanel] = useState<"" | "ask" | "versions">(first ? "ask" : "");
+  const [panel, setPanel] = useState<PanelName>(first ? "ask" : "");
   const [sheets, setSheets] = useState(() => read(doc.content));
   const [tab, setTab] = useState(0);
   const [anchor, setAnchor] = useState<Place>({ row: 0, col: 0 });
@@ -85,7 +86,7 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
   }, setTitle);
 
   const change = useCallback((next: SheetData[]) => {
-    if (next === now.current) return;
+    if (!may || next === now.current) return;
     const before = now.current;
     setPast((old) => ({ back: [...old.back.slice(-99), before], next: [] }));
     place(next);
@@ -150,6 +151,7 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
 
   const raw = sheet.cells[address(anchor.row, anchor.col)]?.v || "";
   const begin = (text: string, inBar = false) => {
+    if (!may) return;
     pick.current = null;
     setHead(anchor);
     setEdit({ text, bar: inBar });
@@ -494,7 +496,7 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
   return (
     <div className="docs-editor">
       <DocHead doc={doc} title={title} onTitle={setTitle} apiKey={apiKey} live={live} panel={panel} onPanel={(next) => { finish(); setPanel(next); }} files={files} />
-      <div className="docs-tools" role="toolbar" aria-label={x.toolbar}>
+      {may && <div className="docs-tools" role="toolbar" aria-label={x.toolbar}>
         {button(x.undo, "↶", () => travel("back"), false, !past.back.length)}
         {button(x.redo, "↷", () => travel("next"), false, !past.next.length)}
         <Menu label={<>{formats.find(([id]) => id === (style.f || ""))?.[1]} ▾</>} title={x.format}>
@@ -520,10 +522,10 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
           <Item onClick={() => move("col", area.right + 1, 1)}>{x.colRight}</Item>
           <Item onClick={() => move("col", area.left, -cols)}>{x.colDrop}</Item>
         </Menu>
-      </div>
+      </div>}
       <div className="docs-bar">
         <span aria-label={x.cellAt}>{areaName(area)}</span>
-        <input ref={bar} value={edit ? edit.text : raw} aria-label={x.formula} spellCheck={false}
+        <input ref={bar} value={edit ? edit.text : raw} aria-label={x.formula} readOnly={!may} spellCheck={false}
           onFocus={() => { if (!edit) begin(raw, true); }}
           onChange={(event) => { pick.current = null; setEdit({ text: event.target.value, bar: true }); }}
           onBlur={() => { if (edit?.bar && !drag.current) finish(); }}
@@ -566,12 +568,12 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
                 </div>
               ))}
               <div className="docs-area" style={{ top: shownArea.top * ROW, left: lefts[shownArea.left], width: lefts[shownArea.right + 1] - lefts[shownArea.left], height: (shownArea.bottom - shownArea.top + 1) * ROW }}>
-                {!edit && <span className="docs-fill" />}
+                {may && !edit && <span className="docs-fill" />}
               </div>
               <textarea ref={input} className={`docs-input${edit && !edit.bar ? " is-open" : ""}`} rows={1} spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" aria-label={`${x.cellAt} ${address(anchor.row, anchor.col)}`}
                 style={{ top: anchor.row * ROW, left: lefts[anchor.col], width: Math.max(widths[anchor.col] || WIDTH, edit ? Math.min(420, edit.text.length * 8.5 + 24) : 0) }}
                 value={edit && !edit.bar ? edit.text : ""}
-                onChange={(event) => { pick.current = null; setEdit({ text: event.target.value, bar: false }); }}
+                readOnly={!may} onChange={(event) => { pick.current = null; setEdit({ text: event.target.value, bar: false }); }}
                 onKeyDown={keys} onCopy={(event) => copy(event, false)} onCut={(event) => copy(event, true)} onPaste={paste}
                 onBlur={() => { if (edit && !edit.bar && !drag.current) finish(); }} />
             </div>
@@ -583,13 +585,13 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
                   onBlur={() => { if (renaming.trim()) change(renameSheet(now.current, index, renaming)); setRenaming(null); }}
                   onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") setRenaming(null); }} />
               ) : (
-                <button key={at} type="button" role="tab" aria-selected={at === index} onClick={() => openTab(at)} onDoubleClick={() => setRenaming(row.name)}>{row.name}</button>
+                <button key={at} type="button" role="tab" aria-selected={at === index} onClick={() => openTab(at)} onDoubleClick={() => { if (may) setRenaming(row.name); }}>{row.name}</button>
               )))}
-              {sheets.length < LIMIT.sheets && <button type="button" aria-label={x.addSheet} title={x.addSheet} onClick={() => { change([...now.current, newSheet(now.current)]); openTab(sheets.length); }}>+</button>}
-              <Menu label="⋯" title={x.more} className="is-up">
+              {may && sheets.length < LIMIT.sheets && <button type="button" aria-label={x.addSheet} title={x.addSheet} onClick={() => { change([...now.current, newSheet(now.current)]); openTab(sheets.length); }}>+</button>}
+              {may && <Menu label="⋯" title={x.more} className="is-up">
                 <Item onClick={() => setRenaming(sheet.name)}>{x.renameSheet}</Item>
                 {sheets.length > 1 && <Item onClick={() => { change(now.current.filter((_, at) => at !== index)); openTab(Math.max(0, index - 1)); }}>{x.dropSheet}</Item>}
-              </Menu>
+              </Menu>}
             </div>
             {numbers.filled > 1 && (
               <p className="docs-sums">
@@ -614,6 +616,8 @@ export default function SheetEditor({ doc, apiKey, first }: { doc: OpenDoc; apiK
               if (window.innerWidth < 900) setPanel("");
             })} />
         )}
+        {panel === "people" && <PeoplePanel doc={doc} apiKey={apiKey} onClose={() => setPanel("")} />}
+        {panel === "notes" && <NotesPanel doc={doc} apiKey={apiKey} spot={`${sheet.name} ${areaName(area)}`} onClose={() => setPanel("")} />}
         {panel === "versions" && <VersionsPanel doc={doc} apiKey={apiKey} live={live} show={(content) => <SheetView content={content} />} onClose={() => setPanel("")} />}
       </div>
     </div>

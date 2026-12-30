@@ -255,3 +255,59 @@ def test_sheet_changes_are_checked(docs, model):
 def test_addresses():
     assert live_docs_sheet.position("AZ2000") == (1999, 51) and live_docs_sheet.column_name(51) == "AZ"
     assert live_docs_sheet.position("BA1") is None and live_docs_sheet.position("A2001") is None
+
+
+def _invite(client, docs, owner, guest, doc, role):
+    made = client.post(f"/v1/access/doc/{doc['id']}/people", headers=owner["headers"], json={"role": role, "label": "Hoa"}).json()
+    joined = client.post("/v1/access/accept", headers=guest["headers"], json={"token": made["link"].split("#")[1]})
+    assert joined.json()["path"] == f"/documents/{doc['id']}"
+    return made["person"]["id"]
+
+
+@pytest.mark.parametrize("role", ["view", "comment"])
+def test_an_invited_reader_sees_but_does_not_change(client, docs, owner, other_owner, role):
+    doc = docs.new(title="Báo giá", content="abc")
+    _invite(client, docs, owner, other_owner, doc, role)
+    path, theirs = f"/{doc['id']}", other_owner["headers"]
+    seen = docs.call("GET", path, headers=theirs).json()["doc"]
+    assert (seen["content"], seen["role"]) == ("abc", role)
+    listed = docs.call("GET", headers=theirs).json()["docs"]
+    assert [(row["id"], row["from"]) for row in listed] == [(doc["id"], "owner")]
+    assert docs.call("POST", f"{path}/export", headers=theirs, format="md").status_code == 200
+    assert docs.call("PATCH", path, headers=theirs, content="x", rev=1).status_code == 403
+    assert docs.call("PATCH", path, headers=theirs, title="x").status_code == 403
+    for method, where in (("GET", "/versions"), ("POST", "/versions"), ("POST", "/ask")):
+        assert docs.call(method, path + where, headers=theirs, name="x").status_code == 403, where
+    assert client.get(f"/v1/access/doc{path}/people", headers=theirs).status_code == 403
+    noted = client.post(f"/v1/access/doc{path}/comments", headers=theirs, json={"text": "sai giá"})
+    assert noted.status_code == (200 if role == "comment" else 403)
+
+
+def test_an_invited_editor_changes_but_does_not_remove(client, docs, owner, other_owner):
+    doc = docs.new(content="abc")
+    person = _invite(client, docs, owner, other_owner, doc, "edit")
+    path, theirs = f"/{doc['id']}", other_owner["headers"]
+    assert docs.call("PATCH", path, headers=theirs, content="abcd", rev=1).json()["doc"]["role"] == "edit"
+    late = docs.save(doc, "xyz")
+    assert late.status_code == 409 and late.json()["detail"]["doc"]["role"] == "owner"
+    assert docs.call("PATCH", path, headers=theirs, trashed=True).status_code == 403
+    assert docs.call("DELETE", path, headers=theirs).status_code == 403
+    client.delete(f"/v1/access/doc{path}/people/{person}", headers=owner["headers"])
+    assert docs.call("GET", path, headers=theirs).status_code == 404
+    assert docs.call("GET", headers=theirs).json()["docs"] == []
+
+
+def test_the_trash_hides_a_document_from_guests_and_deleting_ends_the_access(client, docs, db, owner, other_owner):
+    from app.shared_access import SharedAccess
+
+    doc = docs.new(content="abc")
+    _invite(client, docs, owner, other_owner, doc, "edit")
+    path, theirs = f"/{doc['id']}", other_owner["headers"]
+    docs.call("PATCH", path, trashed=True)
+    assert docs.call("GET", path, headers=theirs).status_code == 404
+    assert docs.call("GET", headers=theirs).json()["docs"] == []
+    docs.call("PATCH", path, trashed=False)
+    assert docs.call("GET", path, headers=theirs).status_code == 200
+    docs.call("PATCH", path, trashed=True)
+    docs.call("DELETE", path)
+    assert db.query(SharedAccess).count() == 0

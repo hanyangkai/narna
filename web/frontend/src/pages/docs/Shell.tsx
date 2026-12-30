@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { type OpenDoc, saveDoc } from "./docsApi";
+import { canEdit, type OpenDoc, saveDoc } from "./docsApi";
 import { problem, useDocText } from "./text";
 import type { useLiveDoc } from "./useLiveDoc";
 
@@ -41,13 +41,17 @@ export const Item = ({ onClick, children, on }: { onClick: () => void; children:
   <button type="button" role="menuitem" className={on ? "is-on" : undefined} onClick={onClick}>{children}</button>
 );
 
+export type PanelName = "" | "ask" | "versions" | "people" | "notes";
+
 /** Name, save state, and the buttons that both editors have. */
-export function DocHead(props: { doc: OpenDoc; title: string; onTitle: (title: string) => void; apiKey: string; live: Live; files: Array<{ label: string; get: () => Promise<void> }>; panel: string; onPanel: (panel: "" | "ask" | "versions") => void }) {
+export function DocHead(props: { doc: OpenDoc; title: string; onTitle: (title: string) => void; apiKey: string; live: Live; files: Array<{ label: string; get: () => Promise<void> }>; panel: PanelName; onPanel: (panel: PanelName) => void }) {
   const { x } = useDocText();
   const { doc, live } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const may = canEdit(doc);
+  const tab = (name: PanelName, label: string, main = false) => <button type="button" className={main ? "is-main" : undefined} aria-pressed={props.panel === name} onClick={() => props.onPanel(props.panel === name ? "" : name)}>{label}</button>;
   const words = { saved: x.saved, unsaved: x.unsaved, saving: x.saving, offline: x.offline, tooLarge: x.tooLarge, gone: x.gone }[live.state];
   const serious = live.state === "offline" || live.state === "tooLarge" || live.state === "gone";
 
@@ -76,17 +80,20 @@ export function DocHead(props: { doc: OpenDoc; title: string; onTitle: (title: s
     <>
       <header className="docs-head">
         <Link to="/documents" className="docs-back" aria-label={x.backToList} title={x.backToList}>←</Link>
-        <input className="docs-name" value={draft ?? props.title} maxLength={160} placeholder={doc.kind === "sheet" ? x.untitledSheet : x.untitledDoc} aria-label={x.name}
+        <input className="docs-name" value={draft ?? props.title} readOnly={!may} maxLength={160} placeholder={doc.kind === "sheet" ? x.untitledSheet : x.untitledDoc} aria-label={x.name}
           onChange={(event) => setDraft(event.target.value)} onBlur={rename} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-        {!serious && <span className="docs-state" role="status">{words}</span>}
+        {!serious && may && <span className="docs-state" role="status">{words}</span>}
         <div className="docs-head-actions">
-          <button type="button" className="is-main" aria-pressed={props.panel === "ask"} onClick={() => props.onPanel(props.panel === "ask" ? "" : "ask")}>{x.ask}</button>
-          <button type="button" aria-pressed={props.panel === "versions"} onClick={() => props.onPanel(props.panel === "versions" ? "" : "versions")}>{x.versions}</button>
+          {may && tab("ask", x.ask, true)}
+          {doc.role === "owner" && tab("people", x.people)}
+          {tab("notes", x.notes)}
+          {may && tab("versions", x.versions)}
           <Menu label={busy ? "…" : x.download} title={x.download}>
             {props.files.map((file) => <Item key={file.label} onClick={() => void download(file.get)}>{file.label}</Item>)}
           </Menu>
         </div>
       </header>
+      {!may && !serious && <p className="docs-note">{x.readOnly}</p>}
       {serious && <p className="docs-note is-bad" role="alert">{words}</p>}
       {live.clash && <p className="docs-note" role="alert">{x.clash} <button type="button" onClick={live.dismissClash}>{x.close}</button></p>}
       {error && <p className="docs-note is-bad" role="alert">{error}</p>}

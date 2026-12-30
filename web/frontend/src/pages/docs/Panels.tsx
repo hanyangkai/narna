@@ -1,4 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { addNote, finishNote, listNotes, removeNote, type SharedNote } from "../../api";
+import { AccessPeople } from "../../components/AccessPeople";
 import { type DocVersion, listVersions, nameVersion, type OpenDoc, openVersion, restoreVersion } from "./docsApi";
 import { problem, useDocText } from "./text";
 import type { Live } from "./Shell";
@@ -115,6 +117,63 @@ export function VersionsPanel(props: { doc: OpenDoc; apiKey: string; live: Live;
           </ul>
         </>
       )}
+    </Panel>
+  );
+}
+
+/** Who may open this document, and links to invite more people. */
+export function PeoplePanel({ doc, apiKey, onClose }: { doc: OpenDoc; apiKey: string; onClose: () => void }) {
+  const { x } = useDocText();
+  return <Panel title={x.people} onClose={onClose}><div className="docs-people share-app"><AccessPeople kind="doc" id={doc.id} apiKey={apiKey} /></div></Panel>;
+}
+
+/** Comments by everybody who may open the document. A new one keeps the words or cells that are selected. */
+export function NotesPanel({ doc, apiKey, spot, onClose }: { doc: OpenDoc; apiKey: string; spot: string; onClose: () => void }) {
+  const { x, lang } = useDocText();
+  const [notes, setNotes] = useState<SharedNote[] | null>(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+      setNotes(await listNotes("doc", doc.id, apiKey));
+    } catch (err) {
+      setError(problem(x, err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => void run(async () => undefined), [doc.id, apiKey]);
+  const may = doc.role !== "view";
+  return (
+    <Panel title={x.notes} onClose={onClose}>
+      {may && (
+        <form className="docs-ask" onSubmit={(event) => { event.preventDefault(); if (text.trim()) void run(async () => { await addNote("doc", doc.id, { text: text.trim(), spot }, apiKey); setText(""); }); }}>
+          {spot && <p className="docs-hint">{x.noteAt}: “{spot.slice(0, 120)}”</p>}
+          <textarea rows={3} maxLength={2000} value={text} placeholder={x.noteHint} aria-label={x.noteHint} onChange={(event) => setText(event.target.value)} />
+          <button type="submit" className="is-main" disabled={busy || !text.trim()}>{x.noteSend}</button>
+        </form>
+      )}
+      {error && <p className="docs-bad" role="alert">{error}</p>}
+      {notes?.length === 0 && <p className="docs-hint">{x.notesEmpty}</p>}
+      <ul className="docs-notes">
+        {notes?.map((note) => (
+          <li key={note.id} className={note.done ? "is-done" : undefined}>
+            <small>{note.author} · {new Date(note.at).toLocaleString(lang === "vi" ? "vi-VN" : "en-US", { dateStyle: "short", timeStyle: "short" })}</small>
+            {note.spot && <q>{note.spot}</q>}
+            <p>{note.text}</p>
+            {may && (
+              <div className="docs-row">
+                <button type="button" disabled={busy} onClick={() => void run(() => finishNote("doc", doc.id, note.id, !note.done, apiKey))}>{note.done ? x.noteOpen : x.noteDone}</button>
+                {(note.mine || doc.role === "owner") && <button type="button" disabled={busy} onClick={() => void run(() => removeNote("doc", doc.id, note.id, apiKey))}>{x.noteDrop}</button>}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
     </Panel>
   );
 }

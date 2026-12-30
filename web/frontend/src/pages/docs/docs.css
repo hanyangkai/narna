@@ -88,6 +88,13 @@
 .docs-versions { list-style: none; margin: 0; padding: 0; }
 .docs-editor .docs-versions button { width: 100%; display: flex; justify-content: space-between; gap: 10px; border: 0; border-bottom: 1px solid var(--app-line); border-radius: 0; padding: 10px 4px; white-space: normal; text-align: left; }
 .docs-versions small, .docs-proposal small, .docs-peek small { color: var(--app-muted); }
+.docs-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.docs-notes li { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--app-line); border-radius: 10px; }
+.docs-notes li.is-done { opacity: 0.6; }
+.docs-notes p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.docs-notes q { color: var(--app-muted); font-size: 0.84rem; overflow-wrap: anywhere; }
+.docs-notes small { color: var(--app-muted); }
+.docs-people.share-app { margin: 0; padding: 0; border: 0; background: none; max-width: none; }
 .docs-peek { overflow: auto; margin-bottom: 12px; }
 .docs-peek table { border-collapse: collapse; font-size: 0.78rem; }
 .docs-peek td { border: 1px solid var(--app-line); padding: 3px 6px; white-space: nowrap; }
@@ -142,7 +149,8 @@
   .docs-head { flex-wrap: wrap; gap: 4px 8px; padding: 2px 10px 8px; }
   .docs-editor input.docs-name { flex: 1 1 0; }
   .docs-head-actions { width: 100%; margin: 0; }
-  .docs-head-actions > button { flex: 1; }
+  .docs-head-actions { gap: 5px; overflow-x: auto; scrollbar-width: none; }
+  .docs-editor .docs-head-actions button { padding: 4px 6px; font-size: 0.78rem; }
   .docs-editor button, .docs-list button { min-height: 38px; }
   .docs-editor .docs-corner { min-height: 28px; }
   .docs-tools { padding: 4px 8px; }

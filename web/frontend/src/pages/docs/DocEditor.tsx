@@ -1,9 +1,9 @@
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { useRef, useState } from "react";
-import { askDoc, downloadDoc, type OpenDoc, saveDoc } from "./docsApi";
+import { askDoc, canEdit, downloadDoc, type OpenDoc, saveDoc } from "./docsApi";
 import { applyMarkdown, chosenRange, extensions, mergeMarkdown, putMarkdown, type Range, rangeMarkdown } from "./markdown";
-import { AskPanel, VersionsPanel } from "./Panels";
-import { DocHead, Item, Menu } from "./Shell";
+import { AskPanel, NotesPanel, PeoplePanel, VersionsPanel } from "./Panels";
+import { DocHead, Item, Menu, type PanelName } from "./Shell";
 import { useDocText } from "./text";
 import { useLiveDoc } from "./useLiveDoc";
 
@@ -77,7 +77,7 @@ function Tools({ editor }: { editor: Editor }) {
 export default function DocEditor({ doc, apiKey, first }: { doc: OpenDoc; apiKey: string; first?: string }) {
   const { x } = useDocText();
   const [title, setTitle] = useState(doc.title);
-  const [panel, setPanel] = useState<"" | "ask" | "versions">(first ? "ask" : "");
+  const [panel, setPanel] = useState<PanelName>(first ? "ask" : "");
   const [mode, setMode] = useState<Mode | null>(null);
   // Where the proposal goes. It moves along when the text around it changes.
   const place = useRef<{ mode: Mode; range: Range } | null>(null);
@@ -85,6 +85,7 @@ export default function DocEditor({ doc, apiKey, first }: { doc: OpenDoc; apiKey
 
   const editor = useEditor({
     extensions: extensions(x.start),
+    editable: canEdit(doc),
     editorProps: { attributes: { class: "docs-text", "aria-label": x.doc, spellcheck: "false" } },
     onCreate: ({ editor: made }) => applyMarkdown(made as Editor, doc.content),
     onTransaction: ({ transaction }) => {
@@ -141,7 +142,7 @@ export default function DocEditor({ doc, apiKey, first }: { doc: OpenDoc; apiKey
   return (
     <div className="docs-editor">
       <DocHead doc={doc} title={title} onTitle={setTitle} apiKey={apiKey} live={live} panel={panel} onPanel={setPanel} files={[file(x.fileWord, "docx"), file(x.filePdf, "pdf"), file(x.fileMd, "md")]} />
-      <Tools editor={editor} />
+      {canEdit(doc) && <Tools editor={editor} />}
       <div className="docs-body">
         <div className="docs-scroll" onClick={(event) => { if (event.target === event.currentTarget) editor.commands.focus("end"); }}>
           <EditorContent editor={editor} className="docs-page" />
@@ -159,6 +160,8 @@ export default function DocEditor({ doc, apiKey, first }: { doc: OpenDoc; apiKey
               </>
             )} />
         )}
+        {panel === "people" && <PeoplePanel doc={doc} apiKey={apiKey} onClose={() => setPanel("")} />}
+        {panel === "notes" && <NotesPanel doc={doc} apiKey={apiKey} spot={picked.text.slice(0, 300)} onClose={() => setPanel("")} />}
         {panel === "versions" && <VersionsPanel doc={doc} apiKey={apiKey} live={live} show={(content) => <DocView markdown={content} />} onClose={() => setPanel("")} />}
       </div>
     </div>

@@ -93,7 +93,7 @@ function DocList({ apiKey }: { apiKey: string }) {
             <li key={doc.id}>
               <span className={`docs-kind is-${doc.kind}`} aria-hidden="true">{doc.kind === "sheet" ? "▦" : "≣"}</span>
               {trash ? <span className="docs-item"><strong>{name(doc)}</strong></span> : (
-                <Link to={`/documents/${doc.id}`} className="docs-item"><strong>{name(doc)}</strong><small>{doc.kind === "sheet" ? x.sheet : x.doc} · {put(x.edited, when(doc.updatedAt))}</small></Link>
+                <Link to={`/documents/${doc.id}`} className="docs-item"><strong>{name(doc)}</strong><small>{doc.kind === "sheet" ? x.sheet : x.doc} · {put(x.edited, when(doc.updatedAt))}{doc.from && ` · ${put(x.from, doc.from)}`}</small></Link>
               )}
               {trash ? (
                 <div className="docs-row">
@@ -103,7 +103,7 @@ function DocList({ apiKey }: { apiKey: string }) {
               ) : (
                 <Menu label="⋯" title={x.more}>
                   <Item onClick={() => void run(async () => { await createDoc(apiKey, { copyOf: doc.id, title: put(x.copyOf, name(doc)) }); await load(); })}>{x.copy}</Item>
-                  <Item onClick={() => void run(async () => { await saveDoc(apiKey, doc.id, { trashed: true }); await load(); })}>{x.toTrash}</Item>
+                  {doc.role === "owner" && <Item onClick={() => void run(async () => { await saveDoc(apiKey, doc.id, { trashed: true }); await load(); })}>{x.toTrash}</Item>}
                 </Menu>
               )}
             </li>

@@ -1,13 +1,15 @@
-import { RateLimitError } from "../../api";
+import { type AccessRole, RateLimitError } from "../../api";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
 export type DocKind = "doc" | "sheet";
-export type LiveDoc = { id: string; kind: DocKind; title: string; rev: number; trashed: boolean; createdAt: string; updatedAt: string; content?: string };
+export type LiveDoc = { id: string; kind: DocKind; title: string; rev: number; trashed: boolean; role: AccessRole; from?: string; createdAt: string; updatedAt: string; content?: string };
 export type OpenDoc = LiveDoc & { content: string };
 export type DocVersion = { id: number; reason: "auto" | "ask" | "restore" | "conflict" | "named"; name: string; at: string };
 export type SheetChanges = { sheet: string; note: string; cells: Record<string, { v: string; f?: string; b?: 1 }> };
 export type AskBody = { instruction: string; mode?: "part" | "insert" | "all"; selection?: string; before?: string; sheet?: string };
+
+export const canEdit = (doc: LiveDoc) => doc.role === "owner" || doc.role === "edit";
 
 /** The server's reason, with the current state when somebody else saved first. */
 export class DocError extends Error {
