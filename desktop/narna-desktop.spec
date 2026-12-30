@@ -19,6 +19,7 @@ a = Analysis(
     datas=[
         ('../src/uap/desktop_static', 'uap/desktop_static'),
         ('../src/uap/_packages', 'uap/_packages'),
+        ('../src/uap/visual_kit.js', 'uap'),
         ('../specs/examples/packages', 'specs/examples/packages'),
         ('../apps/store-assets/icon-1024.png', 'store-assets'),
         # Blank documents that the Word and PowerPoint libraries start from.
