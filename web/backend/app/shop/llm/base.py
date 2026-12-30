@@ -47,7 +47,8 @@ class AgentTurn:
 
 def customer_block(text: str) -> str:
     """Customer words, marked so the model reads them as data. The customer cannot close the mark."""
-    return f"<khach>\n{re.sub(r'(?i)<\s*/?\s*khach\s*>', '', text or '')}\n</khach>"
+    words = re.sub(r"(?i)<\s*/?\s*khach\s*>", "", text or "")
+    return f"<khach>\n{words}\n</khach>"
 
 
 def chat_messages(req: ReplyRequest) -> list[dict[str, str]]:
