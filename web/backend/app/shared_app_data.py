@@ -14,18 +14,20 @@ import html
 import io
 import json
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from .auth import get_org_optional
 from .database import get_db
 from .models import Organization
 from .rate_limit import build_rate_limiter
-from .shared_app_models import SharedApp, SharedAppRow
+from .shared_app_models import SharedApp, SharedAppPhoto, SharedAppRow
 
 router = APIRouter()
 
@@ -39,6 +41,10 @@ _LIST = re.compile(r"\s*([a-z][a-z0-9_-]{0,39})\s*:\s*(private|shared)\s*", re.I
 _SECRET_NAME = re.compile(r"passw|mật khẩu|mat ?khau|mat_khau|\botp\b|\bcvv\b|\bcvc\b|\bpin\b", re.I)
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _adds = build_rate_limiter(limit_per_min=20)
+# For one account, over all its apps: about 60 MB.
+MAX_PHOTOS = 300
+MAX_PHOTO_BYTES = 900_000
+_PHOTO = re.compile(r"photo:([A-Za-z0-9_-]{16,32})")
 
 
 def collections(app_html: str) -> dict[str, str]:
@@ -87,7 +93,7 @@ def _iso(moment: datetime) -> str:
 def list_rows(app_id: str, name: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     app, kind = _app(db, app_id, name)
     visitor = _visitor(request, app_id)
-    query = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id, SharedAppRow.collection == name)
+    query = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id, SharedAppRow.collection == name, SharedAppRow.cancelled_at.is_(None))
     if kind == "private":
         query = query.filter(SharedAppRow.visitor == visitor)
     return {"ok": True, "rows": [_shown(row, visitor) for row in query.order_by(SharedAppRow.id.desc()).limit(SHOWN).all()]}
@@ -116,34 +122,108 @@ def add_row(app_id: str, name: str, body: dict[str, Any], request: Request, db: 
     last = rows.order_by(SharedAppRow.id.desc()).first()
     row = SharedAppRow(app_id=app.id, org_id=app.org_id, collection=name, visitor=visitor, data=text)
     db.add(row)
+    db.flush()
+    named = _PHOTO.findall(text)
+    if named:
+        db.query(SharedAppPhoto).filter(
+            SharedAppPhoto.app_id == app.id, SharedAppPhoto.visitor == visitor, SharedAppPhoto.row_id.is_(None), SharedAppPhoto.id.in_(named)
+        ).update({"row_id": row.id}, synchronize_session=False)
     db.commit()
     if kind == "private":
-        _tell_owner(app, last)
+        _tell_owner(app, last.created_at if last else None, "vừa nhận thông tin mới")
     return {"ok": True, "row": _shown(row, visitor)}
 
 
-def _tell_owner(app: SharedApp, last: SharedAppRow | None) -> None:
+def _tell_owner(app: SharedApp, last: datetime | None, what: str) -> None:
     """One note for a burst of rows, not one for each."""
-    if last is not None and datetime.fromisoformat(_iso(last.created_at)) > datetime.now(timezone.utc) - timedelta(minutes=10):
+    if last is not None and datetime.fromisoformat(_iso(last)) > datetime.now(timezone.utc) - timedelta(minutes=10):
         return
     from uap.workspace_ops import NotificationStore
 
     from .tenants import tenant_workspace
 
     NotificationStore(tenant_workspace(app.org_id)).add(
-        kind="app", text=f"App “{app.title}” vừa nhận thông tin mới. Xem ở Cài đặt, mục App đã chia sẻ.", ref=app.id
+        kind="app", text=f"App “{app.title}” {what}. Xem ở Cài đặt, mục App đã chia sẻ.", ref=app.id
     )
 
 
 @router.delete("/a/{app_id}/data/{name}/{row_id}", include_in_schema=False)
 def remove_row(app_id: str, name: str, row_id: int, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
-    app, _kind = _app(db, app_id, name)
+    app, kind = _app(db, app_id, name)
     row = db.get(SharedAppRow, row_id)
-    if row is None or row.app_id != app.id or row.collection != name or row.visitor != _visitor(request, app_id):
+    if row is None or row.cancelled_at or row.app_id != app.id or row.collection != name or row.visitor != _visitor(request, app_id):
         raise HTTPException(status_code=404, detail="row not found")
-    db.delete(row)
+    if kind == "shared":
+        db.delete(row)
+        db.commit()
+        return {"ok": True}
+    last = db.query(func.max(SharedAppRow.cancelled_at)).filter(SharedAppRow.app_id == app.id).scalar()
+    row.cancelled_at = datetime.now(timezone.utc)
     db.commit()
+    _tell_owner(app, last, "có người vừa hủy thông tin đã gửi")
     return {"ok": True}
+
+
+def _small_jpeg(data: bytes) -> bytes:
+    """The picture drawn again. What else the file held, such as the place it was taken, is gone."""
+    from PIL import Image
+
+    try:
+        with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as image:
+            if image.width * image.height > 12_000_000:
+                raise HTTPException(status_code=400, detail="the picture is too large")
+            image = image.convert("RGB")
+            image.thumbnail((1280, 1280))
+            out = io.BytesIO()
+            image.save(out, "JPEG", quality=78)
+            return out.getvalue()
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise HTTPException(status_code=400, detail="this picture cannot be read") from exc
+
+
+@router.post("/a/{app_id}/photo/{name}", include_in_schema=False)
+def add_photo(
+    app_id: str, name: str, request: Request, body: bytes = Body(media_type="image/jpeg"), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    from .shared_app_api import visitor_address
+
+    app, kind = _app(db, app_id, name)
+    visitor = _visitor(request, app_id)
+    if kind != "private":
+        # Everyone would see a stranger's picture on our domain before anyone looked at it.
+        raise HTTPException(status_code=400, detail="pictures go to a private list only")
+    allowed, _wait = _adds.allow(f"app-add:{app_id}:{visitor_address(request)}")
+    if not allowed:
+        raise HTTPException(status_code=429, detail="too many at once, try again in a minute")
+    if len(body) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=400, detail="the picture is too large")
+    db.query(SharedAppPhoto).filter(
+        SharedAppPhoto.org_id == app.org_id, SharedAppPhoto.row_id.is_(None),
+        SharedAppPhoto.created_at < datetime.now(timezone.utc) - timedelta(hours=1),
+    ).delete(synchronize_session=False)
+    if db.query(SharedAppPhoto).filter(SharedAppPhoto.org_id == app.org_id).count() >= MAX_PHOTOS:
+        db.commit()
+        raise HTTPException(status_code=409, detail="this app cannot take more pictures")
+    photo = SharedAppPhoto(id=secrets.token_urlsafe(16), app_id=app.id, org_id=app.org_id, visitor=visitor, image=_small_jpeg(body))
+    db.add(photo)
+    db.commit()
+    return {"ok": True, "photo": f"photo:{photo.id}"}
+
+
+def _picture(photo: SharedAppPhoto | None, app_id: str) -> Response:
+    if photo is None or photo.app_id != app_id:
+        raise HTTPException(status_code=404, detail="picture not found")
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox"}
+    return Response(photo.image, media_type="image/jpeg", headers=headers)
+
+
+@router.get("/a/{app_id}/photo/{photo_id}", include_in_schema=False)
+def visitor_photo(app_id: str, photo_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
+    app = db.get(SharedApp, app_id)
+    photo = db.get(SharedAppPhoto, photo_id)
+    if app is None or app.status != "on" or photo is None or photo.visitor != _visitor(request, app_id):
+        raise HTTPException(status_code=404, detail="picture not found")
+    return _picture(photo, app_id)
 
 
 # ------------------------------------------------------------------ owner
@@ -163,7 +243,7 @@ def owner_rows(
     app = _owned(request, org, db, app_id, "workspace.read")
     query = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id)
     rows = [
-        {"id": row.id, "list": row.collection, "data": json.loads(row.data), "at": _iso(row.created_at)}
+        {"id": row.id, "list": row.collection, "data": json.loads(row.data), "at": _iso(row.created_at), "cancelled": row.cancelled_at is not None}
         for row in query.order_by(SharedAppRow.id.desc()).limit(200).all()
     ]
     return {"ok": True, "rows": rows, "total": query.count()}
@@ -177,12 +257,23 @@ def owner_removes(
     row = db.get(SharedAppRow, row_id)
     if row is None or row.app_id != app.id:
         raise HTTPException(status_code=404, detail="row not found")
+    db.query(SharedAppPhoto).filter(SharedAppPhoto.app_id == app.id, SharedAppPhoto.row_id == row.id).delete(synchronize_session=False)
     db.delete(row)
     db.commit()
     return {"ok": True}
 
 
+@router.get("/v1/apps/{app_id}/photos/{photo_id}")
+def owner_photo(
+    app_id: str, photo_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
+) -> Response:
+    app = _owned(request, org, db, app_id, "workspace.read")
+    return _picture(db.get(SharedAppPhoto, photo_id), app.id)
+
+
 def _cell(value: Any) -> str:
+    if isinstance(value, str) and _PHOTO.fullmatch(value):
+        return "(ảnh, xem trong NARNA)"
     text = value if isinstance(value, str) else "" if value is None else json.dumps(value, ensure_ascii=False)
     # Visitors write these cells. A spreadsheet would run one that starts like a formula.
     return f"'{text}" if text[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?[\d .,]+", text) else text
@@ -198,8 +289,8 @@ def owner_csv(
     fields = list(dict.fromkeys(key for _row, data in parsed for key in data))
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["Thời gian (UTC)", "Danh sách", *map(_cell, fields)])
+    writer.writerow(["Thời gian (UTC)", "Danh sách", "Đã hủy", *map(_cell, fields)])
     for row, data in parsed:
-        writer.writerow([_iso(row.created_at)[:19].replace("T", " "), row.collection, *(_cell(data.get(field)) for field in fields)])
+        writer.writerow([_iso(row.created_at)[:19].replace("T", " "), row.collection, "x" if row.cancelled_at else "", *(_cell(data.get(field)) for field in fields)])
     # The mark at the start makes Excel read the Vietnamese letters correctly.
     return Response(out.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="app.csv"'})
