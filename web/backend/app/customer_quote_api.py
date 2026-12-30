@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from uap.vietqr import BANKS, payload
 
+from . import cash_book
 from . import customer_quotes as rules
 from .agent_os_api import _audit, _require
 from .auth import get_org_optional
@@ -26,8 +27,8 @@ def _in(request: Request, org: Organization | None, db: Session, permission: str
     return _require(request, org, db, permission)
 
 
-def _quote(db: Session, org_id: int, quote_id: str) -> CustomerQuote:
-    row = db.get(CustomerQuote, quote_id)
+def _quote(db: Session, org_id: int, quote_id: str, *, lock: bool = False) -> CustomerQuote:
+    row = db.get(CustomerQuote, quote_id, with_for_update=lock)
     if row is None or row.org_id != org_id:
         raise HTTPException(status_code=404, detail="Không tìm thấy báo giá này.")
     return row
@@ -136,7 +137,8 @@ def quote_step(quote_id: str, step: str, request: Request, body: dict[str, Any] 
         raise HTTPException(status_code=404, detail="not found")
     # Approving a price and undoing money belong to the owner or an admin.
     resolved, ws, principal = _in(request, org, db, "approval.decide" if step in {"approve", "unpaid", "cancel"} else "workspace.write")
-    row = _quote(db, resolved.id, quote_id)
+    # Two presses at once must not record the same money twice.
+    row = _quote(db, resolved.id, quote_id, lock=True)
     try:
         if step == "approve":
             rules.approve(db, row, principal)
@@ -146,9 +148,11 @@ def quote_step(quote_id: str, step: str, request: Request, body: dict[str, Any] 
             rules.mark_sent(row)
             _mail(ws, row.email, f"Báo giá {rules.code(row)}", rules.message(db, row), principal)
         elif step == "paid":
-            rules.record_payment(row, (body or {}).get("amount"))
+            came = rules.record_payment(row, (body or {}).get("amount"))
+            cash_book.from_quote(db, resolved.id, row.id, came, f"{rules.code(row)}, {row.customer}", principal)
         elif step == "unpaid":
             rules.undo_payment(row)
+            cash_book.undo_quote(db, resolved.id, row.id, principal)
         elif row.paid:
             raise rules.QuoteError("Báo giá đã ghi nhận tiền nên không hủy được.")
         else:

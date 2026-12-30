@@ -249,7 +249,7 @@ def mark_sent(row: CustomerQuote) -> None:
     row.status, row.sent_at = "sent", row.sent_at or datetime.now(timezone.utc)
 
 
-def record_payment(row: CustomerQuote, amount: Any) -> None:
+def record_payment(row: CustomerQuote, amount: Any) -> int:
     """amount is what came in now. The whole rest when it is empty."""
     if row.status not in {"sent", "approved", "paid"}:
         raise QuoteError("Báo giá chưa duyệt hoặc đã hủy nên chưa ghi tiền được.")
@@ -261,6 +261,7 @@ def record_payment(row: CustomerQuote, amount: Any) -> None:
     row.status = "paid" if row.paid >= row.total else "sent"
     row.sent_at = row.sent_at or datetime.now(timezone.utc)
     row.paid_at = datetime.now(timezone.utc)
+    return came
 
 
 def undo_payment(row: CustomerQuote) -> None:

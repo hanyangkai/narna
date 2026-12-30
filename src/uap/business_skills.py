@@ -19,7 +19,8 @@ TAGS = ["business", "operating"]
 _SHARED = (
     "\nCách làm chung: chỉ dùng số có trong file đính kèm, số liệu shop, hoặc kết quả công cụ của lượt này. "
     "Thiếu số nào thì ghi \"chưa có\" và nêu tên số đó, không ước lượng thay. "
-    "Bước ghi (người) là việc của người: chuẩn bị sẵn rồi dừng ở đó, không nói là đã làm."
+    "Bước ghi (người) là việc của người: chuẩn bị sẵn rồi dừng ở đó, không nói là đã làm. "
+    "Không thêm quyền lợi, cam kết, chính sách, ngày giờ hay điều kiện mà chủ chưa nói."
 )
 
 # id, department, name, when to use, body, tools, words that call it.
@@ -177,7 +178,8 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
         "Đầu vào: việc phải làm, lương, giờ làm, nơi làm. Thiếu thì để trống có đánh dấu.\n"
         "1. Viết 3 kết quả người này cần đạt sau 90 ngày.\n"
         "2. Chọn 4 đến 5 tiêu chí bắt buộc, tách khỏi điều có thì tốt.\n"
-        "3. Viết tin: lương, giờ, nơi làm đứng đầu, rồi việc hằng ngày, tiêu chí, cách ứng tuyển.\n"
+        "3. Viết tin: lương, giờ, nơi làm đứng đầu, rồi việc hằng ngày, tiêu chí, cách ứng tuyển. "
+        "Bảo hiểm, thưởng, bữa ăn, ngày nghỉ, ca cụ thể, ngày trả lương: chủ chưa nói thì ghi [chủ điền], không tự viết ra, vì người ứng tuyển coi đó là lời hứa.\n"
         "4. Bỏ yêu cầu về giới tính, tuổi, ngoại hình, hôn nhân, thai sản, quê quán nếu công việc không thật sự cần.\n"
         "5. So lương với mức tối thiểu vùng đang áp dụng, tra số mới và ghi nguồn. Thấp hơn thì báo và không để mức đó trong tin.\n"
         "6. Thêm 5 câu hỏi phỏng vấn và một bài thử ngắn, kèm câu trả lời tốt nghe như thế nào.\n"
@@ -206,7 +208,7 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
     (
         "biz-doi-chieu-ngan-hang", "Tài chính", "Đối chiếu ngân hàng",
         "Có sao kê ngân hàng và cần khớp với đơn, khoản thu hoặc khoản chi.",
-        "Đầu vào: sao kê và danh sách đơn hoặc sổ thu chi của cùng kỳ. Thiếu một trong hai thì xin file.\n"
+        "Đầu vào: sao kê và danh sách đơn hoặc sổ thu chi của cùng kỳ (đọc sổ trong NARNA bằng cash_book_read). Thiếu một trong hai thì xin file.\n"
         "1. Đọc từng dòng tiền: ngày, số tiền, nội dung.\n"
         "2. Ghép theo mã đơn hoặc số điện thoại trong nội dung trước, rồi mới theo số tiền và ngày gần nhau.\n"
         "3. Chia ba nhóm: khớp chắc, chưa chắc (đưa 2 khả năng), không tìm thấy.\n"
@@ -214,7 +216,7 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
         "5. Kiểm: số dư đầu kỳ cộng thu trừ chi có bằng số dư cuối kỳ không. Lệch thì nêu đúng số lệch.\n"
         "6. Làm file Excel có ba nhóm trên và dòng tổng.\n"
         "7. Kế toán chọn ở nhóm chưa chắc (người). Không tạo khoản bù để cho khớp.",
-        ("file_create", "calculator", "sheets_read"),
+        ("cash_book_read", "file_create", "calculator", "sheets_read"),
         r"sao ke|doi (?:chieu|soat){3}(?:ngan hang|tai khoan|tien|cod|thu ho|cong no)|(?:khoan|tien){3}vao{4}(?:cua ai|khong ro|chua biet|chua ro)|(?:khop|so){4}(?:ngan hang|chuyen khoan)|bank (?:statement|reconciliation)|reconcile|"
         r"chuyen khoan{4}khop|khop{2}(?:don|tien|so|sao ke)|(?:tien|chuyen khoan){3}(?:ve|vao){3}(?:du chua|du khong|dung chua|chua)|lech (?:tien|so|quy)|"
         r"(?:san|shopee|tiktok|lazada|ben giao|ghtk|ghn){2}(?:chuyen|tra) tien|tien{7}(?:cua|thuoc) don nao|"
@@ -223,7 +225,7 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
     (
         "biz-dong-tien-13", "Tài chính", "Dự báo dòng tiền 13 tuần",
         "Muốn biết những tuần tới có thiếu tiền không.",
-        "Đầu vào: số dư hôm nay, khoản sẽ thu (ai, bao nhiêu, ngày nào), khoản phải trả (lương, thuê, nhập hàng, thuế, vay), mức tiền tối thiểu muốn giữ. Hỏi gọn trong một lần những khoản còn thiếu.\n"
+        "Đọc sổ thu chi trước (cash_book_read) để biết mức thu chi mỗi tháng. Đầu vào: số dư hôm nay, khoản sẽ thu (ai, bao nhiêu, ngày nào), khoản phải trả (lương, thuê, nhập hàng, thuế, vay), mức tiền tối thiểu muốn giữ. Hỏi gọn trong một lần những khoản còn thiếu.\n"
         "1. Xếp khoản thu theo ngày khách thường trả, không theo hạn trên giấy.\n"
         "2. Tách khoản chắc và khoản chưa chắc. Số chính chỉ tính khoản chắc.\n"
         "3. Mỗi tuần: số dư đầu + thu - chi = số dư cuối. Dùng số dư cuối làm số dư đầu tuần sau.\n"
@@ -231,21 +233,21 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
         "5. Đề xuất 3 cách kèm số tiền giữ lại được: đòi nợ sớm, xin hoãn khoản chi, giảm nhập hàng.\n"
         "6. Làm file Excel 13 cột tuần có công thức sống.\n"
         "7. Chủ chọn cách (người). Hẹn tuần sau so dự báo với số thật.",
-        ("file_create", "calculator", "sheets_read"),
+        ("cash_book_read", "file_create", "calculator", "sheets_read"),
         r"dong tien|cash ?flow|(?:thieu|du|het|can){1}tien{4}(?:tra luong|nhap hang|thang toi|tuan toi|thang sau|xoay)|(?:thang|tuan|quy) (?:toi|sau|tiep theo){5}(?:thieu|du|het) tien|(?:con|du) tien{4}(?:bao lau|may thang)|runway|"
         r"(?:con|co) du tien|du tien{2}(?:tra|nhap|dong|xoay)|(?:thieu|het|ket|can) (?:tien|von)|xoay (?:tien|von|vong)",
     ),
     (
         "biz-bao-cao-lai-lo", "Tài chính", "Báo cáo lãi lỗ tháng cho chủ",
         "Muốn biết tháng này cả cửa hàng hoặc công ty lãi hay lỗ và vì sao.",
-        "Đầu vào: doanh thu, hàng trả lại, giá vốn, mọi khoản chi của tháng, và tháng trước để so. Số liệu shop chỉ có doanh thu 30 ngày, nên phải xin giá vốn và chi phí.\n"
+        "Đầu vào: doanh thu, hàng trả lại, giá vốn, mọi khoản chi của tháng, và tháng trước để so. Người hỏi chưa đưa số thì đọc sổ thu chi (cash_book_read) trước. Sổ ghi tiền ra vào, không phải lãi: vẫn phải xin giá vốn của hàng đã bán. Số liệu shop chỉ có doanh thu 30 ngày.\n"
         "1. Lập bảng một trang: doanh thu thuần, giá vốn, lãi gộp, từng nhóm chi phí, lãi trước thuế.\n"
         "2. Khoản chưa có thì ghi \"chưa có\". Khi còn thiếu giá vốn hoặc chi phí lớn, gọi kết quả là tạm tính và không kết luận lãi hay lỗ.\n"
         "3. So với tháng trước: chênh bao nhiêu, do giá, do số lượng, hay do chi phí.\n"
         "4. Tiền lấy riêng, tiền trả gốc vay và tiền mua hàng còn trong kho không phải chi phí của tháng. Giải thích vì sao lãi khác tiền mặt.\n"
         "5. Nêu 3 việc đáng làm, mỗi việc gắn một con số.\n"
         "6. Làm file Excel nếu chủ cần lưu. Kế toán xác nhận trước khi dùng cho thuế hoặc vay vốn (người).",
-        ("file_create", "calculator", "sheets_read"),
+        ("cash_book_read", "file_create", "calculator", "sheets_read"),
         r"lai lo|(?:lai|loi) hay (?:lo|la lo)|ket qua kinh doanh|(?:thang|quy|nam) (?:nay|truoc|\d+){5}(?:lai|loi|lo)\b|loi nhuan (?:thang|quy|nam)|(?:profit and loss|p&l|income statement)|"
         r"(?:thang|quy|nam){2}(?:lam an|kinh doanh|buon ban){2}(?:ra sao|the nao|sao roi)|tru{2}(?:het|moi|cac|tat ca){1}(?:chi phi|khoan chi){3}con{1}(?:lai|bao nhieu)|(?:cong ty|cua hang|shop|quan|tiem){5}(?:dang|co|bi) (?:lai|loi|lo)\b",
     ),

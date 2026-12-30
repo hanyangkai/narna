@@ -1256,6 +1256,25 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {},
     },
     {
+        "name": "cash_entry_add",
+        "description": (
+            "Write one amount that came in or went out into the income and expense book of this business. Use it when the person says that they paid, spent, bought, "
+            "received, or collected money, one call for each amount. Only money that has already moved, never a plan, an example, or a number of your own. "
+            "kind is in or out. amount is in VND: 500k is 500000, 1 triệu 2 is 1200000. "
+            "category for in: sales, other_in, owner_in (the owner adds capital), loan_in. "
+            "category for out: goods, payroll, rent, utilities, ads, shipping, fees, tax, equipment, other_out, owner_out (the owner takes money for private use), loan_out. "
+            "date is YYYY-MM-DD, empty for today. method is cash or bank, empty when the person did not say. Money paid on a quote is written by itself."
+        ),
+        "parameters": {"kind": "string", "amount": "number", "category": "string", "note": "string", "date": "string", "method": "string"},
+        "optional": ["note", "date", "method"],
+    },
+    {
+        "name": "cash_book_read",
+        "description": "Read the income and expense book of this business for one month: money in, money out, what is left, by group, next to the month before. month is YYYY-MM, empty for this month.",
+        "parameters": {"month": "string"},
+        "optional": ["month"],
+    },
+    {
         "name": "social_channels_list",
         "description": "List sales channels connected for this account. Does not return tokens.",
         "parameters": {"shopId": "int"},
@@ -1390,6 +1409,8 @@ class AgentToolbelt:
             "customer_quote_draft": self._social_tool("customer_quote_draft"),
             "customer_quote_list": self._social_tool("customer_quote_list"),
             "debt_reminder_draft": self._social_tool("debt_reminder_draft"),
+            "cash_entry_add": self._cash_tool("cash_entry_add"),
+            "cash_book_read": self._cash_tool("cash_book_read"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 
@@ -1423,6 +1444,15 @@ class AgentToolbelt:
             from .social_outbox import write_request
 
             return write_request(self.workspace, tool_name, args)
+
+        return _run
+
+    def _cash_tool(self, tool_name: str):
+        def _run(args: dict[str, Any]) -> dict[str, Any]:
+            from .social_outbox import write_request
+
+            # Who is asking comes from the chat, never from the model: staff may not read the totals.
+            return write_request(self.workspace, tool_name, {**args, "principal": getattr(self, "chat_owner", None) or ""})
 
         return _run
 
