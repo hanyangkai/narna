@@ -28,6 +28,23 @@ class ReplyResult:
     trace: dict[str, Any] = field(default_factory=dict)  # provider, model, tokensIn, tokensOut, cachedTokens, ms
 
 
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any] = field(default_factory=dict)
+    # Gemini thinking models require echoing thoughtSignature on subsequent functionCall parts.
+    thought_signature: str | None = None
+
+
+@dataclass
+class AgentTurn:
+    """One step of the tool-calling agent: either tool_calls or a final text reply."""
+    content: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: dict[str, Any] = field(default_factory=dict)
+
+
 def customer_block(text: str) -> str:
     """Customer words, marked so the model reads them as data. The customer cannot close the mark."""
     return f"<khach>\n{re.sub(r'(?i)<\s*/?\s*khach\s*>', '', text or '')}\n</khach>"
@@ -43,10 +60,32 @@ def chat_messages(req: ReplyRequest) -> list[dict[str, str]]:
 
 class LLMProvider(ABC):
     name = "base"
+    supports_tools: bool = False
 
     @abstractmethod
     def generate_reply(self, req: ReplyRequest) -> ReplyResult: ...
 
+    def generate_reply_within(self, req: ReplyRequest, *, timeout_s: float = 20.0) -> ReplyResult:
+        """Generate a reply under a wall-clock budget; discard late results.
+
+        Default: call ``generate_reply`` and raise TimeoutError if it overruns. Providers with HTTP
+        should override to pass the remaining budget into their transport.
+        """
+        import time
+
+        budget = max(0.01, float(timeout_s))
+        deadline = time.monotonic() + budget
+        res = self.generate_reply(req)
+        if time.monotonic() > deadline:
+            raise TimeoutError("reply_late")
+        return res
+
     def complete_json(self, system: str, prompt: str) -> dict[str, Any] | None:
         """Free-form JSON completion (ad copy, post drafts). None = unsupported, caller uses templates."""
         return None
+
+    def generate_agent_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], *, timeout_s: float = 8.0,
+    ) -> AgentTurn:
+        """One native tool-calling step. Override when supports_tools is True."""
+        raise NotImplementedError(f"{self.name} does not support tool calling")

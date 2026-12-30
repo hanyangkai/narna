@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ...database import get_db
 from ...models import Organization
 from .. import guardrails, page_profiles
-from ..access import get_shop_org
+from ..access import ShopAuth, get_shop_auth, get_shop_org
 from ..crm import leads
 from ..models import Shop, ShopConversation, ShopPage
 from ..orders import clean_phone
@@ -271,10 +271,20 @@ class AppointmentsConf(BaseModel):
     remind: Reminder
 
 
+class PayoutBody(BaseModel):
+    bank_id: str = Field("", max_length=16)
+    account_no: str = Field("", max_length=32)
+    account_name: str = Field("", max_length=120)
+    shipping_fee: int | None = Field(None, ge=0, le=100_000_000)
+    free_ship_over: int | None = Field(None, ge=0, le=100_000_000)
+
+
 class SettingsBody(BaseModel):
     orders: OrdersConf | None = None
     appointments: AppointmentsConf | None = None
     lead_confirm_reply: bool | None = None
+    agent_mode: bool | None = None
+    payout: PayoutBody | None = None
 
 
 @router.get("/shops/{shop_id}/care/settings")
@@ -284,8 +294,12 @@ def get_settings(shop_id: int, org: Organization = Depends(get_shop_org), db: Se
 
 
 @router.put("/shops/{shop_id}/care/settings")
-def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(get_shop_org),
+def put_settings(shop_id: int, body: SettingsBody, auth: ShopAuth = Depends(get_shop_auth),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
+    from ..payout import PayoutValidationError, validate_payout
+
+    # Role comes from the same credential parse as org — never re-parse Authorization.
+    org = auth.org
     shop = _shop(db, org, shop_id)
     data = settings.load(db, shop.id)
     if body.orders is not None:
@@ -298,6 +312,15 @@ def put_settings(shop_id: int, body: SettingsBody, org: Organization = Depends(g
         data["appointments"]["remind"]["before_minutes"] = sorted(set(before), reverse=True)
     if body.lead_confirm_reply is not None:
         data["lead_confirm_reply"] = body.lead_confirm_reply
+    if body.agent_mode is not None:
+        data["agent_mode"] = body.agent_mode
+    if body.payout is not None:
+        if auth.role != "owner":
+            raise HTTPException(status_code=403, detail="Chỉ chủ shop mới đổi tài khoản nhận VietQR / phí ship")
+        try:
+            data["payout"] = validate_payout(body.payout.model_dump())
+        except PayoutValidationError as e:
+            raise _bad(str(e)) from e
     for item in data["orders"].values():
         _check(item["text"], "order")
     for item in data["appointments"].values():
