@@ -421,7 +421,7 @@ def run_app_window(workspace: Path, identifier: str) -> int:
             import time
 
             window.events.loaded.wait(30)
-            print("APP_WINDOW_OK", file=sys.stderr, flush=True)
+            print(f"APP_WINDOW_OK at {window.x},{window.y} size {window.width}x{window.height}", file=sys.stderr, flush=True)
             time.sleep(12)
             window.destroy()
 
