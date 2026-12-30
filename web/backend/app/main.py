@@ -201,6 +201,9 @@ from .customer_quote_api import router as customer_quote_router
 from .shared_app_api import router as shared_app_router, visitor_address
 
 app.include_router(shared_app_router)
+from .spaces import for_chat as space_for_chat, keep_page as keep_space_page, router as spaces_router
+
+app.include_router(spaces_router)
 from .live_boards_api import router as live_boards_router
 
 app.include_router(live_boards_router)
@@ -2482,6 +2485,7 @@ def agent_ask(
     from .business_context import ask_files_for_org
 
     files = ask_files_for_org(db, resolved.id, body.files, account_name=str(resolved.name or ""), principal=principal)
+    open_page = space_for_chat(db, resolved.id, principal, body.spaceId)
     org_id = resolved.id
     show_models = request.headers.get("x-narna-show-models", "").lower() in {"1", "true", "yes"}
 
@@ -2500,7 +2504,9 @@ def agent_ask(
             response_format=body.responseFormat,
             thinking=bool(body.thinking),
             user_zone=body.timezone,
+            open_page=open_page,
         )
+        keep_space_page(org_id, ws, principal, out, body.spaceId)
         # The request's own session may be closed by the time a slow answer is ready.
         own_db = SessionLocal()
         try:
@@ -3932,6 +3938,7 @@ def agent_ask_stream(
     ws = tenant_workspace(resolved.id)
     override = _ask_model_override(body)
     router = _router_for_org(resolved, override=override)
+    open_page = space_for_chat(db, resolved.id, _workspace_principal(request, resolved), body.spaceId)
 
     def gen():
         import queue
@@ -3963,6 +3970,8 @@ def agent_ask_stream(
         def _on_token(token: str) -> None:
             events.put(("token", token))
 
+        org_id, principal = resolved.id, _workspace_principal(request, resolved)
+
         def _run() -> None:
             try:
                 out = agent.ask(
@@ -3982,7 +3991,9 @@ def agent_ask_stream(
                     thinking=bool(body.thinking),
                     on_event=lambda kind, data: events.put((kind, data)),
                     user_zone=body.timezone,
+                    open_page=open_page,
                 )
+                keep_space_page(org_id, ws, principal, out, body.spaceId)
                 events.put(("result", out))
             except Exception as e:
                 events.put(("error", model_error_text(e, body.message)))
@@ -4012,7 +4023,6 @@ def agent_ask_stream(
         from uap.audit_chain import AuditChain
         from uap.cost_ledger import record_ask_cost
 
-        principal = _workspace_principal(request, resolved)
         record_ask_cost(ws, out, provider=str(getattr(router, "provider", "") or "mock"))
         AuditChain(ws).append(
             kind="ask.completed",

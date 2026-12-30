@@ -114,9 +114,16 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE registry_governance_packages {clause}"))
 
-    if "shared_apps" in tables and "invited_only" not in {c["name"] for c in insp.get_columns("shared_apps")}:
+    if "shared_apps" in tables:
+        cols = {c["name"] for c in insp.get_columns("shared_apps")}
         with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE shared_apps ADD COLUMN invited_only INTEGER NOT NULL DEFAULT 0"))
+            for name, decl in (
+                ("invited_only", "INTEGER NOT NULL DEFAULT 0"), ("is_space", "INTEGER NOT NULL DEFAULT 0"), ("icon", "VARCHAR(16) NOT NULL DEFAULT ''"),
+                ("pinned", "INTEGER NOT NULL DEFAULT 0"), ("made_by", "VARCHAR(80) NOT NULL DEFAULT ''"), ("team", "INTEGER NOT NULL DEFAULT 0"),
+                ("session_id", "VARCHAR(80) NOT NULL DEFAULT ''"),
+            ):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shared_apps ADD COLUMN {name} {decl}"))
     if "shared_app_rows" in tables:
         cols = {c["name"] for c in insp.get_columns("shared_app_rows")}
         with engine.begin() as conn:

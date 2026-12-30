@@ -281,6 +281,8 @@ class AgentAskRequest(BaseModel):
     thinking: bool = False
     # Browser time zone, used for a new routine when the workspace has not saved one
     timezone: str | None = None
+    # The page that is open next to the chat
+    spaceId: str | None = None
 
 
 class AgentOutcomeRequest(BaseModel):

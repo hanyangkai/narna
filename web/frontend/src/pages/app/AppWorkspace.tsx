@@ -78,6 +78,9 @@ import { NetworkPane } from "./NetworkPane";
 import { LearnPane } from "./LearnPane";
 import { SettingsExtras } from "./SettingsExtras";
 import { COMPANY_SECTIONS, CompanyCommand, CompanyDirectory, type CompanySection } from "./CompanyCenter";
+import { SpaceCard } from "../spaces/SpaceCard";
+import { listSpaces, spaceChat, withoutPageCode, writingPage, type Space } from "../spaces/spacesApi";
+import { useSpaceWords } from "../spaces/text";
 import ShopApp from "../shop/ShopApp";
 import { API_BASE, SHOP_STORAGE } from "../shop/shopApi";
 import { en } from "../../i18n/en";
@@ -88,6 +91,8 @@ import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
 const BoardsHome = lazy(() => import("../boards/BoardsHome").then((m) => ({ default: m.BoardsHome })));
+const SpacesHome = lazy(() => import("../spaces/SpacesHome").then((m) => ({ default: m.SpacesHome })));
+const SpaceView = lazy(() => import("../spaces/SpaceView").then((m) => ({ default: m.SpaceView })));
 const DocsPane = lazy(() => import("../docs/DocsPane"));
 const GlassButton = lazy(() => import("../../components/fx/GlassButton"));
 const NavLink = motion.create(Link);
@@ -107,6 +112,8 @@ const MAX_FILE_BYTES = 200_000;
 const TEXT_EXT = /\.(txt|md|csv|json|ya?ml)$/i;
 
 const RISE = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [...EASE] } } } as const;
+
+const NO_TARGETS: MentionTarget[] = [];
 
 type Mode = "chat" | "agent" | "company";
 type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: string; status?: string };
@@ -276,10 +283,12 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "documents" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "money" | "boards" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "documents" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "money" | "boards" | "spaces" | "space" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
+  if (/^\/spaces\/[^/]+/.test(pathname)) return "space";
+  if (pathname.startsWith("/spaces")) return "spaces";
   if (pathname.startsWith("/desk")) return "desk";
   if (pathname.startsWith("/memory")) return "memory";
   if (pathname.startsWith("/notifications")) return "notifications";
@@ -309,6 +318,8 @@ export default function AppWorkspace() {
   const agentId = params.agentId;
   const companyId = params.companyId;
   const projectId = params.projectId;
+  const spaceId = params.spaceId;
+  const spaceWords = useSpaceWords();
   const companySection = (COMPANY_SECTIONS.some(([id]) => id === params.section) ? params.section : "overview") as CompanySection;
   const { t, lang, setLang } = useLang();
 
@@ -357,10 +368,32 @@ export default function AppWorkspace() {
   const [memories, setMemories] = useState<Array<{ memoryId: string; text: string }>>([]);
   const [readOnly, setReadOnly] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState(conversationId || "");
+  const [spaces, setSpaces] = useState<Space[] | null>(null);
+  const [spacesFailed, setSpacesFailed] = useState(false);
+  const [spaceChanges, setSpaceChanges] = useState(0);
+  const [spaceChatOpen, setSpaceChatOpen] = useState(() => window.innerWidth > 900);
+  const [queued, setQueued] = useState("");
+  const pathNow = useRef(location.pathname);
   const recoveredRuns = useRef(new Set<string>());
   const abortRef = useRef<AbortController | null>(null);
   const turnRef = useRef<string>("");
   const logRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { pathNow.current = location.pathname; }, [location.pathname]);
+
+  const refreshSpaces = useCallback(() => {
+    if (!apiKey) { setSpaces(null); return; }
+    listSpaces(apiKey).then((rows) => { setSpaces(rows); setSpacesFailed(false); }).catch(() => setSpacesFailed(true));
+  }, [apiKey]);
+  useEffect(refreshSpaces, [refreshSpaces]);
+
+  // Every page has a chat of its own. SpaceView says which one, once the page is open.
+  useEffect(() => {
+    if (!spaceId) return;
+    const clear = () => { setActiveSessionId(""); setError(null); };
+    clear();
+    return clear;
+  }, [spaceId]);
 
   const selectedModel = models[0];
   const selectedSkill = skills.find((skill) => skill.skillId === (agentId || skillId));
@@ -483,6 +516,7 @@ export default function AppWorkspace() {
     setReadOnly(false);
     if (!sessionId) {
       setItems([]);
+      setLoadingSession(false);
       return;
     }
     if (!apiKey) {
@@ -664,8 +698,10 @@ export default function AppWorkspace() {
     const controller = new AbortController();
     abortRef.current = controller;
     turnRef.current = "";
-    const sessionId = activeSessionId || conversationId || "";
+    const from = pathNow.current;
+    let sessionId = activeSessionId || conversationId || "";
     try {
+      if (spaceId && !sessionId) sessionId = await spaceChat(spaceId, apiKey);
       const response = await askNarna(message, {
         apiKey: apiKey || undefined,
         guestId: apiKey ? undefined : guestId(),
@@ -673,6 +709,7 @@ export default function AppWorkspace() {
         files,
         skillId: apiKey ? skill || undefined : undefined,
         projectId: apiKey ? projectId || undefined : undefined,
+        spaceId: apiKey ? spaceId : undefined,
         llmProvider: selectedModel?.provider,
         llmModel: selectedModel?.model || undefined,
         signal: controller.signal,
@@ -689,6 +726,9 @@ export default function AppWorkspace() {
       });
       setFiles([]);
       setStreamText("");
+      if (response.space) refreshSpaces();
+      // The person went to or from a page meanwhile: the answer waits in its own chat.
+      if (from !== pathNow.current && (spaceId || pathNow.current.startsWith("/spaces/"))) { refreshSessions(); return; }
       const nextSessionId = response.sessionId || sessionId || `guest_${crypto.randomUUID().replace(/-/g, "")}`;
       setItems((prev) => {
         const next = [...prev, { role: "assistant" as const, text: response.answer, meta: response }];
@@ -698,7 +738,9 @@ export default function AppWorkspace() {
       if (!apiKey && typeof response.guest?.remaining === "number") setGuestRemaining(response.guest.remaining);
       refreshSessions();
       setActiveSessionId(nextSessionId);
-      if (nextSessionId !== conversationId) navigate(`/chat/${nextSessionId}`);
+      if (spaceId) setSpaceChanges((count) => count + 1);
+      else if (response.space && from === pathNow.current) navigate(`/spaces/${response.space.id}`);
+      else if (nextSessionId !== conversationId) navigate(`/chat/${nextSessionId}`);
     } catch (err) {
       if (!(controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError"))) {
         const text = errorText(err);
@@ -835,6 +877,7 @@ export default function AppWorkspace() {
 
   /** Send to whoever the message names with @, else to the current choice. */
   const send = (message: string) => {
+    if (spaceId) return runAsk(message);
     const named = findMention(message, targets);
     if (named?.target.kind === "company") return runCompany(message, named.target.id, named.rest || message);
     if (named) return runAsk(message, named.target.id);
@@ -845,7 +888,7 @@ export default function AppWorkspace() {
   const submit = () => {
     const message = input.trim();
     if (!message || busy) return;
-    if (!apiKey && mode !== "chat") {
+    if (!apiKey && (mode !== "chat" || spaceId)) {
       setLoginOpen(true);
       return;
     }
@@ -860,6 +903,30 @@ export default function AppWorkspace() {
       return last?.role === "user" && last.text === lastUser ? prev.slice(0, -1) : prev;
     });
     void send(lastUser);
+  };
+
+  // A page asked for on the list of pages is made in a new chat, which has to be open first.
+  useEffect(() => {
+    if (!queued || page !== "chat" || conversationId || activeSessionId) return;
+    setQueued("");
+    void runAsk(queued);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for each request
+  }, [queued, page, conversationId, activeSessionId]);
+
+  const askForPage = (request: string) => {
+    if (busy) { navigate("/", { state: { draft: request } }); return; }
+    setItems([]);
+    setFiles([]);
+    setActiveSessionId("");
+    setMode("chat");
+    setQueued(request);
+    navigate("/");
+  };
+
+  const tellFromPage = (text: string) => {
+    setInput(text);
+    setSpaceChatOpen(true);
+    window.setTimeout(() => document.querySelector<HTMLTextAreaElement>(".sp-chat textarea")?.focus(), 50);
   };
 
   const loadBoard = useCallback(() => listRuns(apiKey).then(setRunBoard), [apiKey]);
@@ -905,7 +972,7 @@ export default function AppWorkspace() {
     if (!sessionId || busy) return;
     const previous = items.slice(0, index).reverse().find((item) => item.role === "user");
     const byCompany = items[index]?.meta?.mode === "company" ? items[index].meta?.companyId : undefined;
-    if (previous && (byCompany || mode === "company")) {
+    if (previous && (byCompany || (mode === "company" && !spaceId))) {
       const named = findMention(previous.text, targets);
       setItems((prev) => prev.slice(0, prev.map((item) => item.role).lastIndexOf("user", index)));
       await runCompany(previous.text, byCompany, named?.rest || previous.text);
@@ -932,6 +999,7 @@ export default function AppWorkspace() {
   const navTab = navTabFor(location.pathname);
   const waitingCount = (runBoard?.groups.decide || []).length;
   const needsAccount = !apiKey && page !== "chat" && page !== "settings";
+  const openSpace = Boolean(apiKey) && page === "space";
   const openAccount = () => setLoginOpen(true);
   const sessionExpired = () => {
     // Another tab may have signed in again already: use that key before asking.
@@ -952,6 +1020,56 @@ export default function AppWorkspace() {
     if (!apiKey) return;
     void listCompanies(apiKey).then(setCompanies).catch((err) => setError(errorText(err)));
   }, [apiKey]);
+
+  const chatPane = (
+    <ChatPane
+      page={page === "project" ? "chat" : page}
+      spaceId={spaceId}
+      loading={loadingSession}
+      items={items}
+      streamText={streamText}
+      status={status}
+      work={busy && runGoal ? { ...runGoal, status: runStatus || "running", steps: runProgress } : null}
+      sessionId={conversationId || activeSessionId}
+      onCopyShared={readOnly ? () => copyShared(conversationId || activeSessionId) : undefined}
+      targets={spaceId ? NO_TARGETS : targets}
+      onCancelRun={(runId) => { void cancelWorkRun(runId, apiKey).then(loadBoard).catch((err) => setError(errorText(err))); }}
+      shopSetup={Boolean(apiKey) && companies.some((row) => row.business) && !companies.some((row) => row.business?.facebookConnected)}
+      busy={busy}
+      input={input}
+      setInput={setInput}
+      files={files}
+      setFiles={setFiles}
+      liveAvailable={liveAvailable}
+      signedIn={Boolean(apiKey)}
+      catalogStatus={catalogStatus}
+      mode={spaceId ? "chat" : mode}
+      setMode={(next) => { if (!apiKey && next !== "chat") { openAccount(); return; } setMode(next); }}
+      skills={skills}
+      skillId={skillId}
+      setSkillId={setSkillId}
+      companies={companies}
+      companyChoice={companyChoice}
+      setCompanyChoice={setCompanyChoice}
+      selectedSkill={spaceId ? undefined : selectedSkill}
+      skillMarkdown={skillMarkdown}
+      selectedCompany={selectedCompany}
+      onFiles={onFiles}
+      onSubmit={submit}
+      onStop={stop}
+      onCopy={copyText}
+      onRegenerate={(index) => void regenerate(index)}
+      onDecide={(approvalId, decision) => void decideChat(approvalId, decision)}
+      deciding={deciding}
+      onSignIn={openAccount}
+      board={spaceId ? null : runBoard}
+      logRef={logRef}
+      theme={theme}
+      starters={STARTERS}
+      guestLocked={!apiKey && guestRemaining === 0}
+      apiKey={apiKey}
+    />
+  );
 
   return (
     <div className={`narna-app ${collapsed ? "is-collapsed" : ""} ${drawer ? "drawer-open" : ""}`} data-theme={theme}>
@@ -988,6 +1106,19 @@ export default function AppWorkspace() {
             </NavLink>
           ))}
         </nav>
+        {apiKey ? (
+          <nav className="app-spaces" aria-label={spaceWords.title}>
+            <div>
+              <Link to="/spaces" onClick={() => setDrawer(false)}>{spaceWords.title}</Link>
+              <Link to="/spaces" aria-label={spaceWords.add} title={spaceWords.add} onClick={() => setDrawer(false)}>+</Link>
+            </div>
+            {(spaces || []).filter((row) => row.pinned || row.id === spaceId).slice(0, 12).map((row) => (
+              <Link key={row.id} to={`/spaces/${row.id}`} title={row.title} className={row.id === spaceId ? "active" : undefined} aria-current={row.id === spaceId ? "page" : undefined} onClick={() => { setDrawer(false); if (row.id === spaceId && window.innerWidth <= 900) setSpaceChatOpen(false); }}>
+                <span aria-hidden="true">{row.icon}</span><span className="app-nav-label">{row.title}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
         <label className="app-search">
           <span className="sr-only">{t("nav.searchConversations")}</span>
           <input value={query} onChange={(event) => { setQuery(event.target.value); refreshSessions(event.target.value); }} placeholder={t("nav.searchConversations")} />
@@ -1057,7 +1188,7 @@ export default function AppWorkspace() {
       {drawer && <motion.button type="button" className="app-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} aria-label={t("nav.closeNav")} onClick={() => setDrawer(false)} />}
 
       <section className="app-main">
-        <header className={`app-top${page === "chat" ? "" : " is-compact"}`}>
+        {!openSpace && <header className={`app-top${page === "chat" ? "" : " is-compact"}`}>
           <button type="button" className="app-icon app-drawer-btn" onClick={() => setDrawer((value) => !value)} aria-label={t("nav.openNav")}>☰</button>
           <div>
             {page === "chat" ? <p className="app-kicker">NARNA</p> : null}
@@ -1072,7 +1203,7 @@ export default function AppWorkspace() {
             </button>
             {page !== "social" && <button type="button" className="app-context-btn" onClick={() => { if (!apiKey) { openAccount(); return; } setMenuId(null); setContextOpen((value) => !value); }}>{contextOpen ? t("header.hideContext") : t("header.context")}</button>}
           </div>
-        </header>
+        </header>}
 
         {error && <div className="app-error" role="alert"><span>{error}</span>{lastUser ? <button type="button" disabled={busy} onClick={retry}>{t("chat.retry")}</button> : null}</div>}
         {!apiKey && page === "chat" && (
@@ -1137,54 +1268,7 @@ export default function AppWorkspace() {
           />
         )}
         {apiKey && page === "project" && projectId && <ProjectChatBar apiKey={apiKey} projectId={projectId} />}
-        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections" && companySection !== "workflows" && companySection !== "settings")) ? (
-          <ChatPane
-            page={page === "project" ? "chat" : page}
-            loading={loadingSession}
-            items={items}
-            streamText={streamText}
-            status={status}
-            work={busy && runGoal ? { ...runGoal, status: runStatus || "running", steps: runProgress } : null}
-            sessionId={conversationId || activeSessionId}
-            onCopyShared={readOnly ? () => copyShared(conversationId || activeSessionId) : undefined}
-            targets={targets}
-            onCancelRun={(runId) => { void cancelWorkRun(runId, apiKey).then(loadBoard).catch((err) => setError(errorText(err))); }}
-            shopSetup={Boolean(apiKey) && companies.some((row) => row.business) && !companies.some((row) => row.business?.facebookConnected)}
-            busy={busy}
-            input={input}
-            setInput={setInput}
-            files={files}
-            setFiles={setFiles}
-            liveAvailable={liveAvailable}
-            signedIn={Boolean(apiKey)}
-            catalogStatus={catalogStatus}
-            mode={mode}
-            setMode={(next) => { if (!apiKey && next !== "chat") { openAccount(); return; } setMode(next); }}
-            skills={skills}
-            skillId={skillId}
-            setSkillId={setSkillId}
-            companies={companies}
-            companyChoice={companyChoice}
-            setCompanyChoice={setCompanyChoice}
-            selectedSkill={selectedSkill}
-            skillMarkdown={skillMarkdown}
-            selectedCompany={selectedCompany}
-            onFiles={onFiles}
-            onSubmit={submit}
-            onStop={stop}
-            onCopy={copyText}
-            onRegenerate={(index) => void regenerate(index)}
-            onDecide={(approvalId, decision) => void decideChat(approvalId, decision)}
-            deciding={deciding}
-            onSignIn={openAccount}
-            board={runBoard}
-            logRef={logRef}
-            theme={theme}
-            starters={STARTERS}
-            guestLocked={!apiKey && guestRemaining === 0}
-            apiKey={apiKey}
-          />
-        ) : null}
+        {!needsAccount && !location.pathname.endsWith("/customize") && (page === "chat" || page === "project" || page === "agent" || (page === "company" && Boolean(selectedCompany) && companySection !== "connections" && companySection !== "workflows" && companySection !== "settings")) ? chatPane : null}
 
         {apiKey && page === "agents" && (
           <AgentsPane
@@ -1198,6 +1282,13 @@ export default function AppWorkspace() {
 
         {apiKey && page === "projects" && <ProjectsPane apiKey={apiKey} />}
         {apiKey && page === "runs" && <RunsPane apiKey={apiKey} />}
+        {apiKey && page === "spaces" && <Suspense fallback={null}><SpacesHome spaces={spaces} failed={spacesFailed} onRetry={refreshSpaces} onAsk={askForPage} /></Suspense>}
+        {openSpace && spaceId ? (
+          <Suspense fallback={null}>
+            <SpaceView key={spaceId} id={spaceId} apiKey={apiKey} changes={spaceChanges} chat={chatPane} chatOpen={spaceChatOpen} setChatOpen={setSpaceChatOpen}
+              onOpened={setActiveSessionId} onDrawer={() => setDrawer(true)} onTell={tellFromPage} onListChanged={refreshSpaces} />
+          </Suspense>
+        ) : null}
         {apiKey && page === "boards" && <Suspense fallback={null}><BoardsHome /></Suspense>}
         {apiKey && (page === "desk" || page === "memory" || page === "notifications") && <DeskPane key={page} apiKey={apiKey} part={page === "desk" ? "goals" : page} />}
         {apiKey && page === "network" && <NetworkPane apiKey={apiKey} />}
@@ -1422,6 +1513,7 @@ function LoginScreen({ onReady, onCancel, theme, expired }: { onReady: (key: str
 
 function ChatPane(props: {
   page: string;
+  spaceId?: string;
   loading: boolean;
   items: ChatItem[];
   streamText: string;
@@ -1470,6 +1562,7 @@ function ChatPane(props: {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [copied, setCopied] = useState<{ index: number; done: boolean } | null>(null);
   const { t, lang } = useLang();
+  const w = useSpaceWords();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
@@ -1507,6 +1600,9 @@ function ChatPane(props: {
   }, [props.input]);
 
   const { onCopyShared } = props;
+  // The code of a page is long and is not for reading.
+  const building = writingPage(props.streamText);
+  const streamText = building ? withoutPageCode(props.streamText) : props.streamText;
   const targetLabel = props.mode === "company"
     ? (props.selectedCompany?.name || t("chat.selectCompany"))
     : (props.selectedSkill ? agentName(props.selectedSkill.name, lang) : t("chat.narnaAgent"));
@@ -1535,8 +1631,8 @@ function ChatPane(props: {
         {empty && props.page !== "company" && (
           <motion.div className="app-welcome" initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }}>
             <motion.img variants={RISE} className="app-welcome-mark" src="/favicon-192.png" alt="" width={64} height={64} />
-            <motion.h2 variants={RISE}>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : t("chat.welcomeTitle")}</motion.h2>
-            <motion.p variants={RISE}>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : t("chat.welcomeLead")}</motion.p>
+            <motion.h2 variants={RISE}>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : props.page === "space" ? w.chatEmpty : t("chat.welcomeTitle")}</motion.h2>
+            <motion.p variants={RISE}>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : props.page === "space" ? w.chatLead : t("chat.welcomeLead")}</motion.p>
             {props.page === "chat" && (
               <motion.div className="app-starters" variants={RISE}>
                 {props.starters.map((starter) => (
@@ -1561,8 +1657,9 @@ function ChatPane(props: {
             {item.role === "assistant" && item.meta?.mode === "company" && item.meta.status ? (
               <p className="app-work-head"><strong>{props.companies.find((row) => row.companyId === item.meta?.companyId)?.name || t("page.company")}</strong><span className={`app-work-status is-${item.meta.status}`}>{statusWord(t, item.meta.status)}</span></p>
             ) : null}
-            <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.text} /> : <AskMarkdown source={item.text} />}</div>
-            <FileDownloads files={item.meta?.files} apiKey={props.apiKey} />
+            <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.meta?.space ? withoutPageCode(item.text) : item.text} /> : <AskMarkdown source={item.text} />}</div>
+            {item.role === "assistant" && (item.meta?.spaceProblem || (item.meta?.space && item.meta.space.id !== props.spaceId)) ? <SpaceCard space={item.meta.space || undefined} problem={item.meta.spaceProblem} /> : null}
+            <FileDownloads files={item.meta?.space ? item.meta.files?.filter((file) => file.format !== "html") : item.meta?.files} apiKey={props.apiKey} />
             {item.role === "assistant" && item.meta?.serviceQuote ? (
               <>
                 <QuoteCard options={item.meta.serviceQuote} sessionId={props.sessionId || ""} apiKey={props.apiKey || ""} onSignIn={props.onSignIn} />
@@ -1602,8 +1699,8 @@ function ChatPane(props: {
             )}
           </motion.article>
         ))}
-        {props.streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(props.streamText)} /></div></article>}
-        {props.status && <p className="app-status" role="status"><ShinyText color={props.theme === "dark" ? "#8a8a8a" : "#71717a"} shineColor={props.theme === "dark" ? "#a5f3fc" : "#00a9bd"} speed={1.6} delay={0.3}>{props.status}</ShinyText></p>}
+        {streamText && <article className="app-msg assistant"><p className="app-msg-role">NARNA</p><div className="app-msg-body"><AskMarkdown source={presentReply(streamText)} /></div></article>}
+        {props.status && <p className="app-status" role="status"><ShinyText color={props.theme === "dark" ? "#8a8a8a" : "#71717a"} shineColor={props.theme === "dark" ? "#a5f3fc" : "#00a9bd"} speed={1.6} delay={0.3}>{building ? w.writing : props.status}</ShinyText></p>}
         {props.work ? <WorkCard title={props.work.title} who={props.work.who} status={props.work.status} steps={props.work.steps} /> : null}
         {working.slice(0, 3).map((row) => {
           const last = [...(row.toolTrace || [])].reverse().map((step) => stepKey(step.tool || "")).find(Boolean);

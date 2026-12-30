@@ -137,3 +137,69 @@ test("the owner brings products in from a spreadsheet, and the same file twice a
   await expect(page.getByText("giữ nguyên 2")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nhập", exact: true })).toBeDisabled();
 });
+
+const WORK_PAGE = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sổ việc</title>
+<meta name="narna-space" content="🗒️"><meta name="narna-data" content="viec:team"></head><body><h1>Sổ việc</h1>
+<form id="f"><input id="ten" aria-label="Tên việc"><button>Thêm</button></form><ul id="ds"></ul><button id="nho">Nhờ NARNA</button>
+<script>
+const ds = document.getElementById('ds'), ten = document.getElementById('ten');
+async function load() {
+  const rows = await narna.data.list('viec');
+  ds.textContent = '';
+  for (const row of rows) {
+    const li = document.createElement('li'), xong = document.createElement('button');
+    li.textContent = row.data['Tên'] + (row.data['Xong'] ? ' (xong)' : ' ');
+    xong.textContent = 'Xong';
+    xong.onclick = async () => { await narna.data.update('viec', row.id, { 'Xong': true }); load(); };
+    li.append(xong); ds.append(li);
+  }
+}
+document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); await narna.data.add('viec', { 'Tên': ten.value }); ten.value = ''; load(); };
+document.getElementById('nho').onclick = () => narna.tell('Nhắc mình việc hôm nay');
+narna.onchange = load; load();
+</script></body></html>`;
+
+test("a page made in a chat opens inside NARNA, keeps its data and is managed from its menu", async ({ page, request }) => {
+  const shop = await newShop(request);
+  const headers = { Authorization: `Bearer ${shop.key}` };
+  const file = await request.post("/v1/agent/artifacts", { headers, data: { title: "Sổ việc", text: WORK_PAGE, kind: "html" } });
+  const made = await request.post("/v1/spaces", { headers, data: { artifactId: (await file.json()).artifact.artifactId } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const id = (await made.json()).space.id as string;
+  await signIn(page, shop);
+  await page.goto("/spaces");
+  await page.getByRole("listitem").getByRole("link", { name: /Sổ việc/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/spaces/${id}$`));
+
+  const inside = page.frameLocator("iframe.sp-frame");
+  await inside.getByLabel("Tên việc").fill("Gọi chị Hoa");
+  await inside.getByRole("button", { name: "Thêm" }).click();
+  await inside.getByRole("button", { name: "Xong" }).click();
+  await expect(inside.getByText("Gọi chị Hoa (xong)")).toBeVisible();
+  await page.reload();
+  await expect(inside.getByText("Gọi chị Hoa (xong)")).toBeVisible();
+  await inside.getByRole("button", { name: "Nhờ NARNA" }).click();
+  await expect(page.locator(".sp-chat textarea")).toHaveValue("Nhắc mình việc hôm nay");
+
+  const menu = page.getByRole("button", { name: "Quản lý trang" });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Đổi tên và biểu tượng" }).click();
+  await page.getByLabel("Tên trang").fill("Việc của tôi");
+  await page.getByRole("button", { name: "Lưu" }).click();
+  await expect(page.locator(".app-spaces").getByText("Việc của tôi")).toBeVisible();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Dữ liệu" }).click();
+  await expect(page.getByRole("dialog").getByText("Gọi chị Hoa")).toBeVisible();
+  await page.getByRole("button", { name: "Đóng" }).click();
+
+  // Nobody else opens it: not another account, not a visitor.
+  const other = await newShop(request);
+  expect((await request.get(`/v1/spaces/${id}`, { headers: { Authorization: `Bearer ${other.key}` } })).status()).toBe(404);
+  expect((await request.get(`/a/${id}`)).status()).toBe(404);
+
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Xóa trang" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Xóa trang" }).click();
+  await expect(page.getByText("Chưa có trang nào.")).toBeVisible();
+  expect((await request.get(`/v1/spaces/${id}`, { headers })).status()).toBe(404);
+});

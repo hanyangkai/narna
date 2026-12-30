@@ -66,6 +66,7 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("hom nay", "bay gio", "ngay may", "today", "now"), ("datetime_now",)),
     (("nhac", "moi ngay", "moi sang", "hang tuan", "quy trinh", "routine*", "schedule*"), ("workflow_manage", "jobs_list")),
     (("du an", "project*"), ("project_create", "project_list", "task_update")),
+    (("van phong", "khong gian", "trang quan ly", "trang theo doi", "so khach", "ton kho", "office"), ("space_list", "space_read", "space_write")),
     (("viec", "task*"), ("task_create", "task_list", "task_update")),
     (("khach hang", "crm", "lead*", "co hoi ban hang", "deal*", "contact*", "danh ba"),
      ("hubspot_contacts", "hubspot_create", "hubspot_update", "pipedrive_deals", "pipedrive_contacts", "pipedrive_create_contact",

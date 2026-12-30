@@ -13,9 +13,9 @@ export function stepKey(tool: string): TranslationKey | null {
   if (/^(image_gen|vision_describe)$/.test(tool)) return "step.image";
   if (/^(calculator|code_exec|execute_code|shell_exec|json_query)$/.test(tool)) return "step.compute";
   if (/^(delegate_task|parallel_delegate)$/.test(tool)) return "step.delegate";
-  if (/^(knowledge_search|memory_|profile_get|task_list|project_list|artifact_list|workspace_list|workspace_read|grep_workspace)/.test(tool)) return "step.read";
+  if (/^(knowledge_search|memory_|profile_get|task_list|project_list|artifact_list|workspace_list|workspace_read|grep_workspace|space_list|space_read)/.test(tool)) return "step.read";
   if (tool === "file_create") return "step.file";
-  if (/^(task_|project_|artifact_|knowledge_ingest|workspace_write|profile_set)/.test(tool)) return "step.save";
+  if (/^(task_|project_|artifact_|knowledge_ingest|workspace_write|profile_set|space_write)/.test(tool)) return "step.save";
   return "step.app";
 }
 

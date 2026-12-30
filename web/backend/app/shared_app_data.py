@@ -3,6 +3,7 @@
 The app says which lists it keeps, in its own page:
     <meta name="narna-data" content="orders:private, votes:shared">
 private: a visitor sees only their own rows, and the owner sees all. shared: everyone with the link sees every row.
+team: only the owner's side, in a page opened inside NARNA. The public link does not serve it.
 A list that the page does not name does not exist, so an app cannot collect anything that its code does not show.
 """
 
@@ -42,7 +43,7 @@ MAX_LISTS = 10
 SHOWN = 500
 _META = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']narna-data[\"'][^>]*>", re.I)
 _CONTENT = re.compile(r"\bcontent\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
-_LIST = re.compile(r"\s*([a-z][a-z0-9_-]{0,39})\s*:\s*(private|shared)\s*", re.I)
+_LIST = re.compile(r"\s*([a-z][a-z0-9_-]{0,39})\s*:\s*(private|shared|team)\s*", re.I)
 _SECRET_NAME = re.compile(r"passw|mật khẩu|mat ?khau|mat_khau|\botp\b|\bcvv\b|\bcvc\b|\bpin\b", re.I)
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _adds = build_rate_limiter(limit_per_min=20)
@@ -86,6 +87,8 @@ def _app(db: Session, app_id: str, name: str, request: Request) -> tuple[SharedA
     kind = collections(app.html).get(name)
     if kind is None:
         raise HTTPException(status_code=404, detail="this app has no list with that name")
+    if kind == "team":
+        raise HTTPException(status_code=403, detail="this list opens only inside NARNA")
     return app, kind
 
 
@@ -122,7 +125,18 @@ def add_row(
 
     app, kind = _app(db, app_id, name, request)
     visitor = _visitor(request, app_id)
-    data = body.get("row")
+    text = row_text(body.get("row"))
+    allowed, _wait = _adds.allow(f"app-add:{app_id}:{visitor_address(request)}")
+    if not allowed:
+        raise HTTPException(status_code=429, detail="too many at once, try again in a minute")
+    last = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id).order_by(SharedAppRow.id.desc()).first()
+    row = insert_row(db, app, kind, name, visitor, text, tasks)
+    if kind == "private":
+        _tell_owner(app, last.created_at if last else None, "vừa nhận thông tin mới")
+    return {"ok": True, "row": _shown(row, visitor)}
+
+
+def row_text(data: Any) -> str:
     if not isinstance(data, dict) or not data:
         raise HTTPException(status_code=400, detail="a row is an object with at least one field")
     text = json.dumps(data, ensure_ascii=False)
@@ -130,13 +144,13 @@ def add_row(
         raise HTTPException(status_code=400, detail="the row is too large")
     if any(_SECRET_NAME.search(str(key)) for key in data) or _card_number(text):
         raise HTTPException(status_code=400, detail="passwords, one-time codes and card numbers cannot be sent")
-    allowed, _wait = _adds.allow(f"app-add:{app_id}:{visitor_address(request)}")
-    if not allowed:
-        raise HTTPException(status_code=429, detail="too many at once, try again in a minute")
-    rows = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id)
-    if rows.count() >= MAX_ROWS:
+    return text
+
+
+def insert_row(db: Session, app: SharedApp, kind: str, name: str, visitor: str, text: str, tasks: BackgroundTasks) -> SharedAppRow:
+    """Save one row, with its pictures, its order in the shop, and its line for the sheet."""
+    if db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id).count() >= MAX_ROWS:
         raise HTTPException(status_code=409, detail="this app is full")
-    last = rows.order_by(SharedAppRow.id.desc()).first()
     row = SharedAppRow(app_id=app.id, org_id=app.org_id, collection=name, visitor=visitor, data=text)
     db.add(row)
     db.flush()
@@ -153,9 +167,7 @@ def add_row(
         tasks.add_task(links.tell_shop, row.order_id)
     if waiting:
         tasks.add_task(links.deliver, app.id)
-    if kind == "private":
-        _tell_owner(app, last.created_at if last else None, "vừa nhận thông tin mới")
-    return {"ok": True, "row": _shown(row, visitor)}
+    return row
 
 
 def _tell_owner(app: SharedApp, last: datetime | None, what: str) -> None:
@@ -226,6 +238,10 @@ def add_photo(
     allowed, _wait = _adds.allow(f"app-add:{app_id}:{visitor_address(request)}")
     if not allowed:
         raise HTTPException(status_code=429, detail="too many at once, try again in a minute")
+    return {"ok": True, "photo": keep_photo(db, app, visitor, body)}
+
+
+def keep_photo(db: Session, app: SharedApp, visitor: str, body: bytes) -> str:
     if len(body) > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=400, detail="the picture is too large")
     db.query(SharedAppPhoto).filter(
@@ -238,7 +254,7 @@ def add_photo(
     photo = SharedAppPhoto(id=secrets.token_urlsafe(16), app_id=app.id, org_id=app.org_id, visitor=visitor, image=_small_jpeg(body))
     db.add(photo)
     db.commit()
-    return {"ok": True, "photo": f"photo:{photo.id}"}
+    return f"photo:{photo.id}"
 
 
 def _picture(photo: SharedAppPhoto | None, app_id: str) -> Response:
@@ -264,8 +280,8 @@ def _owned(request: Request, org: Organization | None, db: Session, app_id: str,
     """The owner, and the people they invited: reading needs view, deleting needs edit."""
     from .shared_app_api import _account, _allowed
 
-    resolved, _ws, _principal = _account(request, org, db, permission)
-    return _allowed(db, resolved.id, app_id, "edit" if permission == "workspace.write" else "view")
+    resolved, _ws, principal = _account(request, org, db, permission)
+    return _allowed(db, resolved.id, app_id, "edit" if permission == "workspace.write" else "view", principal)
 
 
 @router.get("/v1/apps/{app_id}/rows")

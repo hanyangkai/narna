@@ -64,25 +64,30 @@ def _row(app: SharedApp, role: str = "owner") -> dict[str, Any]:
     }
 
 
-def _mine(db: Session, org_id: int, app_id: str) -> SharedApp:
+def private_to(app: SharedApp) -> str:
+    """The one person of the workspace who sees this page, or "" when all of them do."""
+    return "" if app.team else app.made_by
+
+
+def _mine(db: Session, org_id: int, app_id: str, who: str) -> SharedApp:
     app = db.get(SharedApp, app_id)
-    if app is None or app.org_id != org_id:
+    if app is None or app.org_id != org_id or private_to(app) not in ("", who):
         raise HTTPException(status_code=404, detail="app not found")
     return app
 
 
 def _thing(db: Session, app_id: str) -> Thing | None:
     app = db.get(SharedApp, app_id)
-    return Thing(app.org_id, app.title, "/settings") if app else None
+    return Thing(app.org_id, app.title, "/settings", private_to(app)) if app else None
 
 
 KINDS["app"] = _thing
 
 
-def _allowed(db: Session, org_id: int, app_id: str, need: str) -> SharedApp:
+def _allowed(db: Session, org_id: int, app_id: str, need: str, who: str) -> SharedApp:
     app = db.get(SharedApp, app_id)
     role = role_for(db, "app", app.id, app.org_id, org_id) if app else None
-    if role is None:
+    if role is None or (role == "owner" and private_to(app) not in ("", who)):
         raise HTTPException(status_code=404, detail="app not found")
     if not may(role, need):
         raise HTTPException(status_code=403, detail="not allowed")
@@ -97,8 +102,10 @@ def _account(request: Request, org: Organization | None, db: Session, permission
 
 @router.get("/v1/apps")
 def list_apps(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
-    resolved, _ws, _principal = _account(request, org, db, "workspace.read")
+    resolved, _ws, principal = _account(request, org, db, "workspace.read")
     rows = db.query(SharedApp).filter(SharedApp.org_id == resolved.id).order_by(SharedApp.updated_at.desc()).all()
+    # A page inside NARNA has its own place in the menu. It belongs here once it has a public link.
+    rows = [app for app in rows if private_to(app) in ("", principal) and not (app.is_space and app.status == "off")]
     given = shared_with(db, "app", resolved.id)
     others = db.query(SharedApp).filter(SharedApp.id.in_(given), SharedApp.status == "on").order_by(SharedApp.updated_at.desc()).all()
     return {"ok": True, "apps": [*(_row(app) for app in rows), *(_row(app, given[app.id]) for app in others)]}
@@ -129,7 +136,7 @@ def share_app(
     title = " ".join(str(body.get("title") or made.get("title") or "").split())[:80] or "App"
 
     if body.get("appId"):
-        app = _allowed(db, resolved.id, str(body["appId"]), "edit")
+        app = _allowed(db, resolved.id, str(body["appId"]), "edit", principal)
         if app.status == "blocked":
             raise HTTPException(status_code=409, detail="this app is paused for a check")
         if app.status == "off" and app.org_id != resolved.id:
@@ -150,7 +157,7 @@ def switch_app(
     app_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     resolved, ws, principal = _account(request, org, db, "workspace.write")
-    app = _mine(db, resolved.id, app_id)
+    app = _mine(db, resolved.id, app_id, principal)
     if not any(isinstance(body.get(key), bool) for key in ("on", "invitedOnly")):
         raise HTTPException(status_code=400, detail="on must be true or false")
     if app.status == "blocked":
@@ -172,7 +179,9 @@ def _put(db: Session, app: SharedApp, title: str, page: str, artifact_id: str) -
         kept = [row.id for row in db.query(SharedAppVersion.id).filter(SharedAppVersion.app_id == app.id).order_by(SharedAppVersion.id.desc()).limit(KEPT_VERSIONS)]
         db.query(SharedAppVersion).filter(SharedAppVersion.app_id == app.id, SharedAppVersion.id.notin_(kept)).delete(synchronize_session=False)
     # The operator approved the old content, not this one.
-    app.title, app.html, app.artifact_id, app.status, app.reviewed = title, page, artifact_id, "on", 0
+    app.title, app.html, app.artifact_id, app.reviewed = title, page, artifact_id, 0
+    if not app.is_space:  # changing a page inside NARNA never opens it to the public
+        app.status = "on"
     app.updated_at = datetime.now(timezone.utc)
 
 
@@ -180,8 +189,8 @@ def _put(db: Session, app: SharedApp, title: str, page: str, artifact_id: str) -
 def app_versions(
     app_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
-    resolved, _ws, _principal = _account(request, org, db, "workspace.read")
-    app = _allowed(db, resolved.id, app_id, "view")
+    resolved, _ws, principal = _account(request, org, db, "workspace.read")
+    app = _allowed(db, resolved.id, app_id, "view", principal)
     rows = db.query(SharedAppVersion).filter(SharedAppVersion.app_id == app.id).order_by(SharedAppVersion.id.desc()).all()
     return {"ok": True, "versions": [{"id": row.id, "title": row.title, "at": _iso(row.created_at)} for row in rows]}
 
@@ -192,7 +201,7 @@ def restore_app(
 ) -> dict[str, Any]:
     """Go back to an earlier version. The present one is kept too, so this can be undone the same way."""
     resolved, ws, principal = _account(request, org, db, "workspace.write")
-    app = _allowed(db, resolved.id, app_id, "edit")
+    app = _allowed(db, resolved.id, app_id, "edit", principal)
     if app.status == "blocked":
         raise HTTPException(status_code=409, detail="this app is paused for a check")
     if app.status == "off" and app.org_id != resolved.id:
@@ -212,7 +221,7 @@ def change_in_chat(
 ) -> dict[str, Any]:
     """Start a chat that holds the page as it is now. What the chat makes reaches the link only when the person updates it."""
     resolved, ws, principal = _account(request, org, db, "workspace.write")
-    app = _allowed(db, resolved.id, app_id, "edit")
+    app = _allowed(db, resolved.id, app_id, "edit", principal)
     if len(app.html) > MAX_CHAT_CHARS:
         raise HTTPException(status_code=400, detail="the app is too large to change in a chat")
     chat = _chat_with(ws, principal, app.title, app.html, f"Sửa app: {app.title}")
@@ -302,8 +311,8 @@ def _open(db: Session, app_id: str, request: Request) -> SharedApp | None:
 @router.post("/a/{app_id}/pass", include_in_schema=False)
 def get_pass(app_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> Response:
     """The page that asks for sign-in sends the account's key here once. The app itself never sees it."""
-    resolved, _ws, _principal = _account(request, org, db, "workspace.read")
-    app = _allowed(db, resolved.id, app_id, "view")
+    resolved, _ws, principal = _account(request, org, db, "workspace.read")
+    app = _allowed(db, resolved.id, app_id, "view", principal)
     now, token = datetime.now(timezone.utc), secrets.token_urlsafe(32)
     db.query(SharedAppPass).filter(SharedAppPass.expires_at < now).delete(synchronize_session=False)
     db.add(SharedAppPass(
@@ -326,7 +335,7 @@ def open_app(app_id: str, request: Request, db: Session = Depends(get_db)) -> Re
         if closed is not None and closed.status == "on":
             return HTMLResponse(pages.invited_page(lang, nonce, app_id), status_code=403, headers=headers)
         return HTMLResponse(pages.gone_page(lang, nonce), status_code=404, headers=headers)
-    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce, keeps_data=bool(collections(app.html)) or ai_on(db, app.id), invited=bool(app.invited_only),
+    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce, keeps_data=any(kind != "team" for kind in collections(app.html).values()) or ai_on(db, app.id), invited=bool(app.invited_only),
         answers=ai_on(db, app.id))
     db.execute(update(SharedApp).where(SharedApp.id == app_id).values(opens=SharedApp.opens + 1, updated_at=SharedApp.updated_at))
     db.commit()

@@ -33,7 +33,7 @@ function RowPhoto({ app, name, value, apiKey }: { app: SharedApp; name: string; 
 }
 
 /** Earlier versions of the page behind the link. The link stays the same. */
-function AppVersions({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; onChange: (app: SharedApp) => void }) {
+export function AppVersions({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; onChange: (app: SharedApp) => void }) {
   const { t } = useLang();
   const [versions, setVersions] = useState<SharedAppVersion[] | null>(null);
   const [error, setError] = useState<TranslationKey | null>(null);
@@ -69,7 +69,7 @@ function AppVersions({ app, apiKey, onChange }: { app: SharedApp; apiKey: string
 }
 
 /** Where the rows go as well: orders in the shop, a Google Sheet. */
-function AppLinks({ app, apiKey }: { app: SharedApp; apiKey: string }) {
+export function AppLinks({ app, apiKey }: { app: SharedApp; apiKey: string }) {
   const { t } = useLang();
   const [links, setLinks] = useState<SharedAppLinks | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,7 +129,7 @@ function AppLinks({ app, apiKey }: { app: SharedApp; apiKey: string }) {
 }
 
 /** What visitors sent through the app: orders, bookings, votes. */
-function AppRows({ app, apiKey }: { app: SharedApp; apiKey: string }) {
+export function AppRows({ app, apiKey }: { app: SharedApp; apiKey: string }) {
   const { t } = useLang();
   const [rows, setRows] = useState<SharedAppRow[] | null>(null);
   const [total, setTotal] = useState(0);

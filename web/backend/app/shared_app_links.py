@@ -257,7 +257,7 @@ def _owned(request: Request, org: Organization | None, db: Session, app_id: str,
     from .shared_app_api import _account, _mine
 
     resolved, ws, principal = _account(request, org, db, permission)
-    return _mine(db, resolved.id, app_id), ws, principal
+    return _mine(db, resolved.id, app_id, principal), ws, principal
 
 
 @router.get("/v1/apps/{app_id}/links")

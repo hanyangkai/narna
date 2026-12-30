@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { getAppAi, listAppTemplates, setAppAi, startAppTemplate, type AppAi, type AppTemplate, type SharedApp } from "../api";
 import { useLang } from "../i18n";
 
-/** The owner lets NARNA answer the visitors, and writes what it may say. */
-export function AppAnswers({ app, apiKey }: { app: SharedApp; apiKey: string }) {
+/** The owner lets NARNA answer the visitors, and writes what it may say. `whenAsked` hides it for a page without a question box. */
+export function AppAnswers({ app, apiKey, whenAsked }: { app: SharedApp; apiKey: string; whenAsked?: boolean }) {
   const { t } = useLang();
   const [ai, setAi] = useState<AppAi | null>(null);
   const [facts, setFacts] = useState("");
@@ -15,6 +15,7 @@ export function AppAnswers({ app, apiKey }: { app: SharedApp; apiKey: string }) 
     getAppAi(app.id, apiKey).then((next) => { setAi(next); setFacts(next.facts); setPerDay(next.perDay); }).catch(() => setNote("share.links.failed"));
   }, [app.id, apiKey]);
   if (!ai) return note ? <p role="alert">{t(note)}</p> : null;
+  if (whenAsked && !ai.asks) return null;
   const save = async (on: boolean) => {
     setBusy(true);
     setNote(null);

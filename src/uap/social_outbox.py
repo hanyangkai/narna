@@ -25,7 +25,9 @@ _TOOLS = {
 # happened, which can be removed again, so they need no approval.
 CASH_TOOLS = {"cash_entry_add", "cash_book_read"}
 MONEY_TOOLS = {"customer_quote_draft", "customer_quote_list", "debt_reminder_draft"} | CASH_TOOLS
-_TOOLS |= MONEY_TOOLS
+# Pages that the person works in inside NARNA. Their rows only: no message leaves NARNA, and a removed row can still be seen.
+SPACE_TOOLS = {"space_list", "space_read", "space_write"}
+_TOOLS |= MONEY_TOOLS | SPACE_TOOLS
 _WRITE = {"social_schedule", "social_reply", "social_voucher"}
 _SAFE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _PROCESSOR: Callable[[Path, str], dict[str, Any]] | None = None

@@ -1256,6 +1256,26 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {},
     },
     {
+        "name": "space_list",
+        "description": "List the pages this person works in inside NARNA (an office, a stock list, a customer book), with the lists each one keeps.",
+        "parameters": {},
+    },
+    {
+        "name": "space_read",
+        "description": "Read the rows of one list of a page inside NARNA, newest first. space is its id or name.",
+        "parameters": {"space": "string", "list": "string"},
+    },
+    {
+        "name": "space_write",
+        "description": (
+            "Add, update or remove rows in a list of a page inside NARNA. action is add, update or remove. row is a JSON object with the same field names as the rows already there; "
+            "for add it may be a JSON list of rows; for update give only the fields that change. update and remove need the id from space_read. "
+            "Use only facts the person gave. Remove a row only when the person asked for that."
+        ),
+        "parameters": {"space": "string", "list": "string", "action": "string", "row": "string", "id": "int"},
+        "optional": ["row", "id"],
+    },
+    {
         "name": "cash_entry_add",
         "description": (
             "Write one amount that came in or went out into the income and expense book of this business. Use it when the person says that they paid, spent, bought, "
@@ -1409,8 +1429,11 @@ class AgentToolbelt:
             "customer_quote_draft": self._social_tool("customer_quote_draft"),
             "customer_quote_list": self._social_tool("customer_quote_list"),
             "debt_reminder_draft": self._social_tool("debt_reminder_draft"),
-            "cash_entry_add": self._cash_tool("cash_entry_add"),
-            "cash_book_read": self._cash_tool("cash_book_read"),
+            "space_list": self._own_tool("space_list"),
+            "space_read": self._own_tool("space_read"),
+            "space_write": self._own_tool("space_write"),
+            "cash_entry_add": self._own_tool("cash_entry_add"),
+            "cash_book_read": self._own_tool("cash_book_read"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 
@@ -1447,11 +1470,11 @@ class AgentToolbelt:
 
         return _run
 
-    def _cash_tool(self, tool_name: str):
+    def _own_tool(self, tool_name: str):
         def _run(args: dict[str, Any]) -> dict[str, Any]:
             from .social_outbox import write_request
 
-            # Who is asking comes from the chat, never from the model: staff may not read the totals.
+            # Who is asking comes from the chat, never from the model: staff may not read the totals, and a page is private like a chat.
             return write_request(self.workspace, tool_name, {**args, "principal": getattr(self, "chat_owner", None) or ""})
 
         return _run

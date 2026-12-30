@@ -51,6 +51,17 @@ A page made in the chat can be shared by link. The code is untrusted, so:
 - Pictures go to private lists only. The page makes them small, and the server draws them again, so no location data is left. Only the visitor who sent one and the owner can open it. One that no row names is deleted when a later picture arrives more than an hour after it. An account holds up to 300.
 - Reports from five different addresses pause an app. The operator lists them with `GET /v1/apps/admin/reported` and decides with `POST /v1/apps/admin/<id>` `{"block": true|false}` (`X-Admin-Token`). Set `NARNA_REPORT_EMAIL` to get each report by mail.
 
+### Pages inside NARNA (`/spaces/<id>`)
+
+The same untrusted code, opened next to a chat for the person who works in it (`web/backend/app/spaces.py`, `web/frontend/src/pages/spaces`):
+
+- A page is private to the account that made it. Others in the workspace get "not found" until its maker lets the team use it. Its chat stays with the person who has it.
+- It has no public link until its maker turns one on. Lists of the kind `team` are refused there, also for invited people.
+- The frame has the same sandbox and policy. It opens with a ticket for that one page, valid for 12 hours, that shows its code and no data. The page's data goes through NARNA's own window, which allows only the listed calls and adds the sign-in itself.
+- `narna.read` gives a short, read-only view of work, approvals, routines, goals, sales, orders, and quotes. It is refused while the page has a public link or guests, because then its code or rows may come from outside.
+- `narna.tell` only fills the chat box; the person reads and sends it. `narna.go` opens listed NARNA screens only. Links out and files ask first.
+- The assistant reads and writes rows as the person whose chat it is, and what it reads from a page counts as untrusted text.
+
 ## Boards (`/boards`)
 
 Slides, dashboards, whiteboards and designs are stored as plain fields, never as code or HTML.
