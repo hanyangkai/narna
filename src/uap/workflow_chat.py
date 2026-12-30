@@ -88,6 +88,11 @@ _REPEAT = (
 )
 _REPEAT_FIRST_RE = re.compile(rf"^{_REPEAT}{_CLOCK}[\s,:]*(?:hãy |giúp (?:tôi|anh|chị|mình) )?(?:{'|'.join(_ACTION)})(?!\w)")
 _REPEAT_LAST_RE = re.compile(rf"(?<!\w){_REPEAT}[\s.]*$")
+# "Create an office with my approvals" asks for a page. What the page is about may well be a routine.
+_PAGE_FIRST_RE = re.compile(
+    r"^(?:tạo|tao|làm|lam|create|make|build|set up)(?: cho (?:tôi|toi|mình|minh|anh|chị|chi|em))?(?: (?:một|mot|a|an|my|new))*"
+    r" (?:trang|văn phòng|van phong|không gian|khong gian|page|office|workspace)(?!\w)"
+)
 _ONCE = ("ngày mai", "tomorrow", "một lần", "once", "khi đến", "arrive at")
 
 
@@ -110,7 +115,7 @@ def _asks_for_new_routine(text: str) -> bool:
 
 def looks_like_routine_command(message: str) -> bool:
     text = " ".join(str(message or "").lower().split())
-    if len(text) < 6:
+    if len(text) < 6 or _PAGE_FIRST_RE.match(_LEAD_IN_RE.sub("", text)):
         return False
     if _has(text, _LIST) and (_has(text, _ROUTINE) or "upcoming" in text or "lịch sắp" in text):
         return True
