@@ -67,6 +67,16 @@ export function pictureUrl(id: string): Promise<string> {
 }
 export const pictureNow = (id: string) => ready.get(id);
 
+/** canvas.toBlob waits until the browser is idle, which can take seconds. This answers at once. */
+export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Blob | null {
+  const [head, data] = canvas.toDataURL(type, quality).split(",");
+  if (!data) return null;
+  const text = atob(data);
+  const bytes = new Uint8Array(text.length);
+  for (let n = 0; n < text.length; n += 1) bytes[n] = text.charCodeAt(n);
+  return new Blob([bytes], { type: head.slice(5).split(";")[0] });
+}
+
 /** Makes a picture small enough to send, and any kind the browser can read into JPEG or PNG. */
 export async function addPicture(file: Blob): Promise<{ id: string; w: number; h: number }> {
   const url = URL.createObjectURL(file);
@@ -95,7 +105,7 @@ export async function addPicture(file: Blob): Promise<{ id: string; w: number; h
         for (let n = 3; n < dots.length; n += 4) if (dots[n] < 250) { seeThrough = true; break; }
       }
       const png = seeThrough || (clear && round === 0);
-      blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, png ? "image/png" : "image/jpeg", 0.86));
+      blob = canvasBlob(canvas, png ? "image/png" : "image/jpeg", 0.86);
       if (blob && blob.size < 900_000) break;
       if (!(png && !seeThrough)) side *= 0.75;
     }

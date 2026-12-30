@@ -275,3 +275,10 @@ def test_an_excel_file_gives_its_tables(client, owner):
     source = client.post("/v1/boards/workbook", content=raw.getvalue(), headers=owner["headers"]).json()["sources"][0]
     assert source["columns"] == ["Kênh", "Doanh thu"] and source["rows"] == [["Shopee", 1200000], ["TikTok", 900000]]
     assert client.post("/v1/boards/workbook", content=b"PK no", headers=owner["headers"]).json()["detail"]["code"] == "no_table"
+
+
+def test_blocks_that_lead_to_each_other_share_one_arrow():
+    doc = boards.whiteboard_doc({"nodes": [{"id": "a", "text": "A"}, {"id": "b", "text": "B"}, {"id": "c", "text": "C"}],
+                                 "links": [{"from": "a", "to": "b", "text": "Hết"}, {"from": "b", "to": "a", "text": "Chọn lại"}, {"from": "b", "to": "c"}]})
+    lines = [item for item in doc["pages"][0]["items"] if item["type"] == "line"]
+    assert [(line["head"], line["text"]) for line in lines] == [("both", "Hết / Chọn lại"), ("end", "")]

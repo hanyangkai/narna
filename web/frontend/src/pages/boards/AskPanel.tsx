@@ -9,7 +9,7 @@ export function AskPanel({ w, lang, dash, picked, locked, onAsk, onClose }: { w:
   const [talk, setTalk] = useState<Array<{ who: "me" | "narna" | "problem"; text: string }>>([]);
   const end = useRef<HTMLDivElement>(null);
   const label = picked.size ? w.askPicked : dash ? w.askDash : w.askPage;
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [talk, locked]);
+  useEffect(() => { void end.current?.scrollIntoView({ block: "nearest" }); }, [talk, locked]);
   const send = async () => {
     const text = ask.trim();
     if (!text || locked) return;

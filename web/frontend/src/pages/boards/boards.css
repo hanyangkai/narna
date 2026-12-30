@@ -5,7 +5,7 @@
 .bd-icon:hover:not(:disabled) { background: var(--app-hover); }
 .bd-icon:disabled, .bd-button:disabled { opacity: 0.4; cursor: default; }
 .bd-icon.is-on { background: var(--app-accent-soft); color: var(--app-accent); }
-.bd-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--app-line-strong); border-radius: 10px; background: var(--app-surface); color: var(--app-text); font: 500 0.875rem/1.2 inherit; font-family: inherit; white-space: nowrap; cursor: pointer; text-decoration: none; }
+.bd-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--app-line-strong); border-radius: 10px; background: var(--app-surface); color: var(--app-text); font-family: inherit; font-size: 0.875rem; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; text-decoration: none; }
 .bd-button:hover:not(:disabled) { background: var(--app-hover); }
 .bd-button.is-main { border-color: var(--app-primary); background: var(--app-primary); color: var(--app-on-primary); }
 .bd-button.is-main:hover:not(:disabled) { background: var(--app-primary-hover); }
@@ -24,7 +24,7 @@
 /* Fields */
 .bd-field { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; color: var(--app-muted); font-size: 0.8125rem; font-weight: 500; }
 .bd-field legend { padding: 0 0 6px; }
-.bd-field input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), .bd-field select, .bd-field textarea, .bd-number, .bd-make textarea, .bd-ask textarea, .bd-sources input, .bd-filters select { box-sizing: border-box; width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--app-line-strong); border-radius: 9px; background: var(--app-surface); color: var(--app-text); font: 400 0.875rem/1.45 inherit; font-family: inherit; }
+.bd-field input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"]), .bd-field select, .bd-field textarea, .bd-number, .bd-make textarea, .bd-ask textarea, .bd-sources input, .bd-filters select { box-sizing: border-box; width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--app-line-strong); border-radius: 9px; background: var(--app-surface); color: var(--app-text); font-family: inherit; font-size: 0.875rem; font-weight: 400; line-height: 1.45; }
 .bd-field textarea, .bd-make textarea, .bd-ask textarea { resize: vertical; }
 .bd-field input[type="range"] { width: 100%; accent-color: var(--app-accent); }
 .bd-page .bd-number { width: 62px; text-align: center; padding: 8px 2px; }
@@ -39,7 +39,7 @@
 
 /* The bar at the top */
 .bd-top { display: flex; align-items: center; gap: 4px; flex: none; height: 56px; padding: 0 12px; border-bottom: 1px solid var(--app-line); background: var(--app-surface); }
-.bd-title { flex: 0 1 340px; min-width: 60px; height: 38px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--app-text); font: 600 0.9375rem/1 inherit; font-family: inherit; text-overflow: ellipsis; }
+.bd-title { flex: 0 1 340px; min-width: 60px; height: 38px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--app-text); font-family: inherit; font-size: 0.9375rem; font-weight: 600; line-height: 1; text-overflow: ellipsis; }
 .bd-title:hover { border-color: var(--app-line-strong); }
 .bd-state { margin-right: auto; padding: 0 8px; color: var(--app-muted); font-size: 0.8125rem; white-space: nowrap; }
 .bd-top .bd-button { margin-left: 4px; }
@@ -61,7 +61,7 @@
 .bd-pages li .is-on { color: var(--app-text); font-weight: 600; }
 .bd-pages li .is-on svg { box-shadow: 0 0 0 2px var(--app-accent); }
 .bd-pages .bd-tools { justify-content: center; padding: 6px; border-top: 1px solid var(--app-line); }
-.bd-pages .bd-icon { width: 32px; height: 34px; }
+.bd-pages .bd-icon { width: 30px; height: 34px; }
 .bd-middle { position: relative; min-width: 0; min-height: 0; background: var(--app-sidebar); }
 .bd-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
 .bd-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
@@ -177,6 +177,8 @@
 @media (max-width: 760px) {
   .bd-top { gap: 0; padding: 0 4px; } .bd-top .bd-button { min-width: 38px; padding: 0 9px; margin-left: 3px; } .bd-top .bd-button span, .bd-state { display: none; } .bd-title { flex: 1; padding: 0 4px; } .bd-top > .bd-icon { width: 34px; }
   .bd-editor, .bd-editor.is-free, .bd-page.is-asking .bd-editor, .bd-page.is-asking .bd-editor.is-free { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .bd-page .bd-editor.is-free, .bd-page.is-asking .bd-editor.is-free { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .bd-side.is-page { max-height: 104px; } .bd-themes { grid-template-columns: repeat(4, 1fr); gap: 6px; } .bd-themes button { padding: 0 6px; } .bd-themes i + i { display: none; }
   .bd-pages { flex-direction: row; order: -1; border: 0; border-bottom: 1px solid var(--app-line); } .bd-pages ol { display: flex; gap: 8px; padding: 8px; } .bd-pages li button { display: block; width: 76px; margin: 0; } .bd-pages li button span { display: none; } .bd-pages li svg { max-height: 60px; }
   .bd-pages .bd-tools { flex-wrap: nowrap; padding: 4px; border: 0; } .bd-pages .bd-icon { width: 30px; }
   .bd-dock { right: 8px; left: 8px; bottom: 8px; max-width: none; overflow-x: auto; transform: none; } .bd-dock .bd-pop { position: fixed; bottom: calc(38dvh + 70px); left: 16px; }

@@ -71,9 +71,10 @@ export const Canvas = forwardRef<CanvasHandle, {
     if (!el?.clientWidth) return;
     const all = free && live.current.items.length ? union(live.current.items.map((item) => itemBounds(item, (id) => live.current.items.find((row) => row.id === id)))) : { x: 0, y: 0, w: doc.w, h: doc.h };
     const edge = el.clientWidth < 700 ? 14 : free ? 90 : 44;
-    const z = Math.max(0.05, Math.min((el.clientWidth - 2 * edge) / Math.max(1, all.w), (el.clientHeight - 2 * edge) / Math.max(1, all.h), free ? 1.2 : 3));
+    const dock = 52; // the tools lie over the lower edge
+    const z = Math.max(0.05, Math.min((el.clientWidth - 2 * edge) / Math.max(1, all.w), (el.clientHeight - 2 * edge - dock) / Math.max(1, all.h), free ? 1.2 : 3));
     own.current = true;
-    setView({ z, x: (el.clientWidth - all.w * z) / 2 - all.x * z, y: (el.clientHeight - all.h * z) / 2 - all.y * z });
+    setView({ z, x: (el.clientWidth - all.w * z) / 2 - all.x * z, y: (el.clientHeight - dock - all.h * z) / 2 - all.y * z });
   }, [doc.w, doc.h, free]);
 
   useLayoutEffect(() => {

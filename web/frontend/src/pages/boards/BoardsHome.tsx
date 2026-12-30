@@ -74,7 +74,7 @@ export function BoardsHome() {
           <ul className="bd-list">
             {rows.map((row) => (
               <li key={row.id}>
-                <Link to={`/boards/${row.id}`}><i className={`is-${row.kind}`}><Icon name={ICONS[row.kind]} size={20} /></i><span><strong>{row.title || w[row.kind]}</strong><small>{w[row.kind]} · {when(row.updatedAt, lang)}</small></span></Link>
+                <Link to={`/boards/${row.id}`}><i className={`is-${row.kind}`}><Icon name={ICONS[row.kind]} size={20} /></i><span><strong>{row.title || w[row.kind]}</strong><small>{w[row.kind]} · {when(row.updatedAt)}</small></span></Link>
                 {sure === row.id ? <div className="bd-row"><button type="button" className="bd-button is-danger" disabled={Boolean(busy)} onClick={() => { setSure(null); void run("remove", async () => { await removeBoard(row.id); }); }}>{w.sureRemove}</button><button type="button" className="bd-button" onClick={() => setSure(null)}>{w.keep}</button></div>
                   : <div className="bd-row"><button type="button" className="bd-icon" aria-label={`${w.copy}: ${row.title}`} title={w.copy} disabled={Boolean(busy)} onClick={() => void run("copy", async () => { await copyBoard(row.id, lang); })}><Icon name="copy" size={18} /></button><button type="button" className="bd-icon" aria-label={`${w.remove}: ${row.title}`} title={w.remove} onClick={() => setSure(row.id)}><Icon name="bin" size={18} /></button></div>}
               </li>

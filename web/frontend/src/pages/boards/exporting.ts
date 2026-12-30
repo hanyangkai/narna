@@ -1,5 +1,5 @@
 /** Pictures and PDF files, made in the browser from the same marks as the screen. */
-import { pictureUrl } from "./boardsApi";
+import { canvasBlob, pictureUrl } from "./boardsApi";
 import { fontOf, itemBounds, pageOps, paperOf, roundRect, type Op } from "./draw";
 import { union, type Box, type CanvasDoc, type Page } from "./model";
 
@@ -66,7 +66,11 @@ async function paint({ ops, box, paper }: Sheet, scale: number): Promise<HTMLCan
   return canvas;
 }
 
-const blobOf = (canvas: HTMLCanvasElement, type: string, quality?: number) => new Promise<Blob>((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(new Error("no picture"))), type, quality));
+function blobOf(canvas: HTMLCanvasElement, type: string, quality?: number): Blob {
+  const blob = canvasBlob(canvas, type, quality);
+  if (!blob) throw new Error("no picture");
+  return blob;
+}
 
 export const png = async (sheet: Sheet) => blobOf(await paint(sheet, 2), "image/png");
 
@@ -75,7 +79,7 @@ export async function pdf(sheets: Sheet[]): Promise<Blob> {
   const pages = [];
   for (const sheet of sheets) {
     const canvas = await paint(sheet, 2);
-    pages.push({ jpeg: new Uint8Array(await (await blobOf(canvas, "image/jpeg", 0.92)).arrayBuffer()), wide: canvas.width, tall: canvas.height, w: sheet.box.w * 0.75, h: sheet.box.h * 0.75 });
+    pages.push({ jpeg: new Uint8Array(await blobOf(canvas, "image/jpeg", 0.92).arrayBuffer()), wide: canvas.width, tall: canvas.height, w: sheet.box.w * 0.75, h: sheet.box.h * 0.75 });
     canvas.width = 0;
   }
   return pdfOf(pages);

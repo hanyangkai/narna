@@ -421,6 +421,12 @@ def _flow(nodes: list[dict[str, Any]], links: list[Any], left: float, top: float
     joined = [row for row in joined if row[0] in ids and row[1] in ids and row[0] != row[1]]
     if not joined and len(names) > 1:
         joined = [(a, b, "") for a, b in zip(names, names[1:])]
+    # Two blocks that lead to each other get one arrow with two heads: two arrows would lie on top of each other.
+    pairs: dict[tuple[str, str], list[str]] = {}
+    for a, b, word in joined:
+        pairs.setdefault((b, a) if (b, a) in pairs else (a, b), []).append(word)
+    ways = {(a, b) for a, b, _word in joined}
+    joined = [(a, b, " / ".join(dict.fromkeys(filter(None, words)))) for (a, b), words in pairs.items()]
     # The level of a block is its longest way from a start. A loop back does not push the blocks further.
     level = {name: 0 for name in names}
     forward = [(a, b) for a, b, _word in joined if names.index(a) < names.index(b)]
@@ -442,7 +448,8 @@ def _flow(nodes: list[dict[str, Any]], links: list[Any], left: float, top: float
             main = given.get("main") is True
             out.append({"id": ids[name], "type": "shape", "shape": shape, "x": x, "y": y, "w": 220, "h": 104, "text": text, "size": 18 if len(text) < 50 else 15,
                         "fill": "$accent" if main else "$soft", "color": "$on" if main else "$ink", "stroke": "none" if main else "$line", "width": 1.5, "bold": main})
-    return out + [{"type": "line", "from": ids[a], "to": ids[b], "x1": 0, "y1": 0, "x2": 1, "y2": 1, "text": word, "color": "$muted"} for a, b, word in joined]
+    return out + [{"type": "line", "from": ids[a], "to": ids[b], "x1": 0, "y1": 0, "x2": 1, "y2": 1, "text": word, "color": "$muted",
+                   "head": "both" if (b, a) in ways else "end"} for a, b, word in joined]
 
 
 def whiteboard_doc(given: dict[str, Any], theme: str = "teal") -> dict[str, Any]:

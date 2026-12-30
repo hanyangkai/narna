@@ -358,7 +358,13 @@ export function chartOps(chart: Chart, box: Box, size: number, theme: Theme, pap
       ops.push({ k: "path", d, stroke: hue, width: 2 * scale });
       const last = row.values.reduce<number>((found, value, n) => (value === null ? found : n), -1);
       if (last >= 0) ops.push({ k: "path", d: circle(spot(last), at(row.values[last]!), 4.5 * scale), fill: hue, stroke: paper, width: 2 });
-      if (single && last >= 0) ops.push(word(Math.min(spot(last), box.x + box.w), at(row.values[last]!) - size * 0.8, short(row.values[last]!, lang, unit), "end", theme.ink, true));
+      if (single && last >= 0) {
+        // The last value stands above the part of the line that it would cover.
+        const s = short(row.values[last]!, lang, unit);
+        const from = spot(last) - measure(s, size, true) - 6;
+        const high = Math.max(...row.values.map((value, n) => (value !== null && n <= last && spot(Math.min(last, n + 1)) >= from ? value : -Infinity)));
+        ops.push(word(spot(last), at(high) - size * 0.8, s, "end", theme.ink, true));
+      }
     });
     labels.forEach((label, n) => {
       const reach = labels.length > 1 ? (right - left - 16) / (labels.length - 1) : right - left;

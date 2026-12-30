@@ -35,9 +35,9 @@ export function useSources(doc: DashDoc | null): { sources: Source[]; loading: b
   return { sources, loading, failed, refresh };
 }
 
-export function when(at: string | undefined, lang: string): string {
+export function when(at: string | undefined): string {
   const date = at ? new Date(at) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString(lang === "vi" ? "vi-VN" : "en-GB", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
+  return date && !Number.isNaN(date.getTime()) ? `${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })} ${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}` : "";
 }
 
 function Table({ columns, rows, numeric, hidden, lang, w }: { columns: string[]; rows: Cell[][]; numeric: boolean[]; hidden: number; lang: string; w: W }) {
@@ -72,7 +72,7 @@ function Card({ widget, sources, theme, lang, w, loading, picked, onPick, onEdit
         : figure.state === "table" ? <Table {...figure} lang={lang} w={w} />
         : table ? <Table columns={[widget.label || w.labels, ...figure.chart.series.map((row) => row.name || w.count)]} rows={figure.chart.labels.map((label, n) => [label, ...figure.chart.series.map((row) => row.values[n] ?? "")])} numeric={[false, ...figure.chart.series.map(() => true)]} hidden={0} lang={lang} w={w} />
         : <ChartView chart={figure.chart} theme={theme} lang={lang} label={widget.title} />}
-      {source && widget.type !== "text" && <p className="bd-source">{source.kind === "shop" ? w.live : source.title}{source.at ? ` · ${w.updated} ${when(source.at, lang)}` : ""}</p>}
+      {source && widget.type !== "text" && <p className="bd-source">{source.kind === "shop" ? w.live : source.title}{source.at ? ` · ${w.updated} ${when(source.at)}` : ""}</p>}
     </section>
   );
 }
@@ -218,7 +218,7 @@ function DataWindow({ doc, sources, shops, lang, w, onDoc, onClose, onError }: {
           return (
             <li key={source.id}>
               <input aria-label={w.name} value={source.title} maxLength={80} onChange={(event) => onDoc({ ...doc, sources: doc.sources.map((row) => (row.id === source.id ? { ...row, title: event.target.value } : row)) }, `source${source.id}`)} />
-              <span className="bd-quiet">{source.kind === "shop" ? w.live : `${source.rows?.length || 0} ${w.rowsOf}`}{filled?.at ? ` · ${w.updated} ${when(filled.at, lang)}` : ""}</span>
+              <span className="bd-quiet">{source.kind === "shop" ? w.live : `${source.rows?.length || 0} ${w.rowsOf}`}{filled?.at ? ` · ${w.updated} ${when(filled.at)}` : ""}</span>
               {sure === source.id ? <span className="bd-row"><span>{w.usedBy.replace("{n}", String(used))}</span><button type="button" className="bd-button is-danger" onClick={() => { setSure(null); onDoc({ ...doc, sources: doc.sources.filter((row) => row.id !== source.id), widgets: doc.widgets.filter((widget) => widget.source !== source.id) }); }}>{w.remove}</button><button type="button" className="bd-button" onClick={() => setSure(null)}>{w.keep}</button></span>
                 : <span className="bd-row">{source.kind === "table" && <button type="button" className="bd-button" onClick={() => setOpen(source)}><Icon name="edit" size={16} />{w.editData}</button>}<button type="button" className="bd-icon" aria-label={`${w.remove}: ${source.title}`} title={w.remove} onClick={() => setSure(source.id)}><Icon name="bin" size={16} /></button></span>}
             </li>

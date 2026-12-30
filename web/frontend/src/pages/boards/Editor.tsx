@@ -15,8 +15,8 @@ function Thumb({ page, doc, lang }: { page: Page; doc: CanvasDoc; lang: string }
 }
 
 /** Slides, designs and whiteboards: the tools, the pages, the board and the settings of what is selected. */
-export function Editor({ doc, free, themes, lang, w, locked, pageId, setPageId, picked, setPicked, onDoc, onError }: {
-  doc: CanvasDoc; free: boolean; themes: Record<string, Theme>; lang: string; w: W; locked: boolean; pageId: string; setPageId: (id: string) => void;
+export function Editor({ doc, free, speaker, themes, lang, w, locked, pageId, setPageId, picked, setPicked, onDoc, onError }: {
+  doc: CanvasDoc; free: boolean; speaker: boolean; themes: Record<string, Theme>; lang: string; w: W; locked: boolean; pageId: string; setPageId: (id: string) => void;
   picked: Set<string>; setPicked: (ids: Set<string>) => void; onDoc: (doc: CanvasDoc, key?: string) => void; onError: (text: string) => void;
 }) {
   const board = useRef<CanvasHandle>(null);
@@ -102,7 +102,7 @@ export function Editor({ doc, free, themes, lang, w, locked, pageId, setPageId, 
           <button type="button" className="bd-icon" aria-label={w.zoomIn} title={w.zoomIn} onClick={() => board.current?.zoom(1.25)}><Icon name="plus" /></button>
         </div>
       </div>
-      {!locked && <Inspector page={page} doc={doc} themes={themes} free={free} picked={picked} setPicked={setPicked} w={w} onItems={onItems} onPage={setPage} onTheme={(theme) => onDoc({ ...doc, theme })} onGrid={setGrid} onPicture={(id) => { swap.current = id; file.current?.click(); }} />}
+      {!locked && <Inspector page={page} doc={doc} themes={themes} free={free} speaker={speaker} picked={picked} setPicked={setPicked} w={w} onItems={onItems} onPage={setPage} onTheme={(theme) => onDoc({ ...doc, theme })} onGrid={setGrid} onPicture={(id) => { swap.current = id; file.current?.click(); }} />}
       <input ref={file} type="file" accept="image/*" hidden onChange={(event) => { void picture(event.target.files); event.target.value = ""; }} />
       {edited?.type === "chart" && <ChartEditor chart={edited.chart} w={w} onClose={() => setGrid(null)} onDone={(chart) => { setGrid(null); onItems(page.items.map((item) => (item.id === edited.id ? ({ ...item, chart } as Item) : item))); }} />}
       {edited?.type === "table" && <TableEditor title={w.editTable} rows={edited.rows} w={w} onClose={() => setGrid(null)} onDone={(rows) => { setGrid(null); const tall = edited.h / edited.rows.length; onItems(page.items.map((item) => (item.id === edited.id ? ({ ...item, rows, h: tall * rows.length } as Item) : item))); }} />}

@@ -89,7 +89,7 @@ function Open({ id }: { id: string }) {
   const free = board.kind === "whiteboard";
   const page = canvas?.pages.find((row) => row.id === pageId) || canvas?.pages[0];
   const title = board.title || w[board.kind];
-  const stamp = dash ? [dash.sources.some((source) => source.kind === "shop") ? `${w.live}, ${dash.sources.find((source) => source.kind === "shop")!.days} ${w.days}` : "", `${w.updated} ${when(new Date().toISOString(), lang)}`].filter(Boolean).join(" · ") : "";
+  const stamp = dash ? [dash.sources.some((source) => source.kind === "shop") ? `${w.live}, ${dash.sources.find((source) => source.kind === "shop")!.days} ${w.days}` : "", `${w.updated} ${when(new Date().toISOString())}`].filter(Boolean).join(" · ") : "";
 
   const sheets = (): Sheet[] => {
     if (dash) { const made = dashboardOps(title, dash, live.sources, lang, stamp); return [{ ops: made.ops, box: { x: 0, y: 0, w: made.w, h: made.h }, paper: dash.theme.bg }]; }
@@ -143,7 +143,7 @@ function Open({ id }: { id: string }) {
       {notice && <div className="bd-toast" role="alert"><span>{notice}</span><button type="button" className="bd-icon" aria-label={w.close} onClick={() => setNotice("")}><Icon name="close" size={16} /></button></div>}
       <main className="bd-body">
         {dash ? <Dashboard doc={dash} shops={open.shops} live={live} lang={lang} w={w} still={locked} picked={picked} setPicked={setPicked} onDoc={open.change} onError={setNotice} />
-          : <Editor doc={canvas!} free={free} themes={open.themes} lang={lang} w={w} locked={locked} pageId={page!.id} setPageId={setPageId} picked={picked} setPicked={setPicked} onDoc={open.change} onError={setNotice} />}
+          : <Editor doc={canvas!} free={free} speaker={board.kind === "slides"} themes={open.themes} lang={lang} w={w} locked={locked} pageId={page!.id} setPageId={setPageId} picked={picked} setPicked={setPicked} onDoc={open.change} onError={setNotice} />}
         {asking && <AskPanel w={w} lang={lang} dash={Boolean(dash)} picked={picked} locked={locked} onClose={() => setAsking(false)} onAsk={async (ask) => {
           setLocked(true);
           try {
@@ -159,7 +159,7 @@ function Open({ id }: { id: string }) {
       {versions && <Dialog title={w.history} closeLabel={w.close} onClose={() => setVersions(null)}>
         <p className="bd-quiet">{w.historyNote}</p>
         {!versions.length && <p>{w.noHistory}</p>}
-        <ul className="bd-sources">{versions.map((row) => <li key={row.id}><strong>{when(row.at, lang)}</strong><span className="bd-quiet">{w[`reason_${row.reason}`]}</span><button type="button" className="bd-button" onClick={() => { void goBack(id, row.id, open.latest()!.version).then((next) => { open.take(next); setPicked(new Set()); setVersions(null); }, (problem) => { setVersions(null); setNotice(say(problem, lang)); }); }}>{w.restore}</button></li>)}</ul>
+        <ul className="bd-sources">{versions.map((row) => <li key={row.id}><strong>{when(row.at)}</strong><span className="bd-quiet">{w[`reason_${row.reason}`]}</span><button type="button" className="bd-button" onClick={() => { void goBack(id, row.id, open.latest()!.version).then((next) => { open.take(next); setPicked(new Set()); setVersions(null); }, (problem) => { setVersions(null); setNotice(say(problem, lang)); }); }}>{w.restore}</button></li>)}</ul>
       </Dialog>}
       {presenting && <Present {...presenting} w={w} onClose={(at) => { if (canvas && !free) setPageId(canvas.pages[at]?.id || page!.id); setPresenting(null); }}>
         {dash && <><h1>{title}</h1><Dashboard doc={dash} shops={open.shops} live={live} lang={lang} w={w} still picked={new Set()} setPicked={() => undefined} onDoc={open.change} onError={setNotice} /></>}

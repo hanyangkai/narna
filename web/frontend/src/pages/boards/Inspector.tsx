@@ -9,7 +9,7 @@ const TOKENS = ["$ink", "$muted", "$accent", "$soft", "$on", "$bg", "$line"] as 
 const MORE = ["#d92d20", "#f47230", "#f2a600", "#00a884", "#257de0", "#6a4ce2", "#ffffff", "#000000"];
 
 export function Colors({ label, value, theme, none, extra = [], onPick, w }: { label: string; value: string; theme: Theme; none?: boolean; extra?: string[]; onPick: (color: string) => void; w: W }) {
-  const all = [...TOKENS.filter((token) => !extra.length || token === "$soft" || token === "$accent"), ...extra, ...(extra.length ? [] : MORE)];
+  const all = [...TOKENS.filter((token) => !extra.length || token === "$soft" || token === "$accent"), ...extra, ...(extra.length ? [] : MORE)].filter((name, n, rows) => { const hex = (row: string) => (row.startsWith("$") ? theme[row.slice(1) as keyof Theme] : row).toLowerCase(); return name === value || !rows.some((row, k) => hex(row) === hex(name) && (row === value || k < n)); });
   return (
     <div className="bd-field" role="group" aria-label={label}><span>{label}</span>
       <div className="bd-colors">
@@ -24,8 +24,8 @@ export function Colors({ label, value, theme, none, extra = [], onPick, w }: { l
 const Toggle = ({ on, label, onClick, children }: { on?: boolean; label: string; onClick: () => void; children: ReactNode }) => <button type="button" className={`bd-icon${on ? " is-on" : ""}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick}>{children}</button>;
 
 /** Everything that can be set for what is selected, or for the page when nothing is. */
-export function Inspector({ page, doc, themes, free, picked, setPicked, w, onItems, onPage, onTheme, onGrid, onPicture }: {
-  page: Page; doc: CanvasDoc; themes: Record<string, Theme>; free: boolean; picked: Set<string>; setPicked: (ids: Set<string>) => void; w: W;
+export function Inspector({ page, doc, themes, free, speaker, picked, setPicked, w, onItems, onPage, onTheme, onGrid, onPicture }: {
+  page: Page; doc: CanvasDoc; themes: Record<string, Theme>; free: boolean; speaker: boolean; picked: Set<string>; setPicked: (ids: Set<string>) => void; w: W;
   onItems: (items: Item[], key?: string) => void; onPage: (change: Partial<Page>, key?: string) => void; onTheme: (theme: Theme) => void; onGrid: (id: string) => void; onPicture: (id: string) => void;
 }) {
   const theme = doc.theme;
@@ -39,7 +39,7 @@ export function Inspector({ page, doc, themes, free, picked, setPicked, w, onIte
 
   if (!chosen.length) {
     return (
-      <aside className="bd-side">
+      <aside className="bd-side is-page">
         <div className="bd-field"><span>{w.palette}</span>
           <div className="bd-themes">
             {Object.entries(themes).map(([name, row]) => (
@@ -50,7 +50,7 @@ export function Inspector({ page, doc, themes, free, picked, setPicked, w, onIte
           </div>
         </div>
         {!free && <Colors label={w.background} value={page.bg} theme={theme} onPick={(bg) => onPage({ bg }, "bg")} w={w} />}
-        {!free && <label className="bd-field">{w.notes}<textarea rows={6} value={page.notes} placeholder={w.notesHint} onChange={(event) => onPage({ notes: event.target.value }, `notes${page.id}`)} /></label>}
+        {speaker && <label className="bd-field">{w.notes}<textarea rows={6} value={page.notes} placeholder={w.notesHint} onChange={(event) => onPage({ notes: event.target.value }, `notes${page.id}`)} /></label>}
       </aside>
     );
   }
