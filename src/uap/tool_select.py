@@ -20,6 +20,7 @@ _CORE = (
     "web_search",
     "web_fetch",
     "knowledge_search",
+    "skill_get",
     "memory_search",
     "task_create",
     "task_list",
@@ -121,6 +122,7 @@ def select_tools(
     allowed: set[str] | None = None,
     blocked: set[str] | None = None,
     keep: list[str] | None = None,
+    wanted: list[str] | None = None,
     connected: set[str] | None = None,
     limit: int = MAX_TOOLS,
 ) -> list[dict[str, Any]]:
@@ -136,6 +138,7 @@ def select_tools(
     text = fold(message)
     chosen: list[str] = [name for name in (keep or [])]
     offline = _offline(usable, connected)
+    chosen.extend(name for name in (wanted or []) if name not in offline)
     # A product the person names stays in, so that the answer can offer to connect it.
     for product, prefix in _PRODUCTS.items():
         if _hit(text, product):
@@ -145,7 +148,7 @@ def select_tools(
             chosen.extend(name for name in names if name not in offline)
     chosen.extend(name for name in _search([s for s in usable if str(s["name"]).startswith(("mcp_", "computer_tool_"))], message)[:4])
     room = limit - 1
-    picked = [name for name in dict.fromkeys(chosen) if name in by_name][: room - 3]
+    picked = [name for name in dict.fromkeys(chosen) if name in by_name][: room - 4]
     picked = [name for name in dict.fromkeys([*picked, *_CORE]) if name in by_name][:room]
     return [by_name[name] for name in picked] + [FIND_TOOL]
 
