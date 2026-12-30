@@ -29,6 +29,8 @@ class SharedApp(Base):
     opens: Mapped[int] = mapped_column(Integer, default=0)
     # The operator looked at the app and kept it: later reports no longer pause it by themselves.
     reviewed: Mapped[int] = mapped_column(Integer, default=0)
+    # 1: only the owner and the people they invited open it.
+    invited_only: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
@@ -64,6 +66,8 @@ class SharedAppRow(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     # The visitor took it back. The owner still sees it, because a cancelled booking is news too.
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The order that this row became in Bán hàng.
+    order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class SharedAppPhoto(Base):
@@ -94,3 +98,45 @@ class SharedAppVersion(Base):
     artifact_id: Mapped[str] = mapped_column(String(80), default="")
     # When this version went live.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SharedAppLink(Base):
+    """Where the owner wants the rows of an app to go as well: a shop's orders, a Google Sheet."""
+
+    __tablename__ = "shared_app_links"
+
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    shop_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sheet_id: Mapped[str] = mapped_column(String(128), default="")
+    sheet_url: Mapped[str] = mapped_column(String(300), default="")
+    # The columns after the fixed ones, in the order they have in the sheet.
+    sheet_fields: Mapped[str] = mapped_column(Text, default="[]")
+    # Why the last try failed: not_connected, insufficient_scope, failed.
+    sheet_error: Mapped[str] = mapped_column(String(32), default="")
+
+
+class SharedAppSend(Base):
+    """A line that still has to reach the sheet. It is deleted once it is there."""
+
+    __tablename__ = "shared_app_sends"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_id: Mapped[str] = mapped_column(String(32), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    row_id: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(8))  # new | cancel
+    tries: Mapped[int] = mapped_column(Integer, default=0)
+    next_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, index=True)
+
+
+class SharedAppPass(Base):
+    """Lets one browser of an invited account open an app that is not public."""
+
+    __tablename__ = "shared_app_passes"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(32), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    guest_org_id: Mapped[int] = mapped_column(Integer, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

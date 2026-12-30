@@ -27,7 +27,8 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         "put ref in a field of the row, and show it with img.src = await narna.data.photoUrl(ref). "
         "To give the visitor a file, such as a csv or a picture, call await narna.save(blob, 'name.csv'); download links do not work in the shared link. "
         "When add fails, say that it was not sent, show the error, and keep what was typed. Never save it on the device instead, because the owner would not get it. "
-        "Use the person's language for the field names, because the owner reads them in a table. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
+        "Use the person's language for the field names, because the owner reads them in a table. For an order or a booking use exactly these names where they fit: "
+        "Tên, Số điện thoại, Địa chỉ, Sản phẩm (or Dịch vụ), Số lượng, Tổng tiền (a number, in dong); NARNA then turns it into an order for the shop. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
         "Never ask for passwords, one-time codes, or card numbers. After the code, say in one or two sentences what the app does and where the owner sees the data (Cài đặt, App đã chia sẻ, Dữ liệu nhận được). Do not explain the code.",
     ),
     (

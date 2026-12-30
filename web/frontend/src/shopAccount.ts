@@ -18,5 +18,33 @@ export function shopEntry(): boolean {
 }
 
 export function homeAfterSignIn(): string {
+  if (keptInvite()) return "/join";
   return shopEntry() ? "/social-business" : "/";
+}
+
+const INVITE_KEY = "narna_invite";
+
+/** An invite that was opened before sign-in. It lasts as long as this tab. */
+export function keepInvite(token: string) {
+  try {
+    sessionStorage.setItem(INVITE_KEY, token);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function keptInvite(): string {
+  try {
+    return sessionStorage.getItem(INVITE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function dropInvite() {
+  try {
+    sessionStorage.removeItem(INVITE_KEY);
+  } catch {
+    /* ignore */
+  }
 }

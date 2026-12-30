@@ -144,6 +144,9 @@ def start_jobs_ticker() -> None:
                     logger.info("agent jobs tick %s", out)
             except Exception as e:
                 logger.warning("agent jobs ticker error: %s", e)
+            from .shared_app_links import deliver
+
+            deliver()  # lines that did not reach a Google Sheet at once
             time.sleep(_interval_sec())
 
     t = threading.Thread(target=loop, name="narna-agent-jobs", daemon=True)
