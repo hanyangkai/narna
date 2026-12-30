@@ -111,11 +111,16 @@ def notion_identity(token: str) -> dict[str, Any]:
     return {"ok": True, "accountId": str(payload.get("id") or label), "accountLabel": label}
 
 
+def _linear_auth(token: str) -> str:
+    # A key a person made goes in as it is. A token from the sign-in page needs the word Bearer.
+    return token if token.startswith("lin_api_") else f"Bearer {token}"
+
+
 def linear_identity(token: str) -> dict[str, Any]:
     status, payload = request_json(
         "POST",
         f"{_origin('https://api.linear.app')}/graphql",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": _linear_auth(token)},
         payload={"query": "{ viewer { id name email } }"},
     )
     viewer = ((payload.get("data") or {}).get("viewer") if isinstance(payload, dict) else None) or {}
@@ -132,7 +137,19 @@ def asana_identity(token: str) -> dict[str, Any]:
     return {"ok": True, "accountId": str(data.get("gid") or ""), "accountLabel": str(data.get("email") or data.get("name") or "")}
 
 
+def _hubspot_own_identity(token: str) -> dict[str, Any]:
+    """HubSpot cannot name the owner of a key made in the account, so reading a contact is the check."""
+    status, payload = _get(f"{_origin('https://api.hubapi.com')}/crm/v3/objects/contacts?limit=1", token)
+    if status != 200:
+        return _fail(status, payload, "HubSpot key could not be verified. It needs the contacts permission.")
+    status, payload = _get(f"{_origin('https://api.hubapi.com')}/account-info/v3/details", token)
+    portal = str(payload.get("portalId") or "") if status == 200 and isinstance(payload, dict) else ""
+    return {"ok": True, "accountId": portal or "hubspot", "accountLabel": f"HubSpot {portal}".strip()}
+
+
 def hubspot_identity(token: str) -> dict[str, Any]:
+    if token.startswith("pat-"):
+        return _hubspot_own_identity(token)
     status, payload = request_json("GET", f"{_origin('https://api.hubapi.com')}/oauth/v1/access-tokens/{quote(token)}")
     if status != 200 or not isinstance(payload, dict) or not (payload.get("hub_id") or payload.get("user")):
         return _fail(status, payload, "HubSpot account identity could not be verified")
@@ -422,7 +439,7 @@ def linear_issues(token: str, limit: int) -> dict[str, Any]:
     status, payload = request_json(
         "POST",
         f"{_origin('https://api.linear.app')}/graphql",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": _linear_auth(token)},
         payload={"query": "query($n:Int!){ issues(first:$n){ nodes { id identifier title state { name } } } }", "variables": {"n": _limit(limit)}},
     )
     nodes = (((payload.get("data") or {}).get("issues") or {}).get("nodes")) if isinstance(payload, dict) else None
