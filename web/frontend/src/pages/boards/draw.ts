@@ -280,6 +280,7 @@ export function chartOps(chart: Chart, box: Box, size: number, theme: Theme, pap
       ops.push({ k: "path", d: roundRect(x, top + size * 0.3, size * 0.8, size * 0.8, 3), fill: hues[n % 8] }, word(x + size * 1.15, top + size * 1.05, row.name, "start", theme.ink));
       x += wide;
     });
+    if (unit && x + measure(unit, size) < box.x + box.w) ops.push(word(box.x + box.w, top + size * 1.05, unit, "end"));
     top += size * 2.3;
   }
   const values = series.flatMap((row) => row.values).filter((value): value is number => value !== null);

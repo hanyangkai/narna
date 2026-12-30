@@ -5,7 +5,7 @@ import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import { askBoard, copyBoard, listBoards, makeBoard, removeBoard, say } from "./boardsApi";
 import { numericColumns } from "./data";
-import { DESIGN_SIZES, newId, type BoardRow, type Kind, type ShopRow, type Source, type Widget } from "./model";
+import { DESIGN_SIZES, newId, type BoardRow, type Kind, type SharedRow, type ShopRow, type Source, type Widget } from "./model";
 import { useWords } from "./text";
 import "./boards.css";
 
@@ -34,6 +34,7 @@ export function BoardsHome() {
   const [material, setMaterial] = useState("");
   const [more, setMore] = useState(false);
   const [rows, setRows] = useState<BoardRow[] | null>(null);
+  const [shared, setShared] = useState<SharedRow[]>([]);
   const [shops, setShops] = useState<ShopRow[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState("");
@@ -41,7 +42,7 @@ export function BoardsHome() {
   const [sure, setSure] = useState<string | null>(null);
   const [data, setData] = useState(false);
 
-  const load = useCallback(() => { setFailed(false); listBoards().then((found) => { setRows(found.boards); setShops(found.shops); }, () => setFailed(true)); }, []);
+  const load = useCallback(() => { setFailed(false); listBoards().then((found) => { setRows(found.boards); setShared(found.shared); setShops(found.shops); }, () => setFailed(true)); }, []);
   useEffect(load, [load]);
   const run = async (name: string, work: () => Promise<{ id: string } | void>) => {
     setBusy(name);
@@ -81,6 +82,7 @@ export function BoardsHome() {
             ))}
           </ul>
         )}
+        {shared.length > 0 && <><h2>{w.sharedWithMe}</h2><ul className="bd-list">{shared.map((row) => <li key={row.id}><Link to={`/boards/${row.id}`}><i><Icon name={ICONS[row.kind]} size={20} /></i><span><strong>{row.title}</strong><small>{w[row.kind]} · {w.sharedBy} {row.from} · {w[`role_${row.role}`]}</small></span></Link></li>)}</ul></>}
       </div>
       {data && <Dialog title={w.fromData} closeLabel={w.close} onClose={() => setData(false)}>
         {error && <p className="bd-warn" role="alert">{error}</p>}

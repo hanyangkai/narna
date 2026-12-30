@@ -282,3 +282,71 @@ def test_blocks_that_lead_to_each_other_share_one_arrow():
                                  "links": [{"from": "a", "to": "b", "text": "Hết"}, {"from": "b", "to": "a", "text": "Chọn lại"}, {"from": "b", "to": "c"}]})
     lines = [item for item in doc["pages"][0]["items"] if item["type"] == "line"]
     assert [(line["head"], line["text"]) for line in lines] == [("both", "Hết / Chọn lại"), ("end", "")]
+
+
+@pytest.fixture()
+def share(client, owner, other_owner):
+    def _share(board, role):
+        link = client.post(f"/v1/access/{board['kind']}/{board['id']}/people", headers=owner["headers"], json={"role": role, "label": "Lan"}).json()["link"]
+        answer = client.post("/v1/access/accept", headers=other_owner["headers"], json={"token": link.split("#")[1]})
+        assert answer.json()["path"] == f"/boards/{board['id']}", answer.text
+
+    return _share
+
+
+def test_a_viewer_reads_and_an_editor_changes(call, share, other_owner):
+    board = call("POST", body={"kind": "slides", "title": "Chung"})["board"]
+    at, guest = f"/{board['id']}", {"who": other_owner}
+    call("GET", at, status=404, **guest)
+    share(board, "view")
+    assert call("GET", at, **guest)["board"]["role"] == "view" and call("GET", at)["board"]["role"] == "owner"
+    assert [(row["id"], row["role"]) for row in call("GET", **guest)["shared"]] == [(board["id"], "view")] and not call("GET")["shared"]
+    change = {"baseVersion": board["version"], "title": "Đổi tên"}
+    for method, path, body in (("PUT", "", change), ("DELETE", "", None), ("GET", "/versions", None), ("POST", "/ask", {**change, "ask": "x"})):
+        assert call(method, at + path, body, status=403, **guest)["detail"]["code"] == "not_allowed"
+    assert call("POST", f"{at}/pptx", {}, **guest)[:2] == b"PK"
+    share(board, "edit")
+    saved = call("PUT", at, change, **guest)["board"]
+    assert call("GET", f"{at}?since={saved['version']}")["same"] and call("GET", f"{at}?since=1")["board"]["title"] == "Đổi tên"
+    call("DELETE", at, status=403, **guest)
+    call("DELETE", at)
+    call("GET", at, status=404, **guest)
+    assert not call("GET", **guest)["shared"]
+
+
+def test_a_guest_sees_only_the_pictures_on_the_board_and_copies_them(client, call, share, db, owner, other_owner):
+    add = lambda path, who: client.post(f"/v1/boards/images{path}", headers=who["headers"], content=PNG)
+    on, off = add("", owner).json()["id"], add("", owner).json()["id"]
+    doc = boards.design_doc({"title": "Ảnh"})
+    doc["pages"][0]["items"].append({"id": "pic", "type": "image", "x": 0, "y": 0, "w": 50, "h": 50, "image": on})
+    board = call("POST", body={"kind": "design", "doc": doc})["board"]
+    see = lambda image, path="": client.get(f"/v1/boards/images/{image}{path}", headers=other_owner["headers"]).status_code
+    assert see(on, f"?board={board['id']}") == 404
+    share(board, "view")
+    assert (see(on, f"?board={board['id']}"), see(off, f"?board={board['id']}"), see(on)) == (200, 404, 404)
+    assert add(f"?board={board['id']}", other_owner).status_code == 403
+    copy = call("POST", f"/{board['id']}/copy", {}, who=other_owner)["board"]
+    picture = next(item["image"] for item in call("GET", f"/{copy['id']}", who=other_owner)["board"]["doc"]["pages"][0]["items"] if item["type"] == "image")
+    assert picture != on and see(picture) == 200
+    share(board, "edit")
+    assert db.get(LiveBoardImage, add(f"?board={board['id']}", other_owner).json()["id"]).org_id == owner["org_id"]
+
+
+def test_a_guest_sees_only_the_shop_figures_that_the_owner_shared(call, share, db, owner, other_owner):
+    shop = Shop(org_id=owner["org_id"], name="Shop em")
+    db.add(shop)
+    db.flush()
+    db.add(ShopOrder(shop_id=shop.id, total_amount=250000, items_json="[]"))
+    db.commit()
+    source = {"id": "s", "title": "Ngày", "kind": "shop", "figure": "totals", "days": 30, "shop": 0, "lang": "vi"}
+    board = call("POST", body={"kind": "dashboard", "doc": {"sources": [source], "widgets": []}})["board"]
+    guest, other = {"who": other_owner}, {**source, "figure": "products"}
+    share(board, "view")
+    rows = call("POST", "/rows", {"board": board["id"], "sources": [{**source, "days": 365}, other]}, **guest)["sources"]
+    assert [(row["figure"], row["days"]) for row in rows] == [("totals", 30)] and rows[0]["rows"][1][1] == 250000
+    assert call("POST", "/rows", {"sources": [source]}, **guest)["sources"][0]["problem"] == "no_shop"
+    share(board, "edit")
+    assert call("POST", "/rows", {"board": board["id"], "sources": [other]}, **guest)["sources"] == []
+    doc = {"baseVersion": board["version"], "doc": {"sources": [source, other], "widgets": []}}
+    assert call("PUT", f"/{board['id']}", doc, status=403, **guest)["detail"]["code"] == "owner_figures"
+    call("PUT", f"/{board['id']}", {**doc, "doc": {"sources": [{**source, "days": 7}], "widgets": []}}, **guest)

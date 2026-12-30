@@ -12,7 +12,7 @@ import type { W } from "./text";
 const SortableList = lazy(() => import("../../components/dnd/SortableList")) as typeof import("../../components/dnd/SortableList").default;
 
 /** The sources with the shop's rows of this moment. */
-export function useSources(doc: DashDoc | null): { sources: Source[]; loading: boolean; failed: boolean; refresh: () => void } {
+export function useSources(doc: DashDoc | null, board: string): { sources: Source[]; loading: boolean; failed: boolean; refresh: () => void } {
   const [rows, setRows] = useState<Record<string, Source>>({});
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -24,8 +24,8 @@ export function useSources(doc: DashDoc | null): { sources: Source[]; loading: b
     if (!asked.length) return;
     const mine = ++turn.current;
     setLoading(true);
-    liveRows(asked).then((found) => { if (mine === turn.current) { setRows(Object.fromEntries(found.map((source) => [source.id, source]))); setFailed(false); } }, () => mine === turn.current && setFailed(true)).finally(() => mine === turn.current && setLoading(false));
-  }, [key]);
+    liveRows(asked, board).then((found) => { if (mine === turn.current) { setRows(Object.fromEntries(found.map((source) => [source.id, source]))); setFailed(false); } }, () => mine === turn.current && setFailed(true)).finally(() => mine === turn.current && setLoading(false));
+  }, [key, board]);
   useEffect(() => {
     refresh();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 300_000);
@@ -89,8 +89,8 @@ function Kpi({ widget, value, before, lang, w }: { widget: Widget; value: number
   );
 }
 
-export function Dashboard({ doc, shops, live, lang, w, still, picked, setPicked, onDoc, onError }: {
-  doc: DashDoc; shops: ShopRow[]; live: ReturnType<typeof useSources>; lang: "vi" | "en"; w: W; still: boolean; picked: Set<string>; setPicked: (ids: Set<string>) => void; onDoc: (doc: DashDoc, key?: string) => void; onError: (text: string) => void;
+export function Dashboard({ doc, shops, live, lang, w, still, fixed, own, picked, setPicked, onDoc, onError }: {
+  doc: DashDoc; shops: ShopRow[]; live: ReturnType<typeof useSources>; lang: "vi" | "en"; w: W; still: boolean; fixed: boolean; own: boolean; picked: Set<string>; setPicked: (ids: Set<string>) => void; onDoc: (doc: DashDoc, key?: string) => void; onError: (text: string) => void;
 }) {
   const [editing, setEditing] = useState<Widget | null>(null);
   const [dataOpen, setDataOpen] = useState(false);
@@ -112,8 +112,8 @@ export function Dashboard({ doc, shops, live, lang, w, still, picked, setPicked,
       <div className="bd-dash-in">
         <div className="bd-filters">
           {shopSources.length > 0 && <>
-            <label>{w.period}<select value={shopSources[0].days} onChange={(event) => setShop({ days: Number(event.target.value) })}>{[...new Set([7, 14, 30, 90, 180, 365, shopSources[0].days || 30])].sort((a, b) => a - b).map((days) => <option key={days} value={days}>{days} {w.days}</option>)}</select></label>
-            {shops.length > 1 && <label>Shop<select value={shopSources[0].shop || 0} onChange={(event) => setShop({ shop: Number(event.target.value) })}><option value={0}>{w.allShops}</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</select></label>}
+            {!fixed && <label>{w.period}<select value={shopSources[0].days} onChange={(event) => setShop({ days: Number(event.target.value) })}>{[...new Set([7, 14, 30, 90, 180, 365, shopSources[0].days || 30])].sort((a, b) => a - b).map((days) => <option key={days} value={days}>{days} {w.days}</option>)}</select></label>}
+            {own && shops.length > 1 && <label>Shop<select value={shopSources[0].shop || 0} onChange={(event) => setShop({ shop: Number(event.target.value) })}><option value={0}>{w.allShops}</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</select></label>}
             <button type="button" className="bd-button" onClick={live.refresh} disabled={live.loading}><Icon name="refresh" size={16} />{live.loading ? w.loading : w.refresh}</button>
           </>}
           {!still && <><button type="button" className="bd-button" onClick={() => setDataOpen(true)}><Icon name="data" size={16} />{w.dataTitle} ({doc.sources.length})</button><button type="button" className="bd-button is-main" onClick={add}><Icon name="plus" size={16} />{w.addPart}</button></>}

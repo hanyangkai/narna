@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BoardError, readBoard, saveBoard } from "./boardsApi";
+import { BoardError, newerBoard, picturesOf, readBoard, saveBoard } from "./boardsApi";
 import type { Board, Doc, ShopRow, Theme } from "./model";
 
 export type SaveState = "saved" | "saving" | "unsaved" | "conflict" | "too_large";
@@ -26,6 +26,7 @@ export function useBoard(id: string) {
 
   const load = useCallback(async () => {
     setError(null);
+    picturesOf(id);
     try {
       const found = await readBoard(id);
       window.clearTimeout(timer.current);
@@ -125,6 +126,24 @@ export function useBoard(id: string) {
     stuck.current = false;
     await save();
   }, [id, save]);
+
+  // Someone else may be working on it too. Their changes appear here as long as this page has none of its own.
+  useEffect(() => {
+    const look = async () => {
+      const mine = now.current;
+      if (!mine || document.visibilityState !== "visible" || running.current || dirty()) return;
+      const newer = await newerBoard(id, mine.version).catch(() => null);
+      if (!newer || running.current || dirty() || now.current?.version !== mine.version) return;
+      kept.current = { doc: newer.doc, title: newer.title };
+      past.current = [];
+      future.current = [];
+      count();
+      show(newer);
+    };
+    const timer = window.setInterval(() => void look(), 15_000);
+    window.addEventListener("focus", look);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", look); };
+  }, [id]);
 
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => { if (dirty()) { void save(); event.preventDefault(); } };

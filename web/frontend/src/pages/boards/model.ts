@@ -37,7 +37,9 @@ export type CanvasDoc = { v: 1; theme: Theme; w: number; h: number; pages: Page[
 export type DashDoc = { v: 1; theme: Theme; sources: Source[]; widgets: Widget[] };
 export type Doc = CanvasDoc | DashDoc;
 export type BoardRow = { id: string; kind: Kind; title: string; version: number; updatedAt: string };
-export type Board = BoardRow & { doc: Doc };
+export type Role = "owner" | "edit" | "comment" | "view";
+export type Board = BoardRow & { doc: Doc; role?: Role };
+export type SharedRow = BoardRow & { role: Role; from: string };
 export type ShopRow = { id: number; name: string; currency: string };
 
 export const NOTE_COLORS = ["#fff0a8", "#ffd9c2", "#ffd3e3", "#cdeed6", "#cfe6fb", "#e2d9fb"];

@@ -1,6 +1,6 @@
 import { API_BASE, getKey } from "../shop/shopApi";
 import { wordsFor } from "./text";
-import type { Board, BoardRow, Doc, Kind, ShopRow, Source, Theme } from "./model";
+import type { Board, BoardRow, Doc, Kind, SharedRow, ShopRow, Source, Theme } from "./model";
 
 export class BoardError extends Error {
   constructor(readonly code: string, readonly status: number) { super(code); }
@@ -30,10 +30,12 @@ export function say(error: unknown, lang: string): string {
   return (error instanceof BoardError && words[`e_${error.code}`]) || words.e_other;
 }
 
-export const listBoards = () => json<{ boards: BoardRow[]; shops: ShopRow[] }>("");
+export const listBoards = () => json<{ boards: BoardRow[]; shared: SharedRow[]; shops: ShopRow[] }>("");
 export const makeBoard = async (body: object) => (await json<{ board: Board }>("", { json: body })).board;
 export const askBoard = async (body: object) => (await json<{ board: Board }>("/ask", { json: body })).board;
 export const readBoard = (id: string) => json<{ board: Board; themes: Record<string, Theme>; shops: ShopRow[] }>(at(id));
+/** The board again if someone else saved it after this version, or null. */
+export const newerBoard = async (id: string, since: number) => (await json<{ board?: Board }>(`${at(id)}?since=${since}`)).board || null;
 export const saveBoard = async (id: string, body: { baseVersion: number; doc?: Doc; title?: string }, keepalive = false) => (await json<{ board: BoardRow }>(at(id), { method: "PUT", json: body, keepalive })).board;
 export const removeBoard = (id: string) => call(at(id), { method: "DELETE" });
 export const copyBoard = async (id: string, lang: string) => (await json<{ board: BoardRow }>(`${at(id)}/copy`, { json: { lang } })).board;
@@ -41,13 +43,17 @@ export const askChange = (id: string, body: object) => json<{ say: string; board
 export type Version = { id: number; reason: "edit" | "ask" | "restore"; at: string };
 export const listVersions = async (id: string) => (await json<{ versions: Version[] }>(`${at(id)}/versions`)).versions;
 export const goBack = async (id: string, version: number, baseVersion: number) => (await json<{ board: Board }>(`${at(id)}/versions/${version}`, { json: { baseVersion } })).board;
-export const liveRows = async (sources: Source[]) => (await json<{ sources: Source[] }>("/rows", { json: { sources } })).sources;
+export const liveRows = async (sources: Source[], board: string) => (await json<{ sources: Source[] }>("/rows", { json: { sources, board } })).sources;
 export const readWorkbook = async (file: Blob) => (await json<{ sources: Source[] }>("/workbook", { raw: file })).sources;
 export const powerpoint = async (id: string, doc?: Doc) => (await call(`${at(id)}/pptx`, { json: doc ? { doc } : {} })).blob();
 export type { Kind };
 
 // --- Pictures -------------------------------------------------------------------------------------
 
+/** Pictures belong to the owner of the open board, also when a guest adds them. */
+let openBoard = "";
+export const picturesOf = (id: string) => { openBoard = id; };
+const forBoard = () => (openBoard ? `?board=${encodeURIComponent(openBoard)}` : "");
 const urls = new Map<string, Promise<string>>();
 const ready = new Map<string, string>();
 
@@ -55,7 +61,7 @@ const ready = new Map<string, string>();
 export function pictureUrl(id: string): Promise<string> {
   let found = urls.get(id);
   if (!found) {
-    found = call(`/images/${encodeURIComponent(id)}`).then((answer) => answer.blob()).then((blob) => {
+    found = call(`/images/${encodeURIComponent(id)}${forBoard()}`).then((answer) => answer.blob()).then((blob) => {
       const url = URL.createObjectURL(blob);
       ready.set(id, url);
       return url;
@@ -110,7 +116,7 @@ export async function addPicture(file: Blob): Promise<{ id: string; w: number; h
       if (!(png && !seeThrough)) side *= 0.75;
     }
     if (!blob) throw new BoardError("not_an_image", 0);
-    const { id } = await json<{ id: string }>("/images", { raw: blob });
+    const { id } = await json<{ id: string }>(`/images${forBoard()}`, { raw: blob });
     const own = URL.createObjectURL(blob);
     ready.set(id, own);
     urls.set(id, Promise.resolve(own));
