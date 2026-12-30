@@ -793,11 +793,14 @@ export type AgentSessionSummary = {
   preview?: string;
   archived?: boolean;
   folder?: string;
+  shared?: boolean;
+  mine?: boolean;
 };
 
 export type AgentSessionDetail = {
   sessionId: string;
   title?: string;
+  mine?: boolean;
   messages: Array<{
     role: string;
     content: string;
@@ -903,7 +906,7 @@ export async function renameAgentSession(
 
 export async function organizeAgentSession(
   sessionId: string,
-  body: { archived?: boolean; folder?: string },
+  body: { archived?: boolean; folder?: string; shared?: boolean },
   apiKey?: string
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/v1/agent/sessions/${encodeURIComponent(sessionId)}`, {

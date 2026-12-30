@@ -83,10 +83,12 @@ def share_app(
     from uap.agent_artifacts import ArtifactStore
     from uap.artifact_export import export_artifact
 
+    from .agent_os_api import _chats
+
     resolved, ws, principal = _account(request, org, db, "workspace.write")
     artifact_id = str(body.get("artifactId") or "")
     made = ArtifactStore(ws).get(artifact_id)
-    if not made:
+    if not made or not _chats(ws, principal).can_see_file(made):
         raise HTTPException(status_code=404, detail="artifact not found")
     if made.get("kind") != "html":
         raise HTTPException(status_code=400, detail="only a web page can be shared as an app")

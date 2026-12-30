@@ -1298,6 +1298,7 @@ class AgentToolbelt:
         self.llm_base_url = llm_base_url
         self.workspace = Path(workspace) if workspace else Path.cwd()
         self._delegate_fn = delegate_fn
+        self.access: Any = None  # ChatAccess of the person who is asking; None in the desktop app
         self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "web_search": tool_web_search,
             "service_search": tool_service_search,
@@ -1828,7 +1829,8 @@ class AgentToolbelt:
         if self.memory is None:
             return {"ok": False, "error": "memory not configured"}
         limit = int(args.get("limit") or 5)
-        rows = self.memory.query(action=args.get("action"), limit=limit)
+        rows = self.memory.query(action=args.get("action"), limit=limit if self.access is None else 100)
+        rows = [r for r in rows if self._may_recall(str((r.get("context") or {}).get("sessionId") or ""))][:limit]
         compact = [
             {
                 "decisionId": r.get("decisionId"),
@@ -1841,6 +1843,9 @@ class AgentToolbelt:
         ]
         return {"ok": True, "records": compact}
 
+    def _may_recall(self, session_id: str) -> bool:
+        return self.access is None or self.access.can_read_id(session_id)
+
     def _memory_search(self, args: dict[str, Any]) -> dict[str, Any]:
         q = str(args.get("query") or "").strip().lower()
         if not q:
@@ -1849,6 +1854,8 @@ class AgentToolbelt:
         hits: list[dict[str, Any]] = []
         if self.memory is not None:
             for r in self.memory.query(limit=50):
+                if not self._may_recall(str((r.get("context") or {}).get("sessionId") or "")):
+                    continue
                 blob = " ".join(
                     [
                         str(r.get("action") or ""),
@@ -1872,10 +1879,12 @@ class AgentToolbelt:
         if self.sessions is not None and len(hits) < limit:
             root = Path(self.workspace) / ".uap" / "agent-sessions"
             if root.exists():
-                for path in sorted(root.glob("*.json"), reverse=True)[:30]:
+                for path in sorted(root.glob("*.json"), reverse=True)[: 30 if self.access is None else 300]:
                     try:
                         row = json.loads(path.read_text(encoding="utf-8"))
                     except Exception:
+                        continue
+                    if not self._may_recall(str(row.get("sessionId") or "")):
                         continue
                     for m in (row.get("messages") or [])[-20:]:
                         content = str(m.get("content") or "")
@@ -1893,7 +1902,12 @@ class AgentToolbelt:
                     if len(hits) >= limit:
                         break
         if self.fts is not None and len(hits) < limit:
-            for h in self.fts.search(q, limit=limit - len(hits)):
+            for h in self.fts.search(
+                q,
+                limit=limit - len(hits),
+                allow=self._may_recall if self.access is not None else None,
+                lessons=self.access is None or self.access.home,
+            ):
                 hits.append(h)
         return {"ok": True, "query": q, "hits": hits[:limit]}
 
@@ -2072,6 +2086,8 @@ class AgentToolbelt:
             row = ArtifactStore(self.workspace).save(
                 title=str(args.get("title") or ""),
                 text=str(args.get("text") or ""),
+                session_id=getattr(self, "session_id", None),
+                owner=getattr(self, "chat_owner", None),
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -2100,7 +2116,8 @@ class AgentToolbelt:
             # Build it once now, so that a file that cannot be made is reported here and not at the download.
             _payload, _media, filename = export_artifact({"title": title, "text": text, "extraRows": extra}, fmt)
             row = ArtifactStore(self.workspace).save(
-                title=title, text=text, kind=fmt, session_id=getattr(self, "session_id", None), extra_rows=extra
+                title=title, text=text, kind=fmt, session_id=getattr(self, "session_id", None), extra_rows=extra,
+                owner=getattr(self, "chat_owner", None),
             )
         except Exception as e:  # noqa: BLE001 - the model can correct the content and call again
             return {"ok": False, "error": f"could not make the file: {e}"[:300]}
@@ -2118,4 +2135,6 @@ class AgentToolbelt:
         from .agent_artifacts import ArtifactStore
 
         rows = ArtifactStore(self.workspace).list_artifacts()
+        if self.access is not None:
+            rows = [row for row in rows if self.access.can_see_file(row)]
         return {"ok": True, "artifacts": rows, "count": len(rows)}

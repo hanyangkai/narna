@@ -57,6 +57,7 @@ class RunStore:
             "pendingCall": None,
             "inFlight": None,
             "answer": "",
+            "owner": fields.get("owner"),
             "createdAt": _now(),
             "updatedAt": _now(),
         }

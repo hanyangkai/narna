@@ -13,6 +13,7 @@ import {
   createAgentSession,
   createCompanyObjective,
   delegateCompanyObjective,
+  branchAgentSession,
   deleteAgentSession,
   fetchAgentModelCatalog,
   fetchAgentSkillMarkdown,
@@ -33,6 +34,7 @@ import {
   loginWithPassword,
   requestRecovery,
   regenerateAgentSession,
+  organizeAgentSession,
   renameAgentSession,
   signupAccount,
   uploadKnowledgeFile,
@@ -345,6 +347,7 @@ export default function AppWorkspace() {
   const [skillMarkdown, setSkillMarkdown] = useState("");
   const [artifacts, setArtifacts] = useState<Array<{ artifactId: string; title: string }>>([]);
   const [memories, setMemories] = useState<Array<{ memoryId: string; text: string }>>([]);
+  const [readOnly, setReadOnly] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState(conversationId || "");
   const recoveredRuns = useRef(new Set<string>());
   const abortRef = useRef<AbortController | null>(null);
@@ -363,6 +366,13 @@ export default function AppWorkspace() {
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", theme === "dark" ? "#000000" : "#fafafa");
   }, [theme]);
+
+  const copyShared = (sessionId: string) => {
+    void branchAgentSession(sessionId, apiKey).then((copy) => {
+      refreshSessions();
+      navigate(`/chat/${copy.sessionId}`);
+    }).catch((err) => setError(errorText(err)));
+  };
 
   const toggleTheme = () => setTheme((value) => (value === "dark" ? "light" : "dark"));
 
@@ -462,6 +472,7 @@ export default function AppWorkspace() {
 
   useEffect(() => {
     const sessionId = conversationId || activeSessionId || "";
+    setReadOnly(false);
     if (!sessionId) {
       setItems([]);
       return;
@@ -476,6 +487,7 @@ export default function AppWorkspace() {
     getAgentSession(sessionId, apiKey)
       .then((session) => {
         if (cancelled) return;
+        setReadOnly(session.mine === false);
         setItems((session.messages || [])
           .filter((message) => message.role === "user" || message.role === "assistant")
           .map((message) => ({
@@ -978,16 +990,26 @@ export default function AppWorkspace() {
             <div key={session.sessionId} className={`app-history-row ${conversationId === session.sessionId ? "active" : ""}`}>
               <button type="button" onClick={() => { navigate(`/chat/${session.sessionId}`); setDrawer(false); }}>
                 <strong>{session.title || t("nav.untitled")}</strong>
+                {session.shared ? <small>{t(session.mine === false ? "nav.sharedWithMe" : "nav.sharedByMe")}</small> : null}
                 <span>{historyPreview(session.preview)}</span>
               </button>
               <button type="button" className="app-more" aria-label={t("nav.conversationActions")} aria-expanded={menuId === session.sessionId} onClick={(event) => { event.stopPropagation(); setMenuId(menuId === session.sessionId ? null : session.sessionId); }}>•••</button>
-              {menuId === session.sessionId && apiKey && (
+              {menuId === session.sessionId && apiKey && session.mine === false && (
+                <div className="app-menu" onClick={(event) => event.stopPropagation()}>
+                  <button type="button" onClick={() => { copyShared(session.sessionId); setMenuId(null); }}>{t("nav.copyChat")}</button>
+                </div>
+              )}
+              {menuId === session.sessionId && apiKey && session.mine !== false && (
                 <div className="app-menu" onClick={(event) => event.stopPropagation()}>
                   <button type="button" onClick={() => {
                     setRenameValue(session.title || "");
                     setDialog({ kind: "rename", sessionId: session.sessionId, title: session.title || "" });
                     setMenuId(null);
                   }}>{t("nav.rename")}</button>
+                  <button type="button" onClick={() => {
+                    void organizeAgentSession(session.sessionId, { shared: !session.shared }, apiKey).then(() => refreshSessions()).catch((err) => setError(errorText(err)));
+                    setMenuId(null);
+                  }}>{t(session.shared ? "nav.unshareChat" : "nav.shareChat")}</button>
                   <button type="button" onClick={() => {
                     setDialog({ kind: "delete", sessionId: session.sessionId, title: session.title || "this conversation" });
                     setMenuId(null);
@@ -1116,6 +1138,7 @@ export default function AppWorkspace() {
             status={status}
             work={busy && runGoal ? { ...runGoal, status: runStatus || "running", steps: runProgress } : null}
             sessionId={conversationId || activeSessionId}
+            onCopyShared={readOnly ? () => copyShared(conversationId || activeSessionId) : undefined}
             targets={targets}
             onCancelRun={(runId) => { void cancelWorkRun(runId, apiKey).then(loadBoard).catch((err) => setError(errorText(err))); }}
             shopSetup={Boolean(apiKey) && companies.some((row) => row.business) && !companies.some((row) => row.business?.facebookConnected)}
@@ -1393,6 +1416,7 @@ function ChatPane(props: {
   streamText: string;
   work?: { title: string; who: string; status: string; steps: WorkStep[] } | null;
   sessionId?: string;
+  onCopyShared?: () => void;
   targets: MentionTarget[];
   onCancelRun: (runId: string) => void;
   shopSetup?: boolean;
@@ -1561,7 +1585,7 @@ function ChatPane(props: {
             {item.role === "assistant" && (
               <div className="app-msg-actions">
                 <button type="button" aria-live="polite" onClick={() => void copy(index, item.text)}>{t(copied?.index !== index ? "chat.copy" : copied.done ? "chat.copied" : "chat.copyFailed")}</button>
-                <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>
+                {props.onCopyShared ? null : <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>}
               </div>
             )}
           </motion.article>
@@ -1586,6 +1610,12 @@ function ChatPane(props: {
           </WorkCard>
         ))}
       </div>
+      {props.onCopyShared ? (
+        <div className="app-composer app-shared-note">
+          <p className="app-muted">{t("chat.sharedReadOnly")}</p>
+          <button type="button" className="app-send" onClick={props.onCopyShared}>{t("nav.copyChat")}</button>
+        </div>
+      ) : (
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
         <AnimatePresence>
           {away ? (
@@ -1679,6 +1709,7 @@ function ChatPane(props: {
         </div>
         </div>
       </form>
+      )}
     </div>
   );
 }
