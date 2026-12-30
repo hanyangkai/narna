@@ -202,6 +202,9 @@ class LiveFactsTest(unittest.TestCase):
     def test_guides_are_few_and_fit(self):
         self.assertIn("Business document", guide_lines("Soạn hợp đồng cộng tác viên")[0])
         self.assertEqual(guide_lines("Xin chào"), [])
+        for ask_for in ("Làm cho em một app nhỏ để khách đặt bánh", "tạo form đăng ký", "Build me a small booking app"):
+            self.assertIn("narna.data", guide_lines(ask_for)[0], ask_for)
+        self.assertFalse([line for line in guide_lines("Phí ship trên app Shopee bao nhiêu") if "Small app" in line])
         self.assertLessEqual(len(guide_lines("phân tích doanh thu, viết bài facebook, kế hoạch, slide, dịch")), 2)
 
 

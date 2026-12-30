@@ -39,6 +39,7 @@ TEXT = {
         "leave": "App muốn mở liên kết này", "make": "Tạo app của bạn với NARNA",
         "goneTitle": "Link này không còn mở được", "gone": "Người tạo đã tắt link, hoặc app đang bị tạm dừng để kiểm tra.",
         "description": "Mở là dùng ngay, không cần tài khoản.",
+        "keeps": "Người tạo app xem được những gì bạn gửi.",
     },
     "en": {
         "by": "Made by a NARNA user", "warn": "Do not enter passwords, one-time codes or card numbers in this app.",
@@ -51,6 +52,7 @@ TEXT = {
         "leave": "The app wants to open this link", "make": "Make your own app with NARNA",
         "goneTitle": "This link no longer opens", "gone": "The person who made it turned it off, or it is paused for a check.",
         "description": "Opens right away, no account needed.",
+        "keeps": "The person who made this app sees what you send.",
     },
 }
 
@@ -89,6 +91,18 @@ try{
   Object.defineProperty(window,"localStorage",{configurable:true,value:store(copy,keep)});
   Object.defineProperty(window,"sessionStorage",{configurable:true,value:store(Object.create(null),function(){})});
 }catch(e){}
+// narna.data: rows that the page around the app sends to NARNA. Each call answers with a promise.
+var waiting={},turn=0;
+function ask(op,name,value){return new Promise(function(ok,no){var id=++turn;waiting[id]=[ok,no];tell({type:"data",id:id,op:op,name:String(name),value:value})})}
+window.addEventListener("message",function(e){
+  var m=e.data;if(e.source!==parent||!m||m[KEY]!==1||m.type!=="answer"||!waiting[m.id])return;
+  var w=waiting[m.id];delete waiting[m.id];if(m.error)w[1](new Error(m.error));else w[0](m.value);
+});
+window.narna={data:{
+  add:function(name,row){return ask("add",name,row)},
+  list:function(name){return ask("list",name)},
+  remove:function(name,id){return ask("remove",name,id)}
+}};
 function leave(u){try{tell({type:"open",url:new URL(u,"https://invalid.invalid/").href})}catch(e){}}
 window.open=function(u){if(u)leave(u);return null};
 window.addEventListener("click",function(e){
@@ -145,12 +159,25 @@ window.addEventListener("message",function(e){
     var text="";try{text=JSON.stringify(m.data)}catch(x){return}
     if(text&&text.length<=200000)try{localStorage.setItem(slot,text)}catch(x){}
   }
+  if(m.type==="data"){data(m);return}
   if(m.type==="open"&&!document.querySelector("dialog[open]")){
     var u;try{u=new URL(String(m.url).slice(0,2000))}catch(x){return}
     if(["https:","http:","tel:","mailto:","sms:"].indexOf(u.protocol)<0||u.hostname==="invalid.invalid")return;
     $("leave-url").textContent=u.href;$("leave-go").href=u.href;$("leave").showModal();
   }
 });
+var visitor="";
+try{visitor=localStorage.getItem("narna-app-visitor:"+app.id)||""}catch(e){}
+if(!visitor){visitor=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,"0")}).join("");try{localStorage.setItem("narna-app-visitor:"+app.id,visitor)}catch(e){}}
+function data(m){
+  function answer(x){x[KEY]=1;x.type="answer";x.id=m.id;frame.contentWindow.postMessage(x,"*")}
+  var url=app.data+"/"+encodeURIComponent(String(m.name)),o={headers:{"X-Narna-Visitor":visitor}};
+  if(m.op==="add"){o.method="POST";o.headers["Content-Type"]="application/json";try{o.body=JSON.stringify({row:m.value})}catch(x){answer({error:"bad row"});return}}
+  else if(m.op==="remove"){o.method="DELETE";url+="/"+encodeURIComponent(String(m.value))}
+  else if(m.op!=="list"){answer({error:"unknown call"});return}
+  fetch(url,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"failed");answer({value:m.op==="list"?j.rows:m.op==="add"?j.row:true})})})
+    .catch(function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})});
+}
 $("leave-go").addEventListener("click",function(){$("leave").close()});
 document.querySelectorAll("[data-close]").forEach(function(b){b.addEventListener("click",function(){b.closest("dialog").close()})});
 var ask=null,installed=matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
@@ -185,11 +212,11 @@ def _document(lang: str, nonce: str, title: str, head: str, body: str) -> str:
     )
 
 
-def page(*, app_id: str, title: str, site: str, lang: str, nonce: str) -> str:
+def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_data: bool = False) -> str:
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     name, base = html.escape(title), f"/a/{app_id}"
     data = json.dumps({
-        "id": app_id, "content": f"{base}/content", "report": f"{base}/report",
+        "id": app_id, "content": f"{base}/content", "report": f"{base}/report", "data": f"{base}/data",
         "reported": TEXT[lang]["reported"], "reportFailed": TEXT[lang]["reportFailed"],
     }).replace("<", "\\u003c")
     head = (
@@ -202,7 +229,7 @@ def page(*, app_id: str, title: str, site: str, lang: str, nonce: str) -> str:
     body = f"""<header><div><strong>{name}</strong><span>{t["by"]}</span></div>
 <button id="report" type="button">{t["report"]}</button><button id="install" type="button" class="main">{t["install"]}</button></header>
 <iframe id="frame" title="{name}" sandbox="{SANDBOX}" referrerpolicy="no-referrer"></iframe>
-<footer>{t["warn"]} <a href="/" target="_blank" rel="noopener">{t["make"]}</a></footer>
+<footer>{t["keeps"] + " " if keeps_data else ""}{t["warn"]} <a href="/" target="_blank" rel="noopener">{t["make"]}</a></footer>
 <dialog id="how" aria-labelledby="how-t"><h2 id="how-t">{t["installTitle"]}</h2><p>{t["installHelp"]}</p><div class="row"><button type="button" data-close>{t["close"]}</button></div></dialog>
 <dialog id="leave" aria-labelledby="leave-t"><h2 id="leave-t">{t["leave"]}</h2><p id="leave-url"></p><div class="row"><button type="button" data-close>{t["close"]}</button><a id="leave-go" class="go main" target="_blank" rel="noopener noreferrer">{t["open"]}</a></div></dialog>
 <dialog id="bad" aria-labelledby="bad-t"><h2 id="bad-t">{t["reportTitle"]}</h2><textarea id="reason" maxlength="300" aria-labelledby="bad-t" placeholder="{t["reportHint"]}"></textarea><p id="report-note" role="status"></p><div class="row"><button type="button" data-close>{t["close"]}</button><button id="report-send" type="button" class="main">{t["send"]}</button></div></dialog>

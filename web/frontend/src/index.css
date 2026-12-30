@@ -3152,6 +3152,18 @@ table.data-table th {
   cursor: pointer;
 }
 
+.ask-code-page { margin: 0.5rem 0; }
+.ask-code-page summary { min-height: 32px; cursor: pointer; color: var(--app-muted, var(--muted)); }
+
+.share-app-rows { display: grid; gap: 0.6rem; }
+.share-app-rows ul { display: grid; gap: 0.5rem; max-height: 24rem; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.share-app-rows li { padding: 0.6rem; border: 1px solid var(--app-line, var(--border)); border-radius: 8px; }
+.share-app-rows small, .share-app-rows dt { color: var(--app-muted, var(--muted)); }
+.share-app-rows dl { display: grid; gap: 0.2rem; margin: 0.3rem 0; }
+.share-app-rows dl div { display: grid; grid-template-columns: minmax(5rem, 30%) 1fr; gap: 0.5rem; }
+.share-app-rows dd { margin: 0; overflow-wrap: anywhere; }
+.share-app-rows li button, .share-app p[role="alert"] button { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
 .share-app-actions .is-main { border-color: var(--app-primary, #0e7490); background: var(--app-primary, #0e7490); color: var(--app-on-primary, #fff); }
 
 .ask-artifact-pane {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -44,4 +44,21 @@ class SharedAppReport(Base):
     # A hash of the address: enough to count one visitor once.
     visitor: Mapped[str] = mapped_column(String(64))
     reason: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SharedAppRow(Base):
+    """One thing that a visitor sent through an app: an order, a booking, a vote."""
+
+    __tablename__ = "shared_app_rows"
+    __table_args__ = (Index("ix_shared_app_rows_list", "app_id", "collection", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_id: Mapped[str] = mapped_column(String(32))
+    # The account that owns the app, so that the rows go away with the account.
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    collection: Mapped[str] = mapped_column(String(40))
+    # A hash of the key that this visitor's browser keeps. It lets them see and remove what they sent.
+    visitor: Mapped[str] = mapped_column(String(64))
+    data: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

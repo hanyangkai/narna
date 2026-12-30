@@ -40,4 +40,5 @@ A page made in the chat can be shared by link. The code is untrusted, so:
 - Its policy blocks network requests, outside images, form posts, and moving its frame to another site. Scripts and fonts from a few public CDNs are allowed.
 - `RTCPeerConnection` is only removed by script, because browsers do not all support a policy for it. Do not treat the frame as proof against a determined leak.
 - The page around the app shows who made it, a warning about passwords, and a report button. A link out of the app needs a confirmation.
+- An app that collects rows (`narna.data`) names its lists in a `narna-data` meta tag. Rows in a private list are shown only to their sender and the owner. The page then says that the owner sees what is sent. Rows that name a password or one-time code, or hold a card number, are refused.
 - Reports from five different addresses pause an app. The operator lists them with `GET /v1/apps/admin/reported` and decides with `POST /v1/apps/admin/<id>` `{"block": true|false}` (`X-Admin-Token`). Set `NARNA_REPORT_EMAIL` to get each report by mail.
