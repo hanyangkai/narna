@@ -25,11 +25,11 @@ from .decision_memory import DecisionMemory
 from .decision_trace import DecisionTraceStore
 from .file_maker import claims_file, has_table, wanted_format
 from .page_check import script_error
-from .model_router import FallbackRouter, ModelRouter, default_router_from_env, is_busy_error, split_for_stream
+from .model_router import FallbackRouter, ModelRouter, default_router_from_env, is_busy_error, split_for_stream, tool_call_message
 from .skill_hub import SkillHub
 from .social_outbox import SPACE_TOOLS
 from .stream_gate import StreamGate
-from .tool_select import find_tools, select_tools
+from .tool_select import claims_cash_entry, find_tools, has_money, select_tools
 from .untrusted import could_leak, fence_untrusted, mark_untrusted
 
 _PAGE_START = "<!doctype html"
@@ -462,6 +462,61 @@ class NarnaAgent:
         if not machine and not saved and not wrote and claims_file(draft):
             return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa lưu file nào. Nội dung nằm ngay trong tin nhắn trên."
         return draft
+
+    def _finish_cash_entry(
+        self,
+        draft: str,
+        *,
+        asked: str,
+        messages: list[dict[str, Any]],
+        tool_trace: list[dict[str, Any]],
+        allowed: set[str] | None,
+        blocked: set[str],
+        models_used: list[str],
+        usage: dict[str, int],
+        notify: Any,
+        machine: bool,
+    ) -> str:
+        """An answer that says money was written in the book is true, or says that it was not."""
+        name = "cash_entry_add"
+        if machine or not claims_cash_entry(draft) or any(t.get("tool") in {name, "cash_book_read"} for t in tool_trace):
+            return draft
+        if re.search(r"(?:\?|\bchưa(?: em| ạ| vậy| nhỉ)?)\s*$", asked.strip().lower()):
+            return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa mở sổ để kiểm. Anh/chị xem ở mục Báo giá và thu chi."
+        saved = []
+        if has_money(asked) and name not in blocked and (allowed is None or name in allowed):
+            from .agent_tools import TOOL_SPECS
+
+            notify("step", tool=name)
+            try:
+                result = self.router.complete(
+                    messages=[
+                        *messages,
+                        {"role": "assistant", "content": draft},
+                        {"role": "user", "content": f"Nothing is in the book yet. Call {name} now, once for each amount I said was paid or received in my last message."},
+                    ],
+                    task="reason",
+                    tools=openai_tools_schema([spec for spec in TOOL_SPECS if spec["name"] == name]),
+                    tool_choice={"type": "function", "function": {"name": name}},
+                )
+                models_used.append(result.model)
+                for key in usage:
+                    usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+                calls = _merge_tool_calls(result.tool_calls, _parse_tool_calls(result.content))
+            except Exception:  # noqa: BLE001 - the answer below then says that nothing was written
+                calls = []
+            for call in calls:
+                if call.get("tool") != name:
+                    continue
+                args = call.get("args") or {}
+                out = self.tools.call(name, args)
+                tool_trace.append({"tool": name, "args": args, "result": out})
+                if out.get("ok"):
+                    row = out["saved"]
+                    saved.append(f"- {'Thu' if row['kind'] == 'in' else 'Chi'} {row['amount']}, {row['category']}, ngày {'/'.join(reversed(row['date'].split('-')))}")
+        if saved:
+            return "Em đã ghi vào sổ thu chi:\n\n" + "\n".join(saved)
+        return "Em chưa ghi được khoản này vào sổ thu chi. Anh/chị nhắn lại số tiền và nội dung, ví dụ: chi 500k tiền điện, hoặc ghi ở mục Báo giá và thu chi."
 
     def _mend_page(
         self, messages: list[dict[str, Any]], draft: str, page: re.Match, wrong: str, models_used: list[str], usage: dict[str, int]
@@ -1127,24 +1182,14 @@ class NarnaAgent:
             tool_results = []
             assistant_msg: dict[str, Any] = {"role": "assistant", "content": draft or None}
             if native_calls:
-                assistant_msg["tool_calls"] = [
-                    {
-                        "id": c.get("id") or f"call_{i}",
-                        "type": "function",
-                        "function": {
-                            "name": c.get("tool"),
-                            "arguments": json.dumps(c.get("args") or {}),
-                        },
-                    }
-                    for i, c in enumerate(native_calls)
-                ]
+                assistant_msg = tool_call_message(draft or None, calls)
             messages.append(assistant_msg)
             held_approval = None
             for call in calls:
                 name = str(call.get("tool") or "")
                 args = call.get("args") if isinstance(call.get("args"), dict) else {}
                 if not args:
-                    args = {k: v for k, v in call.items() if k not in {"tool", "id"}}
+                    args = {k: v for k, v in call.items() if k not in {"tool", "id", "args", "extra"}}
                 # Only the person approves. A model, or a text it read, must not be able to say so.
                 args = {k: v for k, v in args.items() if k not in {"approved", "approvalId"}}
                 refused = None
@@ -1359,6 +1404,10 @@ class NarnaAgent:
                     draft, found=service_found, question=msg, tool_trace=tool_trace,
                     messages=messages, models_used=models_used, usage=usage,
                 )
+            draft = self._finish_cash_entry(
+                draft, asked=msg, messages=messages, tool_trace=tool_trace, allowed=allowed_tools, blocked=blocked_tools,
+                models_used=models_used, usage=usage, notify=_notify, machine=machine,
+            )
             draft = self._finish_file(
                 draft,
                 wanted=wanted_file,

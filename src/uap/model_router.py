@@ -210,7 +210,8 @@ def _add_call_part(partial: dict[int, dict[str, Any]], position: int, call: dict
     if not isinstance(index, int):
         # Some providers send whole calls without an index, one or more per chunk.
         index = len(partial) if function.get("name") else max(partial, default=position)
-    row = partial.setdefault(index, {"id": None, "name": "", "arguments": ""})
+    row = partial.setdefault(index, {"id": None, "name": "", "arguments": "", "extra": None})
+    row["extra"] = call.get("extra_content") or row["extra"]
     row["id"] = call.get("id") or row["id"]
     row["name"] = str(function.get("name") or "") or row["name"]
     row["arguments"] += str(function.get("arguments") or "")
@@ -226,8 +227,45 @@ def _finished_calls(partial: dict[int, dict[str, Any]]) -> list[dict[str, Any]]:
             args = json.loads(row["arguments"] or "{}")
         except ValueError:
             args = {"_raw": row["arguments"]}
-        calls.append({"tool": row["name"], "args": args if isinstance(args, dict) else {}, "id": row["id"]})
+        calls.append({"tool": row["name"], "args": args if isinstance(args, dict) else {}, "id": row["id"], **({"extra": row["extra"]} if row["extra"] else {})})
     return calls
+
+
+def tool_call_message(content: str | None, calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """The model's own turn, given back to it before the tool results.
+
+    Gemini signs its calls and refuses the next request when the signature is gone.
+    """
+    return {
+        "role": "assistant",
+        "content": content,
+        "tool_calls": [
+            {
+                "id": call.get("id") or f"call_{index}",
+                "type": "function",
+                "function": {"name": call.get("tool"), "arguments": json.dumps(call.get("args") or {})},
+                **({"extra_content": call["extra"]} if call.get("extra") else {}),
+            }
+            for index, call in enumerate(calls)
+        ],
+    }
+
+
+def _messages_for(provider: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Signatures go only to the provider that made them. A call that another model made has none, and Gemini accepts this word in its place."""
+    out = []
+    for message in messages:
+        if message.get("tool_calls"):
+            calls = [{key: value for key, value in call.items() if key != "extra_content"} for call in message["tool_calls"]]
+            if provider == "gemini":
+                signed = [call.get("extra_content") for call in message["tool_calls"]]
+                calls[0]["extra_content"] = signed[0] or {"google": {"thought_signature": "skip_thought_signature_validator"}}
+                for call, extra in zip(calls[1:], signed[1:], strict=True):
+                    if extra:
+                        call["extra_content"] = extra
+            message = {**message, "tool_calls": calls}
+        out.append(message)
+    return out
 
 
 class ModelHTTPError(RuntimeError):
@@ -810,7 +848,7 @@ class ModelRouter:
             raise RuntimeError(f"{self.provider} API key not configured")
         body = {
             "model": model,
-            "messages": messages,
+            "messages": _messages_for(self.provider, messages),
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
@@ -953,7 +991,7 @@ class ModelRouter:
 
         body: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": _messages_for(self.provider, messages),
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
@@ -1009,6 +1047,7 @@ class ModelRouter:
                             "tool": name,
                             "args": args if isinstance(args, dict) else {},
                             "id": tc.get("id"),
+                            **({"extra": tc["extra_content"]} if tc.get("extra_content") else {}),
                         }
                     )
         usage_raw = data.get("usage") or {}

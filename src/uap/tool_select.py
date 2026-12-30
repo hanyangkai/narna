@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from .text_fold import fold
@@ -94,6 +95,24 @@ _PRODUCTS = {
 }
 
 
+# An amount of money, in folded text: 500k, 2 trieu 3, 1.200.000d.
+_MONEY = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)*\s*(?:k|nghin|ngan|trieu|tr|cu|ty|ti|d|dong|vnd)(?:\d+)?(?!\w)|(?<![\w.,])\d{1,3}(?:[.,]000)+(?!\w)")
+# Read with tone marks: without them "sổ" (book) and "số" (number) are the same word.
+_WROTE = re.compile(
+    r"\b(?:đã|vừa)\s+(?:\w+\s+){0,2}?(?:ghi|lưu|cập nhật|nhập|thêm)\b(?:[^.!?\n]|\.(?=\d)){0,90}(?:\bsổ\b|\bkhoản (?:thu|chi|rút|tiền))"
+    r"|\b(?:recorded|added|logged|saved)\b[^.!?\n]{0,80}\b(?:cash )?book\b"
+)
+
+
+def has_money(message: str) -> bool:
+    return bool(_MONEY.search(fold(message)))
+
+
+def claims_cash_entry(answer: str) -> bool:
+    """True when the answer says that an amount was written in the book of the business."""
+    return bool(_WROTE.search(unicodedata.normalize("NFC", answer).lower()))
+
+
 def _hit(text: str, word: str) -> bool:
     if word == "%":
         return "%" in text
@@ -153,6 +172,8 @@ def select_tools(
     for product, prefix in _PRODUCTS.items():
         if _hit(text, product):
             chosen.extend(name for name in by_name if name.startswith(prefix))
+    if _MONEY.search(text):
+        chosen.extend(("cash_entry_add", "cash_book_read"))
     for words, names in _GROUPS:
         if any(_hit(text, word) for word in words):
             chosen.extend(name for name in names if name not in offline)
