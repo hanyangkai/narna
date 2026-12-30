@@ -33,6 +33,7 @@ bad code, and add a row here. A rule that only lives in prose gets forgotten.
 | Every name exists; no blocking call in an async handler; every request has a timeout | `ruff check` |
 | New React code follows the Rules of React as React Compiler checks them | `npm run lint` |
 | A new column on an existing table is also added in `database._migrate_schema` | `web/backend/tests/test_schema_upgrade.py` |
+| The server never waits for the database on the event loop, and has a connection for every request thread | `tests/test_repo_rules.py`, `web/backend/tests/test_many_requests.py` |
 | No new `except Exception: pass` | `tests/test_repo_rules.py` |
 | A chat or file is private to the person who made it: pass `owner=`, and ask `ChatAccess` before reading a file | `tests/test_repo_rules.py`, `web/backend/tests/test_private_chats.py` |
 | Shop owners never see AI model or provider names, or server setting names | `web/frontend/src/rules.test.ts`, `web/e2e/screens.spec.ts` |

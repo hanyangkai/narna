@@ -43,7 +43,30 @@ def open_to_the_team(source: str) -> list[int]:
     return sorted(set(found))
 
 
+def opens_database_on_the_loop(source: str) -> list[int]:
+    """Lines in async functions that open a database session. A nested plain function is fine: it can run in a thread."""
+    found = []
+
+    def walk(node: ast.AST, in_async: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if in_async and isinstance(child, ast.Call) and getattr(child.func, "id", "") == "SessionLocal":
+                found.append(child.lineno)
+            walk(child, isinstance(child, ast.AsyncFunctionDef) or (in_async and not isinstance(child, (ast.FunctionDef, ast.Lambda))))
+
+    walk(ast.parse(source), False)
+    return found
+
+
 class RepoRules(unittest.TestCase):
+    def test_no_database_session_on_the_event_loop(self) -> None:
+        self.assertEqual(opens_database_on_the_loop("async def f():\n    db = SessionLocal()\n    def g():\n        SessionLocal()"), [2])
+        found = [
+            f"{path.relative_to(REPO)}:{line}"
+            for path in sorted((REPO / "web/backend/app").rglob("*.py"))
+            for line in opens_database_on_the_loop(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [], "Waiting for a connection here stops the whole server. Use run_in_threadpool")
+
     def test_chats_and_files_keep_their_owner(self) -> None:
         self.assertEqual(open_to_the_team("def f():\n    chats.get_or_create()\n    ArtifactStore(ws).save(title='a')\n    ArtifactStore(ws).get('b')"), [2, 3, 4])
         found = [
