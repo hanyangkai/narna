@@ -909,17 +909,17 @@ def cmd_chat(args: argparse.Namespace) -> int:
                 continue
             if cmd == "/model":
                 if arg:
-                    router.models = {**(router.models or {}), "reason": arg}
+                    agent.router.models = {**(agent.router.models or {}), "reason": arg}
                     print(f"model={arg}")
                 else:
-                    print(f"provider={router.provider} model={router.pick_model('reason')}")
+                    print(f"provider={agent.router.provider} model={agent.router.pick_model('reason')}")
                 continue
             if cmd == "/provider":
                 if arg:
-                    router.provider = arg.lower()
-                    print(f"provider={router.provider}")
+                    agent.router.provider = arg.lower()
+                    print(f"provider={agent.router.provider}")
                 else:
-                    print(f"provider={router.provider}")
+                    print(f"provider={agent.router.provider}")
                 continue
             print(f"unknown slash: {cmd} — try /help")
             continue

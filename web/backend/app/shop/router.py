@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -228,7 +229,8 @@ async def sepay_webhook(request: Request, db: Session = Depends(get_db)) -> dict
         payload = await request.json()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="invalid JSON") from e
-    return billing.handle_sepay(db, request.headers.get("Authorization"), payload if isinstance(payload, dict) else {})
+    return await run_in_threadpool(  # waits for a row lock, so it must not hold up every other request
+        billing.handle_sepay, db, request.headers.get("Authorization"), payload if isinstance(payload, dict) else {})
 
 
 @router.post("/billing/webhooks/casso")
@@ -238,7 +240,7 @@ async def casso_webhook(request: Request, db: Session = Depends(get_db)) -> dict
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=400, detail="invalid JSON") from e
     token = request.headers.get("secure-token") or request.headers.get("Secure-Token")
-    return billing.handle_casso(db, token, payload if isinstance(payload, dict) else {})
+    return await run_in_threadpool(billing.handle_casso, db, token, payload if isinstance(payload, dict) else {})
 
 
 def _require_admin(request: Request) -> None:

@@ -1503,6 +1503,7 @@ function ChatPane(props: {
     if (!props.input && inputRef.current) inputRef.current.style.height = "";
   }, [props.input]);
 
+  const { onCopyShared } = props;
   const targetLabel = props.mode === "company"
     ? (props.selectedCompany?.name || t("chat.selectCompany"))
     : (props.selectedSkill ? agentName(props.selectedSkill.name, lang) : t("chat.narnaAgent"));
@@ -1593,7 +1594,7 @@ function ChatPane(props: {
             {item.role === "assistant" && (
               <div className="app-msg-actions">
                 <button type="button" aria-live="polite" onClick={() => void copy(index, item.text)}>{t(copied?.index !== index ? "chat.copy" : copied.done ? "chat.copied" : "chat.copyFailed")}</button>
-                {props.onCopyShared ? null : <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>}
+                {onCopyShared ? null : <button type="button" onClick={() => props.onRegenerate(index)}>{t("chat.regenerate")}</button>}
               </div>
             )}
           </motion.article>
@@ -1618,10 +1619,10 @@ function ChatPane(props: {
           </WorkCard>
         ))}
       </div>
-      {props.onCopyShared ? (
+      {onCopyShared ? (
         <div className="app-composer app-shared-note">
           <p className="app-muted">{t("chat.sharedReadOnly")}</p>
-          <button type="button" className="app-send" onClick={props.onCopyShared}>{t("nav.copyChat")}</button>
+          <button type="button" className="app-send" onClick={onCopyShared}>{t("nav.copyChat")}</button>
         </div>
       ) : (
       <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
