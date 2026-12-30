@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BoardError, newerBoard, picturesOf, readBoard, saveBoard } from "./boardsApi";
 import type { Board, Doc, ShopRow, Theme } from "./model";
 
@@ -47,6 +47,9 @@ export function useBoard(id: string) {
 
   const dirty = () => Boolean(now.current && kept.current && (now.current.doc !== kept.current.doc || now.current.title !== kept.current.title));
 
+  const saver = useRef<() => Promise<void>>(async () => undefined);
+  const later = useCallback((wait = 900) => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void saver.current(), wait); }, []);
+
   const save = useCallback(async (): Promise<void> => {
     window.clearTimeout(timer.current);
     while (running.current) await running.current;
@@ -60,19 +63,18 @@ export function useBoard(id: string) {
         kept.current = { doc: sent.doc, title: sent.title };
         show({ ...now.current!, version: row.version, updatedAt: row.updatedAt });
         setState(dirty() ? "unsaved" : "saved");
-        if (dirty()) timer.current = window.setTimeout(() => void save(), 600);
+        if (dirty()) later(600);
       } catch (problem) {
         const code = problem instanceof BoardError ? problem.code : "";
         stuck.current = code === "changed_elsewhere";
         setState(code === "changed_elsewhere" ? "conflict" : code === "too_large" ? "too_large" : "unsaved");
-        if (!stuck.current && code !== "too_large") timer.current = window.setTimeout(() => void save(), 5000);
+        if (!stuck.current && code !== "too_large") later(5000);
       }
     })();
     await running.current;
     running.current = null;
-  }, [id]);
-
-  const later = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void save(), 900); };
+  }, [id, later]);
+  useLayoutEffect(() => { saver.current = save; }, [save]);
 
   /** Changes that share a key and follow each other closely are one step to undo. A key with g: is one gesture, however long it takes. */
   const change = useCallback((doc: Doc, key = "") => {
@@ -86,7 +88,7 @@ export function useBoard(id: string) {
     count();
     show({ ...now.current, doc });
     later();
-  }, [save]);
+  }, [later]);
 
   const step = useCallback((back: boolean) => {
     const [from, to] = back ? [past, future] : [future, past];
@@ -98,13 +100,13 @@ export function useBoard(id: string) {
     count();
     show({ ...now.current, doc });
     later();
-  }, [save]);
+  }, [later]);
 
   const rename = useCallback((title: string) => {
     if (!now.current) return;
     show({ ...now.current, title });
     later();
-  }, [save]);
+  }, [later]);
 
   /** Takes a state the server made, such as NARNA's change. Undo leads back from it. */
   const take = useCallback((next: Board) => {

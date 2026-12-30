@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 import { Marks } from "./Marks";
 import type { Sheet } from "./exporting";
@@ -12,12 +12,12 @@ export function Present({ sheets, notes, start, w, onClose, children }: { sheets
   const [quiet, setQuiet] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const now = useRef(at);
-  now.current = at;
   const touch = useRef<[number, number] | null>(null);
   const rest = useRef(0);
   const close = useRef(onClose);
-  close.current = onClose;
-  const go = (by: number) => setAt((old) => Math.max(0, Math.min(sheets.length - 1, old + by)));
+  useLayoutEffect(() => { now.current = at; close.current = onClose; });
+  const pages = sheets.length;
+  const go = useCallback((by: number) => setAt((old) => Math.max(0, Math.min(pages - 1, old + by))), [pages]);
   const wake = () => { setQuiet(false); window.clearTimeout(rest.current); rest.current = window.setTimeout(() => setQuiet(true), 2600); };
 
   useEffect(() => {
@@ -27,26 +27,28 @@ export function Present({ sheets, notes, start, w, onClose, children }: { sheets
     box.current?.focus();
     wake();
     const clock = window.setInterval(() => setSeconds((old) => old + 1), 1000);
-    const key = (event: KeyboardEvent) => {
-      const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 }[event.key];
-      if ((event.target as HTMLElement).tagName === "BUTTON" && [" ", "Enter"].includes(event.key)) return;
-      if (event.key === "Escape") close.current(now.current);
-      else if (sheets.length && by) { event.preventDefault(); go(by); }
-      else if (sheets.length && event.key === "Home") setAt(0);
-      else if (sheets.length && event.key === "End") setAt(sheets.length - 1);
-      else if (sheets.length && event.key.toLowerCase() === "n") setSide((old) => !old);
-    };
     const change = () => { if (full && !document.fullscreenElement) close.current(now.current); };
-    window.addEventListener("keydown", key);
     document.addEventListener("fullscreenchange", change);
     return () => {
       window.clearInterval(clock);
       window.clearTimeout(rest.current);
-      window.removeEventListener("keydown", key);
       document.removeEventListener("fullscreenchange", change);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, Enter: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1, Backspace: -1 }[event.key];
+      if ((event.target as HTMLElement).tagName === "BUTTON" && [" ", "Enter"].includes(event.key)) return;
+      if (event.key === "Escape") close.current(now.current);
+      else if (pages && by) { event.preventDefault(); go(by); }
+      else if (pages && event.key === "Home") setAt(0);
+      else if (pages && event.key === "End") setAt(pages - 1);
+      else if (pages && event.key.toLowerCase() === "n") setSide((old) => !old);
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [go, pages]);
 
   const sheet = sheets[at];
   const picture = useMemo(() => sheet && <svg viewBox={`${sheet.box.x} ${sheet.box.y} ${sheet.box.w} ${sheet.box.h}`} style={{ background: sheet.paper }}><Marks ops={sheet.ops} /></svg>, [sheet]);

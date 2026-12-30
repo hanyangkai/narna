@@ -57,7 +57,7 @@ export const Canvas = forwardRef<CanvasHandle, {
 
   const items = page.items;
   const live = useRef({ items, picked, view, page });
-  live.current = { items, picked, view, page };
+  useLayoutEffect(() => { live.current = { items, picked, view, page }; });
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const find = useCallback((id: string) => byId.get(id), [byId]);
   const theme = doc.theme;
@@ -442,80 +442,84 @@ export const Canvas = forwardRef<CanvasHandle, {
   };
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
-  keys.current = (event) => {
-    if (typing(event.target) || document.querySelector("[data-board-dialog]")) return;
-    if (event.key === " ") { event.preventDefault(); setSpace(true); return; }
-    if (locked) return;
-    const cmd = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    const chosen = items.filter((item) => picked.has(item.id));
-    const stop = () => event.preventDefault();
-    if (key === "delete" || key === "backspace") { stop(); removePicked(); }
-    else if (key === "escape") { setPicked(new Set()); setTool("select"); }
-    else if (cmd && key === "a") { stop(); setPicked(new Set(items.filter((item) => !item.lock).map((item) => item.id))); }
-    else if (cmd && key === "d") { stop(); if (chosen.length) { const more = copied(chosen, 20, 20); onItems([...items, ...more]); setPicked(new Set(more.map((item) => item.id))); } }
-    else if (cmd && key === "g") {
-      stop();
-      const group = event.shiftKey ? undefined : newId("g");
-      onItems(items.map((item) => { if (!picked.has(item.id)) return item; const next = { ...item, group }; if (!group) delete next.group; return next; }));
-    } else if (cmd && (key === "=" || key === "+")) { stop(); zoomAt(1.2, holder.current!.clientWidth / 2, holder.current!.clientHeight / 2); }
-    else if (cmd && key === "-") { stop(); zoomAt(1 / 1.2, holder.current!.clientWidth / 2, holder.current!.clientHeight / 2); }
-    else if (cmd && key === "0") { stop(); fit(); }
-    else if (cmd) return;
-    else if (key.startsWith("arrow") && chosen.length) {
-      stop();
-      const by = event.shiftKey ? 10 : 1;
-      const [dx, dy] = { arrowleft: [-by, 0], arrowright: [by, 0], arrowup: [0, -by], arrowdown: [0, by] }[key] as Point;
-      const going = together(items, picked);
-      onItems(items.map((item) => (going.has(item.id) && !item.lock ? moved(item, dx, dy) : item)), `nudge${[...picked].join()}`);
-    } else if (key === "enter" && chosen.length === 1) {
-      stop();
-      if (hasWords(chosen[0])) setWriting(chosen[0].id);
-      else if (chosen[0].type === "table" || chosen[0].type === "chart") onGrid(chosen[0].id);
-    } else {
-      const next = ({ v: "select", h: "hand", t: "text", n: "note", r: "shape", l: "line", p: "pen", m: "mark", e: "erase", f: "frame" } as Record<string, Tool>)[key];
-      if (next && !event.altKey && (free || !["note", "frame"].includes(next))) setTool(next);
-    }
-  };
-  const clip = useRef<(event: ClipboardEvent) => void>(() => undefined);
-  clip.current = (event) => {
-    if (typing(event.target) || locked || document.querySelector("[data-board-dialog]")) return;
-    if (event.type !== "paste") {
+  useLayoutEffect(() => {
+    keys.current = (event) => {
+      if (typing(event.target) || document.querySelector("[data-board-dialog]")) return;
+      if (event.key === " ") { event.preventDefault(); setSpace(true); return; }
+      if (locked) return;
+      const cmd = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
       const chosen = items.filter((item) => picked.has(item.id));
-      if (!chosen.length || !String(window.getSelection() || "").match(/^$/)) return;
+      const stop = () => event.preventDefault();
+      if (key === "delete" || key === "backspace") { stop(); removePicked(); }
+      else if (key === "escape") { setPicked(new Set()); setTool("select"); }
+      else if (cmd && key === "a") { stop(); setPicked(new Set(items.filter((item) => !item.lock).map((item) => item.id))); }
+      else if (cmd && key === "d") { stop(); if (chosen.length) { const more = copied(chosen, 20, 20); onItems([...items, ...more]); setPicked(new Set(more.map((item) => item.id))); } }
+      else if (cmd && key === "g") {
+        stop();
+        const group = event.shiftKey ? undefined : newId("g");
+        onItems(items.map((item) => { if (!picked.has(item.id)) return item; const next = { ...item, group }; if (!group) delete next.group; return next; }));
+      } else if (cmd && (key === "=" || key === "+")) { stop(); zoomAt(1.2, holder.current!.clientWidth / 2, holder.current!.clientHeight / 2); }
+      else if (cmd && key === "-") { stop(); zoomAt(1 / 1.2, holder.current!.clientWidth / 2, holder.current!.clientHeight / 2); }
+      else if (cmd && key === "0") { stop(); fit(); }
+      else if (cmd) return;
+      else if (key.startsWith("arrow") && chosen.length) {
+        stop();
+        const by = event.shiftKey ? 10 : 1;
+        const [dx, dy] = { arrowleft: [-by, 0], arrowright: [by, 0], arrowup: [0, -by], arrowdown: [0, by] }[key] as Point;
+        const going = together(items, picked);
+        onItems(items.map((item) => (going.has(item.id) && !item.lock ? moved(item, dx, dy) : item)), `nudge${[...picked].join()}`);
+      } else if (key === "enter" && chosen.length === 1) {
+        stop();
+        if (hasWords(chosen[0])) setWriting(chosen[0].id);
+        else if (chosen[0].type === "table" || chosen[0].type === "chart") onGrid(chosen[0].id);
+      } else {
+        const next = ({ v: "select", h: "hand", t: "text", n: "note", r: "shape", l: "line", p: "pen", m: "mark", e: "erase", f: "frame" } as Record<string, Tool>)[key];
+        if (next && !event.altKey && (free || !["note", "frame"].includes(next))) setTool(next);
+      }
+    };
+  });
+  const clip = useRef<(event: ClipboardEvent) => void>(() => undefined);
+  useLayoutEffect(() => {
+    clip.current = (event) => {
+      if (typing(event.target) || locked || document.querySelector("[data-board-dialog]")) return;
+      if (event.type !== "paste") {
+        const chosen = items.filter((item) => picked.has(item.id));
+        if (!chosen.length || !String(window.getSelection() || "").match(/^$/)) return;
+        event.preventDefault();
+        clipboard = COPY + JSON.stringify(chosen);
+        event.clipboardData?.setData("text/plain", chosen.map((item) => ("text" in item ? item.text : "")).filter(Boolean).join("\n") || " ");
+        event.clipboardData?.setData("application/x-narna-board", clipboard);
+        if (event.type === "cut") removePicked();
+        return;
+      }
+      const data = event.clipboardData;
+      const files = [...(data?.files || [])];
+      const given = data?.getData("application/x-narna-board") || "";
+      if (given.startsWith(COPY)) {
+        event.preventDefault();
+        try {
+          const more = copied(JSON.parse(given.slice(COPY.length)) as Item[], 24, 24);
+          clipboard = COPY + JSON.stringify(more);
+          onItems([...items, ...more]);
+          setPicked(new Set(more.map((item) => item.id)));
+        } catch { /* not ours */ }
+        return;
+      }
+      if (files.some((file) => file.type.startsWith("image/"))) { event.preventDefault(); void addFiles(files, middle()); return; }
+      const text = data?.getData("text/plain").trim();
+      if (!text) return;
       event.preventDefault();
-      clipboard = COPY + JSON.stringify(chosen);
-      event.clipboardData?.setData("text/plain", chosen.map((item) => ("text" in item ? item.text : "")).filter(Boolean).join("\n") || " ");
-      event.clipboardData?.setData("application/x-narna-board", clipboard);
-      if (event.type === "cut") removePicked();
-      return;
-    }
-    const data = event.clipboardData;
-    const files = [...(data?.files || [])];
-    const given = data?.getData("application/x-narna-board") || "";
-    if (given.startsWith(COPY)) {
-      event.preventDefault();
-      try {
-        const more = copied(JSON.parse(given.slice(COPY.length)) as Item[], 24, 24);
-        clipboard = COPY + JSON.stringify(more);
-        onItems([...items, ...more]);
-        setPicked(new Set(more.map((item) => item.id)));
-      } catch { /* not ours */ }
-      return;
-    }
-    if (files.some((file) => file.type.startsWith("image/"))) { event.preventDefault(); void addFiles(files, middle()); return; }
-    const text = data?.getData("text/plain").trim();
-    if (!text) return;
-    event.preventDefault();
-    const rows = text.includes("\t") ? parseTable(text).slice(0, 40).map((row) => row.slice(0, 12)) : [];
-    const wide = (rows.length ? 640 : 480) * unit;
-    const size = (free ? 20 : 24) * unit;
-    const width = Math.max(0, ...rows.map((row) => row.length));
-    const tall = rows.length ? rows.length * 40 * unit : textHeight(text, size, wide);
-    const item: Item = rows.length > 1 ? { id: newId(), type: "table", ...place(wide, tall), w: wide, h: tall, rows: rows.map((row) => [...row, ...Array(width - row.length).fill("")]), size: 16 * unit, color: "$ink" } : { id: newId(), type: "text", ...WORDS, ...place(wide, tall), w: wide, h: tidy(tall), text: text.slice(0, 5000), size };
-    onItems([...items, item]);
-    setPicked(new Set([item.id]));
-  };
+      const rows = text.includes("\t") ? parseTable(text).slice(0, 40).map((row) => row.slice(0, 12)) : [];
+      const wide = (rows.length ? 640 : 480) * unit;
+      const size = (free ? 20 : 24) * unit;
+      const width = Math.max(0, ...rows.map((row) => row.length));
+      const tall = rows.length ? rows.length * 40 * unit : textHeight(text, size, wide);
+      const item: Item = rows.length > 1 ? { id: newId(), type: "table", ...place(wide, tall), w: wide, h: tall, rows: rows.map((row) => [...row, ...Array(width - row.length).fill("")]), size: 16 * unit, color: "$ink" } : { id: newId(), type: "text", ...WORDS, ...place(wide, tall), w: wide, h: tidy(tall), text: text.slice(0, 5000), size };
+      onItems([...items, item]);
+      setPicked(new Set([item.id]));
+    };
+  });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => keys.current(event);
     const onUp = (event: KeyboardEvent) => { if (event.key === " ") setSpace(false); };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AccessPeople } from "../../components/AccessPeople";
 import { getKey } from "../shop/shopApi";
@@ -55,7 +55,8 @@ function Open({ id }: { id: string }) {
   useEffect(() => {
     void Promise.all([fontOf(20), fontOf(20, true)].map((font) => document.fonts.load(font, "Tiếng Việt"))).then(() => { forgetWidths(); again((n) => n + 1); }, () => undefined);
   }, []);
-  useEffect(() => { if (board) document.title = `${board.title || w[board.kind]} · NARNA`; }, [board?.title, board?.kind, w]);
+  const heading = board && (board.title || w[board.kind]);
+  useEffect(() => { if (heading) document.title = `${heading} · NARNA`; }, [heading]);
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 7000);
@@ -68,13 +69,15 @@ function Open({ id }: { id: string }) {
     return () => window.removeEventListener("pointerdown", out);
   }, [menu]);
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
-  keys.current = (event) => {
-    const cmd = event.metaKey || event.ctrlKey;
-    const key = event.key.toLowerCase();
-    if (cmd && key === "s") { event.preventDefault(); void open.save(); return; }
-    if (locked || document.querySelector("[data-board-dialog]") || (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName))) return;
-    if (cmd && (key === "y" || (key === "z" && event.shiftKey))) { event.preventDefault(); open.redo(); } else if (cmd && key === "z") { event.preventDefault(); open.undo(); }
-  };
+  useLayoutEffect(() => {
+    keys.current = (event) => {
+      const cmd = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (cmd && key === "s") { event.preventDefault(); void open.save(); return; }
+      if (locked || document.querySelector("[data-board-dialog]") || (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName))) return;
+      if (cmd && (key === "y" || (key === "z" && event.shiftKey))) { event.preventDefault(); open.redo(); } else if (cmd && key === "z") { event.preventDefault(); open.undo(); }
+    };
+  });
   useEffect(() => {
     const on = (event: KeyboardEvent) => keys.current(event);
     window.addEventListener("keydown", on);
