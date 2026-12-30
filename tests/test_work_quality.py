@@ -222,6 +222,27 @@ class ThirdTrialTest(unittest.TestCase):
         self.assertEqual(out["files"][0]["filename"], "Shop Mây.html")
         self.assertIn(page, out["answer"])
 
+    def test_an_app_gets_room_and_a_cut_one_is_not_passed_off_as_done(self):
+        out, router = ask("Làm app đặt bánh cho khách", ("Đây ạ:\n```html\n<!doctype html>\n<html><script>let a =", None))
+        self.assertEqual(router.sent[0]["max_tokens"], 8192)
+        self.assertFalse(out["files"])
+        self.assertIn("chưa xong", out["answer"])
+        self.assertNotIn("<script>", out["answer"])
+        _out, router = ask("Kể anh nghe một mẹo bán hàng", ("Dạ.", None))
+        self.assertNotIn("max_tokens", router.sent[0])
+
+    def test_a_change_to_an_earlier_page_asks_for_the_whole_page(self):
+        page = "```html\n<!doctype html>\n<html><title>A</title><body>" + "<p>Bánh</p>" * 900 + "Đỏ</body></html>\n```"
+        router = FakeRouter((page, None), (page.replace("Đỏ", "Xanh"), None))
+        with tempfile.TemporaryDirectory() as folder:
+            agent = NarnaAgent(workspace=folder, router=router)
+            first = agent.ask("Làm app đặt bánh cho khách")
+            second = agent.ask("Đổi màu nút sang xanh", session_id=first["sessionId"])
+        self.assertIn("whole changed page", router.sent[1]["messages"][-1]["content"])
+        self.assertIn("Đỏ</body>", str(router.sent[1]["messages"]))
+        self.assertEqual(router.sent[1]["max_tokens"], 8192)
+        self.assertTrue(second["files"])
+
     def test_a_blank_inside_a_blank_becomes_one(self):
         pptx = __import__("pptx")
         payload, _media, _name = export_artifact({"title": "D", "text": "## Bán hàng\n- Đã có [số khách: [số liệu của shop]] khách"}, "pptx")

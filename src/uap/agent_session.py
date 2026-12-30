@@ -115,7 +115,7 @@ class AgentSessionStore:
         messages.append(
             {
                 "role": role,
-                "content": content[:20000],
+                "content": content[:32000],
                 "meta": meta or {},
                 "ts": _now(),
             }
@@ -135,7 +135,11 @@ class AgentSessionStore:
             role = str(m.get("role") or "user")
             if role not in {"user", "assistant", "system"}:
                 role = "user"
-            out.append({"role": role, "content": str(m.get("content") or "")[:4000]})
+            out.append({"role": role, "content": str(m.get("content") or "")})
+        # The newest page stays whole, because a change to it needs all of its code.
+        pages = [i for i, item in enumerate(out) if "<!doctype html" in item["content"].lower()]
+        for i, item in enumerate(out):
+            item["content"] = item["content"][: 32000 if pages and i == pages[-1] else 4000]
         return out
 
     def summarize(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -235,7 +239,7 @@ class AgentSessionStore:
         text = str(content or "").strip()
         if not text:
             raise ValueError("content is required")
-        messages[index] = {**messages[index], "content": text[:20000], "editedAt": _now()}
+        messages[index] = {**messages[index], "content": text[:32000], "editedAt": _now()}
         row["messages"] = messages
         row["title"] = _title_from_messages(messages)
         self._write(row)
