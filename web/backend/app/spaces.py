@@ -446,11 +446,16 @@ def after_ask(db: Session, org_id: int, ws: Path, who: str, out: dict[str, Any],
     from uap.agent_artifacts import ArtifactStore
     from uap.agent_session import AgentSessionStore
 
+    from .agent_os_api import _chats
+
     made = [file for file in out.get("files") or [] if file.get("format") == "html"]
     if not made:
         return
     file = made[-1]
-    page = str((ArtifactStore(ws).get(file["artifactId"]) or {}).get("text") or "")
+    kept = ArtifactStore(ws).get(file["artifactId"])
+    if not kept or not _chats(ws, who).can_see_file(kept):
+        return
+    page = str(kept.get("text") or "")
     wanted, chat = _wanted(page), str(out.get("sessionId") or "")
     opened = db.get(SharedApp, space_id) if space_id else None
     opened = opened if _visible(opened, org_id, who) else None

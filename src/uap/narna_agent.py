@@ -6,6 +6,7 @@ import json
 import re
 import time
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -24,7 +25,7 @@ from .decision_memory import DecisionMemory
 from .decision_trace import DecisionTraceStore
 from .file_maker import claims_file, has_table, wanted_format
 from .page_check import script_error
-from .model_router import ModelRouter, default_router_from_env, split_for_stream
+from .model_router import FallbackRouter, ModelRouter, default_router_from_env, is_busy_error, split_for_stream
 from .skill_hub import SkillHub
 from .social_outbox import SPACE_TOOLS
 from .stream_gate import StreamGate
@@ -441,30 +442,8 @@ class NarnaAgent:
         wrong = script_error(page[1]) if page else ""
         if page and wrong:
             notify("step", tool="file_create")
-            fixed = None
-            try:
-                result = self.router.complete(
-                    messages=[
-                        *messages,
-                        {"role": "assistant", "content": draft},
-                        {
-                            "role": "user",
-                            "content": (
-                                f"The page does not run: this line of its script is not valid JavaScript:\n{wrong}\n"
-                                "Return the whole page again with that corrected and nothing else changed, as one complete HTML file in a single html code block."
-                            ),
-                        },
-                    ],
-                    task="reason",
-                    max_tokens=LONG_ANSWER,
-                )
-                models_used.append(result.model)
-                for key in usage:
-                    usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
-                fixed = _PAGE.search(str(result.content or ""))
-            except Exception:  # noqa: BLE001 - the person is told below that the page does not work
-                fixed = None
-            if fixed is None or script_error(fixed[1]):
+            fixed = self._mend_page(messages, draft, page, wrong, models_used, usage)
+            if fixed is None:
                 return (
                     f"{draft[: page.start()].rstrip()}\n\n"
                     "Trang em vừa viết còn lỗi nên chưa dùng được, em không đưa ra để tránh gửi nhầm cho khách. Anh/chị nhắn lại yêu cầu để em làm lại."
@@ -483,6 +462,49 @@ class NarnaAgent:
         if not machine and not saved and not wrote and claims_file(draft):
             return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa lưu file nào. Nội dung nằm ngay trong tin nhắn trên."
         return draft
+
+    def _mend_page(
+        self, messages: list[dict[str, Any]], draft: str, page: re.Match, wrong: str, models_used: list[str], usage: dict[str, int]
+    ) -> re.Match | None:
+        """The same page with script that runs. One line is asked for first, because a whole page takes as long as the first one did."""
+        line = [
+            {
+                "role": "user",
+                "content": f"This line of JavaScript has a syntax error, such as a wrong bracket:\n{wrong}\nReply with only the corrected line, with nothing else changed.",
+            }
+        ]
+        whole = [
+            *messages,
+            {"role": "assistant", "content": draft},
+            {
+                "role": "user",
+                "content": (
+                    f"The page does not run: this line of its script is not valid JavaScript:\n{wrong[:400]}\n"
+                    "Return the whole page again with that corrected and nothing else changed, as one complete HTML file in a single html code block."
+                ),
+            },
+        ]
+        for ask, room in ((line, 2048), (whole, LONG_ANSWER)):
+            if ask is line and len(wrong) > 1500:
+                continue
+            try:
+                result = self.router.complete(messages=ask, task="reason", max_tokens=room)
+            except Exception:  # noqa: BLE001 - the person is told that the page does not work
+                continue
+            models_used.append(result.model)
+            for key in usage:
+                usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+            answer = str(result.content or "").strip()
+            if ask is line:
+                answer = re.sub(r"^```\w*\n|\n?```$", "", answer).strip()
+                # Only a line much like the wrong one: never a shortened one, or a remark about it.
+                if "\n" in answer or SequenceMatcher(None, answer, wrong, autojunk=False).ratio() < 0.9:
+                    continue
+                answer = page[0].replace(wrong, answer)
+            fixed = _PAGE.search(answer)
+            if fixed and not script_error(fixed[1]):
+                return fixed
+        return None
 
     def ask(
         self,
@@ -1045,7 +1067,9 @@ class NarnaAgent:
                             break
                         pieces.append(str(token))
                         gate_text.feed(str(token))
-                except Exception:
+                except Exception as exc:
+                    if isinstance(self.router, FallbackRouter) and is_busy_error(exc) and not pieces:
+                        raise  # Every model was tried, more than once. The same again only doubles the wait.
                     pieces = []
                     sink = {}
                 draft = "".join(pieces)

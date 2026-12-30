@@ -97,6 +97,32 @@ test("the owner writes and approves a quote, and the customer opens it without s
   await expect(row).toHaveCount(1);
 });
 
+test("money that came in and went out is written once, added up, and can be taken out again", async ({ page, request }) => {
+  await signIn(page, await newShop(request));
+  await page.goto("/money");
+  await page.getByRole("link", { name: "Sổ thu chi" }).click();
+  await page.getByRole("button", { name: "Ghi khoản chi" }).click();
+  await page.getByLabel("Số tiền").fill("500.000");
+  await page.getByLabel("Nhóm").selectOption({ label: "Điện, nước, internet" });
+  await page.getByLabel("Nội dung").fill("Tiền điện");
+  await page.getByRole("button", { name: "Ghi vào sổ" }).dblclick();
+  const rows = page.locator(".money-entries li");
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Ghi khoản thu" }).click();
+  await page.getByLabel("Số tiền").fill("2000000");
+  await page.getByRole("button", { name: "Ghi vào sổ" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator(".money-sums")).toContainText("1.500.000đ");
+  const file = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải Excel" }).click();
+  expect((await file).suggestedFilename()).toMatch(/^thu-chi-\d{4}-\d{2}\.xlsx$/);
+  await page.reload();
+  await expect(rows).toHaveCount(2);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Xóa khoản 500.000đ" }).click();
+  await expect(rows).toHaveCount(1);
+});
+
 test("the owner brings products in from a spreadsheet, and the same file twice adds nothing", async ({ page, request }) => {
   await signIn(page, await newShop(request));
   await page.goto("/social-business?tab=sc-products");

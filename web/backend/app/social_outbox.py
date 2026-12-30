@@ -10,6 +10,7 @@ from typing import Any, TypeVar
 
 from uap.approval_store import ApprovalStore
 from uap.social_outbox import (
+    CASH_TOOLS,
     MONEY_TOOLS,
     SPACE_TOOLS,
     approval_covers,
@@ -67,15 +68,17 @@ def process_request(workspace: Path, request_id: str) -> dict[str, Any]:
         if needs_approval(tool) and not _approved(workspace, row):
             result = {"ok": False, "error": "approval required", "published": False}
         elif tool in MONEY_TOOLS | SPACE_TOOLS:
-            if tool in SPACE_TOOLS:
-                from .spaces import run_tool
-            else:
-                from .customer_quotes import run_tool
+            from . import cash_book, customer_quotes, spaces
 
             org_id = org_id_from_workspace(workspace)
             if org_id is None:
                 raise PermissionError("workspace account is unknown")
-            result = run_tool(db, org_id, tool, args)
+            if tool in CASH_TOOLS:
+                result = cash_book.run_tool(db, org_id, workspace, tool, args)
+            elif tool in SPACE_TOOLS:
+                result = spaces.run_tool(db, org_id, tool, args)
+            else:
+                result = customer_quotes.run_tool(db, org_id, tool, args)
         else:
             shop = _shop_for(db, workspace, args)
             result = _apply(db, workspace, shop, tool, args)

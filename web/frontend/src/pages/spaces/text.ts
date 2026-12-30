@@ -21,7 +21,7 @@ const vi = {
   idea1: "🗄️ Văn phòng", idea1Ask: "Tạo cho mình một văn phòng: việc cần làm có hạn, lịch hẹn sắp tới, việc đang chờ duyệt và ghi chú, mở lên là thấy hôm nay cần làm gì",
   idea2: "👥 Sổ khách", idea2Ask: "Tạo trang quản lý khách hàng: tên, số điện thoại, nhu cầu, lần liên hệ gần nhất và ngày cần gọi lại",
   idea3: "📦 Kho hàng", idea3Ask: "Tạo trang quản lý kho: hàng nhập, hàng xuất, số còn lại và báo khi sắp hết",
-  idea4: "💰 Thu chi", idea4Ask: "Tạo trang quản lý thu chi theo tháng: khoản thu, khoản chi, phân loại và số còn lại",
+  idea4: "🧵 Đơn đang làm", idea4Ask: "Tạo trang quản lý đơn đang làm: khách, món cần làm, hạn giao, công đoạn hiện tại và tiền cọc đã nhận",
   idea5: "🗓️ Lịch hẹn", idea5Ask: "Tạo trang quản lý lịch hẹn: khách, dịch vụ, giờ hẹn, trạng thái, xem theo ngày và theo tuần",
 };
 type Words = Record<keyof typeof vi, string>;
@@ -45,7 +45,7 @@ const en: Words = {
   idea1: "🗄️ Office", idea1Ask: "Create an office for me: tasks with due dates, upcoming appointments, what waits for my approval, and notes, so I see what today needs when I open it",
   idea2: "👥 Customers", idea2Ask: "Create a page to manage customers: name, phone, what they need, last contact and when to call again",
   idea3: "📦 Stock", idea3Ask: "Create a page to manage stock: goods in, goods out, what is left, and a warning when something runs low",
-  idea4: "💰 Money", idea4Ask: "Create a page to manage income and expenses by month: amounts, categories and what is left",
+  idea4: "🧵 Jobs in progress", idea4Ask: "Create a page to manage jobs in progress: customer, what to make, due date, current stage and deposit received",
   idea5: "🗓️ Appointments", idea5Ask: "Create a page to manage appointments: customer, service, time and status, by day and by week",
 };
 

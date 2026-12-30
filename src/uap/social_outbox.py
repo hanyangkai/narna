@@ -21,8 +21,10 @@ _TOOLS = {
     "social_reply",
     "social_voucher",
 }
-# Quotes and debts of the business. They only draft and read, so they need no approval.
-MONEY_TOOLS = {"customer_quote_draft", "customer_quote_list", "debt_reminder_draft"}
+# Quotes, debts and the cash book of the business. They draft, read, or write down what the person said
+# happened, which can be removed again, so they need no approval.
+CASH_TOOLS = {"cash_entry_add", "cash_book_read"}
+MONEY_TOOLS = {"customer_quote_draft", "customer_quote_list", "debt_reminder_draft"} | CASH_TOOLS
 # Pages that the person works in inside NARNA. Their rows only: no message leaves NARNA, and a removed row can still be seen.
 SPACE_TOOLS = {"space_list", "space_read", "space_write"}
 _TOOLS |= MONEY_TOOLS | SPACE_TOOLS

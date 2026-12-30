@@ -23,7 +23,7 @@ export const vi: Record<TranslationKey, string> = {
   "nav.learn": "Học",
   "nav.workflows": "Quy trình",
   "nav.social": "Bán hàng",
-  "nav.money": "Báo giá và thu tiền",
+  "nav.money": "Báo giá và thu chi",
   "nav.connections": "Kết nối",
   "nav.knowledge": "Kiến thức",
   "nav.settings": "Cài đặt",

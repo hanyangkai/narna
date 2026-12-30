@@ -68,6 +68,8 @@ TOOL_LEVELS: dict[str, int] = {
     "space_list": 2,
     "space_read": 2,
     "space_write": 2,
+    "cash_entry_add": 2,
+    "cash_book_read": 2,
     "social_schedule": 3,
     "social_reply": 3,
     "social_voucher": 3,

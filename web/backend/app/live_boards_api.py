@@ -189,15 +189,16 @@ def _starter(db: Session, org: Organization, kind: str, body: dict[str, Any]) ->
 @router.post("/v1/boards")
 def make_board(body: dict[str, Any], request: Request, org: Organization | None = Org, db: Session = Db) -> dict[str, Any]:
     """A new board: a starter, a copy of a file that an answer made (artifactId), or content sent by the page (doc)."""
-    resolved, ws, _who = _require(request, org, db, "workspace.write")
+    resolved, ws, principal = _require(request, org, db, "workspace.write")
     kind, title = body.get("kind"), boards._line(body.get("title"), 120)
     if kind not in boards.KINDS:
         raise _problem("bad_board")
     if body.get("artifactId"):
         from uap.agent_artifacts import ArtifactStore
+        from uap.chat_access import ChatAccess
 
         made = ArtifactStore(ws).get(str(body["artifactId"]))
-        if not made:
+        if not made or not ChatAccess(ws, principal, ws.name).can_see_file(made):
             raise _problem("not_found", 404)
         if kind not in {"slides", "dashboard"}:
             raise _problem("bad_board")
