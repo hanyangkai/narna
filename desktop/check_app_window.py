@@ -102,16 +102,7 @@ def main(program: str) -> int:
         try:
             from PIL import ImageGrab
 
-            shot = ImageGrab.grab()
-            shot.save(ROOT / "desktop" / "dist" / "app-window.png")
-            import base64, io
-            small = shot.convert("RGB")
-            small.thumbnail((1400, 1400))
-            raw = io.BytesIO()
-            small.save(raw, "JPEG", quality=70)
-            text = base64.b64encode(raw.getvalue()).decode()
-            for at in range(0, len(text), 4000):
-                print("PIC", text[at:at + 4000])
+            ImageGrab.grab().save(ROOT / "desktop" / "dist" / "app-window.png")
         except Exception as exc:
             print(f"no picture: {exc}")
         log = home / "desktop.log"

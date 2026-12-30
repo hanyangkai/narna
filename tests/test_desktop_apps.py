@@ -231,3 +231,8 @@ class WindowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_window_stays_inside_a_small_screen():
+    assert desktop_apps.fit_window(0, 0, 1920, 1040) == {"width": 1000, "height": 760, "x": 460, "y": 140}
+    assert desktop_apps.fit_window(0, 0, 1024, 720) == {"width": 1000, "height": 720, "x": 12, "y": 0}

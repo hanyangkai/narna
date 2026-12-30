@@ -345,6 +345,27 @@ def _no_bridge(*_args: Any, **_kwargs: Any) -> None:
     """Every message from the page ends here, also one from a frame inside it."""
 
 
+def fit_window(left: float, top: float, width: float, height: float) -> dict[str, int]:
+    """A size and place inside the free part of the screen, so that a small laptop still shows the close button."""
+    wide, high = int(min(1000, width)), int(min(760, height))
+    return {"width": wide, "height": high, "x": int(left + (width - wide) / 2), "y": int(top + (height - high) / 2)}
+
+
+def _window_place() -> dict[str, int]:
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            area, user32 = wintypes.RECT(), ctypes.windll.user32
+            if user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0):  # SPI_GETWORKAREA: without the taskbar
+                scale = user32.GetDpiForSystem() / 96
+                return fit_window(*(value / scale for value in (area.left, area.top, area.right - area.left, area.bottom - area.top)))
+        except Exception as exc:  # the usual size is still usable
+            print(f"window place: {exc}", file=sys.stderr)
+    return {"width": 1000, "height": 760}  # macOS keeps a window inside the screen by itself
+
+
 def run_app_window(workspace: Path, identifier: str) -> int:
     identifier = _known_id(identifier)
     url = f"{site()}/a/{identifier}"
@@ -380,7 +401,7 @@ def run_app_window(workspace: Path, identifier: str) -> int:
     webview.settings["ALLOW_FILE_URLS"] = False
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     page = {"url": url} if online else {"html": _offline_page(title, url)}
-    window = webview.create_window(title, width=1000, height=760, min_size=(360, 480), text_select=True, zoomable=True, **page)
+    window = webview.create_window(title, min_size=(360, 480), text_select=True, zoomable=True, **_window_place(), **page)
 
     returned = {"once": False}
 
