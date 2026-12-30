@@ -39,6 +39,7 @@ bad code, and add a row here. A rule that only lives in prose gets forgotten.
 | One place to sign in; a signed-in person is never asked again | same two files |
 | Every screen opens in Vietnamese, English and on a phone with no error, blank page or sideways scroll | `web/e2e/screens.spec.ts` |
 | A payment and what it buys share one commit; balances change only under `usage.locked_billing` | `specs/formal`, `web/backend/tests/test_shop_payment_races.py` |
+| An app NARNA writes in chat is never handed over with script that cannot run | `web/backend/tests/test_page_check.py` |
 | Nothing reaches production before the checks pass | `.github/workflows/deploy-vps.yml` |
 
 These still need your judgment:

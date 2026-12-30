@@ -24,6 +24,7 @@ def _lock_for(path: Path) -> threading.Lock:
 
 from .atomic_file import write_text_atomic
 from .ids import new_id
+from .text_fold import fold
 
 
 def _now() -> str:
@@ -263,39 +264,70 @@ def skill_when_to_use(skill: dict[str, Any]) -> str:
     return "Use when the task matches this skill."
 
 
-def skill_matches(message: str, skill: dict[str, Any]) -> bool:
-    text = " ".join(str(message or "").lower().split())
+_COMMON = frozenset(
+    "anh chi em minh toi ban cho cua va la co khong nay voi de mot cac nhung duoc thi oi nhe di giup khi muon can hoac ve "
+    "the a an and or to of for in on when use with is this that it".split()
+)
+_ENGLISH_COMMON = {"about", "their", "there", "which", "would", "should"}
+
+
+def _pairs(text: str) -> set[tuple[str, str]]:
+    """Neighbouring words, without tone marks. One Vietnamese syllable says little, a pair is close to a word."""
+    pairs: set[tuple[str, str]] = set()
+    for part in re.split(r"[^\w\s]+", fold(text)):
+        words = part.split()
+        pairs.update(pair for pair in zip(words, words[1:]) if not (_COMMON & set(pair)))
+    return pairs
+
+
+def skill_score(message: str, skill: dict[str, Any]) -> int:
+    """How well the message fits the skill. 0 means that it does not."""
+    from .business_skills import business_score
+
+    text = fold(message)
     if not text:
-        return False
-    name = " ".join(str(skill.get("name") or "").lower().split())
-    if name and name in text:
-        return True
-    when = skill_when_to_use(skill).lower()
-    words = [word for word in re.findall(r"[a-z0-9]{5,}", when) if word not in {"about", "their", "there", "which", "would", "should"}]
-    return sum(1 for word in words if word in text) >= 2
+        return 0
+    name = fold(str(skill.get("name") or ""))
+    score = 5 if name and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) else 0
+    named = business_score(str(skill.get("skillId") or ""), message)
+    if named:
+        return score + 3 + named
+    when = skill_when_to_use(skill)
+    words = {word for word in re.findall(r"[a-z0-9]{5,}", when.lower()) if word not in _ENGLISH_COMMON}
+    hits = sum(1 for word in words if word in text)
+    shared = len(_pairs(message[:600]) & _pairs(when))
+    if "business" in (skill.get("tags") or []):
+        return score
+    return score + (hits if hits >= 2 else 0) + (shared if shared >= 2 else 0)
+
+
+def skill_matches(message: str, skill: dict[str, Any]) -> bool:
+    return skill_score(message, skill) > 0
 
 
 def skill_catalog(store: "SkillStore", message: str, *, active_skill_id: str | None = None) -> tuple[list[str], list[dict[str, str]]]:
     lines: list[str] = []
     sources: list[dict[str, str]] = []
-    loaded = 0
-    for meta in store.list_skills():
+    ranked: list[tuple[int, int, dict[str, Any]]] = []
+    for order, meta in enumerate(store.list_skills()):
         skill = store.get(str(meta.get("skillId") or "")) or meta
-        when = skill_when_to_use(skill)
-        lines.append(f"- {skill.get('skillId')}: {skill.get('name')} — {when}")
+        lines.append(f"- {skill.get('skillId')}: {skill.get('name')} — {skill_when_to_use(skill)}")
         if active_skill_id and skill.get("skillId") == active_skill_id:
             continue
-        if loaded >= 3 or not skill_matches(message, skill):
-            continue
+        score = skill_score(message, skill)
+        if score and str(skill.get("body") or "").strip():
+            ranked.append((-score, order, skill))
+    ranked.sort(key=lambda row: row[:2])
+    if lines:
+        lines.append("When a skill in this list fits the request and is not loaded below, call skill_get with its id first.")
+    for _score, _order, skill in ranked[:3]:
         body = str(skill.get("body") or "").strip()
-        if not body:
-            continue
         preview = body[:2000]
         if len(body) > 2000:
             preview += f"\nCall skill_get with skillId {skill.get('skillId')} for the full instructions."
-        lines.append(f"Loaded skill {skill.get('name')}:\n{preview}")
+        first = " (follow this method; it wins over the general advice below)" if "business" in (skill.get("tags") or []) else ""
+        lines.append(f"Loaded skill {skill.get('name')}{first}:\n{preview}")
         sources.append({"type": "skill", "name": str(skill.get("name") or skill.get("skillId"))})
-        loaded += 1
     return lines, sources
 
 
