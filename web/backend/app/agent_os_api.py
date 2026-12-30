@@ -92,11 +92,15 @@ def _new_or_own_chat(ws, principal: str, session_id: Any) -> None:
         _own_chat(ws, principal, str(session_id))
 
 
-def _approvals_for(request: Request, access, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The text of a held action comes from a chat. Those who decide see all; others see their own."""
+def _can_decide(request: Request) -> bool:
     from uap.org_members import ROLE_PERMISSIONS
 
-    if "approval.decide" in ROLE_PERMISSIONS.get(str(getattr(request.state, "narna_role", "") or ""), set()):
+    return "approval.decide" in ROLE_PERMISSIONS.get(str(getattr(request.state, "narna_role", "") or ""), set())
+
+
+def _approvals_for(request: Request, access, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The text of a held action comes from a chat. Those who decide see all; others see their own."""
+    if _can_decide(request):
         return rows
     return [row for row in rows if not row.get("sessionId") or access.can_read_id(str(row["sessionId"]))]
 

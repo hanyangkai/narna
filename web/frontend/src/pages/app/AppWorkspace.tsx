@@ -73,6 +73,7 @@ import { FormCard, ProviderForms } from "./FormCard";
 import { QuoteCard } from "./QuoteCard";
 import { WorkCard, type WorkStep } from "./WorkCard";
 import { DeskPane } from "./DeskPane";
+import { MoneyPane } from "./MoneyPane";
 import { NetworkPane } from "./NetworkPane";
 import { LearnPane } from "./LearnPane";
 import { SettingsExtras } from "./SettingsExtras";
@@ -273,7 +274,7 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "money" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
@@ -281,6 +282,7 @@ function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" 
   if (pathname.startsWith("/memory")) return "memory";
   if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/network")) return "network";
+  if (pathname.startsWith("/money")) return "money";
   if (pathname.startsWith("/runs")) return "runs";
   if (pathname.startsWith("/learn")) return "learn";
   if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
@@ -1192,6 +1194,7 @@ export default function AppWorkspace() {
         {apiKey && page === "runs" && <RunsPane apiKey={apiKey} />}
         {apiKey && (page === "desk" || page === "memory" || page === "notifications") && <DeskPane key={page} apiKey={apiKey} part={page === "desk" ? "goals" : page} />}
         {apiKey && page === "network" && <NetworkPane apiKey={apiKey} />}
+        {apiKey && page === "money" && <MoneyPane apiKey={apiKey} />}
         {apiKey && page === "learn" && <LearnPane apiKey={apiKey} />}
         {apiKey && page === "companies" && (
           <CompanyDirectory

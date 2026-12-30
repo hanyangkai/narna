@@ -1231,6 +1231,31 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "parameters": {},
     },
     {
+        "name": "customer_quote_draft",
+        "description": (
+            "Draft a quote with a VietQR payment code for a customer of this business. Use it when the person asks for a quote, an invoice to collect, or a payment request. "
+            'items is a JSON list, such as [{"name": "Bánh kem 20cm", "quantity": 2, "unit": "cái", "unitPrice": 350000}]. '
+            "Use only prices the person gave. Leave unitPrice out when you do not know it: the price is taken from their product list, or reported in missingPrice. "
+            "Prices are in VND. Leave vat_percent out unless the person gave a rate. due_on is YYYY-MM-DD. The owner approves and sends it."
+        ),
+        "parameters": {
+            "customer": "string", "items": "string", "title": "string", "phone": "string", "email": "string",
+            "discount": "number", "vat_percent": "number", "due_on": "string", "note": "string",
+        },
+        "optional": ["title", "phone", "email", "discount", "vat_percent", "due_on", "note"],
+    },
+    {
+        "name": "customer_quote_list",
+        "description": "List this business's quotes and who still owes money. filter is all, unpaid, or overdue.",
+        "parameters": {"filter": "string"},
+        "optional": ["filter"],
+    },
+    {
+        "name": "debt_reminder_draft",
+        "description": "Draft a payment reminder for each customer whose quote is past its due date. Nothing is sent before the owner approves.",
+        "parameters": {},
+    },
+    {
         "name": "social_channels_list",
         "description": "List sales channels connected for this account. Does not return tokens.",
         "parameters": {"shopId": "int"},
@@ -1362,6 +1387,9 @@ class AgentToolbelt:
             "social_schedule": self._social_tool("social_schedule"),
             "social_reply": self._social_tool("social_reply"),
             "social_voucher": self._social_tool("social_voucher"),
+            "customer_quote_draft": self._social_tool("customer_quote_draft"),
+            "customer_quote_list": self._social_tool("customer_quote_list"),
+            "debt_reminder_draft": self._social_tool("debt_reminder_draft"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 

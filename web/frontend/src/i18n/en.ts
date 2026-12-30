@@ -18,6 +18,7 @@ export const en = {
   "nav.learn": "Learn",
   "nav.workflows": "Routines",
   "nav.social": "Sales",
+  "nav.money": "Quotes and payments",
   "nav.connections": "Connections",
   "nav.knowledge": "Knowledge",
   "nav.settings": "Settings",
