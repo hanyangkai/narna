@@ -201,6 +201,9 @@ app.include_router(shared_app_router)
 from .live_boards_api import router as live_boards_router
 
 app.include_router(live_boards_router)
+from .live_docs_api import router as live_docs_router
+
+app.include_router(live_docs_router)
 from .shop_routines import router as shop_routines_router
 
 app.include_router(shop_routines_router)

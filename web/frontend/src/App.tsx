@@ -102,6 +102,8 @@ export default function App() {
             <Route path="/notifications" element={<AppWorkspace />} />
             <Route path="/network" element={<AppWorkspace />} />
             <Route path="/learn" element={<AppWorkspace />} />
+            <Route path="/documents" element={<AppWorkspace />} />
+            <Route path="/documents/:docId" element={<AppWorkspace />} />
             <Route path="/projects" element={<AppWorkspace />} />
             <Route path="/projects/:projectId" element={<AppWorkspace />} />
             <Route path="/v/:token" element={<VoucherPage />} />

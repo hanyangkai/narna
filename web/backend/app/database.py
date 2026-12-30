@@ -282,6 +282,7 @@ def init_db() -> None:
     from . import service_models  # noqa: F401
     from . import shared_app_models  # noqa: F401
     from . import live_board_models  # noqa: F401
+    from . import live_docs_models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     _migrate_schema()
