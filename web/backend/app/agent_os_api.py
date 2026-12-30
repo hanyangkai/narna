@@ -816,6 +816,11 @@ def ask_job_create(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    from .company_ready import prepare_workspace
+
+    # A new account that starts here has no skills yet.
+    prepare_workspace(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+    db.commit()
     router = _router_for_org(resolved)
     tenant_id = tenant_id_for_org(resolved.id)
     def _run(job: dict[str, Any]) -> dict[str, Any]:

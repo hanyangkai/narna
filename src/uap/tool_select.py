@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date, timedelta
 from typing import Any
 
 from .text_fold import fold
@@ -102,6 +103,15 @@ _WROTE = re.compile(
     r"\b(?:đã|vừa)\s+(?:\w+\s+){0,2}?(?:ghi|lưu|cập nhật|nhập|thêm)\b(?:[^.!?\n]|\.(?=\d)){0,90}(?:\bsổ\b|\bkhoản (?:thu|chi|rút|tiền))"
     r"|\b(?:recorded|added|logged|saved)\b[^.!?\n]{0,80}\b(?:cash )?book\b"
 )
+
+
+def said_day(message: str, today: str) -> str:
+    """The day before today that the message is about, when it names just one: hôm qua or hôm kia. Models sometimes leave it out."""
+    text = fold(message)
+    back = {2 if "kia" in word else 1 for word in re.findall(r"\b(?:(?:hom|toi|sang|chieu|trua) qua|hom kia|yesterday)\b", text)}
+    if len(back) != 1 or re.search(r"\b(?:(?:hom|sang|trua|chieu|toi) nay|today|vua|ngay \d+)\b", text):
+        return ""
+    return (date.fromisoformat(today) - timedelta(days=back.pop())).isoformat()
 
 
 def has_money(message: str) -> bool:

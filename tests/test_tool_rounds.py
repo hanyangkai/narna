@@ -12,7 +12,7 @@ from unittest import mock
 from uap.model_router import FallbackRouter, ModelRouter, RouterResult, _messages_for, tool_call_message
 from uap.narna_agent import NarnaAgent
 from uap.reliability import provider_breaker
-from uap.tool_select import claims_cash_entry, has_money
+from uap.tool_select import claims_cash_entry, has_money, said_day
 
 SIGNED = {"google": {"thought_signature": "sig-1"}}
 
@@ -86,6 +86,15 @@ class ToolRoundTest(unittest.TestCase):
         answer, wrote = self.ask("khoản rút 1 triệu hôm qua ghi chưa em?", (lie, None))
         wrote.assert_not_called()
         self.assertIn("chưa mở sổ", answer)
+
+    def test_a_day_that_the_model_left_out_is_not_today(self):
+        call = [{"tool": "cash_entry_add", "args": {"kind": "out", "amount": 1000000, "category": "owner_out"}, "id": "1"}]
+        with mock.patch("uap.narna_agent._today", return_value="2026-12-31 (Thursday)"):
+            _answer, wrote = self.ask("hôm qua anh rút 1 triệu tiêu riêng", ("", call), ("Đã ghi.", None))
+        self.assertEqual("2026-12-30", wrote.call_args.args[2]["date"])
+        for asked, day in (("hôm kia thu 900k", "2026-12-30"), ("tối qua đổ xăng 100k", "2026-12-31"), ("chi 500k tiền điện", ""),
+                           ("hôm qua chi 300k, hôm nay thu 2 triệu", ""), ("hôm qua 1 triệu, hôm kia 2 triệu", "")):
+            self.assertEqual(day, said_day(asked, "2027-01-01"), asked)
 
     def test_which_words_count(self):
         for yes in ("rút 1 triệu", "đổ xăng 100k", "thu 2 triệu 3", "chi 500.000", "mua 1tr2 cà phê"):

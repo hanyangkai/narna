@@ -29,7 +29,7 @@ from .model_router import FallbackRouter, ModelRouter, default_router_from_env, 
 from .skill_hub import SkillHub
 from .social_outbox import SPACE_TOOLS
 from .stream_gate import StreamGate
-from .tool_select import claims_cash_entry, find_tools, has_money, select_tools
+from .tool_select import claims_cash_entry, find_tools, has_money, said_day, select_tools
 from .untrusted import could_leak, fence_untrusted, mark_untrusted
 
 _PAGE_START = "<!doctype html"
@@ -605,6 +605,7 @@ class NarnaAgent:
         self._active_session_id = sid
         self.tools.session_id = sid
         self.tools.user_zone = user_zone
+        self.tools.said_day = said_day(msg, _today(user_zone)[:10])
         from .run_store import RunStore
 
         runs = RunStore(self.workspace)
