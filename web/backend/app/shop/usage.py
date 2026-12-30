@@ -76,6 +76,19 @@ def get_billing(db: Session, shop: Shop, now: datetime | None = None) -> ShopOrg
     return row
 
 
+def locked_billing(db: Session, shop: Shop, now: datetime | None = None) -> ShopOrgBilling:
+    """The account's billing row, held until the transaction ends. Read it this way before adding to or
+    subtracting from a balance: two changes that both start from the same old balance lose one of them."""
+    get_billing(db, shop, now)
+    return (
+        db.query(ShopOrgBilling)
+        .filter(ShopOrgBilling.org_id == shop.org_id)
+        .populate_existing()
+        .with_for_update()
+        .one()
+    )
+
+
 def _roll_windows(db: Session, shop: Shop, row: ShopOrgBilling, now: datetime) -> None:
     """Reset session (5h) and weekly buckets. Clears optional extra only — prepaid survives."""
     started = aware(row.session_started_at)
@@ -192,14 +205,7 @@ def consume(
     """
     units = micros if micros is not None else micros_from_trace(trace)
     units = max(1, int(units))
-    get_billing(db, shop, now)
-    row = (
-        db.query(ShopOrgBilling)
-        .filter(ShopOrgBilling.org_id == shop.org_id)
-        .populate_existing()
-        .with_for_update()
-        .one()
-    )
+    row = locked_billing(db, shop, now)
     _session_limit, weekly_limit = _limits(shop, now)
     week_before = int(row.week_used_micros or 0)
 
@@ -242,7 +248,7 @@ def consume(
 
 def add_extra_usage(db: Session, shop: Shop, micros: int) -> None:
     """Add optional purchased extra (clears on weekly reset)."""
-    row = get_billing(db, shop)
+    row = locked_billing(db, shop)
     row.extra_usage_micros = max(0, int(row.extra_usage_micros) + max(0, int(micros)))
     row.warned_80 = False
     row.exhausted_notified = False
@@ -251,7 +257,7 @@ def add_extra_usage(db: Session, shop: Shop, micros: int) -> None:
 
 def add_prepaid_credit(db: Session, shop: Shop, micros: int) -> None:
     """Add non-expiring prepaid credit (converted balances / legacy top-ups)."""
-    row = get_billing(db, shop)
+    row = locked_billing(db, shop)
     row.prepaid_credit_micros = max(0, int(row.prepaid_credit_micros or 0) + max(0, int(micros)))
     row.warned_80 = False
     row.exhausted_notified = False

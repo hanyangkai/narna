@@ -1,0 +1,14 @@
+{
+  "name": "narna-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "web": "npm --prefix ../frontend run build",
+    "test": "npm run web && playwright test --project=web",
+    "fuzz": "npm run web && playwright test --project=fuzz"
+  },
+  "devDependencies": {
+    "@antithesishq/bombadil": "^0.9.0",
+    "@playwright/test": "^1.66.1"
+  }
+}

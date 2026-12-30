@@ -238,3 +238,18 @@ def test_expired_link_and_cleanup(client, owner, make_shop, db, roomy, monkeypat
     service.cleanup(db)
     db.refresh(a)
     assert a.status == "deleted" and not storage.asset_path(a).exists() and not orphan.exists()
+
+
+def test_facebook_refusing_a_video_is_a_channel_error(monkeypatch):
+    """The error class was never imported, so a refused video stopped the publisher with a NameError."""
+    from app.shop.channels import facebook
+    from app.shop.channels.base import ChannelError
+    from app.shop.services.facebook.graph import GraphError
+
+    class Refuses:
+        def publish_video(self, *_args):
+            raise GraphError("no permission")
+
+    monkeypatch.setattr(facebook, "get_graph", lambda: Refuses())
+    with pytest.raises(ChannelError):
+        facebook._graph_call("publish_video", "token", "page", "https://example.com/v.mp4", "text")
