@@ -77,10 +77,10 @@ class AgentControlStore:
     def is_disabled(self, skill_id: str) -> bool:
         return bool(self.get(skill_id).get("disabled"))
 
-    def dashboard(self) -> dict[str, Any]:
+    def dashboard(self, access: Any = None) -> dict[str, Any]:
         skills = SkillStore(self.workspace).list_skills()
         jobs = AgentJobStore(self.workspace).list_jobs()
-        sessions = AgentSessionStore(self.workspace).list_sessions(limit=20)
+        sessions = AgentSessionStore(self.workspace).list_sessions(limit=20, access=access)
         from .agent_tasks import TaskStore
         from .approval_store import ApprovalStore
         from .cost_ledger import CostLedger

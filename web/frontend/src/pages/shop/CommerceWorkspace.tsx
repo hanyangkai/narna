@@ -1,3 +1,4 @@
+import SheetImport from "./SheetImport";
 import CommentOrdersCard from "./CommentOrdersCard";
 import CustomersTab from "./CustomersTab";
 import { useMemo, useState } from "react";
@@ -482,6 +483,7 @@ function ProductsPane({ shop, lang, goto }: { shop: ShopSummary; lang: Lang; got
         }
       >
         <p className="shop-muted">{t(lang, "Giá và tồn do chủ shop sửa vẫn nằm trong kiến thức. SKU chỉ có trên sàn được đọc từ hồ sơ chung khi đã đồng bộ.", "Owner-edited price and stock stay in shop knowledge. A marketplace-only SKU is read from the canonical record after sync.")}</p>
+        <SheetImport shop={shop} lang={lang} kind="products" onDone={() => data.reload()} />
         {data.data && products.length === 0 && <p className="shop-muted">{t(lang, "Chưa có sản phẩm. Thêm trong Kiến thức Shop để bot báo giá.", "No products yet. Add them in Shop knowledge so the bot can quote a price.")}</p>}
         <div className="shop-table-wrap">
           <table className="shop-table">

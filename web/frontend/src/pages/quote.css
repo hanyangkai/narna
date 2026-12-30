@@ -1,0 +1,23 @@
+.quote-page { min-height: 100vh; display: grid; justify-items: center; align-items: start; padding: 24px 16px; background: #f1f5f4; color: #0f172a; }
+.quote-page article { width: 100%; max-width: 520px; background: #fff; border-radius: 16px; padding: 24px 20px; }
+.quote-page header { display: grid; gap: 2px; font-size: 14px; }
+.quote-page header strong { font-size: 17px; }
+.quote-page h1 { font-size: 26px; margin: 20px 0 4px; }
+.quote-page h2 { font-size: 18px; margin: 20px 0 12px; }
+.quote-page p { margin: 0 0 12px; }
+.quote-page ul { list-style: none; margin: 16px 0; padding: 0; }
+.quote-page li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
+.quote-page li b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quote-page li small { display: block; color: #475569; font-size: 13px; }
+.quote-page .quote-total { font-size: 18px; font-weight: 700; }
+.quote-note { white-space: pre-line; }
+.quote-page dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 16px 0; }
+.quote-page dt { color: #475569; }
+.quote-page dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.quote-page dd button { margin-left: 8px; border: 1px solid #0f766e; background: #fff; color: #0f766e; border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.quote-pdf { display: block; text-align: center; margin: 16px 0; padding: 13px; border-radius: 12px; background: #0f766e; color: #fff; font-weight: 600; text-decoration: none; }
+.quote-done { padding: 14px; border-radius: 12px; background: #ecfdf5; color: #065f46; font-weight: 600; }
+.quote-small { font-size: 13px; color: #475569; }
+.quote-page .payment-qr { text-align: center; }
+.quote-page .payment-qr img { display: block; margin: 0 auto; }
+.quote-page .payment-qr > * { text-transform: none; letter-spacing: 0; }
