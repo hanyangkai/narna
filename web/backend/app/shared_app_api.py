@@ -23,8 +23,8 @@ from .database import get_db
 from .guest_chat import _private_peer
 from .mail import _send, site_url
 from .models import Organization
-from .shared_app_data import collections, router as data_router
-from .shared_app_models import SharedApp, SharedAppReport, SharedAppRow
+from .shared_app_data import _iso, collections, router as data_router
+from .shared_app_models import SharedApp, SharedAppReport, SharedAppVersion
 
 router = APIRouter()
 router.include_router(data_router)
@@ -34,6 +34,7 @@ MAX_APPS = 50
 # The artifact store cuts a text at this length, so a page that long is not complete.
 MAX_CHARS = 100_000
 REPORTS_TO_PAUSE = 5
+KEPT_VERSIONS = 20
 _PASSWORD = re.compile(r"<input\b[^>]*\btype\s*=\s*[\"']?password", re.I)
 
 
@@ -100,9 +101,7 @@ def share_app(
         app = _mine(db, resolved.id, str(body["appId"]))
         if app.status == "blocked":
             raise HTTPException(status_code=409, detail="this app is paused for a check")
-        # The operator approved the old content, not this one.
-        app.title, app.html, app.artifact_id, app.status, app.reviewed = title, page, artifact_id, "on", 0
-        app.updated_at = datetime.now(timezone.utc)
+        _put(db, app, title, page, artifact_id)
     else:
         if db.query(SharedApp).filter(SharedApp.org_id == resolved.id).count() >= MAX_APPS:
             raise HTTPException(status_code=400, detail=f"up to {MAX_APPS} apps for one account")
@@ -126,6 +125,46 @@ def switch_app(
     app.status = "on" if body["on"] else "off"
     db.commit()
     _audit(ws, "app.switched", {"appId": app.id, "status": app.status, "principal": principal})
+    return {"ok": True, "app": _row(app)}
+
+
+def _put(db: Session, app: SharedApp, title: str, page: str, artifact_id: str) -> None:
+    """Show a new page on the link and keep the one it had."""
+    if page != app.html:
+        db.add(SharedAppVersion(app_id=app.id, org_id=app.org_id, title=app.title, html=app.html, artifact_id=app.artifact_id, created_at=app.updated_at))
+        db.flush()
+        kept = [row.id for row in db.query(SharedAppVersion.id).filter(SharedAppVersion.app_id == app.id).order_by(SharedAppVersion.id.desc()).limit(KEPT_VERSIONS)]
+        db.query(SharedAppVersion).filter(SharedAppVersion.app_id == app.id, SharedAppVersion.id.notin_(kept)).delete(synchronize_session=False)
+    # The operator approved the old content, not this one.
+    app.title, app.html, app.artifact_id, app.status, app.reviewed = title, page, artifact_id, "on", 0
+    app.updated_at = datetime.now(timezone.utc)
+
+
+@router.get("/v1/apps/{app_id}/versions")
+def app_versions(
+    app_id: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    resolved, _ws, _principal = _account(request, org, db, "workspace.read")
+    app = _mine(db, resolved.id, app_id)
+    rows = db.query(SharedAppVersion).filter(SharedAppVersion.app_id == app.id).order_by(SharedAppVersion.id.desc()).all()
+    return {"ok": True, "versions": [{"id": row.id, "title": row.title, "at": _iso(row.created_at)} for row in rows]}
+
+
+@router.post("/v1/apps/{app_id}/restore")
+def restore_app(
+    app_id: str, body: dict[str, Any], request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Go back to an earlier version. The present one is kept too, so this can be undone the same way."""
+    resolved, ws, principal = _account(request, org, db, "workspace.write")
+    app = _mine(db, resolved.id, app_id)
+    if app.status == "blocked":
+        raise HTTPException(status_code=409, detail="this app is paused for a check")
+    old = db.get(SharedAppVersion, body["version"]) if isinstance(body.get("version"), int) else None
+    if old is None or old.app_id != app.id:
+        raise HTTPException(status_code=404, detail="version not found")
+    _put(db, app, old.title, old.html, old.artifact_id)
+    db.commit()
+    _audit(ws, "app.restored", {"appId": app.id, "version": old.id, "principal": principal})
     return {"ok": True, "app": _row(app)}
 
 

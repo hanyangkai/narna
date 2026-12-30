@@ -533,7 +533,23 @@ export async function shareApp(body: { artifactId: string; title: string; appId?
   return (await osJson<{ app: SharedApp }>("/v1/apps", apiKey, { method: "POST", body: JSON.stringify(body) })).app;
 }
 
-export type SharedAppRow = { id: number; list: string; data: Record<string, unknown>; at: string };
+export type SharedAppRow = { id: number; list: string; data: Record<string, unknown>; at: string; cancelled?: boolean };
+
+export async function appPhoto(appId: string, ref: string, apiKey: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/v1/apps/${encodeURIComponent(appId)}/photos/${encodeURIComponent(ref.replace(/^photo:/, ""))}`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.blob();
+}
+
+export type SharedAppVersion = { id: number; title: string; at: string };
+
+export async function listAppVersions(appId: string, apiKey: string): Promise<SharedAppVersion[]> {
+  return (await osJson<{ versions: SharedAppVersion[] }>(`/v1/apps/${encodeURIComponent(appId)}/versions`, apiKey)).versions;
+}
+
+export async function restoreApp(appId: string, version: number, apiKey: string): Promise<SharedApp> {
+  return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}/restore`, apiKey, { method: "POST", body: JSON.stringify({ version }) })).app;
+}
 
 export async function listAppRows(appId: string, apiKey: string): Promise<{ rows: SharedAppRow[]; total: number }> {
   return osJson(`/v1/apps/${encodeURIComponent(appId)}/rows`, apiKey);

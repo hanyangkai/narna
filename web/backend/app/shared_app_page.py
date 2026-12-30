@@ -101,7 +101,9 @@ window.addEventListener("message",function(e){
 window.narna={data:{
   add:function(name,row){return ask("add",name,row)},
   list:function(name){return ask("list",name)},
-  remove:function(name,id){return ask("remove",name,id)}
+  remove:function(name,id){return ask("remove",name,id)},
+  photo:function(name,file){return ask("photo",name,file)},
+  photoUrl:function(ref){return ask("photoUrl",ref)}
 }};
 function leave(u){try{tell({type:"open",url:new URL(u,"https://invalid.invalid/").href})}catch(e){}}
 window.open=function(u){if(u)leave(u);return null};
@@ -170,6 +172,7 @@ var visitor="";
 try{visitor=localStorage.getItem("narna-app-visitor:"+app.id)||""}catch(e){}
 if(!visitor){visitor=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,"0")}).join("");try{localStorage.setItem("narna-app-visitor:"+app.id,visitor)}catch(e){}}
 function data(m){
+  if(m.op==="photo"||m.op==="photoUrl"){picture(m,answer);return}
   function answer(x){x[KEY]=1;x.type="answer";x.id=m.id;frame.contentWindow.postMessage(x,"*")}
   var url=app.data+"/"+encodeURIComponent(String(m.name)),o={headers:{"X-Narna-Visitor":visitor}};
   if(m.op==="add"){o.method="POST";o.headers["Content-Type"]="application/json";try{o.body=JSON.stringify({row:m.value})}catch(x){answer({error:"bad row"});return}}
@@ -177,6 +180,24 @@ function data(m){
   else if(m.op!=="list"){answer({error:"unknown call"});return}
   fetch(url,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"failed");answer({value:m.op==="list"?j.rows:m.op==="add"?j.row:true})})})
     .catch(function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})});
+}
+// Pictures are made small here, and only a small copy leaves the device.
+function picture(m,answer){
+  var h={"X-Narna-Visitor":visitor},said=function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})};
+  function ok(r){return r.ok?r:r.json().then(function(j){throw new Error(typeof j.detail==="string"?j.detail:"failed")})}
+  if(m.op==="photoUrl"){
+    fetch(app.photo+"/"+encodeURIComponent(String(m.name).replace(/^photo:/,"")),{headers:h}).then(ok).then(function(r){return r.blob()}).then(function(b){
+      var f=new FileReader();f.onload=function(){answer({value:f.result})};f.onerror=said;f.readAsDataURL(b)}).catch(said);
+    return;
+  }
+  if(!(m.value instanceof Blob)||m.value.size>30000000){answer({error:"choose a picture"});return}
+  createImageBitmap(m.value,{imageOrientation:"from-image"}).catch(function(){throw new Error("this picture cannot be read")}).then(function(i){
+    var k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));
+    var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);
+    return new Promise(function(done){c.toBlob(done,"image/jpeg",0.8)});
+  }).then(function(b){h["Content-Type"]="image/jpeg";return fetch(app.photo+"/"+encodeURIComponent(String(m.name)),{method:"POST",headers:h,body:b})})
+    .then(ok).then(function(r){return r.json()}).then(function(j){answer({value:j.photo})}).catch(said);
 }
 $("leave-go").addEventListener("click",function(){$("leave").close()});
 document.querySelectorAll("[data-close]").forEach(function(b){b.addEventListener("click",function(){b.closest("dialog").close()})});
@@ -216,7 +237,7 @@ def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_dat
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     name, base = html.escape(title), f"/a/{app_id}"
     data = json.dumps({
-        "id": app_id, "content": f"{base}/content", "report": f"{base}/report", "data": f"{base}/data",
+        "id": app_id, "content": f"{base}/content", "report": f"{base}/report", "data": f"{base}/data", "photo": f"{base}/photo",
         "reported": TEXT[lang]["reported"], "reportFailed": TEXT[lang]["reportFailed"],
     }).replace("<", "\\u003c")
     head = (
