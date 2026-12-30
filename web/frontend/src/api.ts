@@ -591,6 +591,26 @@ export async function setAppInvitedOnly(appId: string, invitedOnly: boolean, api
   return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}`, apiKey, { method: "PATCH", body: JSON.stringify({ invitedOnly }) })).app;
 }
 
+export type AppAi = { on: boolean; facts: string; perDay: number; usedToday: number; asks: boolean };
+
+export async function getAppAi(appId: string, apiKey: string): Promise<AppAi> {
+  return (await osJson<{ ai: AppAi }>(`/v1/apps/${encodeURIComponent(appId)}/ai`, apiKey)).ai;
+}
+
+export async function setAppAi(appId: string, body: { on: boolean; facts: string; perDay: number }, apiKey: string): Promise<AppAi> {
+  return (await osJson<{ ai: AppAi }>(`/v1/apps/${encodeURIComponent(appId)}/ai`, apiKey, { method: "PUT", body: JSON.stringify(body) })).ai;
+}
+
+export type AppTemplate = { id: string; title: string; about: string; ask: string };
+
+export async function listAppTemplates(): Promise<AppTemplate[]> {
+  return (await osJson<{ templates: AppTemplate[] }>("/v1/app-templates", undefined)).templates;
+}
+
+export async function startAppTemplate(id: string, apiKey: string): Promise<string> {
+  return (await osJson<{ sessionId: string }>(`/v1/app-templates/${encodeURIComponent(id)}`, apiKey, { method: "POST" })).sessionId;
+}
+
 /** Starts a chat that already holds the page of the app. */
 export async function changeAppInChat(appId: string, apiKey: string): Promise<string> {
   return (await osJson<{ sessionId: string }>(`/v1/apps/${encodeURIComponent(appId)}/chat`, apiKey, { method: "POST", body: "{}" })).sessionId;
@@ -2474,6 +2494,10 @@ export type ConnectConnector = {
   description: string;
   implemented: boolean;
   authType: string;
+  /** The app has a sign-in page, but a token made in the app works too. */
+  ownToken?: boolean;
+  /** The sign-in page is open. */
+  signIn?: boolean;
   status: string;
   permissions: string[];
   missing?: string[];

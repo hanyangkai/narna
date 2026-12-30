@@ -40,7 +40,7 @@ export default function Join() {
         {failed ? <p role="alert">{t("join.gone")}</p> : !invite ? <p aria-live="polite">{t("share.rows.loading")}</p> : (
           <>
             <p>{t("join.lead").replace("{from}", invite.from || "NARNA").replace("{title}", invite.title)}</p>
-            <p>{t("access.role")}: <strong>{t(roleName(invite.role))}</strong></p>
+            <p>{t("access.role")}: <strong>{t(roleName(invite.role, invite.kind))}</strong></p>
             <div className="share-app-actions">
               {key ? <button type="button" className="is-main" disabled={busy} onClick={() => void accept()}>{t("join.accept")}</button> : <Link className="is-main" to="/signup">{t("join.signIn")}</Link>}
             </div>

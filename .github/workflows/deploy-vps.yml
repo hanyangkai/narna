@@ -2,6 +2,11 @@ name: Deploy VPS Ask Agent
 
 on:
   workflow_dispatch:
+    inputs:
+      skip_checks:
+        description: "Deploy without waiting for the tests. Only to bring production back up."
+        type: boolean
+        default: false
   # A new desktop release: rebuild the web image so narna.org/dl/ serves the new zips.
   workflow_run:
     workflows: [package-desktop]
@@ -18,13 +23,25 @@ on:
       - "ops/deploy/**"
       - ".github/workflows/deploy-vps.yml"
 
+# On the workflow, so that a commit whose tests end first never deploys over a newer one. A desktop build that
+# failed deploys nothing, so it stays out of the queue: there it would push out a deploy that is waiting.
+concurrency:
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'deploy-vps' }}
+  cancel-in-progress: false
+
 jobs:
+  checks:
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      && !(github.event_name == 'workflow_dispatch' && inputs.skip_checks)
+    uses: ./.github/workflows/cloud-ci.yml
+
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    # On the job, so that a skipped run never cancels a deploy that is under way.
-    concurrency:
-      group: deploy-vps
-      cancel-in-progress: false
+    needs: checks
+    # A failed or cancelled check stops here. "skipped" is only the manual skip_checks run.
+    if: >-
+      !cancelled() && (needs.checks.result == 'success'
+      || (needs.checks.result == 'skipped' && github.event_name == 'workflow_dispatch' && inputs.skip_checks))
     runs-on: ubuntu-latest
     steps:
       - name: Require deploy secrets

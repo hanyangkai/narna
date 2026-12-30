@@ -245,9 +245,9 @@ def _add_runs(paragraph: Any, text: str) -> None:
             paragraph.add_run(part)
 
 
-def docx(title: str, text: str) -> bytes:
+def new_document() -> Any:
+    """An empty A4 document in the style that Vietnamese offices use."""
     from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
     from docx.shared import Cm, Pt, RGBColor
 
@@ -271,7 +271,14 @@ def docx(title: str, text: str) -> bytes:
     document.styles["Normal"].paragraph_format.space_after = Pt(6)
     for level, size in ((1, 16), (2, 14), (3, 13), (4, 13)):
         document.styles[f"Heading {level}"].font.size = Pt(size)
+    return document
 
+
+def docx(title: str, text: str) -> bytes:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt
+
+    document = new_document()
     parts = blocks(text)
     if any(part["type"] == "heading" and part["level"] == 1 for part in parts):
         pass  # The text brings its own title.

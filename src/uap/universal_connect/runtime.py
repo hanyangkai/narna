@@ -10,7 +10,7 @@ from . import business_api, google_api, provider_api
 from .audit import recent, record
 from .manifests import CONNECTORS, action_index, catalog, manifest
 from .oauth import refresh_access_token
-from .providers import connector_ready
+from .providers import connector_ready, sign_in_missing
 from .vault import ConnectVault
 
 _ACTIONS = action_index()
@@ -76,6 +76,14 @@ _TOOL_PARAMS = {
     "pipedrive_contacts": {"limit": "number"},
     "pipedrive_create_contact": {"name": "string", "email": "string", "phone": "string"},
     "pipedrive_create_deal": {"title": "string", "person_id": "number", "value": "number", "currency": "string"},
+    "ga4_properties": {},
+    "ga4_report": {"property_id": "string", "days": "number", "breakdown": "string"},
+    "search_console_sites": {},
+    "search_console_report": {"site": "string", "days": "number", "breakdown": "string"},
+    "forms_responses": {"form": "string", "limit": "number"},
+    "contacts_search": {"query": "string"},
+    "contacts_create": {"name": "string", "phone": "string", "email": "string", "company": "string"},
+    "whatsapp_templates": {},
     "airtable_tables": {"base_id": "string"},
     "airtable_records": {"base_id": "string", "table": "string", "limit": "number"},
     "salesforce_contacts": {"limit": "number"},
@@ -96,11 +104,17 @@ _TOOL_PARAMS = {
 
 _OPTIONAL = {
     "limit", "range", "description", "notes", "due_on", "folder_id", "google_doc", "in_database", "email", "phone", "first_name",
-    "last_name", "company", "person_id", "value", "currency", "time_min", "time_max",
+    "last_name", "company", "person_id", "value", "currency", "time_min", "time_max", "days", "breakdown",
 }
 # Tools where every field but these ones is needed. A model must not be pushed to make up an email address.
 _MUST_HAVE = {"hubspot_update": {"contact_id"}}
 _HINTS = {
+    "ga4_report": " Get property_id from ga4_properties. breakdown: day, channel, source, page, country or device.",
+    "search_console_report": " Get site from search_console_sites. breakdown: query, page, date, country or device.",
+    "forms_responses": " form is the link of the form's edit page.",
+    "whatsapp_send": (
+        " Plain text only arrives within 24 hours after the customer wrote. Otherwise use a template from whatsapp_templates."
+    ),
     "sheets_append": " Read the sheet first and keep its column order.",
     "sheets_update": " It replaces what is in the range. Read the range first.",
     "trello_create": " Get list_id from trello_lists. due_on looks like 2026-12-31.",
@@ -114,6 +128,17 @@ _HINTS = {
 }
 _TABLE = {"type": "array", "description": "One list for each row", "items": {"type": "array", "items": {"type": "string"}}}
 _SCHEMAS = {
+    "whatsapp_send": {
+        "type": "object",
+        "properties": {
+            "to": {"type": "string", "description": "Phone number with country code, for example 84912345678"},
+            "text": {"type": "string"},
+            "template": {"type": "string", "description": "Name of an approved template"},
+            "language": {"type": "string", "description": "Language code of the template, for example vi"},
+            "values": {"type": "array", "items": {"type": "string"}, "description": "Values for {{1}}, {{2}} in the template"},
+        },
+        "required": ["to"],
+    },
     "sheets_append": {
         "type": "object",
         "properties": {
@@ -162,7 +187,7 @@ _SCHEMAS = {
 
 def _optional(tool: str) -> list[str]:
     names = _TOOL_PARAMS.get(tool, {})
-    if tool in {"airtable_tables", "clickup_tasks"}:
+    if tool in {"airtable_tables", "clickup_tasks", "contacts_search"}:
         return [*names]
     if tool in _MUST_HAVE:
         return [name for name in names if name not in _MUST_HAVE[tool]]
@@ -216,6 +241,8 @@ def connection_catalog(workspace: str | Path) -> dict[str, Any]:
         account = accounts.get(row["id"])
         ready, missing = connector_ready(row["id"], str(workspace))
         row["missing"] = missing
+        # False when the person has to paste a token, because the sign-in page of this app is not open yet.
+        row["signIn"] = row["authType"] == "oauth2" and bool(row.get("implemented")) and not sign_in_missing(row["id"], str(workspace))
         if not row.get("implemented"):
             row["status"] = "not_available"
         elif account:
@@ -357,6 +384,13 @@ _BUSINESS = {
     "airtable.tables": business_api.airtable_tables,
     "airtable.records": business_api.airtable_records,
     "airtable.create": business_api.airtable_create,
+    "ga4.properties": google_api.ga4_properties,
+    "ga4.report": google_api.ga4_report,
+    "search_console.sites": google_api.search_console_sites,
+    "search_console.report": google_api.search_console_report,
+    "forms.responses": google_api.forms_responses,
+    "contacts.search": google_api.contacts_search,
+    "contacts.create": google_api.contacts_create,
 }
 
 
@@ -415,6 +449,10 @@ def _dispatch(action: str, token: str, args: dict[str, Any], meta: dict[str, Any
     simple = _BUSINESS.get(action)
     if simple:
         return simple(token, args)
+    if action == "whatsapp.templates":
+        return business_api.whatsapp_templates(token, meta)
+    if action == "whatsapp.send":
+        return business_api.whatsapp_send(token, meta, args)
     if action == "clickup.lists":
         return business_api.clickup_lists(token)
     if action == "trello.lists":
@@ -507,6 +545,8 @@ def test_connection(workspace: str | Path, connector_id: str) -> dict[str, Any]:
                 identity = provider_api.stripe_identity(token)
             elif connector_id == "discord":
                 identity = provider_api.discord_identity(token)
+            elif connector_id == "whatsapp":
+                identity = business_api.whatsapp_identity(token, meta)
             elif connector_id in business_api.TOKEN_IDENTITY:
                 identity = business_api.TOKEN_IDENTITY[connector_id](token)
         else:

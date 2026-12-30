@@ -26,6 +26,8 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         "For a picture from a visitor, use a file input with accept image/*, and in a private list only: const ref = await narna.data.photo('orders', file), "
         "put ref in a field of the row, and show it with img.src = await narna.data.photoUrl(ref). "
         "To give the visitor a file, such as a csv or a picture, call await narna.save(blob, 'name.csv'); download links do not work in the shared link. "
+        "Only when the person wants visitors to ask an AI: const answer = await narna.ask(question) gives plain text. Show it with textContent under a label that says AI, show a failure in words, and "
+        "tell the person to turn it on in Cài đặt, App đã chia sẻ, Kết nối, where they write what the AI may say. "
         "When add fails, say that it was not sent, show the error, and keep what was typed. Never save it on the device instead, because the owner would not get it. "
         "Use the person's language for the field names, because the owner reads them in a table. For an order or a booking use exactly these names where they fit: "
         "Tên, Số điện thoại, Địa chỉ, Sản phẩm (or Dịch vụ), Số lượng, Tổng tiền (a number, in dong); NARNA then turns it into an order for the shop. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "

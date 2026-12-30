@@ -4,7 +4,7 @@ import { useLang } from "../i18n";
 import type { TranslationKey } from "../i18n/en";
 
 const ROLES: AccessRole[] = ["view", "comment", "edit"];
-export const roleName = (role: AccessRole) => `access.role.${role}` as TranslationKey;
+export const roleName = (role: AccessRole, kind = "app") => `access.${kind === "app" ? "role" : "doc"}.${role}` as TranslationKey;
 
 /** Invite people to one thing by a link that works once, and take the access back. Works for every kind that the server knows. */
 export function AccessPeople({ kind, id, apiKey }: { kind: string; id: string; apiKey: string }) {
@@ -41,7 +41,7 @@ export function AccessPeople({ kind, id, apiKey }: { kind: string; id: string; a
       <form onSubmit={(event) => { event.preventDefault(); void invite(); }} className="share-app-rows">
         <label>{t("access.name")}<input required maxLength={80} value={label} placeholder={t("access.nameHint")} onChange={(event) => setLabel(event.target.value)} /></label>
         <label>{t("access.role")}
-          <select value={role} onChange={(event) => setRole(event.target.value as AccessRole)}>{ROLES.map((row) => <option key={row} value={row}>{t(roleName(row))}</option>)}</select>
+          <select value={role} onChange={(event) => setRole(event.target.value as AccessRole)}>{ROLES.map((row) => <option key={row} value={row}>{t(roleName(row, kind))}</option>)}</select>
         </label>
         <div className="share-app-actions"><button type="submit" className="is-main" disabled={busy}>{t("access.invite")}</button></div>
       </form>
@@ -56,7 +56,7 @@ export function AccessPeople({ kind, id, apiKey }: { kind: string; id: string; a
         <ul>
           {people.map((person) => (
             <li key={person.id}>
-              <strong>{person.label || person.name}</strong> <small>{t(roleName(person.role))} · {person.joined ? t("access.joined") : t(person.expired ? "access.expired" : "access.waiting")}</small>{" "}
+              <strong>{person.label || person.name}</strong> <small>{t(roleName(person.role, kind))} · {person.joined ? t("access.joined") : t(person.expired ? "access.expired" : "access.waiting")}</small>{" "}
               <button type="button" disabled={busy} onClick={() => void run(() => removePerson(kind, id, person.id, apiKey))}>{t("access.remove")}</button>
             </li>
           ))}
