@@ -16,6 +16,7 @@ export const vi: Record<TranslationKey, string> = {
   "nav.companies": "Công ty của tôi",
   "nav.workforce": "Nhân viên",
   "nav.projects": "Dự án",
+  "nav.boards": "Bảng & slide",
   "nav.network": "Mạng",
   "nav.learn": "Học",
   "nav.workflows": "Quy trình",

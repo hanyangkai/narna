@@ -14,6 +14,7 @@ export const en = {
   "nav.companies": "My Companies",
   "nav.workforce": "Employees",
   "nav.projects": "Projects",
+  "nav.boards": "Boards & slides",
   "nav.network": "Network",
   "nav.learn": "Learn",
   "nav.workflows": "Routines",

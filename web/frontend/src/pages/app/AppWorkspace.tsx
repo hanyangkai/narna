@@ -84,6 +84,7 @@ import { markShopEntry, homeAfterSignIn } from "../../shopAccount";
 import type { TranslationKey } from "../../i18n/en";
 import "./app.css";
 
+const BoardsHome = lazy(() => import("../boards/BoardsHome").then((m) => ({ default: m.BoardsHome })));
 const GlassButton = lazy(() => import("../../components/fx/GlassButton"));
 const NavLink = motion.create(Link);
 
@@ -271,7 +272,7 @@ function connectHref(path?: string): string {
   return path.replace(/^\/app(?=\/|$)/, "") || "/connections";
 }
 
-function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" {
+function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" | "company" | "projects" | "project" | "runs" | "desk" | "memory" | "notifications" | "network" | "learn" | "workflows" | "knowledge" | "integrations" | "connections" | "settings" | "social" | "boards" {
   if (pathname.startsWith("/social-business") || pathname.startsWith("/app/social-business")) return "social";
   if (/^\/projects\/[^/]+/.test(pathname)) return "project";
   if (pathname.startsWith("/projects")) return "projects";
@@ -280,6 +281,7 @@ function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" 
   if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/runs")) return "runs";
+  if (pathname.startsWith("/boards")) return "boards";
   if (pathname.startsWith("/learn")) return "learn";
   if (pathname.startsWith("/agents/") || pathname.startsWith("/app/agents/")) return "agent";
   if (pathname.startsWith("/agents") || pathname.startsWith("/app/agents")) return "agents";
@@ -1167,6 +1169,7 @@ export default function AppWorkspace() {
 
         {apiKey && page === "projects" && <ProjectsPane apiKey={apiKey} />}
         {apiKey && page === "runs" && <RunsPane apiKey={apiKey} />}
+        {apiKey && page === "boards" && <Suspense fallback={null}><BoardsHome /></Suspense>}
         {apiKey && (page === "desk" || page === "memory" || page === "notifications") && <DeskPane key={page} apiKey={apiKey} part={page === "desk" ? "goals" : page} />}
         {apiKey && page === "network" && <NetworkPane apiKey={apiKey} />}
         {apiKey && page === "learn" && <LearnPane apiKey={apiKey} />}
