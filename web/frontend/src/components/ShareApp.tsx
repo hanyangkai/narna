@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { listSharedApps, shareApp, switchSharedApp, type MadeFile, type SharedApp } from "../api";
+import { appRowsCsv, listAppRows, listSharedApps, removeAppRow, shareApp, switchSharedApp, type MadeFile, type SharedApp, type SharedAppRow } from "../api";
 import { useLang } from "../i18n";
 import type { TranslationKey } from "../i18n/en";
 
@@ -13,10 +13,62 @@ export function shareErrorKey(error: unknown): TranslationKey {
   return "share.error.other";
 }
 
+const cell = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
+
+/** What visitors sent through the app: orders, bookings, votes. */
+function AppRows({ app, apiKey }: { app: SharedApp; apiKey: string }) {
+  const { t } = useLang();
+  const [rows, setRows] = useState<SharedAppRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    listAppRows(app.id, apiKey).then((data) => { setRows(data.rows); setTotal(data.total); setFailed(false); }).catch(() => setFailed(true));
+  }, [app.id, apiKey]);
+  useEffect(load, [load]);
+
+  if (failed) return <p role="alert">{t("share.rows.failed")} <button type="button" onClick={load}>{t("share.rows.retry")}</button></p>;
+  if (!rows) return <p aria-live="polite">{t("share.rows.loading")}</p>;
+  if (!rows.length) return <p>{t("share.rows.empty")}</p>;
+  const save = async () => {
+    try {
+      const url = URL.createObjectURL(await appRowsCsv(app.id, apiKey));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${app.title}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setFailed(true);
+    }
+  };
+  const drop = (row: SharedAppRow) => {
+    if (!window.confirm(t("share.rows.confirm"))) return;
+    removeAppRow(app.id, row.id, apiKey).then(load).catch(() => setFailed(true));
+  };
+  return (
+    <div className="share-app-rows">
+      <ul>
+        {rows.map((row) => (
+          <li key={row.id}>
+            <small>{new Date(row.at).toLocaleString()} · {row.list}</small>
+            <dl>{Object.entries(row.data).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{cell(value)}</dd></div>)}</dl>
+            <button type="button" onClick={() => drop(row)}>{t("share.rows.remove")}</button>
+          </li>
+        ))}
+      </ul>
+      {total > rows.length && <p>{t("share.rows.more").replace("{n}", String(rows.length)).replace("{total}", String(total))}</p>}
+      <div className="share-app-actions"><button type="button" onClick={() => void save()}>{t("share.rows.csv")}</button></div>
+    </div>
+  );
+}
+
 function AppLink({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; onChange: (app: SharedApp) => void }) {
   const { t } = useLang();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState(false);
   const [error, setError] = useState<TranslationKey | null>(null);
 
   const copy = async () => {
@@ -48,7 +100,9 @@ function AppLink({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; on
         {app.status === "on" && <button type="button" className="is-main" onClick={() => void copy()}>{copied ? t("share.copied") : t("share.copy")}</button>}
         {app.status === "on" && <a href={app.url} target="_blank" rel="noreferrer">{t("share.open")}</a>}
         {app.status !== "blocked" && <button type="button" disabled={busy} onClick={() => void flip()}>{t(app.status === "on" ? "share.turnOff" : "share.turnOn")}</button>}
+        <button type="button" aria-expanded={rows} onClick={() => setRows(!rows)}>{t("share.rows.title")}</button>
       </div>
+      {rows && <AppRows app={app} apiKey={apiKey} />}
       {error && <p role="alert">{t(error)}</p>}
     </div>
   );

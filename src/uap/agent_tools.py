@@ -1219,6 +1219,11 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
             "html: one complete page from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
             "Use it for a small app, such as a calculator, a quiz, a size chart, or a tracker. The person can share it as a link. "
+            "When other people must send something through the app, such as orders, bookings, votes, or scores, put "
+            '<meta name=\"narna-data\" content=\"orders:private, votes:shared\"> in the head: with private only the owner and the sender see a row, '
+            "with shared everyone does. Then call await narna.data.add('orders', {...}), await narna.data.list('votes') "
+            "(newest first, each {id, data, at, mine}) and await narna.data.remove('orders', id). They work only in the shared link, so check window.narna first "
+            "and say that the app must be opened by its link. Never ask for passwords, one-time codes, or card numbers. "
             "extra_rows adds empty rows with the same formulas to the first sheet, for a tracker the person fills in. "
             "summary is one or two sentences, in the person's language, on what the file holds and what they must fill in."
         ),

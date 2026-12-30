@@ -533,6 +533,22 @@ export async function shareApp(body: { artifactId: string; title: string; appId?
   return (await osJson<{ app: SharedApp }>("/v1/apps", apiKey, { method: "POST", body: JSON.stringify(body) })).app;
 }
 
+export type SharedAppRow = { id: number; list: string; data: Record<string, unknown>; at: string };
+
+export async function listAppRows(appId: string, apiKey: string): Promise<{ rows: SharedAppRow[]; total: number }> {
+  return osJson(`/v1/apps/${encodeURIComponent(appId)}/rows`, apiKey);
+}
+
+export async function removeAppRow(appId: string, rowId: number, apiKey: string): Promise<void> {
+  await osJson(`/v1/apps/${encodeURIComponent(appId)}/rows/${rowId}`, apiKey, { method: "DELETE" });
+}
+
+export async function appRowsCsv(appId: string, apiKey: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/v1/apps/${encodeURIComponent(appId)}/rows.csv`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.blob();
+}
+
 export async function switchSharedApp(appId: string, on: boolean, apiKey: string): Promise<SharedApp> {
   return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}`, apiKey, { method: "PATCH", body: JSON.stringify({ on }) })).app;
 }

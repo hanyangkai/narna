@@ -23,9 +23,11 @@ from .database import get_db
 from .guest_chat import _private_peer
 from .mail import _send, site_url
 from .models import Organization
-from .shared_app_models import SharedApp, SharedAppReport
+from .shared_app_data import collections, router as data_router
+from .shared_app_models import SharedApp, SharedAppReport, SharedAppRow
 
 router = APIRouter()
+router.include_router(data_router)
 logger = logging.getLogger("uap-cloud")
 
 MAX_APPS = 50
@@ -180,7 +182,7 @@ def open_app(app_id: str, request: Request, db: Session = Depends(get_db)) -> Re
     headers = {**_COMMON, "Content-Security-Policy": pages.page_policy(nonce)}
     if app is None:
         return HTMLResponse(pages.gone_page(lang, nonce), status_code=404, headers=headers)
-    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce)
+    body = pages.page(app_id=app.id, title=app.title, site=site_url(), lang=lang, nonce=nonce, keeps_data=bool(collections(app.html)))
     db.execute(update(SharedApp).where(SharedApp.id == app_id).values(opens=SharedApp.opens + 1, updated_at=SharedApp.updated_at))
     db.commit()
     return HTMLResponse(body, headers=headers)
