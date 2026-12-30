@@ -47,6 +47,13 @@ def delete_account(db: Session, org: Organization) -> dict[str, Any]:
         cond = _owned_condition(table, org_id)
         if cond is not None:
             plan.append((table, cond))
+    # What others shared with this account, and what it wrote there, belongs to them by org_id.
+    from .shared_access import SharedAccess, SharedComment
+    from .shared_app_models import SharedAppPass
+
+    db.execute(delete(SharedAccess).where(SharedAccess.guest_org_id == org_id))
+    db.execute(delete(SharedComment).where(SharedComment.author_org_id == org_id))
+    db.execute(delete(SharedAppPass).where(SharedAppPass.guest_org_id == org_id))
     # Materialise ids parent-first, then delete child-first.
     resolved = []
     for table, cond in plan:
