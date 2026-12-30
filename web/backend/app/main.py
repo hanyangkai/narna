@@ -31,6 +31,7 @@ def _load_dotenv() -> None:
 _load_dotenv()
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
@@ -1196,7 +1197,7 @@ def mock_set_plan(
 @app.get("/v1/billing/entitlements")
 def billing_entitlements() -> dict[str, Any]:
     """Plan caps and prices from entitlement config. Prices can be overridden by env."""
-    from .billing import PLANS, plan_usd_price
+    from .billing import PLANS
 
     plans = []
     for name, spec in PLANS.items():
@@ -3445,7 +3446,7 @@ async def agent_signal_webhook(
         method="POST",
     )
     try:
-        _ur.urlopen(req, timeout=20).read()
+        await run_in_threadpool(_ur.urlopen, req, timeout=20)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"signal outbound failed: {e}") from e
     return {"ok": True, "decisionId": out.get("decisionId")}
