@@ -523,7 +523,8 @@ export type AgentAskResponse = {
 export type MadeFile = { artifactId: string; title: string; format: string; filename: string };
 
 /** An app that anyone with the link can open. "blocked" means it is paused after reports. */
-export type SharedApp = { id: string; title: string; url: string; status: "on" | "off" | "blocked"; opens: number; artifactId: string; updatedAt: string };
+export type SharedApp = { id: string; title: string; url: string; status: "on" | "off" | "blocked"; opens: number; artifactId: string; updatedAt: string; invitedOnly: boolean; role: AccessRole };
+export type AccessRole = "owner" | "edit" | "comment" | "view";
 
 export async function listSharedApps(apiKey: string): Promise<SharedApp[]> {
   return (await osJson<{ apps: SharedApp[] }>("/v1/apps", apiKey)).apps;
@@ -533,7 +534,44 @@ export async function shareApp(body: { artifactId: string; title: string; appId?
   return (await osJson<{ app: SharedApp }>("/v1/apps", apiKey, { method: "POST", body: JSON.stringify(body) })).app;
 }
 
-export type SharedAppRow = { id: number; list: string; data: Record<string, unknown>; at: string };
+export type SharedAppRow = { id: number; list: string; data: Record<string, unknown>; at: string; cancelled?: boolean };
+
+export async function appPhoto(appId: string, ref: string, apiKey: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/v1/apps/${encodeURIComponent(appId)}/photos/${encodeURIComponent(ref.replace(/^photo:/, ""))}`, { headers: askHeaders(apiKey) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.blob();
+}
+
+export type SharedAppVersion = { id: number; title: string; at: string };
+
+export async function listAppVersions(appId: string, apiKey: string): Promise<SharedAppVersion[]> {
+  return (await osJson<{ versions: SharedAppVersion[] }>(`/v1/apps/${encodeURIComponent(appId)}/versions`, apiKey)).versions;
+}
+
+export async function restoreApp(appId: string, version: number, apiKey: string): Promise<SharedApp> {
+  return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}/restore`, apiKey, { method: "POST", body: JSON.stringify({ version }) })).app;
+}
+
+export type SharedAppLinks = {
+  shops: Array<{ id: number; name: string }>;
+  shopId: number | null;
+  sheets: "ready" | "connect" | "reconnect";
+  sheetUrl: string;
+  sheetError: "" | "not_connected" | "insufficient_scope" | "failed";
+  waiting: number;
+};
+
+export async function getAppLinks(appId: string, apiKey: string): Promise<SharedAppLinks> {
+  return (await osJson<{ links: SharedAppLinks }>(`/v1/apps/${encodeURIComponent(appId)}/links`, apiKey)).links;
+}
+
+export async function setAppLinks(appId: string, body: { shopId?: number | null; sheet?: boolean }, apiKey: string): Promise<SharedAppLinks> {
+  return (await osJson<{ links: SharedAppLinks }>(`/v1/apps/${encodeURIComponent(appId)}/links`, apiKey, { method: "PUT", body: JSON.stringify(body) })).links;
+}
+
+export async function retryAppLinks(appId: string, apiKey: string): Promise<SharedAppLinks> {
+  return (await osJson<{ links: SharedAppLinks }>(`/v1/apps/${encodeURIComponent(appId)}/links/retry`, apiKey, { method: "POST" })).links;
+}
 
 export async function listAppRows(appId: string, apiKey: string): Promise<{ rows: SharedAppRow[]; total: number }> {
   return osJson(`/v1/apps/${encodeURIComponent(appId)}/rows`, apiKey);
@@ -547,6 +585,63 @@ export async function appRowsCsv(appId: string, apiKey: string): Promise<Blob> {
   const res = await fetch(`${API_BASE}/v1/apps/${encodeURIComponent(appId)}/rows.csv`, { headers: askHeaders(apiKey) });
   if (!res.ok) throw new Error(await res.text());
   return res.blob();
+}
+
+export async function setAppInvitedOnly(appId: string, invitedOnly: boolean, apiKey: string): Promise<SharedApp> {
+  return (await osJson<{ app: SharedApp }>(`/v1/apps/${encodeURIComponent(appId)}`, apiKey, { method: "PATCH", body: JSON.stringify({ invitedOnly }) })).app;
+}
+
+/** Starts a chat that already holds the page of the app. */
+export async function changeAppInChat(appId: string, apiKey: string): Promise<string> {
+  return (await osJson<{ sessionId: string }>(`/v1/apps/${encodeURIComponent(appId)}/chat`, apiKey, { method: "POST", body: "{}" })).sessionId;
+}
+
+/** Lets this browser open an app that is only for invited people. The cookie belongs to the site, not to the API host. */
+export async function getAppPass(appId: string, apiKey: string): Promise<void> {
+  const res = await fetch(`/a/${encodeURIComponent(appId)}/pass`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}` } });
+  if (!res.ok) throw new Error(String(res.status));
+}
+
+export type AccessPerson = { id: number; role: AccessRole; label: string; name: string; joined: boolean; expired: boolean };
+export type SharedNote = { id: number; author: string; text: string; spot: string; done: boolean; mine: boolean; at: string };
+const access = (kind: string, id: string, rest: string) => `/v1/access/${kind}/${encodeURIComponent(id)}/${rest}`;
+
+export async function listPeople(kind: string, id: string, apiKey: string): Promise<AccessPerson[]> {
+  return (await osJson<{ people: AccessPerson[] }>(access(kind, id, "people"), apiKey)).people;
+}
+
+export async function invitePerson(kind: string, id: string, body: { role: AccessRole; label: string }, apiKey: string): Promise<{ person: AccessPerson; link: string }> {
+  return osJson(access(kind, id, "people"), apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function removePerson(kind: string, id: string, person: number, apiKey: string): Promise<void> {
+  await osJson(access(kind, id, `people/${person}`), apiKey, { method: "DELETE" });
+}
+
+export async function listNotes(kind: string, id: string, apiKey: string): Promise<SharedNote[]> {
+  return (await osJson<{ comments: SharedNote[] }>(access(kind, id, "comments"), apiKey)).comments;
+}
+
+export async function addNote(kind: string, id: string, body: { text: string; spot: string }, apiKey: string): Promise<void> {
+  await osJson(access(kind, id, "comments"), apiKey, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function finishNote(kind: string, id: string, note: number, done: boolean, apiKey: string): Promise<void> {
+  await osJson(access(kind, id, `comments/${note}`), apiKey, { method: "PATCH", body: JSON.stringify({ done }) });
+}
+
+export async function removeNote(kind: string, id: string, note: number, apiKey: string): Promise<void> {
+  await osJson(access(kind, id, `comments/${note}`), apiKey, { method: "DELETE" });
+}
+
+export type Invite = { kind: string; title: string; role: AccessRole; from: string; used: boolean };
+
+export async function lookAtInvite(token: string): Promise<Invite> {
+  return (await osJson<{ invite: Invite }>("/v1/access/invite", undefined, { method: "POST", body: JSON.stringify({ token }) })).invite;
+}
+
+export async function acceptInvite(token: string, apiKey: string): Promise<string> {
+  return (await osJson<{ path: string }>("/v1/access/accept", apiKey, { method: "POST", body: JSON.stringify({ token }) })).path;
 }
 
 export async function switchSharedApp(appId: string, on: boolean, apiKey: string): Promise<SharedApp> {

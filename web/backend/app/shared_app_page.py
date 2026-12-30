@@ -36,10 +36,13 @@ TEXT = {
                        "Trên iPhone: mở bằng Safari, bấm Chia sẻ rồi chọn Thêm vào MH chính.",
         "reportTitle": "App này có gì không ổn?", "reportHint": "Ví dụ: giả mạo, lừa đảo, nội dung xấu",
         "reported": "Đã nhận báo cáo. Cảm ơn bạn.", "reportFailed": "Chưa gửi được, bạn thử lại sau nhé.",
-        "leave": "App muốn mở liên kết này", "make": "Tạo app của bạn với NARNA",
+        "leave": "App muốn mở liên kết này", "saveTitle": "App muốn lưu file này", "save": "Lưu file", "make": "Tạo app của bạn với NARNA",
         "goneTitle": "Link này không còn mở được", "gone": "Người tạo đã tắt link, hoặc app đang bị tạm dừng để kiểm tra.",
         "description": "Mở là dùng ngay, không cần tài khoản.",
         "keeps": "Người tạo app xem được những gì bạn gửi.",
+        "invitedTitle": "App này chỉ dành cho người được mời", "invitedWait": "Đang kiểm tra tài khoản của bạn…",
+        "invitedIn": "Đăng nhập NARNA rồi mở lại link này.", "signIn": "Đăng nhập",
+        "invitedNo": "Tài khoản này chưa được mời. Bạn xin người tạo app một link mời nhé.",
     },
     "en": {
         "by": "Made by a NARNA user", "warn": "Do not enter passwords, one-time codes or card numbers in this app.",
@@ -49,10 +52,13 @@ TEXT = {
                        "On iPhone: open it in Safari, tap Share, then Add to Home Screen.",
         "reportTitle": "What is wrong with this app?", "reportHint": "For example: fake, scam, harmful content",
         "reported": "Report received. Thank you.", "reportFailed": "The report was not sent. Please try again later.",
-        "leave": "The app wants to open this link", "make": "Make your own app with NARNA",
+        "leave": "The app wants to open this link", "saveTitle": "The app wants to save this file", "save": "Save", "make": "Make your own app with NARNA",
         "goneTitle": "This link no longer opens", "gone": "The person who made it turned it off, or it is paused for a check.",
         "description": "Opens right away, no account needed.",
         "keeps": "The person who made this app sees what you send.",
+        "invitedTitle": "Only invited people can open this app", "invitedWait": "Checking your account…",
+        "invitedIn": "Sign in to NARNA, then open this link again.", "signIn": "Sign in",
+        "invitedNo": "This account was not invited. Ask the person who made the app for an invite link.",
     },
 }
 
@@ -95,14 +101,28 @@ try{
 var waiting={},turn=0;
 function ask(op,name,value){return new Promise(function(ok,no){var id=++turn;waiting[id]=[ok,no];tell({type:"data",id:id,op:op,name:String(name),value:value})})}
 window.addEventListener("message",function(e){
-  var m=e.data;if(e.source!==parent||!m||m[KEY]!==1||m.type!=="answer"||!waiting[m.id])return;
+  var m=e.data;if(e.source!==parent||!m||m[KEY]!==1)return;
+  if(m.type==="pick"){picking=!!m.on;ring(null);return}
+  if(m.type!=="answer"||!waiting[m.id])return;
   var w=waiting[m.id];delete waiting[m.id];if(m.error)w[1](new Error(m.error));else w[0](m.value);
 });
-window.narna={data:{
+window.narna={save:function(blob,name){return ask("file",name,blob)},data:{
   add:function(name,row){return ask("add",name,row)},
   list:function(name){return ask("list",name)},
-  remove:function(name,id){return ask("remove",name,id)}
+  remove:function(name,id){return ask("remove",name,id)},
+  photo:function(name,file){return ask("photo",name,file)},
+  photoUrl:function(ref){return ask("photoUrl",ref)}
 }};
+// NARNA's own editor asks the person to point at the part they want changed.
+var picking=false,marked=null;
+function ring(el){if(marked)marked.style.outline=marked.__was;marked=el;if(el){el.__was=el.style.outline;el.style.outline="3px solid #0e7490"}}
+["pointerdown","pointerup","mousedown","mouseup","touchstart","submit"].forEach(function(n){window.addEventListener(n,function(e){if(picking){e.stopImmediatePropagation();if(n==="submit")e.preventDefault()}},{capture:true,passive:false})});
+window.addEventListener("click",function(e){
+  if(!picking)return;e.preventDefault();e.stopImmediatePropagation();
+  var el=e.target;if(!el||!el.tagName)return;ring(el);
+  var c=el.cloneNode(true);c.removeAttribute("style");
+  tell({type:"picked",tag:el.tagName.toLowerCase(),text:String(el.innerText||el.value||el.placeholder||el.alt||"").trim().slice(0,120),code:c.outerHTML.slice(0,300)});
+},true);
 function leave(u){try{tell({type:"open",url:new URL(u,"https://invalid.invalid/").href})}catch(e){}}
 window.open=function(u){if(u)leave(u);return null};
 window.addEventListener("click",function(e){
@@ -170,6 +190,8 @@ var visitor="";
 try{visitor=localStorage.getItem("narna-app-visitor:"+app.id)||""}catch(e){}
 if(!visitor){visitor=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,"0")}).join("");try{localStorage.setItem("narna-app-visitor:"+app.id,visitor)}catch(e){}}
 function data(m){
+  if(m.op==="file"){file(m,answer);return}
+  if(m.op==="photo"||m.op==="photoUrl"){picture(m,answer);return}
   function answer(x){x[KEY]=1;x.type="answer";x.id=m.id;frame.contentWindow.postMessage(x,"*")}
   var url=app.data+"/"+encodeURIComponent(String(m.name)),o={headers:{"X-Narna-Visitor":visitor}};
   if(m.op==="add"){o.method="POST";o.headers["Content-Type"]="application/json";try{o.body=JSON.stringify({row:m.value})}catch(x){answer({error:"bad row"});return}}
@@ -177,6 +199,38 @@ function data(m){
   else if(m.op!=="list"){answer({error:"unknown call"});return}
   fetch(url,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"failed");answer({value:m.op==="list"?j.rows:m.op==="add"?j.row:true})})})
     .catch(function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})});
+}
+// An app cannot download by itself. The person sees the name and presses Save. Nothing that can run is allowed.
+var FILES={mp4:"video/mp4",webm:"video/webm",gif:"image/gif",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",stl:"model/stl","3mf":"model/3mf",obj:"text/plain",glb:"model/gltf-binary",csv:"text/csv",txt:"text/plain",json:"application/json",pdf:"application/pdf",mp3:"audio/mpeg",wav:"audio/wav",ics:"text/calendar"};
+function file(m,answer){
+  var name=String(m.name).replace(/[^\p{L}\p{N}\p{M} ._()-]/gu,"_").replace(/^[. ]+/,"").slice(-100),type=FILES[(name.split(".").pop()||"").toLowerCase()];
+  if(!(m.value instanceof Blob)||name.indexOf(".")<1||!type){answer({error:"this kind of file cannot be saved"});return}
+  if(m.value.size>157286400){answer({error:"the file is too large"});return}
+  if(document.querySelector("dialog[open]")){answer({error:"busy"});return}
+  var url=URL.createObjectURL(new Blob([m.value],{type:type})),done=false,go=$("save-go"),box=$("save");
+  $("save-name").textContent=name+" ("+Math.max(1,Math.round(m.value.size/1024)).toLocaleString()+" KB)";
+  go.href=url;go.download=name;
+  go.onclick=function(){done=true;setTimeout(function(){box.close()},0)};
+  box.onclose=function(){setTimeout(function(){URL.revokeObjectURL(url)},60000);answer(done?{value:true}:{error:"cancelled"})};
+  box.showModal();
+}
+// Pictures are made small here, and only a small copy leaves the device.
+function picture(m,answer){
+  var h={"X-Narna-Visitor":visitor},said=function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})};
+  function ok(r){return r.ok?r:r.json().then(function(j){throw new Error(typeof j.detail==="string"?j.detail:"failed")})}
+  if(m.op==="photoUrl"){
+    fetch(app.photo+"/"+encodeURIComponent(String(m.name).replace(/^photo:/,"")),{headers:h}).then(ok).then(function(r){return r.blob()}).then(function(b){
+      var f=new FileReader();f.onload=function(){answer({value:f.result})};f.onerror=said;f.readAsDataURL(b)}).catch(said);
+    return;
+  }
+  if(!(m.value instanceof Blob)||m.value.size>30000000){answer({error:"choose a picture"});return}
+  createImageBitmap(m.value,{imageOrientation:"from-image"}).catch(function(){throw new Error("this picture cannot be read")}).then(function(i){
+    var k=Math.min(1,1280/Math.max(i.width,i.height)),c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(i.width*k));c.height=Math.max(1,Math.round(i.height*k));
+    var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);
+    return new Promise(function(done){c.toBlob(done,"image/jpeg",0.8)});
+  }).then(function(b){h["Content-Type"]="image/jpeg";return fetch(app.photo+"/"+encodeURIComponent(String(m.name)),{method:"POST",headers:h,body:b})})
+    .then(ok).then(function(r){return r.json()}).then(function(j){answer({value:j.photo})}).catch(said);
 }
 $("leave-go").addEventListener("click",function(){$("leave").close()});
 document.querySelectorAll("[data-close]").forEach(function(b){b.addEventListener("click",function(){b.closest("dialog").close()})});
@@ -212,18 +266,18 @@ def _document(lang: str, nonce: str, title: str, head: str, body: str) -> str:
     )
 
 
-def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_data: bool = False) -> str:
+def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_data: bool = False, invited: bool = False) -> str:
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     name, base = html.escape(title), f"/a/{app_id}"
     data = json.dumps({
-        "id": app_id, "content": f"{base}/content", "report": f"{base}/report", "data": f"{base}/data",
+        "id": app_id, "content": f"{base}/content", "report": f"{base}/report", "data": f"{base}/data", "photo": f"{base}/photo",
         "reported": TEXT[lang]["reported"], "reportFailed": TEXT[lang]["reportFailed"],
     }).replace("<", "\\u003c")
     head = (
         f'<meta name="description" content="{t["by"]}. {t["description"]}"><meta property="og:title" content="{name}">'
         f'<meta property="og:description" content="{t["by"]}. {t["description"]}"><meta property="og:type" content="website">'
         f'<meta property="og:url" content="{html.escape(site)}{base}"><meta property="og:image" content="{html.escape(site)}/pwa-icon-512.png">'
-        f'<link rel="manifest" href="{base}/manifest.webmanifest"><link rel="apple-touch-icon" href="/pwa-icon-192.png">'
+        f'<link rel="manifest" href="{base}/manifest.webmanifest"{" crossorigin=\"use-credentials\"" if invited else ""}><link rel="apple-touch-icon" href="/pwa-icon-192.png">'
         f'<meta name="apple-mobile-web-app-title" content="{name}"><meta name="theme-color" content="#0e7490">'
     )
     body = f"""<header><div><strong>{name}</strong><span>{t["by"]}</span></div>
@@ -232,6 +286,7 @@ def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_dat
 <footer>{t["keeps"] + " " if keeps_data else ""}{t["warn"]} <a href="/" target="_blank" rel="noopener">{t["make"]}</a></footer>
 <dialog id="how" aria-labelledby="how-t"><h2 id="how-t">{t["installTitle"]}</h2><p>{t["installHelp"]}</p><div class="row"><button type="button" data-close>{t["close"]}</button></div></dialog>
 <dialog id="leave" aria-labelledby="leave-t"><h2 id="leave-t">{t["leave"]}</h2><p id="leave-url"></p><div class="row"><button type="button" data-close>{t["close"]}</button><a id="leave-go" class="go main" target="_blank" rel="noopener noreferrer">{t["open"]}</a></div></dialog>
+<dialog id="save" aria-labelledby="save-t"><h2 id="save-t">{t["saveTitle"]}</h2><p id="save-name"></p><div class="row"><button type="button" data-close>{t["close"]}</button><a id="save-go" class="go main">{t["save"]}</a></div></dialog>
 <dialog id="bad" aria-labelledby="bad-t"><h2 id="bad-t">{t["reportTitle"]}</h2><textarea id="reason" maxlength="300" aria-labelledby="bad-t" placeholder="{t["reportHint"]}"></textarea><p id="report-note" role="status"></p><div class="row"><button type="button" data-close>{t["close"]}</button><button id="report-send" type="button" class="main">{t["send"]}</button></div></dialog>
 <script id="app" type="application/json" nonce="{nonce}">{data}</script><script nonce="{nonce}">{_SCRIPT}</script>"""
     return _document(lang, nonce, title, head, body)
@@ -241,6 +296,25 @@ def gone_page(lang: str, nonce: str) -> str:
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     body = f'<div class="gone"><h1>{t["goneTitle"]}</h1><p>{t["gone"]}</p><p><a class="go main" href="/">{t["make"]}</a></p></div>'
     return _document(lang, nonce, TEXT[lang]["goneTitle"], "", body)
+
+
+_INVITED = """
+var key="";try{key=localStorage.getItem("uap_api_key")||""}catch(e){}
+var show=function(id){["wait","in","no"].forEach(function(x){document.getElementById(x).hidden=x!==id})};
+if(!key)show("in");
+else fetch(location.pathname.replace(/\\/$/,"")+"/pass",{method:"POST",headers:{Authorization:"Bearer "+key}}).then(function(r){
+  if(r.ok)location.reload();else show(r.status===401?"in":"no")}).catch(function(){show("no")});
+"""
+
+
+def invited_page(lang: str, nonce: str, app_id: str) -> str:
+    t = {key: html.escape(value) for key, value in TEXT[lang].items()}
+    body = (
+        f'<div class="gone"><h1>{t["invitedTitle"]}</h1><p id="wait">{t["invitedWait"]}</p>'
+        f'<div id="in" hidden><p>{t["invitedIn"]}</p><p><a class="go main" href="/signup">{t["signIn"]}</a></p></div>'
+        f'<p id="no" hidden>{t["invitedNo"]}</p></div><script nonce="{nonce}">{_INVITED}</script>'
+    )
+    return _document(lang, nonce, TEXT[lang]["invitedTitle"], "", body)
 
 
 _COLOURS = ("#0e7490", "#4338ca", "#b45309", "#15803d", "#be185d", "#1d4ed8")

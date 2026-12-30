@@ -151,6 +151,7 @@ _add(_connector(
     actions=[
         _action("sheets.search", "sheets_search", "read", "Search spreadsheets", "https://www.googleapis.com/auth/drive.readonly"),
         _action("sheets.read", "sheets_read", "read", "Read spreadsheet values", "https://www.googleapis.com/auth/spreadsheets.readonly"),
+        _action("sheets.create", "sheets_create", "write", "Make a new spreadsheet after approval", "https://www.googleapis.com/auth/spreadsheets"),
         _action("sheets.append", "sheets_append", "write", "Add rows after approval", "https://www.googleapis.com/auth/spreadsheets"),
         _action("sheets.update", "sheets_update", "write", "Change cells after approval", "https://www.googleapis.com/auth/spreadsheets"),
     ],

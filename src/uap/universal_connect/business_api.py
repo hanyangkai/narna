@@ -64,6 +64,16 @@ def sheets_append(token: str, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "source": "sheets", "range": updates.get("updatedRange") or "", "rowsAdded": updates.get("updatedRows") or len(rows)}
 
 
+def sheets_create(token: str, args: dict[str, Any]) -> dict[str, Any]:
+    title = str(args.get("title") or "").strip()
+    if not title:
+        return _bad("title is required")
+    status, payload = _send("POST", f"{_origin('https://sheets.googleapis.com')}/v4/spreadsheets", token, {"properties": {"title": title[:200]}})
+    if status != 200 or not isinstance(payload, dict) or not payload.get("spreadsheetId"):
+        return _fail(status, payload, "Google Sheets did not make the spreadsheet")
+    return {"ok": True, "source": "sheets", "spreadsheetId": payload["spreadsheetId"], "url": payload.get("spreadsheetUrl") or ""}
+
+
 def sheets_update(token: str, args: dict[str, Any]) -> dict[str, Any]:
     rows = _rows(args.get("rows"))
     if not args.get("spreadsheet_id") or not args.get("range") or rows is None:

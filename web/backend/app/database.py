@@ -114,6 +114,17 @@ def _migrate_schema() -> None:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE registry_governance_packages {clause}"))
 
+    if "shared_apps" in tables and "invited_only" not in {c["name"] for c in insp.get_columns("shared_apps")}:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE shared_apps ADD COLUMN invited_only INTEGER NOT NULL DEFAULT 0"))
+    if "shared_app_rows" in tables:
+        cols = {c["name"] for c in insp.get_columns("shared_app_rows")}
+        with engine.begin() as conn:
+            if "cancelled_at" not in cols:
+                conn.execute(text(f"ALTER TABLE shared_app_rows ADD COLUMN cancelled_at {'TIMESTAMP WITH TIME ZONE' if engine.dialect.name == 'postgresql' else 'DATETIME'}"))
+            if "order_id" not in cols:
+                conn.execute(text("ALTER TABLE shared_app_rows ADD COLUMN order_id INTEGER"))
+
     if "shop_members" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_members")}
         alterations = []

@@ -11,10 +11,11 @@ export const CHANNEL_LABEL: Record<string, string> = {
   tiktok_shop: "TikTok Shop",
   shopee: "Shopee",
   lazada: "Lazada",
+  app: "App chia sẻ",
   unknown: "Khác",
 };
 export const channelLabel = (c: string, lang: "vi" | "en" = "vi"): string =>
-  c === "unknown" && lang === "en" ? "Other" : CHANNEL_LABEL[c] ?? c;
+  lang === "en" && (c === "unknown" || c === "app") ? (c === "app" ? "Shared app" : "Other") : CHANNEL_LABEL[c] ?? c;
 
 export const CHANNEL_COLOR: Record<string, string> = {
   messenger: "#2563eb",
