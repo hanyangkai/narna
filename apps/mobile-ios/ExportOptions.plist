@@ -18,6 +18,8 @@
     <dict>
         <key>org.narna.mobile</key>
         <string>match AppStore org.narna.mobile</string>
+        <key>org.narna.mobile.widget</key>
+        <string>match AppStore org.narna.mobile.widget</string>
     </dict>
     <key>destination</key>
     <string>upload</string>

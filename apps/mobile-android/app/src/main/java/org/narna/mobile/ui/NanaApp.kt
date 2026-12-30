@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -44,19 +45,23 @@ import kotlinx.coroutines.launch
 import org.narna.mobile.data.Phase
 import org.narna.mobile.data.ShopSession
 import org.narna.mobile.data.Tab
+import org.narna.mobile.data.Today
 import org.narna.mobile.data.get
 import org.narna.mobile.data.str
+import org.narna.mobile.widget.TodayWidget
 
 @Composable
-fun NanaApp(session: ShopSession) {
+fun NanaApp(session: ShopSession, asked: String? = null, opened: () -> Unit = {}) {
+    val context = LocalContext.current
     LaunchedEffect(Unit) { session.bootstrap() }
+    LaunchedEffect(session.phase) { if (!session.hasKey) TodayWidget.save(context, null) }
     CompositionLocalProvider(LocalSession provides session) {
         when (session.phase) {
             Phase.SIGNED_OUT -> SignInScreen(session)
             Phase.LOADING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             Phase.NEEDS_SHOP -> CreateShopScreen(session)
             Phase.FAILED -> RetryScreen(session)
-            Phase.READY -> key(session.shopId) { MainTabs(session) }
+            Phase.READY -> key(session.shopId) { MainTabs(session, asked, opened) }
         }
     }
 }
@@ -92,7 +97,8 @@ val LocalCounters = androidx.compose.runtime.compositionLocalOf { Counters() }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MainTabs(session: ShopSession) {
+private fun MainTabs(session: ShopSession, asked: String?, opened: () -> Unit) {
+    val context = LocalContext.current
     val nav = rememberNavController()
     val counters = remember { Counters() }
     val entry by nav.currentBackStackEntryAsState()
@@ -104,6 +110,18 @@ private fun MainTabs(session: ShopSession) {
     LaunchedEffect(session.shopId, session.role) {
         if (session.canManage) {
             counters.pendingApprovals = runCatching { session.api.approvals(session.shopId).count { it["status"].str == "pending" } }.getOrDefault(0)
+        }
+    }
+
+    // The widget shows what the app just loaded, without waiting for its own next update.
+    LaunchedEffect(session.overview, counters.pendingApprovals) {
+        session.overview?.let { TodayWidget.save(context, Today(it["shop"]["name"].str, session.newOrders, session.needsHuman, counters.pendingApprovals)) }
+    }
+    LaunchedEffect(asked, entry != null) {
+        // The first screen has to be there before another one can open over it.
+        if (asked != null && entry != null) {
+            nav.navigate(asked) { launchSingleTop = true }
+            opened()
         }
     }
 
@@ -152,6 +170,7 @@ private fun MainTabs(session: ShopSession) {
                 composable("orders") { OrdersScreen() }
                 composable("knowledge") { KnowledgeScreen() }
                 composable("plan") { PlanScreen() }
+                composable("apps") { SharedAppsScreen() }
                 composable("thread/{id}", listOf(navArgument("id") { type = NavType.IntType })) {
                     ThreadScreen(it.arguments?.getInt("id") ?: 0)
                 }
@@ -167,6 +186,6 @@ private fun tabOf(route: String?): String? = when {
     route in setOf("chat", "work", "team", "sales", "settings") -> route
     route in setOf("tasks", "approvals") -> "work"
     route in setOf("inbox", "orders") || route.startsWith("thread") -> "sales"
-    route in setOf("knowledge", "plan") -> "settings"
+    route in setOf("knowledge", "plan", "apps") -> "settings"
     else -> null
 }

@@ -28,6 +28,8 @@ final class ShopSession: ObservableObject {
     @Published var presets: [ShopPreset] = []
     @Published var errorMessage: String?
     @Published var isBusy = false
+    /// The tab that a tap on the widget asked for, until the main view has opened it.
+    @Published var askedTab: ShopModuleCatalog.Tab?
 
     let client: ShopAPIClient
     private let credentials: ShopCredentialStore

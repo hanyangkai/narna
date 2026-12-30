@@ -16,6 +16,11 @@ Viết bằng Kotlin + Jetpack Compose, gọi cùng API `/v1/shop` và `/v1/auth
 Nhân viên (role `staff`) chỉ thấy hộp thư, bình luận, tồn kho, khách hàng, giao hàng. Quản lý thấy tất cả trừ Bảo mật.
 Danh sách trang và tab nằm ở `data/Catalog.kt`, giống `ShopModuleCatalog.swift` bên iOS.
 
+## Màn hình chính
+
+- Widget "Hôm nay" (`widget/TodayWidget.kt`): đơn mới, khách chờ, việc cần duyệt. Chỉ có số, không có tên hay tin nhắn khách. Tự cập nhật khoảng 30 phút một lần và mỗi khi mở app.
+- "App đã chia sẻ" (`ui/SharedApps.kt`): đưa app của chủ shop ra màn hình chính. App mở bằng trình duyệt, không chạy trong Nana Shop, vì đó là code người khác viết được.
+
 ## Code
 
 - `data/ShopApi.kt`: gọi API (OkHttp + kotlinx.serialization), lỗi 401 thì tự đăng xuất.

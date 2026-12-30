@@ -19,7 +19,8 @@ platform :ios do
       clean: true,
       export_options: {
         provisioningProfiles: {
-          "org.narna.mobile" => "match AppStore org.narna.mobile"
+          "org.narna.mobile" => "match AppStore org.narna.mobile",
+          "org.narna.mobile.widget" => "match AppStore org.narna.mobile.widget"
         }
       }
     )
@@ -94,7 +95,7 @@ platform :ios do
   lane :setup_signing do
     match(
       type: "appstore",
-      app_identifier: "org.narna.mobile",
+      app_identifier: ["org.narna.mobile", "org.narna.mobile.widget"],
       readonly: false
     )
   end

@@ -26,6 +26,7 @@ class ShopSession(val api: ShopApi, private val store: CredentialStore) {
     val needsHuman: Int get() = overview["needs_human"].int
     val newOrders: Int get() = overview["new_orders"].int
     val todayOrders: Int get() = overview["today_orders"].int
+    val hasKey: Boolean get() = !store.apiKey.isNullOrBlank()
     val canManage: Boolean get() = role != "staff"
 
     /** Sample presets only; a real pilot business profile is never offered to the public. */

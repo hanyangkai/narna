@@ -60,7 +60,50 @@
 		B10000000138 /* ShopModuleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000137 /* ShopModuleCatalog.swift */; };
 		B1000000013A /* ShopModuleViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000139 /* ShopModuleViewModel.swift */; };
 		B1000000013C /* ShopModuleViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000013B /* ShopModuleViews.swift */; };
+		C10000000100 /* ShopCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000101 /* ShopCompat.swift */; };
+		C10000000101 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000103 /* JSONValue.swift */; };
+		C10000000102 /* ShopModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000105 /* ShopModels.swift */; };
+		C10000000103 /* ShopKnowledge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000107 /* ShopKnowledge.swift */; };
+		C10000000104 /* ShopFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000109 /* ShopFormat.swift */; };
+		C10000000105 /* ShopErrors.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010B /* ShopErrors.swift */; };
+		C10000000106 /* ShopTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010D /* ShopTransport.swift */; };
+		C10000000107 /* ShopAPIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000010F /* ShopAPIClient.swift */; };
+		C10000000108 /* ShopSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000111 /* ShopSession.swift */; };
+		C10000000109 /* ShopViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000113 /* ShopViewModels.swift */; };
+		C1000000010A /* ShopKeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000012D /* ShopKeychainStore.swift */; };
+		C1000000010B /* ShopWorkspaceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000131 /* ShopWorkspaceModels.swift */; };
+		C1000000010C /* ShopWorkspaceViewModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000133 /* ShopWorkspaceViewModels.swift */; };
+		C1000000010D /* ShopModuleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000137 /* ShopModuleCatalog.swift */; };
+		C1000000010E /* ShopModuleViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000139 /* ShopModuleViewModel.swift */; };
+		C1000000010F /* ShopToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000001 /* ShopToday.swift */; };
+		C10000000110 /* TodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000002 /* TodayWidget.swift */; };
+		C10000000010 /* ShopToday.swift in Sources */ = {isa = PBXBuildFile; fileRef = C10000000001 /* ShopToday.swift */; };
+		C10000000011 /* NanaShopWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C10000000003 /* NanaShopWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000000012 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000002E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C10000000020;
+			remoteInfo = NanaShopWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C10000000013 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C10000000011 /* NanaShopWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000001 /* NARNA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NARNA.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -118,6 +161,11 @@
 		B10000000137 /* ShopModuleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopModuleCatalog.swift; sourceTree = "<group>"; };
 		B10000000139 /* ShopModuleViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopModuleViewModel.swift; sourceTree = "<group>"; };
 		B1000000013B /* ShopModuleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopModuleViews.swift; sourceTree = "<group>"; };
+		C10000000001 /* ShopToday.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopToday.swift; sourceTree = "<group>"; };
+		C10000000002 /* TodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidget.swift; sourceTree = "<group>"; };
+		C10000000003 /* NanaShopWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NanaShopWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C10000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C10000000005 /* Shared.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Shared.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -135,6 +183,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000024 /* NARNA */,
+				C10000000006 /* NanaShopWidget */,
+				C10000000005 /* Shared.entitlements */,
 				A10000000025 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -160,6 +210,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000001 /* NARNA.app */,
+				C10000000003 /* NanaShopWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -231,6 +282,7 @@
 				B10000000133 /* ShopWorkspaceViewModels.swift */,
 				B10000000137 /* ShopModuleCatalog.swift */,
 				B10000000139 /* ShopModuleViewModel.swift */,
+				C10000000001 /* ShopToday.swift */,
 			);
 			path = ShopCore;
 			sourceTree = "<group>";
@@ -256,6 +308,15 @@
 			path = Shop;
 			sourceTree = "<group>";
 		};
+		C10000000006 /* NanaShopWidget */ = {
+			isa = PBXGroup;
+			children = (
+				C10000000002 /* TodayWidget.swift */,
+				C10000000004 /* Info.plist */,
+			);
+			path = NanaShopWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -266,15 +327,32 @@
 				A1000000002C /* Sources */,
 				A10000000022 /* Frameworks */,
 				A1000000002D /* Resources */,
+				C10000000013 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C10000000014 /* PBXTargetDependency */,
 			);
 			name = NARNA;
 			productName = NARNA;
 			productReference = A10000000001 /* NARNA.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C10000000020 /* NanaShopWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C10000000021 /* Build configuration list for PBXNativeTarget "NanaShopWidget" */;
+			buildPhases = (
+				C10000000022 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NanaShopWidget;
+			productName = NanaShopWidget;
+			productReference = C10000000003 /* NanaShopWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -287,6 +365,9 @@
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
 					A1000000002A = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					C10000000020 = {
 						CreatedOnToolsVersion = 15.0;
 					};
 				};
@@ -305,6 +386,7 @@
 			projectRoot = "";
 			targets = (
 				A1000000002A /* NARNA */,
+				C10000000020 /* NanaShopWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -328,6 +410,7 @@
 			files = (
 				A10000000003 /* ContentView.swift in Sources */,
 				A100000000F1 /* NARNAApp.swift in Sources */,
+				C10000000010 /* ShopToday.swift in Sources */,
 				A1000000004C /* OnboardingView.swift in Sources */,
 				A10000000007 /* PairingView.swift in Sources */,
 				A10000000009 /* BotListView.swift in Sources */,
@@ -380,7 +463,39 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C10000000022 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C10000000100 /* ShopCompat.swift in Sources */,
+				C10000000101 /* JSONValue.swift in Sources */,
+				C10000000102 /* ShopModels.swift in Sources */,
+				C10000000103 /* ShopKnowledge.swift in Sources */,
+				C10000000104 /* ShopFormat.swift in Sources */,
+				C10000000105 /* ShopErrors.swift in Sources */,
+				C10000000106 /* ShopTransport.swift in Sources */,
+				C10000000107 /* ShopAPIClient.swift in Sources */,
+				C10000000108 /* ShopSession.swift in Sources */,
+				C10000000109 /* ShopViewModels.swift in Sources */,
+				C1000000010A /* ShopKeychainStore.swift in Sources */,
+				C1000000010B /* ShopWorkspaceModels.swift in Sources */,
+				C1000000010C /* ShopWorkspaceViewModels.swift in Sources */,
+				C1000000010D /* ShopModuleCatalog.swift in Sources */,
+				C1000000010E /* ShopModuleViewModel.swift in Sources */,
+				C1000000010F /* ShopToday.swift in Sources */,
+				C10000000110 /* TodayWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C10000000014 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C10000000020 /* NanaShopWidget */;
+			targetProxy = C10000000012 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000030 /* Debug */ = {
@@ -507,6 +622,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Shared.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -537,6 +653,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Shared.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
@@ -562,6 +679,56 @@
 			};
 			name = Release;
 		};
+		C10000000023 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Shared.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NanaShopWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.narna.mobile.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C10000000024 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Shared.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NanaShopWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.narna.mobile.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -579,6 +746,15 @@
 			buildConfigurations = (
 				A10000000030 /* Debug */,
 				A10000000031 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C10000000021 /* Build configuration list for PBXNativeTarget "NanaShopWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C10000000023 /* Debug */,
+				C10000000024 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

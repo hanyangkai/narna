@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import WidgetKit
 
 struct ShopRootView: View {
     /// True when the shop is the whole app (App Store edition) rather than a sheet over Nana AI.
@@ -36,6 +37,10 @@ struct ShopRootView: View {
         .environmentObject(session)
         .environment(\.shopClose, { dismiss() })
         .environment(\.shopCanClose, !asRoot)
+        .onOpenURL { url in
+            if let link = ShopWidgetLink(url: url) { session.askedTab = link.tab }
+        }
+        .onChange(of: session.hasKey) { _ in WidgetCenter.shared.reloadTimelines(ofKind: "today") }
         .task { await session.bootstrap() }
     }
 }
