@@ -312,6 +312,8 @@ export default function AppWorkspace() {
   const [drawer, setDrawer] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const draft = (location.state as { draft?: string } | null)?.draft;
+  useEffect(() => { if (draft) setInput(draft); }, [draft, location.key]);
   const [sessions, setSessions] = useState<AgentSessionSummary[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [companies, setCompanies] = useState<CompanySnapshot[]>([]);

@@ -45,7 +45,7 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
      ("gmail_search", "gmail_read", "gmail_send", "outlook_search", "outlook_read", "outlook_send")),
     (("lich hen", "lich hop", "cuoc hop", "calendar", "meeting"),
      ("calendar_list", "calendar_create", "ms_calendar_list", "ms_calendar_create")),
-    (("bang tinh", "sheet*", "excel", "spreadsheet*"), ("sheets_search", "sheets_read", "sheets_append", "sheets_update", "excel_search", "excel_read")),
+    (("bang tinh", "sheet*", "excel", "spreadsheet*"), ("sheets_search", "sheets_read", "sheets_create", "sheets_append", "sheets_update", "excel_search", "excel_read")),
     (("drive", "google docs", "tai lieu", "document*"),
      ("drive_search", "drive_read", "drive_create", "docs_search", "docs_read", "knowledge_ingest", "artifact_save")),
     (("don hang", "order*", "shopify", "woocommerce", "san pham", "product*"),

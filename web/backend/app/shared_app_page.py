@@ -40,6 +40,9 @@ TEXT = {
         "goneTitle": "Link này không còn mở được", "gone": "Người tạo đã tắt link, hoặc app đang bị tạm dừng để kiểm tra.",
         "description": "Mở là dùng ngay, không cần tài khoản.",
         "keeps": "Người tạo app xem được những gì bạn gửi.",
+        "invitedTitle": "App này chỉ dành cho người được mời", "invitedWait": "Đang kiểm tra tài khoản của bạn…",
+        "invitedIn": "Đăng nhập NARNA rồi mở lại link này.", "signIn": "Đăng nhập",
+        "invitedNo": "Tài khoản này chưa được mời. Bạn xin người tạo app một link mời nhé.",
     },
     "en": {
         "by": "Made by a NARNA user", "warn": "Do not enter passwords, one-time codes or card numbers in this app.",
@@ -53,6 +56,9 @@ TEXT = {
         "goneTitle": "This link no longer opens", "gone": "The person who made it turned it off, or it is paused for a check.",
         "description": "Opens right away, no account needed.",
         "keeps": "The person who made this app sees what you send.",
+        "invitedTitle": "Only invited people can open this app", "invitedWait": "Checking your account…",
+        "invitedIn": "Sign in to NARNA, then open this link again.", "signIn": "Sign in",
+        "invitedNo": "This account was not invited. Ask the person who made the app for an invite link.",
     },
 }
 
@@ -95,7 +101,9 @@ try{
 var waiting={},turn=0;
 function ask(op,name,value){return new Promise(function(ok,no){var id=++turn;waiting[id]=[ok,no];tell({type:"data",id:id,op:op,name:String(name),value:value})})}
 window.addEventListener("message",function(e){
-  var m=e.data;if(e.source!==parent||!m||m[KEY]!==1||m.type!=="answer"||!waiting[m.id])return;
+  var m=e.data;if(e.source!==parent||!m||m[KEY]!==1)return;
+  if(m.type==="pick"){picking=!!m.on;ring(null);return}
+  if(m.type!=="answer"||!waiting[m.id])return;
   var w=waiting[m.id];delete waiting[m.id];if(m.error)w[1](new Error(m.error));else w[0](m.value);
 });
 window.narna={save:function(blob,name){return ask("file",name,blob)},data:{
@@ -105,6 +113,16 @@ window.narna={save:function(blob,name){return ask("file",name,blob)},data:{
   photo:function(name,file){return ask("photo",name,file)},
   photoUrl:function(ref){return ask("photoUrl",ref)}
 }};
+// NARNA's own editor asks the person to point at the part they want changed.
+var picking=false,marked=null;
+function ring(el){if(marked)marked.style.outline=marked.__was;marked=el;if(el){el.__was=el.style.outline;el.style.outline="3px solid #0e7490"}}
+["pointerdown","pointerup","mousedown","mouseup","touchstart","submit"].forEach(function(n){window.addEventListener(n,function(e){if(picking){e.stopImmediatePropagation();if(n==="submit")e.preventDefault()}},{capture:true,passive:false})});
+window.addEventListener("click",function(e){
+  if(!picking)return;e.preventDefault();e.stopImmediatePropagation();
+  var el=e.target;if(!el||!el.tagName)return;ring(el);
+  var c=el.cloneNode(true);c.removeAttribute("style");
+  tell({type:"picked",tag:el.tagName.toLowerCase(),text:String(el.innerText||el.value||el.placeholder||el.alt||"").trim().slice(0,120),code:c.outerHTML.slice(0,300)});
+},true);
 function leave(u){try{tell({type:"open",url:new URL(u,"https://invalid.invalid/").href})}catch(e){}}
 window.open=function(u){if(u)leave(u);return null};
 window.addEventListener("click",function(e){
@@ -248,7 +266,7 @@ def _document(lang: str, nonce: str, title: str, head: str, body: str) -> str:
     )
 
 
-def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_data: bool = False) -> str:
+def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_data: bool = False, invited: bool = False) -> str:
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     name, base = html.escape(title), f"/a/{app_id}"
     data = json.dumps({
@@ -259,7 +277,7 @@ def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_dat
         f'<meta name="description" content="{t["by"]}. {t["description"]}"><meta property="og:title" content="{name}">'
         f'<meta property="og:description" content="{t["by"]}. {t["description"]}"><meta property="og:type" content="website">'
         f'<meta property="og:url" content="{html.escape(site)}{base}"><meta property="og:image" content="{html.escape(site)}/pwa-icon-512.png">'
-        f'<link rel="manifest" href="{base}/manifest.webmanifest"><link rel="apple-touch-icon" href="/pwa-icon-192.png">'
+        f'<link rel="manifest" href="{base}/manifest.webmanifest"{" crossorigin=\"use-credentials\"" if invited else ""}><link rel="apple-touch-icon" href="/pwa-icon-192.png">'
         f'<meta name="apple-mobile-web-app-title" content="{name}"><meta name="theme-color" content="#0e7490">'
     )
     body = f"""<header><div><strong>{name}</strong><span>{t["by"]}</span></div>
@@ -278,6 +296,25 @@ def gone_page(lang: str, nonce: str) -> str:
     t = {key: html.escape(value) for key, value in TEXT[lang].items()}
     body = f'<div class="gone"><h1>{t["goneTitle"]}</h1><p>{t["gone"]}</p><p><a class="go main" href="/">{t["make"]}</a></p></div>'
     return _document(lang, nonce, TEXT[lang]["goneTitle"], "", body)
+
+
+_INVITED = """
+var key="";try{key=localStorage.getItem("uap_api_key")||""}catch(e){}
+var show=function(id){["wait","in","no"].forEach(function(x){document.getElementById(x).hidden=x!==id})};
+if(!key)show("in");
+else fetch(location.pathname.replace(/\\/$/,"")+"/pass",{method:"POST",headers:{Authorization:"Bearer "+key}}).then(function(r){
+  if(r.ok)location.reload();else show(r.status===401?"in":"no")}).catch(function(){show("no")});
+"""
+
+
+def invited_page(lang: str, nonce: str, app_id: str) -> str:
+    t = {key: html.escape(value) for key, value in TEXT[lang].items()}
+    body = (
+        f'<div class="gone"><h1>{t["invitedTitle"]}</h1><p id="wait">{t["invitedWait"]}</p>'
+        f'<div id="in" hidden><p>{t["invitedIn"]}</p><p><a class="go main" href="/signup">{t["signIn"]}</a></p></div>'
+        f'<p id="no" hidden>{t["invitedNo"]}</p></div><script nonce="{nonce}">{_INVITED}</script>'
+    )
+    return _document(lang, nonce, TEXT[lang]["invitedTitle"], "", body)
 
 
 _COLOURS = ("#0e7490", "#4338ca", "#b45309", "#15803d", "#be185d", "#1d4ed8")

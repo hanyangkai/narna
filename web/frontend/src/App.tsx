@@ -7,6 +7,7 @@ import { markShopEntry } from "./shopAccount";
 const Account = lazy(() => import("./pages/Account"));
 const Recover = lazy(() => import("./pages/Recover"));
 const Signup = lazy(() => import("./pages/Signup"));
+const Join = lazy(() => import("./pages/Join"));
 const ModelsSettings = lazy(() => import("./pages/ModelsSettings"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -109,6 +110,7 @@ export default function App() {
             <Route path="/en/facebook-shop" element={<FacebookShopEn />} />
             <Route path="/app" element={<LegacyAppRedirect />} />
             <Route path="/app/*" element={<LegacyAppRedirect />} />
+            <Route path="/join" element={<Join />} />
             <Route path="/signup" element={<Signup />} />
             <Route path="/checkout" element={<Navigate to="/settings" replace />} />
             <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
