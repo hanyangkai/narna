@@ -151,3 +151,11 @@ def test_a_file_from_a_private_chat_does_not_open_as_a_document_for_others(clien
     body = {"artifactId": file.json()["artifact"]["artifactId"]}
     assert client.post("/v1/docs", json=body, headers=boss).status_code == 404
     assert client.post("/v1/docs", json=body, headers=staff).status_code == 200
+
+
+def test_a_member_can_open_the_chat_of_a_finished_app(client, team):
+    boss, staff = team
+    template = client.get("/v1/app-templates").json()["templates"][0]["id"]
+    chat = client.post(f"/v1/app-templates/{template}", headers=staff).json()["sessionId"]
+    assert client.get(f"/v1/agent/sessions/{chat}", headers=staff).status_code == 200
+    assert client.get(f"/v1/agent/sessions/{chat}", headers=boss).status_code == 404
