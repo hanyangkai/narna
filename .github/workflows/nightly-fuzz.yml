@@ -1,0 +1,36 @@
+name: Nightly random use
+
+# Bombadil uses the shop at random for ten minutes. Kept out of pull requests: what it finds is rarely the fault
+# of the change at hand.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 19 * * *"  # 02:17 in Vietnam
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/*/package-lock.json
+      - run: pip install -e ".[cloud]" -r web/backend/requirements.txt
+      - run: npm ci --prefix ../frontend && npm ci
+        working-directory: web/e2e
+      - run: npm run fuzz
+        working-directory: web/e2e
+        env:
+          E2E_FUZZ_SECONDS: "600"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-steps
+          path: web/e2e/.out-fuzz.bin
+          include-hidden-files: true
