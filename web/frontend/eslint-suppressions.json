@@ -148,6 +148,37 @@
       "count": 2
     }
   },
+  "src/pages/docs/DocEditor.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "src/pages/docs/DocsPane.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 3
+    }
+  },
+  "src/pages/docs/Panels.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 3
+    }
+  },
+  "src/pages/docs/SheetEditor.tsx": {
+    "react-hooks/exhaustive-deps": {
+      "count": 3
+    }
+  },
+  "src/pages/docs/useLiveDoc.ts": {
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    },
+    "react-hooks/immutability": {
+      "count": 2
+    },
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
   "src/pages/shop/CareTab.tsx": {
     "react-hooks/exhaustive-deps": {
       "count": 1

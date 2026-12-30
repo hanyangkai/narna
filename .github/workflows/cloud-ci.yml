@@ -87,7 +87,7 @@ jobs:
       - name: Install
         run: |
           pip install -e ".[dev,cloud]"
-          pip install -r web/backend/requirements.txt pytest pytest-xdist psycopg2-binary
+          pip install -r web/backend/requirements.txt pytest pytest-xdist psycopg2-binary pypdf
       - name: Shop assistant end-to-end tests (mock mode, no network)
         working-directory: web/backend
         env:

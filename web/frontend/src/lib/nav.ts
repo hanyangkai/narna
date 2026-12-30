@@ -21,6 +21,7 @@ export const NAV: NavItem[] = [
     tabs: [
       { path: "/runs", label: "nav.tabProgress" },
       { path: "/workflows", label: "nav.workflows" },
+      { path: "/documents", label: "nav.documents" },
       { path: "/projects", label: "nav.projects" },
       { path: "/desk", label: "nav.tabGoals" },
     ],
