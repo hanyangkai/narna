@@ -82,6 +82,12 @@ def ask_files_for_org(
         refresh_shop_work(db, org_id, tenant_workspace(org_id))
     except Exception:
         pass
+    # quota_status / get_billing may flush a new ShopOrgBilling row. Release that
+    # SQLite write lock before patient_reply (and other workers) open another session.
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
     return merge_ask_files(existing, extra)
 
 

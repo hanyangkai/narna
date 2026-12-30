@@ -2,8 +2,8 @@
 //  ShopBillingView.swift
 //  NARNA
 //
-//  Tin nhắn AI: what is left + a VietQR top-up. The invoice is polled until the SePay/Casso webhook
-//  marks it paid, then the balance refreshes automatically.
+//  Gói & hạn mức: session/week usage bars + a VietQR subscription invoice. The invoice is polled
+//  until the SePay/Casso webhook marks it paid, then the overview refreshes automatically.
 //
 
 import SwiftUI
@@ -24,9 +24,18 @@ struct ShopBillingView: View {
         ScrollView {
             VStack(spacing: 14) {
                 if let q = session.overview?.quota {
-                    ShopCard(title: "Tin nhắn AI") {
-                        Text("\(q.used)/\(q.limit) tin nhắn AI · còn \(q.remaining)").font(.subheadline)
-                        ProgressView(value: min(q.percent, 100), total: 100)
+                    ShopCard(title: "Hạn mức dùng AI") {
+                        if let session = q.session {
+                            Text("Phiên 5 giờ · \(ShopFormat.percent(session.percent))").font(.subheadline)
+                            ProgressView(value: min(session.percent, 100), total: 100)
+                        }
+                        if let week = q.week {
+                            Text("Tuần này · \(ShopFormat.percent(week.percent))").font(.subheadline)
+                            ProgressView(value: min(week.percent, 100), total: 100)
+                        }
+                        if q.session == nil && q.week == nil {
+                            ProgressView(value: min(q.percent, 100), total: 100)
+                        }
                     }
                 }
 
@@ -42,7 +51,7 @@ struct ShopBillingView: View {
             .padding(16)
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("Tin nhắn AI")
+        .navigationTitle("Gói & hạn mức")
         .navigationBarTitleDisplayMode(.inline)
         .shopErrorAlert($vm.errorMessage)
         .task {
@@ -59,17 +68,17 @@ struct ShopBillingView: View {
     private func planCard(_ p: ShopPlan) -> some View {
         ShopCard(title: p.name) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(ShopFormat.vnd(p.priceVnd)).font(.system(size: 28, weight: .bold, design: .rounded))
-                Text(p.priceVnd > 0 ? "nạp ít nhất" : "mỗi tháng").font(.footnote).foregroundColor(.secondary)
+                Text(ShopFormat.usd(p.priceUsdMonth)).font(.system(size: 28, weight: .bold, design: .rounded))
+                Text("mỗi tháng").font(.footnote).foregroundColor(.secondary)
             }
             ForEach(p.perks, id: \.self) { perk in
                 Label(perk, systemImage: "checkmark").font(.footnote)
             }
             if p.key == currentPlan {
                 ShopBadge(text: "Đang dùng", tone: .ok)
-            } else if p.priceVnd > 0 {
+            } else if p.priceUsdMonth > 0 {
                 if ShopFeatureFlags.vietQRUpgradeEnabled {
-                    Button("Nạp \(ShopFormat.vnd(p.priceVnd))") { Task { await vm.startUpgrade(plan: p.key) } }
+                    Button("Nâng cấp \(ShopFormat.usd(p.priceUsdMonth))") { Task { await vm.startUpgrade(plan: p.key) } }
                         .buttonStyle(.borderedProminent)
                 }
             }
@@ -87,9 +96,9 @@ struct ShopBillingView: View {
 
     @ViewBuilder
     private func invoiceCard(_ inv: ShopInvoice) -> some View {
-        ShopCard(title: "Nạp tin nhắn") {
+        ShopCard(title: "Thanh toán gói") {
             if inv.isPaid {
-                ShopBanner(text: "Đã nhận thanh toán \(ShopFormat.vnd(inv.amount)). Số tin nhắn đã được cộng.",
+                ShopBanner(text: "Đã nhận thanh toán \(ShopFormat.vnd(inv.amount)). Gói đã được kích hoạt.",
                            tone: .ok, systemImage: "checkmark.seal.fill")
             } else {
                 if let url = URL(string: inv.qrUrl), !inv.qrUrl.isEmpty {

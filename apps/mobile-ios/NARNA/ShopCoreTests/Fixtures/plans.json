@@ -1,62 +1,109 @@
 {
+  "extra_packs": [
+    {
+      "key": "standard",
+      "micros": 100000,
+      "name": "Extra usage",
+      "price_usd_cents": 500,
+      "price_vnd": 125000
+    }
+  ],
+  "extra_usage_open": true,
+  "fx": {
+    "configured": true,
+    "round_to": 1000,
+    "usd_vnd": 25000
+  },
+  "fx_required": false,
+  "payments_open": true,
   "plans": [
     {
       "features": {
         "addons": false,
-        "ads": false
+        "ads": false,
+        "branded_footer": true,
+        "followups": false,
+        "points": false,
+        "posts": false,
+        "vouchers": false
       },
       "key": "free",
-      "max_pages": 50,
-      "monthly_replies": 300,
+      "max_pages": 1,
+      "max_staff": 1,
       "name": "Free",
       "perks": [
-        "Nhiều Page",
-        "300 tin nhắn AI/tháng",
+        "1 Facebook Page",
+        "1 chỗ ngồi (chủ shop)",
+        "Hạn mức dùng AI Free (phiên 5 giờ + tuần)",
         "Chốt đơn & chuyển nhân viên"
       ],
-      "price_vnd": 0
+      "price_usd_month": 0,
+      "price_usd_year": 0,
+      "price_vnd_month": 0,
+      "price_vnd_year": 0,
+      "session_hours": 5,
+      "usage_mult": 1
     },
     {
       "features": {
         "addons": true,
-        "ads": true
+        "ads": true,
+        "branded_footer": false,
+        "followups": true,
+        "points": true,
+        "posts": true,
+        "vouchers": true
       },
-      "key": "topup",
-      "max_pages": 50,
-      "monthly_replies": 300,
-      "name": "Nạp trước",
+      "key": "pro",
+      "max_pages": 1,
+      "max_staff": 3,
+      "name": "Pro",
       "perks": [
-        "Tin đã nạp không hết hạn",
-        "Vẫn được tặng 300 tin mỗi tháng",
-        "Trợ lý Quảng cáo FB",
-        "Tiện ích mở rộng (Telegram...)"
+        "1 Facebook Page",
+        "3 chỗ ngồi",
+        "Khoảng 10× hạn mức Free",
+        "Voucher, điểm, đăng bài, hàng chờ follow-up"
       ],
-      "price_vnd": 50000
+      "price_usd_month": 20,
+      "price_usd_year": 200,
+      "price_vnd_month": 500000,
+      "price_vnd_year": 5000000,
+      "session_hours": 5,
+      "usage_mult": 10
+    },
+    {
+      "features": {
+        "addons": true,
+        "ads": true,
+        "branded_footer": false,
+        "followups": true,
+        "points": true,
+        "posts": true,
+        "vouchers": true
+      },
+      "key": "business",
+      "max_pages": 3,
+      "max_staff": 10,
+      "name": "Business",
+      "perks": [
+        "3 Facebook Page",
+        "10 chỗ ngồi",
+        "Khoảng 35× hạn mức Free",
+        "Mọi tính năng Pro"
+      ],
+      "price_usd_month": 40,
+      "price_usd_year": 400,
+      "price_vnd_month": 1000000,
+      "price_vnd_year": 10000000,
+      "session_hours": 5,
+      "usage_mult": 35
     }
   ],
+  "session_hours": 5,
   "topup": {
-    "free_replies": 300,
-    "max_amount": 50000000,
-    "min_amount": 50000,
-    "open": true,
-    "packs": [
-      {
-        "amount": 50000,
-        "replies": 500
-      },
-      {
-        "amount": 100000,
-        "replies": 1000
-      },
-      {
-        "amount": 300000,
-        "replies": 3000
-      },
-      {
-        "amount": 500000,
-        "replies": 5000
-      }
-    ],
-    "price_per_reply": 100
-  }
+    "open": false,
+    "retired": true
+  },
+  "trial_days": 7,
+  "yearly_months_charged": 10
 }

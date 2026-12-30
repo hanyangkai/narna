@@ -98,8 +98,8 @@ function ZnsPanel({ shop, accounts, reload, lang }: { shop: ShopSummary; account
       <summary>{en ? "Order notices via ZNS" : "Thông báo đơn hàng qua ZNS"} <Badge tone="warn">{en ? "Paid" : "Trả phí"}</Badge></summary>
       <p className="shop-muted">
         {en
-          ? "Zalo Notification Service sends an order notice to the customer’s phone with a template Zalo has approved. Zalo bills each ZNS message. It stays in trial (admin only) until the system admin switches it to production. Opens after your first top-up."
-          : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Mở sau lần nạp tin nhắn đầu tiên."}
+          ? "Zalo Notification Service sends an order notice to the customer’s phone with a template Zalo has approved. Zalo bills each ZNS message. It stays in trial (admin only) until the system admin switches it to production. Opens with Pro or Business."
+          : "Zalo Notification Service gửi tin thông báo đơn tới số điện thoại khách bằng mẫu đã được Zalo duyệt. Mỗi tin ZNS do Zalo tính phí. Mặc định chạy chế độ thử (chỉ gửi tới quản trị viên) cho đến khi quản trị hệ thống chuyển sang production. Mở với gói Pro hoặc Business."}
       </p>
       {msg && <Notice kind={msg.kind} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       {accounts.length > 1 && (
@@ -919,8 +919,8 @@ function SocialChannels({ shop, goto, lang }: { shop: ShopSummary; goto: (t: str
     <div className="shop-stack">
       <Notice kind="info">
         {en
-          ? `One inbox, one order list, and one knowledge base for every channel. Nana replies on Facebook, Instagram, Zalo OA, and Threads with the same shop information and the same AI message quota${data.data ? ` (${connected}/${data.data.channels.length} channels connected)` : ""}.`
-          : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức tin nhắn AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
+          ? `One inbox, one order list, and one knowledge base for every channel. Nana replies on Facebook, Instagram, Zalo OA, and Threads with the same shop information and the same AI usage allowance${data.data ? ` (${connected}/${data.data.channels.length} channels connected)` : ""}.`
+          : `Một hộp thư, một danh sách đơn và một kho kiến thức cho mọi kênh: Nana trả lời khách trên Facebook, Instagram, Zalo OA và Threads bằng cùng thông tin shop, cùng hạn mức AI${data.data ? ` (đang kết nối ${connected}/${data.data.channels.length} kênh)` : ""}.`}
       </Notice>
       {flash && <Notice kind={flash.kind} onClose={() => setFlash(null)}>{flash.text}</Notice>}
       {params.get("fb_oauth") === "error" && (

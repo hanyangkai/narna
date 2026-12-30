@@ -21,7 +21,7 @@ const REASON: Record<string, [string, string]> = {
   private_reply_failed: ["Facebook không gửi được tin riêng", "Facebook did not deliver the private reply"],
   comment_gone: ["Bình luận không còn tồn tại", "The comment no longer exists"],
   no_contact: ["Khách không muốn nhận tin", "Customer asked not to be messaged"],
-  quota_exhausted: ["Hết tin nhắn AI", "Out of AI messages"],
+  quota_exhausted: ["Hết hạn mức AI", "AI usage used up"],
   rate_limit: ["Khách bình luận nhiều, không nhắn thêm", "Many comments, not messaged again"],
   human_requested: ["Khách muốn gặp nhân viên", "Customer asked for a person"],
 };

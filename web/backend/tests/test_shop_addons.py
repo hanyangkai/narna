@@ -115,7 +115,7 @@ def test_live_telegram_uses_bot_api_via_transport(monkeypatch):
         telegram.set_transport(None)
     assert res["mode"] == "live"
     assert calls[0][1] == "https://api.telegram.org/bot1:T/sendMessage"
-    assert calls[0][2]["chat_id"] == "5" and "còn 100 tin" in calls[0][2]["text"]
+    assert calls[0][2]["chat_id"] == "5" and "hạn mức" in calls[0][2]["text"].lower()
 
 
 def test_telegram_test_endpoint(client, make_shop):

@@ -3,13 +3,14 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from conftest import fb_post, msg_event
+from conftest import exhaust_usage, fb_post, msg_event
 
 from app.shop.llm import LLMProvider, ReplyRequest, ReplyResult, set_provider
 from app.shop.llm.mock import MockProvider
-from app.shop.models import Shop, ShopConversation, ShopMessage, ShopOrder, ShopUsageMonthly
+from app.shop.models import Shop, ShopConversation, ShopMessage, ShopOrder
 from app.shop.addons import telegram
-from app.shop.usage import period_of
+from app.shop.plans import TYPICAL_REPLY_MICROS, plan_spec
+from app.shop.usage import get_billing, quota_status
 
 PAGE = "100069381623482"  # BEBE STORE
 
@@ -83,21 +84,19 @@ def test_quota_boundary_blocks_at_limit_and_alerts_owner(client, make_shop, db, 
     shop.put("/addons/telegram", {"enabled": True, "config": {"bot_token": "123:ABC", "chat_id": "42"}})
     spy = SpyProvider("Dạ vâng ạ")
     set_provider(spy)
-    db.add(ShopUsageMonthly(shop_id=shop.id, period=period_of(datetime.now(timezone.utc)), ai_replies=298))
-    db.commit()
-    # free plan = 300 replies but pilot shop is Pro (3000); force free for the boundary test
     s = db.get(Shop, shop.id)
-    s.plan = "free"
+    s.plan, s.plan_expires_at, s.is_trial = "free", None, False
     db.commit()
+    exhaust_usage(db, s)
 
-    assert say(client, "alo 1")["status"] == "replied"   # 299
-    assert say(client, "alo 2", psid="c2")["status"] == "replied"  # 300
-    res = say(client, "alo 3", psid="c3")                         # blocked
+    res = say(client, "alo 3", psid="c3")
     assert res["status"] == "quota_exhausted"
-    assert len(spy.requests) == 2, "provider must not be called once quota is exhausted"
+    assert spy.requests == [], "provider must not be called once quota is exhausted"
     assert "nhân viên sẽ trả lời" in graph.of("send_message")[-1]["text"]
     events = [m["event"] for m in telegram.OUTBOX]
-    assert "quota_exhausted" in events and "quota_warning" in events
+    assert "quota_exhausted" in events
+    q = quota_status(db, s)
+    assert q["exhausted"] is True and q["session"]["exhausted"] is True
     conv = db.query(ShopConversation).filter_by(psid="c3").one()
     assert conv.status == "needs_human" and conv.bot_paused
 
@@ -111,14 +110,21 @@ def test_quota_warning_fires_once_at_80_percent(client, make_shop, db):
     shop.put("/addons/telegram", {"enabled": True, "config": {"bot_token": "123:ABC", "chat_id": "42"}})
     set_provider(SpyProvider("ok ạ"))
     s = db.get(Shop, shop.id)
-    s.plan = "pro"  # limit 3000; 80% = 2400
-    db.add(ShopUsageMonthly(shop_id=shop.id, period=period_of(datetime.now(timezone.utc)), ai_replies=2398))
+    s.plan, s.plan_expires_at, s.is_trial = "pro", None, False
+    db.commit()
+    limit = int(plan_spec(s)["session_micros"])
+    row = get_billing(db, s)
+    row.session_started_at = datetime.now(timezone.utc)
+    # Two typical replies cross 80% of the 5-hour session bar.
+    row.session_used_micros = int(limit * 0.80) - 2 * TYPICAL_REPLY_MICROS
     db.commit()
     say(client, "a", psid="p1")
     assert "quota_warning" not in [m["event"] for m in telegram.OUTBOX]
-    say(client, "b", psid="p2")  # reaches 2400
+    say(client, "b", psid="p2")  # reaches 80%
     say(client, "c", psid="p3")
     assert [m["event"] for m in telegram.OUTBOX].count("quota_warning") == 1
+    q = quota_status(db, s)
+    assert q["warned"] is True and q["percent"] >= 80
 
 
 def test_human_request_and_complaint_trigger_handoff(client, make_shop, db, graph):
@@ -251,7 +257,8 @@ def test_send_failure_is_not_counted_against_quota(client, make_shop, db, graph)
     from app.shop.usage import quota_status
 
     s = db.get(Shop, shop.id)
-    assert quota_status(db, s)["used"] == 0
+    q = quota_status(db, s)
+    assert q["session"]["percent"] == 0 and q["week"]["percent"] == 0 and q["exhausted"] is False
 
 
 def test_attachment_only_message_goes_to_human(client, make_shop, db):

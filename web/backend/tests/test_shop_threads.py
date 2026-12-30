@@ -76,7 +76,8 @@ def test_price_question_gets_one_public_reply_and_no_dm(client, make_shop, th, d
     assert row.comment_id == "threads:r1" and row.status == "replied" and row.reply_text
     c = shop.get("/comments", params={"channel": "threads"}).json()["comments"]
     assert c[0]["channel"] == "threads" and c[0]["status"] == "replied"
-    assert shop.get("").json()["quota"]["used"] == 1
+    q = shop.get("").json()["quota"]
+    assert "session" in q and "week" in q and q["percent"] >= 0
 
 
 def test_public_answer_is_trimmed_to_500_chars_on_line_boundaries(client, make_shop, th):

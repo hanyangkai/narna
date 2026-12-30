@@ -18,7 +18,7 @@ web/backend/app/shop/
   guardrails.py        deterministic policy: handoff topics, redirects, price guard, spam filter
   knowledge.py         knowledge schema, product matching, system prompt
   orders.py            Vietnamese order extraction + draft merge
-  billing.py           prepaid top-ups (100đ per AI message), VietQR invoices, SePay + Casso webhooks (idempotent)
+  billing.py           USD plans (Free / Pro / Business), VietQR invoices, SePay + Casso webhooks (idempotent)
   owner_assistant.py   "Trợ lý Nana" owner chat commands
   deletion.py          Meta data-deletion callback + customer erasure
   services/facebook/   Facebook Services Registry (see below)
@@ -278,7 +278,7 @@ mentions an inbox only when it was delivered. Failures keep Graph's code and sub
    playground in *Kiến thức Shop*. Then test with a **non-role** account — if it never reaches the webhook, the app still needs
    Advanced Access (App Review) for `pages_messaging`.
 8. **Optional alerts.** Create a Telegram bot with @BotFather, then *Tiện ích mở rộng → Telegram* (bot token + chat id → *Gửi thử*).
-9. **Billing.** Every shop gets 300 free AI messages a month, then spends a prepaid balance at 100đ each (*Bán hàng › Nạp tin nhắn*, from 50.000đ, no expiry; the first top-up opens every feature). Pro and Pro+ are no longer sold; shops that hold one keep it until it ends. One account can hold up to 20 shops (switcher at the top of *Bán hàng*): products, customers and channels are separate, the free messages and the balance are shared. Pilot shops are seeded on Pro (no expiry).
+9. **Billing.** USD plans: Free $0, Pro $20, Business $40 a month (a year costs 10 months); new accounts try Pro for 7 days. AI use is metered per 5-hour session and per week, shared by every shop of the account (up to 20). Invoices are paid in VND by VietQR at the rate in `NANA_USD_VND_RATE`. Leave that empty while Casso or SePay is not reporting transfers: checkout then stays closed. Plans without an end date keep running. See `docs/SUBSCRIPTION-MIGRATION.md`.
 
 BEBE STORE (secondary demo, Page `100069381623482`) follows the same steps with `--preset bebe`; the owner still has to fill in
 opening hours, shipping/COD, payment, returns, buy-back and consignment rules in *Kiến thức Shop* — until then the bot hands those

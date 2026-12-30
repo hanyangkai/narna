@@ -167,10 +167,43 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN replies_bought INTEGER NOT NULL DEFAULT 0")
         if "is_demo" not in cols:
             alterations.append("ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE")
+        if "is_trial" not in cols:
+            alterations.append("ADD COLUMN is_trial BOOLEAN NOT NULL DEFAULT FALSE")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:
                     conn.execute(text(f"ALTER TABLE shops {clause}"))
+
+    if "shop_invoices" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_invoices")}
+        with engine.begin() as conn:
+            for name, decl in (
+                ("period", "VARCHAR(12) DEFAULT 'month'"),
+                ("amount_usd_cents", "INTEGER DEFAULT 0"),
+                ("usd_vnd_rate", "INTEGER DEFAULT 0"),
+                ("extra_micros", "INTEGER DEFAULT 0"),
+            ):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_invoices ADD COLUMN {name} {decl}"))
+
+    if "shop_org_billing" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_org_billing")}
+        with engine.begin() as conn:
+            if "prepaid_credit_micros" not in cols:
+                conn.execute(text(
+                    "ALTER TABLE shop_org_billing ADD COLUMN prepaid_credit_micros INTEGER DEFAULT 0"
+                ))
+
+    if "shop_payment_events" in tables:
+        cols = {c["name"] for c in insp.get_columns("shop_payment_events")}
+        with engine.begin() as conn:
+            for name, decl in (
+                ("needs_review", "BOOLEAN NOT NULL DEFAULT FALSE"),
+                ("review_note", "VARCHAR(255) DEFAULT ''"),
+                ("reviewed_at", "DATETIME" if DATABASE_URL.startswith("sqlite") else "TIMESTAMP WITH TIME ZONE"),
+            ):
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE shop_payment_events ADD COLUMN {name} {decl}"))
 
     if "shop_conversations" in tables:
         cols = {c["name"] for c in insp.get_columns("shop_conversations")}
@@ -241,6 +274,9 @@ def init_db() -> None:
     _migrate_schema()
     _record_schema_revision("2026-12-20-canonical-content-inbox")
     _backfill_page_profiles()
+    # Subscription cutover is NOT auto-run on deploy. Operators apply explicitly:
+    #   python -m app.shop.migrate_subscriptions --dry-run
+    #   python -m app.shop.migrate_subscriptions --apply
 
 
 def _backfill_page_profiles() -> None:
@@ -277,3 +313,5 @@ def _record_schema_revision(revision: str) -> None:
             db.commit()
     finally:
         db.close()
+
+

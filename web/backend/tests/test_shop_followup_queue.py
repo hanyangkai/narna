@@ -17,7 +17,7 @@ from app.shop.crm import router as crm_router
 from app.shop.crm.models import CrmFollowupDone, CrmFollowupSend, CrmFollowupSettings, CrmOrderExt
 from app.shop.models import Shop, ShopConversation, ShopMessage
 from app.shop.services.facebook.graph import GraphError
-from app.shop.usage import quota_status
+from app.shop.usage import get_billing, quota_status
 
 NOON = datetime(2027, 3, 10, 5, 0, tzinfo=timezone.utc)  # 12:00 in Vietnam
 
@@ -242,12 +242,16 @@ def test_auto_sends_once_per_conversation_and_counts_a_reply(client, shop, db, g
     name = product(shop)
     conv = chat_at(client, db, "a", NOON - timedelta(hours=5), f"{name} còn hàng không shop")
     s = switch(shop, db)
-    used, before = quota_status(db, s, NOON)["used"], len(sent(graph, "a"))
+    before_used = get_billing(db, s, NOON).session_used_micros
+    before = len(sent(graph, "a"))
     tick(db, NOON)
     tick(db, NOON + timedelta(minutes=5))
     out = sent(graph, "a")[before:]
     assert len(out) == 1 and name in out[0] and "giảm" not in out[0]
-    assert quota_status(db, s, NOON)["used"] == used + 1
+    db.expire_all()
+    q = quota_status(db, s, NOON)
+    assert get_billing(db, s, NOON).session_used_micros > before_used
+    assert q["session"]["percent"] > 0 and q["exhausted"] is False
     log = auto_sends(db)
     assert [(r.reason, r.approved_by) for r in log] == [("asked", "Chủ shop")]
     assert db.query(ShopMessage).filter_by(conversation_id=conv.id).order_by(ShopMessage.id.desc()).first().role == "bot"
@@ -361,7 +365,7 @@ def test_auto_after_a_manual_send_and_after_switching_off(client, shop, db, grap
 def test_auto_failure_is_logged_and_left_for_the_owner(client, shop, db, graph, monkeypatch):
     chat_at(client, db, "a", NOON - timedelta(hours=5))
     s = switch(shop, db)
-    used = quota_status(db, s, NOON)["used"]
+    used = get_billing(db, s, NOON).session_used_micros
 
     def boom(*a, **kw):
         raise GraphError("(#551) not available")
@@ -370,7 +374,8 @@ def test_auto_failure_is_logged_and_left_for_the_owner(client, shop, db, graph, 
     tick(db, NOON)
     tick(db, NOON + timedelta(minutes=5))
     assert ["(#551)" in r.detail for r in auto_sends(db, "failed")] == [True]  # tried once, not again and again
-    assert quota_status(db, s, NOON)["used"] == used
+    db.expire_all()
+    assert get_billing(db, s, NOON).session_used_micros == used
     assert followups.list_followups(db, s, now=NOON)["followups"][0]["send"]["allowed"]
 
 

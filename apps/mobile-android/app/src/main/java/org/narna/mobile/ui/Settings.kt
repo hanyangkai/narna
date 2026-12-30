@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.narna.mobile.BuildConfig
@@ -78,7 +79,7 @@ fun SettingsTab() {
                 }
                 if (session.canManage) Group {
                     NavRow("Kiến thức shop", Icons.Filled.MenuBook, detail = "Giờ mở cửa, giao hàng, đổi trả để Nana trả lời đúng") { nav.navigate("knowledge") }
-                    NavRow("Gói & hạn mức", Icons.Filled.WorkspacePremium, detail = "Số tin nhắn AI đã dùng trong tháng", divider = false) { nav.navigate("plan") }
+                    NavRow("Gói & hạn mức", Icons.Filled.WorkspacePremium, detail = "Hạn mức AI của phiên và của tuần", divider = false) { nav.navigate("plan") }
                 }
             }
             moduleSections(session.role, Tab.SETTINGS) { nav.navigate("module/$it") }
@@ -231,8 +232,6 @@ fun PlanScreen() {
     Screen("Gói & hạn mức", onRefresh = { state.reload() }) { pad ->
         LoadBox(state, Modifier.padding(pad)) { o ->
             val quota = o["quota"]
-            val used = quota["used"].int
-            val limit = quota["limit"].int
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                 SectionTitle("Gói hiện tại")
                 Group {
@@ -244,19 +243,22 @@ fun PlanScreen() {
                         Text("Tối đa ${o["plan"]["max_pages"].int} trang kết nối", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                SectionTitle("Tin nhắn AI tháng này")
+                SectionTitle("Hạn mức AI")
                 Group {
                     Column(Modifier.padding(16.dp)) {
-                        Text("$used / $limit", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { if (limit > 0) (used.toFloat() / limit).coerceIn(0f, 1f) else 0f },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(8.dp))
+                        listOf("Phiên 5 giờ" to quota["session"], "Tuần này" to quota["week"]).forEach { (label, window) ->
+                            val percent = window["percent"].str.toFloatOrNull() ?: 0f
+                            Text("$label: đã dùng ${percent.roundToInt()}%", style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { (percent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                         Text(
-                            if (quota["exhausted"].str == "true") "Đã hết lượt. Khách nhắn mới sẽ được chuyển cho bạn trả lời."
-                            else "Còn ${quota["remaining"].int} lượt trả lời tự động.",
+                            if (quota["exhausted"].str == "true") "Đã hết hạn mức. Khách nhắn mới sẽ được chuyển cho bạn trả lời."
+                            else "Hạn mức dùng chung cho mọi shop trong tài khoản.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

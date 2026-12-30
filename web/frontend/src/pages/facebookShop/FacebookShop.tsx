@@ -4,7 +4,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { BRAND } from "../../brand";
 import { API_BASE } from "../shop/shopApi";
 import { CONTENT } from "./content";
-import { featuresForTopupState, pricingForTopupState } from "./topupCopy";
+import { applyLiveCatalogue, featuresForPaymentsState, pricingForPaymentsState, type LiveCatalogue } from "./topupCopy";
 import {
   DEFAULT_META,
   DEFAULT_SEO,
@@ -107,28 +107,31 @@ function LangSwitch({ lang }: { lang: Lang }) {
 
 function Page({ lang }: { lang: Lang }) {
   const base = CONTENT[lang];
-  const [topupOpen, setTopupOpen] = useState(false);
+  const [catalogue, setCatalogue] = useState<LiveCatalogue | null>(null);
   useFacebookShopSeo(lang);
 
   useEffect(() => {
     let cancelled = false;
     fetch(`${API_BASE}/v1/shop/plans`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((body: { topup?: { open?: boolean } } | null) => {
-        if (!cancelled && body?.topup?.open) setTopupOpen(true);
+      .then((body: LiveCatalogue | null) => {
+        if (cancelled || !body) return;
+        setCatalogue(body);
       })
       .catch(() => {
-        /* keep closed copy when plans cannot be loaded */
+        /* keep placeholder copy when plans cannot be loaded */
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
+  const paymentsOpen = !!catalogue?.payments_open;
+  const live = applyLiveCatalogue(base, catalogue);
   const c = {
-    ...base,
-    features: featuresForTopupState(base, topupOpen),
-    pricing: pricingForTopupState(base, topupOpen),
+    ...live,
+    features: featuresForPaymentsState(live, paymentsOpen),
+    pricing: pricingForPaymentsState(live, paymentsOpen, catalogue),
   };
 
   return (

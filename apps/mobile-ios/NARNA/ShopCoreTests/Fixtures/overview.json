@@ -23,36 +23,63 @@
   "plan": {
     "features": {
       "addons": true,
-      "ads": true
+      "ads": true,
+      "branded_footer": false,
+      "followups": true,
+      "points": true,
+      "posts": true,
+      "vouchers": true
     },
     "key": "pro",
-    "max_pages": 50,
-    "monthly_replies": 3000,
+    "max_pages": 1,
+    "max_staff": 3,
     "name": "Pro",
     "perks": [
-      "Nhiều Page",
-      "3.000 tin nhắn AI/tháng",
-      "Trợ lý Quảng cáo FB",
-      "Tiện ích mở rộng (Telegram...)"
+      "1 Facebook Page",
+      "3 chỗ ngồi",
+      "Khoảng 10× hạn mức Free",
+      "Voucher, điểm, đăng bài, hàng chờ follow-up"
     ],
-    "price_vnd": 299000
+    "price_usd_month": 20,
+    "price_usd_year": 200,
+    "session_hours": 5,
+    "usage_mult": 10
   },
   "quota": {
     "credits": 0,
     "exhausted": false,
-    "free_limit": 3000,
-    "free_remaining": 2998,
-    "limit": 3000,
-    "percent": 0.1,
-    "period": "2026-12",
-    "remaining": 2998,
-    "used": 2
+    "extra_micros": 0,
+    "free_limit": 1500000,
+    "free_remaining": 1496000,
+    "has_extra": false,
+    "has_prepaid": false,
+    "limit": 100,
+    "percent": 0.8,
+    "period": "2026-W53",
+    "plan": "pro",
+    "prepaid_micros": 0,
+    "remaining": 1,
+    "renewal_at": null,
+    "session": {
+      "exhausted": false,
+      "percent": 0.8,
+      "reset_at": "2026-01-01T00:00:00+00:00"
+    },
+    "used": 0,
+    "warned": false,
+    "week": {
+      "exhausted": false,
+      "key": "2026-W53",
+      "percent": 0.3,
+      "reset_at": "2026-01-01T00:00:00+00:00"
+    }
   },
   "shop": {
     "currency": "VND",
     "effective_plan": "pro",
     "id": 1,
     "is_demo": true,
+    "is_trial": false,
     "language": "vi",
     "name": "BEBE STORE",
     "plan": "pro",

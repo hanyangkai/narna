@@ -77,7 +77,20 @@ export type Dashboard = {
   payments: { vietqr_received_amount: number; vietqr_received_count: number; total_received_amount: number; total_received_count: number; by_method: { method: string; amount: number; count: number }[] };
   shipping: { counts: Record<string, number>; total: number; inferred: number };
   bot: { customer_messages: number; bot_replies: number; human_replies: number; auto_rate: number; needs_human_now: number; response_time: { bot: RespStat; human: RespStat } };
-  quota: { period: string; used: number; limit: number; remaining: number; percent: number; exhausted: boolean; plan: string };
+  quota: {
+    plan: string;
+    session?: { percent: number; reset_at: string | null; exhausted: boolean };
+    week?: { percent: number; reset_at: string | null; exhausted: boolean; key: string };
+    percent: number;
+    exhausted: boolean;
+    warned?: boolean;
+    has_extra?: boolean;
+    renewal_at?: string | null;
+    period?: string;
+    used?: number;
+    limit?: number;
+    remaining?: number;
+  };
   quota_history: { period: string; ai_replies: number }[];
   followups: { open: number; due: number };
   currency?: string;

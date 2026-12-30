@@ -45,7 +45,7 @@ final class ShopAssistantViewModel: ShopViewModel {
         "Hội thoại nào cần người xử lý?",
         "Soạn bài đăng giới thiệu shop",
         "Hiệu quả quảng cáo 7 ngày qua",
-        "Còn bao nhiêu tin nhắn AI tháng này?",
+        "Còn bao nhiêu hạn mức AI?",
     ]
 
     func load() async {

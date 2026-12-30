@@ -1,4 +1,4 @@
-import { api, type Overview } from "./shopApi";
+import { api, fmtTime, hasQuotaWindow, usageTone, type Overview, type QuotaWindow } from "./shopApi";
 import { Badge, Card, useAsync } from "./ui";
 
 type Service = {
@@ -12,30 +12,63 @@ type Service = {
   mode: string | null;
 };
 
+function UsageBar({ label, window, lang }: { label: string; window: QuotaWindow; lang: "vi" | "en" }) {
+  const tone = usageTone(window.percent);
+  const pct = Math.min(window.percent, 100);
+  return (
+    <div>
+      <div className="shop-quota-nums">
+        <span>{label}</span>
+        <Badge tone={tone}>{Math.round(window.percent)}%</Badge>
+      </div>
+      <div className="shop-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+        <div className={`shop-bar-fill shop-bar-${tone}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export default function OverviewTab({ overview, goto, lang = "en" }: { overview: Overview; goto: (tab: string) => void; lang?: "vi" | "en" }) {
   const caps = useAsync(() => api<{ services: Service[] }>(`/shops/${overview.shop.id}/facebook/capabilities`), [overview.shop.id]);
   const q = overview.quota;
-  const tone = q.percent >= 100 ? "bad" : q.percent >= 80 ? "warn" : "ok";
   const page = overview.pages.find((p) => p.status === "connected");
   const en = lang === "en";
-  const n = (value: number) => value.toLocaleString(en ? "en-US" : "vi-VN");
+  const session = hasQuotaWindow(q.session) ? q.session : null;
+  const week = hasQuotaWindow(q.week) ? q.week : null;
+  const sessionLabel = session
+    ? (en
+      ? `Current session: ${Math.round(session.percent)}% — resets at ${fmtTime(session.reset_at, lang)}`
+      : `Phiên hiện tại: ${Math.round(session.percent)}% — làm mới lúc ${fmtTime(session.reset_at, lang)}`)
+    : "";
+  const weekLabel = week
+    ? (en
+      ? `This week: ${Math.round(week.percent)}% — resets ${fmtTime(week.reset_at, lang)}`
+      : `Tuần này: ${Math.round(week.percent)}% — làm mới ${fmtTime(week.reset_at, lang)}`)
+    : "";
 
   return (
     <>
     <div className="shop-grid">
-      <Card title={en ? "AI messages this month" : "Tin nhắn AI tháng này"} className="shop-span-2">
-        <div className="shop-quota-nums">
-          <strong>{n(q.used)}</strong> / {n(q.limit)} {en ? "messages" : "tin"}
-          <Badge tone={tone}>{q.percent}%</Badge>
-        </div>
-        <div className="shop-bar" role="progressbar" aria-valuenow={Math.min(q.percent, 100)} aria-valuemin={0} aria-valuemax={100}>
-          <div className={`shop-bar-fill shop-bar-${tone}`} style={{ width: `${Math.min(q.percent, 100)}%` }} />
-        </div>
+      <Card title={en ? "AI usage" : "Hạn mức AI"} className="shop-span-2">
+        <p>
+          <Badge tone="info">{overview.plan.name}</Badge>
+          {overview.shop.is_trial ? <>{" "}<Badge tone="warn">{en ? "Trial" : "Dùng thử"}</Badge></> : null}
+          {(q.renewal_at || overview.shop.plan_expires_at)
+            ? (en ? ` · renews ${fmtTime(q.renewal_at || overview.shop.plan_expires_at, lang)}` : ` · gia hạn ${fmtTime(q.renewal_at || overview.shop.plan_expires_at, lang)}`)
+            : ""}
+        </p>
+        {session && week ? (
+          <>
+            <UsageBar label={sessionLabel} window={session} lang={lang} />
+            <UsageBar label={weekLabel} window={week} lang={lang} />
+          </>
+        ) : (
+          <p className="shop-muted">{en ? `Usage ${Math.round(q.percent)}%` : `Hạn mức ${Math.round(q.percent)}%`}</p>
+        )}
         <p className="shop-muted">
-          {en ? `${n(q.remaining)} left (${n(q.free_remaining ?? q.remaining)} free this month, ${n(q.credits ?? 0)} prepaid). ` : `Còn ${n(q.remaining)} tin (${n(q.free_remaining ?? q.remaining)} tin tặng của tháng, ${n(q.credits ?? 0)} tin đã nạp). `}
-          {q.exhausted ? (en ? "The bot stopped automatic replies — " : "Bot đã dừng trả lời tự động — ") : q.percent >= 80 ? (en ? "Almost used up — " : "Sắp hết tin nhắn — ") : ""}
+          {q.exhausted ? (en ? "The bot paused automatic replies — " : "Bot đã tạm dừng trả lời tự động — ") : q.percent >= 80 ? (en ? "Usage is getting high — " : "Hạn mức sắp đầy — ") : ""}
           <button type="button" className="shop-link" onClick={() => goto("billing")}>
-            {en ? "Top up" : "Nạp tin nhắn"}
+            {en ? "Upgrade" : "Nâng cấp"}
           </button>
         </p>
       </Card>
@@ -109,7 +142,7 @@ export default function OverviewTab({ overview, goto, lang = "en" }: { overview:
                 ) : s.enabled ? (
                   <Badge tone="ok">{en ? "On" : "Đang bật"}</Badge>
                 ) : !s.plan_allowed ? (
-                  <Badge tone="warn">{en ? "Opens after a top-up" : "Mở khi nạp lần đầu"}</Badge>
+                  <Badge tone="warn">{en ? "Opens with Pro" : "Mở với gói Pro"}</Badge>
                 ) : (
                   <Badge tone="info">{en ? "Not connected" : "Chưa kết nối"}</Badge>
                 )}

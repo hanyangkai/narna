@@ -655,14 +655,9 @@ def test_chat_is_ignored_until_customer_service_scope_is_granted(client, owner, 
 
 
 def test_message_quota_applies_to_tiktok_chats(client, owner, connected, db, mock):
-    from datetime import datetime, timezone
+    from conftest import exhaust_usage
 
-    from app.shop.models import Shop
-    from app.shop.usage import get_usage
-
-    usage = get_usage(db, db.get(Shop, connected), datetime.now(timezone.utc))
-    usage.ai_replies = 300  # Free plan cap
-    db.commit()
+    exhaust_usage(db, connected)
     hook(client, new_message("xin chào"))
     sent = mock.of("send_message")
     assert len(sent) == 1 and "nhân viên" in sent[0]["text"]

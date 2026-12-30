@@ -53,7 +53,7 @@ val chatSuggestions = listOf(
     "Tóm tắt đơn hôm nay",
     "Hội thoại nào cần người xử lý?",
     "Soạn bài đăng giới thiệu shop",
-    "Còn bao nhiêu tin nhắn AI tháng này?",
+    "Còn bao nhiêu hạn mức AI?",
 )
 
 @Composable
