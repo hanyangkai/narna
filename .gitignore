@@ -60,3 +60,6 @@ dist/
 
 examples/_demo_*/
 examples/**/.uap/
+
+# Browser tests
+web/e2e/.out*
