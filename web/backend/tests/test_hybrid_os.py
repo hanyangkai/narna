@@ -77,6 +77,7 @@ def test_signed_in_ask_reads_social_business_knowledge(client, make_shop, owner)
         json={"message": "What products does this business sell?"},
         headers=owner["headers"],
     )
+    # Must not 502 with sqlite "database is locked" after shop billing flush.
     assert asked.status_code == 200, asked.text
     sources = asked.json().get("sources") or []
     assert any(str(item.get("name") or "").startswith("social-business:") for item in sources)

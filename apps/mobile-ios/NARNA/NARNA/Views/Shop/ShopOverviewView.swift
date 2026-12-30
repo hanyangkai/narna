@@ -54,18 +54,24 @@ struct ShopOverviewView: View {
     private func quotaCard(_ ov: ShopOverview) -> some View {
         let q = ov.quota
         let tone: ShopTone = q.percent >= 100 ? .bad : (q.percent >= 80 ? .warn : .ok)
-        return ShopCard(title: "Tin nhắn AI tháng này") {
+        return ShopCard(title: "Hạn mức dùng AI") {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(q.used)").font(.system(size: 34, weight: .bold, design: .rounded))
-                Text("/ \(q.limit) tin").foregroundColor(.secondary)
+                Text(ShopFormat.percent(q.session?.percent ?? q.percent))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                Text("phiên 5 giờ").foregroundColor(.secondary)
                 Spacer()
                 ShopBadge(text: ShopFormat.percent(q.percent), tone: tone)
             }
-            ProgressView(value: min(q.percent, 100), total: 100)
+            ProgressView(value: min(q.session?.percent ?? q.percent, 100), total: 100)
                 .tint(tone.color)
                 .accessibilityLabel("Đã dùng \(ShopFormat.percent(q.percent)) hạn mức")
-            Text("Còn \(q.remaining) tin" + (q.exhausted ? " · Bot đã dừng trả lời tự động" : ""))
-                .font(.footnote).foregroundColor(.secondary)
+            if let week = q.week {
+                Text("Tuần này \(ShopFormat.percent(week.percent))" + (q.exhausted ? " · Bot đã dừng trả lời tự động" : ""))
+                    .font(.footnote).foregroundColor(.secondary)
+            } else {
+                Text(q.exhausted ? "Bot đã dừng trả lời tự động" : "Hạn mức còn lại trong phiên và tuần")
+                    .font(.footnote).foregroundColor(.secondary)
+            }
         }
     }
 

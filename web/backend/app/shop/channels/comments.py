@@ -30,7 +30,7 @@ from ..models import Shop, ShopComment, ShopPage
 from ..page_profiles import has_content, load_for_page
 from ..reply_check import looks_like_injection, reply_problem
 from ..services.facebook.graph_errors import describe, is_gone, redact, says_gone
-from ..usage import consume, get_usage, quota_status
+from ..usage import consume, mark_exhausted_notified, quota_status
 
 logger = logging.getLogger("nana-shop")
 
@@ -238,13 +238,11 @@ def _to_person(db: Session, shop: Shop, row: ShopComment, reason: str) -> dict[s
 
 
 def _quota_stop(db: Session, shop: Shop, row: ShopComment, now: datetime) -> dict[str, Any] | None:
-    usage = get_usage(db, shop, now)
     quota = quota_status(db, shop, now)
     if not quota["exhausted"]:
         return None
     row.status = "skipped_quota"
-    notify = not usage.exhausted_notified
-    usage.exhausted_notified = True
+    notify = mark_exhausted_notified(db, shop, now)
     db.commit()
     if notify:
         emit(db, shop, "quota_exhausted", quota)

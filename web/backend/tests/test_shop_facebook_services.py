@@ -25,20 +25,18 @@ def test_connect_page_stores_token_encrypted_and_subscribes_webhooks(client, mak
     assert sub["fields"] == ["messages", "messaging_postbacks", "feed"]
 
 
-def test_page_cannot_be_claimed_by_another_shop_and_plan_limits_apply(client, make_shop, owner, other_owner, db, monkeypatch):
-    from app.shop.plans import PLANS
-
-    monkeypatch.setitem(PLANS["free"], "max_pages", 1)
+def test_page_cannot_be_claimed_by_another_shop_and_plan_limits_apply(client, make_shop, owner, other_owner):
     a = make_shop("bebe")
     a.connect_page(BEBE_PAGE)
     other = client.post("/v1/shop/shops", json={"name": "Shop B"}, headers=other_owner["headers"]).json()["shop"]
     r = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": BEBE_PAGE, "access_token": "t"},
                     headers=other_owner["headers"])
     assert r.status_code == 409 and r.json()["code"] == "page_taken"
-    # the cap applies
-    r1 = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": "111", "access_token": "t"},
-                     headers=other_owner["headers"])
-    assert r1.status_code == 200
+    # the cap applies: a new account is on the Pro trial, 5 Pages
+    for n in range(5):
+        r1 = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": f"11{n}", "access_token": "t"},
+                         headers=other_owner["headers"])
+        assert r1.status_code == 200, r1.text
     r2 = client.post(f"/v1/shop/shops/{other['id']}/pages", json={"page_id": "222", "access_token": "t"},
                      headers=other_owner["headers"])
     assert r2.status_code == 402 and r2.json()["code"] == "plan_limit"
@@ -204,14 +202,18 @@ def test_comment_with_unknown_topic_is_flagged_not_answered(client, make_shop, g
 
 
 def test_comment_automation_respects_quota(client, make_shop, graph, db):
-    from app.shop.models import ShopUsageMonthly
-    from app.shop.usage import period_of
+    from app.shop.plans import FREE_SESSION_MICROS
+    from app.shop.usage import get_billing
 
     shop = make_shop("bebe")
     shop.connect_page(BEBE_PAGE)
     s = db.get(Shop, shop.id)
     s.plan = "free"
-    db.add(ShopUsageMonthly(shop_id=s.id, period=period_of(datetime.now(timezone.utc)), ai_replies=300))
+    s.plan_expires_at = None
+    s.is_trial = False
+    row = get_billing(db, s)
+    row.session_started_at = datetime.now(timezone.utc)
+    row.session_used_micros = FREE_SESSION_MICROS
     db.commit()
     assert comment(client, "giá sao shop")["status"] == "skipped_quota"
     assert graph.of("private_reply") == []

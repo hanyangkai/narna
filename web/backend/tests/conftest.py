@@ -36,6 +36,9 @@ os.environ.update({
     "NANA_VIETQR_ACCOUNT_NO": "0123456789",
     "NANA_VIETQR_ACCOUNT_NAME": "CONG TY NANA",
     "NANA_SHOP_SECRET_KEY": "unit-test-secret-key",
+    # Tests set an explicit FX rate (no silent 25_000 default in production code).
+    "NANA_USD_VND_RATE": "25000",
+    "NANA_EXTRA_USAGE_ENABLED": "1",
 })
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -160,7 +163,7 @@ class Shopper:
         from app.shop.models import Shop
 
         s = db.get(Shop, self.id)
-        s.plan, s.plan_expires_at = plan, None
+        s.plan, s.plan_expires_at, s.is_trial = plan, None, False
         db.commit()
 
 
@@ -173,6 +176,31 @@ def make_shop(client, owner):
         return Shopper(client, h, r.json()["shop"]["id"])
 
     return _make
+
+
+def exhaust_usage(db, shop, *, session=True, week=False):
+    """Fill the Claude-style session and/or weekly usage windows so quota_status is exhausted."""
+    from datetime import datetime, timezone
+
+    from app.shop.models import Shop
+    from app.shop.plans import plan_spec
+    from app.shop.usage import get_billing
+
+    if hasattr(shop, "org_id"):
+        s = shop
+    else:
+        s = db.get(Shop, shop.id if hasattr(shop, "id") else shop)
+    row = get_billing(db, s)
+    now = datetime.now(timezone.utc)
+    spec = plan_spec(s, now)
+    if session:
+        row.session_started_at = now
+        row.session_used_micros = int(spec["session_micros"])
+    if week:
+        prepaid = max(int(getattr(row, "prepaid_credit_micros", 0) or 0), 0)
+        row.week_used_micros = int(spec["weekly_micros"]) + prepaid + max(int(row.extra_usage_micros or 0), 0)
+    db.commit()
+    return row
 
 
 def sign(body: bytes, secret: str = APP_SECRET) -> str:

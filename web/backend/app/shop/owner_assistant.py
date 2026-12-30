@@ -20,11 +20,11 @@ from .llm import LLMProvider
 from .loyalty import commands as loyalty_commands
 from .models import Shop, ShopConversation, ShopOrder, ShopOwnerChat
 from .orders import order_dict
-from .plans import plan_allows
+from .plans import plan_allows, plan_spec
 from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
 from .services.facebook.graph import FacebookGraph
-from .textutil import extract_amounts, first_phrase, format_vnd, normalize
+from .textutil import extract_amounts, first_phrase, format_vnd, local_time, normalize
 from .usage import quota_status
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -40,7 +40,7 @@ HELP = (
     "• «Tạo voucher giảm 10% cho đơn từ 300k, hết hạn 31/12»\n"
     "• «Tặng voucher 50k cho khách cũ 60 ngày chưa mua»\n"
     "• «Bật tích điểm, mua 10k được 1 điểm, 1 điểm = 300đ»\n"
-    "• «Còn bao nhiêu tin nhắn AI tháng này?»"
+    "• «Còn bao nhiêu hạn mức AI?»"
 )
 
 
@@ -114,7 +114,7 @@ def _draft_post(db: Session, shop: Shop, text: str, provider: LLMProvider) -> di
 
 def _ads(db: Session, shop: Shop, text: str, graph: FacebookGraph) -> dict[str, Any]:
     if not plan_allows(shop, "ads"):
-        return _reply("Trợ lý Quảng cáo mở sau lần nạp tin nhắn đầu tiên. Bạn nạp ở mục «Nạp tin nhắn».", "ads_locked")
+        return _reply("Trợ lý Quảng cáo mở trên gói Pro và Business. Bạn nâng cấp ở mục «Thanh toán» giúp bạn nhé.", "ads_locked")
     preset = "last_30d" if first_phrase(text, ["30 ngay", "thang"]) else "today" if first_phrase(text, ["hom nay"]) else \
         "yesterday" if first_phrase(text, ["hom qua"]) else "last_7d"
     try:
@@ -174,8 +174,13 @@ def _add_faq(db: Session, shop: Shop, text: str) -> dict[str, Any]:
 
 def _quota(db: Session, shop: Shop, now: datetime) -> dict[str, Any]:
     q = quota_status(db, shop, now)
-    text = (f"Tháng {q['period']}: đã dùng {q['used']} tin nhắn AI, còn {q['remaining']} "
-            f"({q['free_remaining']} tin miễn phí của tháng, {q['credits']} tin đã nạp).")
+    sess = q.get("session") or {}
+    week = q.get("week") or {}
+    text = (
+        f"Gói {plan_spec(shop, now)['name']}. "
+        f"Phiên 5 giờ: đã dùng {round(sess.get('percent') or 0)}%, làm mới lúc {local_time(sess.get('reset_at'), shop.timezone)}. "
+        f"Tuần này: đã dùng {round(week.get('percent') or 0)}%, làm mới lúc {local_time(week.get('reset_at'), shop.timezone)}."
+    )
     return _reply(text, "quota", q)
 
 

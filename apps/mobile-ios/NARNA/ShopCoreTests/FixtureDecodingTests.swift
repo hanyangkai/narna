@@ -19,7 +19,9 @@ final class FixtureDecodingTests: XCTestCase {
 
     func testOverview() throws {
         let ov = try Fixture.decode(ShopOverview.self, "overview")
-        XCTAssertEqual(ov.quota.limit, 3000)
+        XCTAssertEqual(ov.quota.session?.percent, 0.8)
+        XCTAssertEqual(ov.quota.week?.key, "2026-W53")
+        XCTAssertFalse(ov.quota.exhausted)
         XCTAssertEqual(ov.plan.key, "pro")
         XCTAssertTrue(ov.plan.features.ads)
         XCTAssertEqual(ov.needsHuman, 1)
@@ -145,15 +147,15 @@ final class FixtureDecodingTests: XCTestCase {
 
     func testBilling() throws {
         let plans = try Fixture.decode(ShopPlansResponse.self, "plans").plans
-        XCTAssertEqual(plans.map(\.priceVnd), [0, 50000])
-        XCTAssertEqual(plans.map(\.monthlyReplies), [300, 300])
+        XCTAssertEqual(plans.map(\.key), ["free", "pro", "business"])
+        XCTAssertEqual(plans.map(\.priceUsdMonth), [0, 20, 40])
         let inv = try Fixture.decode(ShopInvoiceEnvelope.self, "invoice_created").invoice
         XCTAssertTrue(inv.isPending)
-        XCTAssertTrue(inv.qrUrl.hasPrefix("https://img.vietqr.io/image/970422-0123456789-compact2.png?amount=100000&addInfo=NANA"))
+        XCTAssertTrue(inv.qrUrl.hasPrefix("https://img.vietqr.io/image/970422-0123456789-compact2.png?amount=500000&addInfo=NANA"))
         XCTAssertEqual(inv.refCode, "NANA234567")
         XCTAssertEqual(inv.transferContent, inv.refCode)
         XCTAssertTrue(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").invoice.isPaid)
-        XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").shop.effectivePlan, "topup")
+        XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_paid").shop.effectivePlan, "pro")
         XCTAssertEqual(try Fixture.decode(ShopInvoiceStatus.self, "invoice_pending").shop.effectivePlan, "free")
     }
 

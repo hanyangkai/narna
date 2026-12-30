@@ -17,7 +17,7 @@ from ..access import get_shop_org
 from ..care.text import zone
 from ..crm.models import CrmCustomer
 from ..models import Shop, ShopConversation, ShopPage
-from ..plans import aware
+from ..plans import aware, plan_allows
 from . import commands, points, vouchers, winback
 from .models import LoyaltyBatch, LoyaltyVoucher
 
@@ -29,6 +29,14 @@ def _shop(db: Session, org: Organization, shop_id: int) -> Shop:
     if shop is None or shop.org_id != org.id:
         raise HTTPException(status_code=404, detail="shop not found")
     return shop
+
+
+def _require_loyalty(shop: Shop, feature: str = "vouchers") -> None:
+    if not plan_allows(shop, feature):
+        raise HTTPException(
+            status_code=402,
+            detail="Voucher và điểm mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.",
+        )
 
 
 def _own(db: Session, shop: Shop, model: Any, row_id: int) -> Any:
@@ -91,6 +99,7 @@ def list_vouchers(shop_id: int, org: Organization = Depends(get_shop_org), db: S
 def add_voucher(shop_id: int, body: VoucherBody, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    _require_loyalty(shop, "vouchers")
     risk = vouchers.risk(body.kind, body.value, body.min_order)
     if risk and not body.confirmed:
         raise HTTPException(status_code=422, detail=f"Voucher này {risk}. Cần xác nhận trước khi tạo.")

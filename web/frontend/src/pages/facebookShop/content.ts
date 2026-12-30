@@ -2,7 +2,7 @@ import type { Lang } from "./seo";
 
 export type Feature = { icon: string; title: string; body: string; tag?: string };
 export type Plan = {
-  id: "free" | "topup";
+  id: "free" | "pro" | "business";
   name: string;
   price: string;
   period: string;
@@ -51,7 +51,7 @@ const vi: Content = {
       "Khách nhắn Messenger lúc nửa đêm, comment “giá nhiêu shop?” dồn cả chục cái, đơn thì chép tay từ inbox. Nana trả lời theo đúng thông tin shop bạn đã dạy, gom thông tin khách thành đơn chờ bạn duyệt, và nhường lại cho bạn khi cần người thật.",
     cta: "Dùng thử miễn phí",
     ctaSecondary: "Xem tính năng",
-    meta: "Tặng 300 tin nhắn AI mỗi tháng, không mất phí.",
+    meta: "Dùng thử Pro, không cần thẻ. Sau đó chọn Free, Pro hoặc Business.",
     demoLabel: "Ví dụ minh họa",
     demo: {
       customer: "Shop ơi áo thun basic còn size M không? Giá bao nhiêu vậy?",
@@ -93,19 +93,19 @@ const vi: Content = {
       {
         icon: "📊",
         title: "Trợ lý quảng cáo Facebook",
-        tag: "Mở khi nạp lần đầu",
+        tag: "Gói Pro và Business",
         body: "Xem tóm tắt hiệu quả quảng cáo theo chiến dịch, nhóm hoặc mẫu quảng cáo (hôm nay đến 30 ngày qua). Nana gợi ý nội dung và đối tượng, rồi tạo bản nháp chiến dịch ở trạng thái TẠM DỪNG để bạn tự bật.",
       },
       {
         icon: "🏦",
-        title: "Nạp tin nhắn bằng VietQR",
-        body: "Nạp thêm tin nhắn bằng cách quét mã VietQR và chuyển khoản đúng nội dung. Không cần thẻ quốc tế.",
+        title: "Thanh toán gói bằng VietQR",
+        body: "Nâng cấp Pro hoặc Business bằng cách quét mã VietQR và chuyển đúng số tiền VND đã khóa, kèm mã NARNA. Không cần thẻ quốc tế.",
       },
       {
         icon: "✈️",
         title: "Tiện ích Telegram báo tin tức thì",
         tag: "Tùy chọn",
-        body: "Bật tiện ích để nhận thông báo Telegram khi có đơn mới, khi có cuộc trò chuyện cần bạn xử lý, hoặc khi sắp hết hạn mức tin nhắn. Không bật cũng không ảnh hưởng gì đến phần Facebook.",
+        body: "Bật tiện ích để nhận thông báo Telegram khi có đơn mới, khi có cuộc trò chuyện cần bạn xử lý, hoặc khi sắp hết hạn mức AI. Không bật cũng không ảnh hưởng gì đến phần Facebook.",
       },
     ],
     soon: "Chúng tôi đang phát triển thêm các tích hợp Facebook khác. Tính năng nào sẵn sàng, chúng tôi mới công bố.",
@@ -140,32 +140,41 @@ const vi: Content = {
   pricing: {
     label: "Bảng giá",
     title: "Giá rõ ràng, trả bằng VietQR",
-    lede: "Không có gói tháng. Mỗi tháng tặng 300 tin nhắn AI, dùng hơn thì nạp trước và trả đúng số tin đã dùng.",
+    lede: "Dùng thử Pro, không cần thẻ. Giá niêm yết bằng USD. Thanh toán VietQR, Nana khóa số tiền VND lúc tạo hóa đơn.",
     plans: [
       {
         id: "free",
-        name: "Miễn phí",
-        price: "0đ",
+        name: "Free",
+        price: "$0",
         period: "",
-        replies: "300 tin nhắn AI / tháng",
-        perks: ["Nối nhiều Page", "Trả lời Messenger và bình luận", "Lên đơn và chuyển nhân viên"],
+        replies: "Hạn mức AI theo phiên và theo tuần",
+        perks: ["1 Facebook Page", "1 chỗ ngồi (chủ shop)", "Trả lời Messenger và bình luận", "Lên đơn và chuyển nhân viên"],
         cta: "Dùng thử miễn phí",
+      },
+      {
+        id: "pro",
+        name: "Pro",
+        price: "$20",
+        period: "/ tháng",
+        replies: "Hạn mức AI cao hơn Free",
+        perks: ["5 Facebook Page", "3 chỗ ngồi", "Voucher, điểm, đăng bài, follow-up", "Trợ lý quảng cáo Facebook"],
+        cta: "Dùng thử Pro",
         featured: true,
       },
       {
-        id: "topup",
-        name: "Nạp trước",
-        price: "100đ",
-        period: "/ tin nhắn AI",
-        replies: "Từ 50.000đ được 500 tin, không hết hạn",
-        perks: ["Mở mọi tính năng, kể cả trợ lý quảng cáo Facebook", "Vẫn được tặng 300 tin mỗi tháng", "Không ràng buộc, không tự trừ tiền"],
-        cta: "Dùng thử trước, nạp sau",
+        id: "business",
+        name: "Business",
+        price: "$40",
+        period: "/ tháng",
+        replies: "Hạn mức AI cao hơn Pro",
+        perks: ["20 Facebook Page", "10 chỗ ngồi", "Mọi tính năng Pro", "Hạn mức AI cao hơn cho shop nhiều Page"],
+        cta: "Chọn Business",
       },
     ],
     notes: [
-      "Mỗi lần Nana tự trả lời (tin nhắn hoặc tin nhắn riêng từ bình luận) tính là 1 tin nhắn AI. Nana dùng hết tin tặng của tháng rồi mới trừ vào tin đã nạp.",
-      "Nana báo khi sắp hết. Hết tin, Nana dừng trả lời tự động và chuyển cuộc trò chuyện cho bạn; nạp thêm là chạy lại ngay.",
-      "Nạp từ 50.000đ bằng chuyển khoản VietQR theo mã nội dung do Nana tạo. Tin đã nạp không hết hạn. Nạp lần đầu là mở mọi tính năng.",
+      "Nana hiện hạn mức bằng thanh phiên hiện tại và thanh tuần này, không đếm tin nhắn. Hết hạn mức, Nana tạm dừng trả lời tự động và chuyển cuộc trò chuyện cho bạn.",
+      "Shop mới được dùng thử Pro. Hết dùng thử, bạn chọn Free, Pro hoặc Business.",
+      "Thanh toán bằng VietQR: chuyển đúng số VND đã khóa và ghi mã NARNA do Nana tạo. Giá gói vẫn niêm yết bằng USD.",
     ],
   },
   trust: {
@@ -223,8 +232,8 @@ const vi: Content = {
         a: "Khi khách khiếu nại hoặc muốn gặp nhân viên, hoặc hỏi về thứ bạn chưa nhập (giờ mở cửa, giao hàng COD, đổi trả, thanh toán...). Nana tạm dừng cuộc trò chuyện đó và báo cho bạn, bạn trả lời ngay trong hộp thư Nana.",
       },
       {
-        q: "Hết 300 tin nhắn AI miễn phí của tháng thì sao?",
-        a: "Nana gửi khách một câu báo nhân viên sẽ trả lời, rồi chuyển cuộc trò chuyện cho bạn. Bạn có thể nạp thêm bất cứ lúc nào, 100đ mỗi tin, hoặc đợi sang tháng mới để nhận 300 tin tiếp theo.",
+        q: "Hết hạn mức AI của phiên hoặc tuần thì sao?",
+        a: "Nana gửi khách một câu báo nhân viên sẽ trả lời, rồi chuyển cuộc trò chuyện cho bạn. Hạn mức phiên làm mới sau khoảng 5 giờ, hạn mức tuần làm mới vào đầu tuần. Bạn cũng có thể nâng cấp Pro hoặc Business để có hạn mức cao hơn.",
       },
       {
         q: "Dữ liệu khách hàng được dùng và xóa thế nào?",
@@ -257,7 +266,7 @@ const en: Content = {
       "Messenger messages at midnight, a dozen “how much?” comments piling up, orders copied by hand from the inbox. Nana replies using the shop info you taught it, turns what customers tell it into orders waiting for your approval, and hands over to you whenever a real person is needed.",
     cta: "Try it free",
     ctaSecondary: "See features",
-    meta: "Free plan: 300 AI replies per month at no cost.",
+    meta: "Try Pro free, no card. Then pick Free, Pro, or Business.",
     demoLabel: "Illustrative example",
     demo: {
       customer: "Hi, do you still have the basic tee in size M? How much is it?",
@@ -299,19 +308,19 @@ const en: Content = {
       {
         icon: "📊",
         title: "Facebook Ads assistant",
-        tag: "Opens with first top-up",
+        tag: "Pro and Business",
         body: "See an ad performance summary by campaign, ad set or ad (today up to the last 30 days). Nana suggests copy and audiences, then creates draft campaigns as PAUSED for you to activate yourself.",
       },
       {
         icon: "🏦",
-        title: "Top up with VietQR",
-        body: "Add AI replies by scanning a VietQR code and transferring with the payment reference. No international card needed.",
+        title: "Pay for a plan with VietQR",
+        body: "Upgrade to Pro or Business by scanning a VietQR code and transferring the locked VND amount with the NARNA reference. No international card needed.",
       },
       {
         icon: "✈️",
         title: "Telegram instant-alert add-on",
         tag: "Optional",
-        body: "Turn it on to get Telegram alerts for new orders, conversations that need you, and when you are nearing your reply quota. Leaving it off does not affect the Facebook features.",
+        body: "Turn it on to get Telegram alerts for new orders, conversations that need you, and when you are nearing your AI usage limit. Leaving it off does not affect the Facebook features.",
       },
     ],
     soon: "We are building more Facebook integrations. We only announce a feature once it is live.",
@@ -346,32 +355,41 @@ const en: Content = {
   pricing: {
     label: "Pricing",
     title: "Clear pricing, paid by VietQR",
-    lede: "No monthly plan. You get 300 free AI replies every month; beyond that you prepay and spend only what you use.",
+    lede: "Try Pro free, no card. Prices are listed in USD. Pay by VietQR; Nana locks the VND amount when the invoice is created.",
     plans: [
       {
         id: "free",
         name: "Free",
-        price: "0đ",
+        price: "$0",
         period: "",
-        replies: "300 AI replies / month",
-        perks: ["Multiple Pages", "Messenger and comment replies", "Order capture and human handoff"],
+        replies: "AI usage with a session bar and a weekly bar",
+        perks: ["1 Facebook Page", "1 seat (shop owner)", "Messenger and comment replies", "Order capture and human handoff"],
         cta: "Try it free",
+      },
+      {
+        id: "pro",
+        name: "Pro",
+        price: "$20",
+        period: "/ month",
+        replies: "Higher AI usage than Free",
+        perks: ["5 Facebook Pages", "3 seats", "Vouchers, points, posts, follow-ups", "Facebook Ads assistant"],
+        cta: "Try Pro",
         featured: true,
       },
       {
-        id: "topup",
-        name: "Prepaid",
-        price: "100đ",
-        period: "/ AI reply",
-        replies: "From 50,000đ for 500 replies, no expiry",
-        perks: ["Every feature, including the Facebook Ads assistant", "Still 300 free replies every month", "No commitment, no automatic charges"],
-        cta: "Try it free, top up later",
+        id: "business",
+        name: "Business",
+        price: "$40",
+        period: "/ month",
+        replies: "Higher AI usage than Pro",
+        perks: ["20 Facebook Pages", "10 seats", "Every Pro feature", "Higher AI usage for multi-Page shops"],
+        cta: "Choose Business",
       },
     ],
     notes: [
-      "Each automatic reply Nana sends (a message, or a private reply to a comment) counts as 1 AI reply. Free replies are used before prepaid ones.",
-      "Nana alerts you when you are running low. At zero it stops auto-replying and hands conversations to you; top up and it resumes at once.",
-      "Top up from 50,000đ by VietQR bank transfer using the reference code Nana generates. Prepaid replies never expire. The first top-up opens every feature.",
+      "Nana shows usage as a current-session bar and a weekly bar, without message counts. When a bar is full, Nana pauses auto-replies and hands the conversation to you.",
+      "New shops get a Pro trial. After the trial you choose Free, Pro, or Business.",
+      "Pay by VietQR: transfer the locked VND amount and include the NARNA reference Nana generates. Plan prices stay listed in USD.",
     ],
   },
   trust: {
@@ -429,8 +447,8 @@ const en: Content = {
         a: "When a customer complains or asks for a human, or asks about something you have not entered (opening hours, COD shipping, returns, payment...). Nana pauses that conversation and alerts you, and you reply from the Nana inbox.",
       },
       {
-        q: "What happens after the month's 300 free AI replies?",
-        a: "Nana sends the customer a short note that staff will reply, then hands the conversation to you. You can top up at any time at 100đ per reply, or wait for next month's 300 free ones.",
+        q: "What happens when the session or weekly AI usage is used up?",
+        a: "Nana sends the customer a short note that staff will reply, then hands the conversation to you. The session bar resets after about 5 hours, and the weekly bar resets at the start of the week. You can also upgrade to Pro or Business for a higher allowance.",
       },
       {
         q: "How is customer data used and deleted?",

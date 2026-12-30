@@ -213,7 +213,9 @@ def test_follower_message_gets_reply_and_name_lookup_once(client, make_shop, zl,
     assert conv.channel == "zalo" and conv.page_pk is None and conv.customer_name.startswith("Khách Zalo")
     zalo_hook(client, fixtures.zalo_event(OA, "u100", "Tã quần size XXL giá bao nhiêu shop?"))
     assert len(zl.of("user_detail")) == 1
-    assert shop.get("").json()["quota"]["used"] == 2
+    # Usage is Claude-style session/week bars (not a legacy message counter).
+    q = shop.get("").json()["quota"]
+    assert "session" in q and "week" in q and q["percent"] >= 0
 
 
 def test_duplicate_follow_unknown_oa_and_other_events(client, make_shop, zl):

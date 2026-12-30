@@ -32,9 +32,9 @@ from .orders import (
     upsert_order_from_draft,
 )
 from .page_profiles import load_for_page
-from .plans import aware
+from .plans import aware, plan_allows
 from .textutil import format_vnd
-from .usage import consume, get_usage, quota_status
+from .usage import consume, mark_exhausted_notified, quota_status
 
 logger = logging.getLogger("nana-shop")
 
@@ -42,6 +42,7 @@ MEMORY_TURNS = 10  # one turn = one customer message plus the replies that follo
 DEFAULT_HANDOFF_MESSAGE = "Dạ vấn đề này mình xin phép chuyển nhân viên hỗ trợ trực tiếp, bạn vui lòng đợi chút nhé ạ."
 SAFE_SERVICE_INTENTS = {"greeting", "faq", "redirect"}
 QUOTA_FALLBACK = "Dạ nhân viên sẽ trả lời mình ngay ạ, bạn vui lòng đợi chút nhé."
+FREE_FOOTER = "\n\nTrả lời bởi NARNA - narna.org"
 
 Sender = Callable[[str], Any]
 
@@ -134,11 +135,24 @@ def _pause(conv: ShopConversation, now: datetime, status: str, reason: str) -> N
     conv.paused_until = now + timedelta(hours=hours) if hours > 0 else None
 
 
+def _with_free_footer(shop: Shop, text: str, meta: dict[str, Any]) -> str:
+    """Free plan: every AI reply ends with a short NARNA footer (removed on paid plans)."""
+    if meta.get("handoff") or meta.get("quota_exhausted"):
+        return text
+    if not plan_allows(shop, "branded_footer"):
+        return text
+    if FREE_FOOTER.strip() in text:
+        return text
+    return text.rstrip() + FREE_FOOTER
+
+
 def _deliver(db: Session, conv: ShopConversation, k: dict[str, Any], send: Sender, text: str, now: datetime,
-             meta: dict[str, Any]) -> bool:
+             meta: dict[str, Any], shop: Shop | None = None) -> bool:
     if disclosure.META_KEY not in meta and disclosure.needs_intro(db, conv):
         line = disclosure.intro(k, handoff=bool(meta.get("handoff") or meta.get("quota_exhausted")))
         text, meta = line + text, {**meta, disclosure.META_KEY: len(line)}
+    if shop is not None:
+        text = _with_free_footer(shop, text, meta)
     try:
         send(text)
         ok = True
@@ -156,7 +170,7 @@ def _handoff(db: Session, shop: Shop, conv: ShopConversation, k: dict[str, Any],
              meta: dict[str, Any] | None = None) -> EngineResult:
     _pause(conv, now, "needs_human", reason)
     reply = reply or k.get("handoff_message") or (wording.gap_reply(k, text) if wording.is_gap(reason) else DEFAULT_HANDOFF_MESSAGE)
-    _deliver(db, conv, k, send, reply, now, {**(meta or {}), "handoff": reason})
+    _deliver(db, conv, k, send, reply, now, {**(meta or {}), "handoff": reason}, shop=shop)
     db.commit()
     if conv.channel != "playground":
         emit(db, shop, "handoff", {"psid": conv.psid, "customer_name": conv.customer_name, "reason": reason,
@@ -247,7 +261,7 @@ def _handle_message(
         meta = {**meta, "trace": {"path": "rule"}, **({"buttons": [b["title"] for b in shown]} if shown else {})}
         if to_person:
             return _handoff(db, shop, conv, k, out, text, why, now, reply=reply, meta=meta)
-        sent = _deliver(db, conv, k, out, reply, now, meta)
+        sent = _deliver(db, conv, k, out, reply, now, meta, shop=shop)
         db.commit()
         return EngineResult("replied" if sent else "send_failed", conv.id, reply, why)
 
@@ -270,16 +284,14 @@ def _handle_message(
         return fixed(care_rules.message_reply(db, shop, conv, rule), "keyword_rule", {"rule_id": rule.id},
                      rule.button_style, care_buttons.load(rule.buttons_json), to_person=rule.handoff)
 
-    usage = get_usage(db, shop, now)
     quota = quota_status(db, shop, now)
     if quota["exhausted"]:
         _pause(conv, now, "needs_human", "quota_exhausted")
-        _deliver(db, conv, k, send, QUOTA_FALLBACK, now, {"quota_exhausted": True})
-        notify = not usage.exhausted_notified
-        usage.exhausted_notified = True
+        _deliver(db, conv, k, send, QUOTA_FALLBACK, now, {"quota_exhausted": True}, shop=shop)
+        notify = mark_exhausted_notified(db, shop, now)
         db.commit()
         if notify:
-            emit(db, shop, "quota_exhausted", quota)
+            emit(db, shop, "quota_exhausted", {**quota, "upgrade_path": "/billing"})
         if conv.channel != "playground":
             emit(db, shop, "handoff", {"psid": psid, "customer_name": conv.customer_name,
                                        "reason": "quota_exhausted", "text": text, "conversation_id": conv.id})
@@ -289,8 +301,8 @@ def _handle_message(
         """Send a reply that needed no model call."""
         if lead_line:
             reply = f"{reply}\n{lead_line}"
-        sent = _deliver(db, conv, k, send, reply, now, meta)
-        row, crossed = consume(db, shop, now)
+        sent = _deliver(db, conv, k, send, reply, now, meta, shop=shop)
+        _row, crossed = consume(db, shop, now, source="rule")
         db.commit()
         if crossed:
             emit(db, shop, "quota_warning", quota_status(db, shop, now))
@@ -401,14 +413,13 @@ def _handle_message(
         extra = f"{extra}\n{lead_line}".strip()
     if extra:
         result.reply_text = f"{result.reply_text}\n{extra}"
-    sent = _deliver(db, conv, k, send, result.reply_text, now, {"intent": result.intent, **trace})
+    sent = _deliver(db, conv, k, send, result.reply_text, now, {"intent": result.intent, **trace}, shop=shop)
     counted = False
     crossed = False
-    row = usage
     if sent:
         if not result.order and not extra:
             reply_cache.put(cache_key, result.reply_text, result.intent)
-        row, crossed = consume(db, shop, now)
+        _row, crossed = consume(db, shop, now, trace=result.trace, source="model")
         counted = True
     db.commit()
     if crossed:

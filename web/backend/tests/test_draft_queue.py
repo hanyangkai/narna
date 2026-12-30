@@ -11,7 +11,7 @@ from uap.company_store import CompanyStore
 def _setup(client, db, tmp_path, label: str, kind: str, drafts: list[dict]):
     body = client.post("/v1/auth/signup", json={"email": f"{label}@example.com", "password": "password12"}).json()
     org_id = int(body["orgId"])
-    shop = Shop(org_id=org_id, name="Tiệm Na")
+    shop = Shop(org_id=org_id, name="Tiệm Na", plan="pro")  # posts require Pro+
     db.add(shop)
     db.commit()
     store = CompanyStore(tmp_path)

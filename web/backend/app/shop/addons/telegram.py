@@ -6,10 +6,9 @@ from typing import Any
 
 from .. import config
 from ..http import Transport, urllib_transport
-from ..textutil import format_vnd
+from ..textutil import format_vnd, local_time
 from .base import Addon
 
-TOPUP_CLOSED = "Đang tạm dừng nhận nạp, đầu tháng sau shop lại có tin tặng."
 CHANNEL_NAMES = {"messenger": "Messenger", "instagram": "Instagram", "zalo": "Zalo OA"}
 OUTBOX: list[dict[str, Any]] = []  # mock-mode delivery log (inspected by tests / dry runs)
 _transport: Transport | None = None
@@ -52,11 +51,17 @@ def format_alert(event: str, p: dict[str, Any]) -> str:
             f"Kênh: {CHANNEL_NAMES.get(p.get('channel', ''), p.get('channel'))} · Hội thoại #{p.get('conversation_id')}"
         )
     if event == "quota_warning":
-        more = "Nạp thêm ở Bán hàng › Nạp tin nhắn để bot không dừng." if config.topup_open() else TOPUP_CLOSED
-        return f"⚠️ [{shop}] Sắp hết tin nhắn AI: còn {p.get('remaining')} tin. {more}"
+        return (
+            f"⚠️ [{shop}] Sắp hết hạn mức AI: đã dùng {round(p.get('percent') or 0)}%."
+            f" Nâng cấp gói ở Bán hàng › Thanh toán để bot không tạm dừng."
+        )
     if event == "quota_exhausted":
-        more = "Nạp thêm ở Bán hàng › Nạp tin nhắn (từ 50.000đ) để tiếp tục." if config.topup_open() else TOPUP_CLOSED
-        return f"⛔ [{shop}] Hết tin nhắn AI. Bot đã dừng trả lời tự động. {more}"
+        window = p.get("week") if (p.get("week") or {}).get("exhausted") else p.get("session")
+        reset = local_time((window or {}).get("reset_at"), p.get("timezone"))
+        return (
+            f"⛔ [{shop}] Hết hạn mức dùng AI. Bot đã chuyển hội thoại sang hộp thư nhân viên."
+            f" Nâng cấp gói hoặc đợi làm mới{(' lúc ' + reset) if reset else ''}."
+        )
     return f"[{shop}] {event}"
 
 

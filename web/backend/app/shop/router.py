@@ -36,9 +36,7 @@ from .models import (
     ShopOwnerChat, ShopPage, ShopPost,
 )
 from .orders import ORDER_STATUSES, order_dict
-from .plans import (
-    FREE_REPLIES, MAX_SHOPS, MAX_TOPUP_VND, MIN_TOPUP_VND, ON_SALE, PLANS, REPLY_PRICE_VND, TOPUP_PACKS_VND, effective_plan, plan_spec,
-)
+from .plans import MAX_SHOPS, PLANS, apply_trial, downgrade_if_expired, effective_plan, plan_allows, plan_spec, public_plan_dict
 from .seed import preset_catalog, seed_preset
 from .services.facebook import ads as ads_service
 from .services.facebook import pages as pages_service
@@ -141,8 +139,10 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def shop_dict(shop: Shop) -> dict[str, Any]:
+    downgrade_if_expired(shop)
     eff = effective_plan(shop)
-    return {"id": shop.id, "name": shop.name, "preset": shop.preset, "is_demo": bool(shop.is_demo), "plan": shop.plan, "effective_plan": eff,
+    return {"id": shop.id, "name": shop.name, "preset": shop.preset, "is_demo": bool(shop.is_demo), "plan": shop.plan,
+            "effective_plan": eff, "is_trial": bool(getattr(shop, "is_trial", False) and eff != "free"),
             "plan_expires_at": _iso(shop.plan_expires_at), "plan_name": PLANS[eff]["name"],
             "language": getattr(shop, "language", None) or "vi",
             "currency": getattr(shop, "currency", None) or "VND",
@@ -167,11 +167,8 @@ def list_presets() -> dict[str, Any]:
 
 
 @router.get("/plans")
-def list_plans() -> dict[str, Any]:
-    return {"plans": [{"key": k, **PLANS[k]} for k in ON_SALE],
-            "topup": {"open": config.topup_open(), "price_per_reply": REPLY_PRICE_VND, "free_replies": FREE_REPLIES, "min_amount": MIN_TOPUP_VND,
-                      "max_amount": MAX_TOPUP_VND,
-                      "packs": [{"amount": a, "replies": a // REPLY_PRICE_VND} for a in TOPUP_PACKS_VND]}}
+def list_plans(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return billing.plans_catalogue(db)
 
 
 @router.get("/facebook/webhook")
@@ -244,19 +241,80 @@ async def casso_webhook(request: Request, db: Session = Depends(get_db)) -> dict
     return billing.handle_casso(db, token, payload if isinstance(payload, dict) else {})
 
 
-@router.post("/admin/invoices/{ref_code}/confirm")
-def admin_confirm_invoice(ref_code: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+def _require_admin(request: Request) -> None:
     expected = config.admin_token()
     if not expected:
         raise HTTPException(status_code=503, detail="NANA_SHOP_ADMIN_TOKEN not configured")
     if not security.safe_equals(request.headers.get("X-Admin-Token", ""), expected):
         raise HTTPException(status_code=401, detail="invalid admin token")
+
+
+@router.post("/admin/invoices/{ref_code}/confirm")
+def admin_confirm_invoice(ref_code: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
     inv = db.query(ShopInvoice).filter(ShopInvoice.ref_code == ref_code.upper()).first()
     if inv is None:
         raise HTTPException(status_code=404, detail="invoice not found")
     already = inv.status == "paid"
     billing.confirm_invoice(db, inv, "manual", f"manual:{inv.ref_code}")
     return {"ok": True, "already_paid": already, "invoice": billing.invoice_dict(inv)}
+
+
+@router.get("/admin/invoices")
+def admin_list_invoices(request: Request, status: str | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
+    return {"invoices": billing.list_invoices_admin(db, status=status)}
+
+
+@router.get("/admin/payments/unmatched")
+def admin_unmatched_payments(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Transfers that did not auto-activate (missing ref, wrong amount, unknown ref) — includes historical Casso rows."""
+    _require_admin(request)
+    return {"payments": billing.list_unmatched(db)}
+
+
+class ResolveUnmatchedBody(BaseModel):
+    invoice_ref: str | None = None
+    dismiss: bool = False
+    note: str = ""
+
+
+@router.post("/admin/payments/unmatched/{event_id}/resolve")
+def admin_resolve_unmatched(event_id: int, body: ResolveUnmatchedBody, request: Request,
+                            db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
+    return {"payment": billing.resolve_unmatched(
+        db, event_id, invoice_ref=body.invoice_ref, dismiss=body.dismiss, note=body.note)}
+
+
+class FxRateBody(BaseModel):
+    usd_vnd: int
+
+
+@router.get("/admin/fx-rate")
+def admin_get_fx(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
+    return {"usd_vnd": billing.get_fx_rate(db)}
+
+
+@router.put("/admin/fx-rate")
+def admin_set_fx(body: FxRateBody, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
+    row = billing.set_fx_rate(db, body.usd_vnd)
+    return {"usd_vnd": row.usd_vnd, "updated_at": row.updated_at.isoformat() if row.updated_at else None}
+
+
+@router.get("/admin/usage-report")
+def admin_usage_report(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    _require_admin(request)
+    return billing.admin_usage_report(db)
+
+
+@router.get("/admin/renewal-reminders")
+def admin_renewal_reminders(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Due 3-day and 1-day renewal reminders with pay links (for cron / manual send)."""
+    _require_admin(request)
+    return {"reminders": billing.due_renewal_reminders(db)}
 
 
 @router.post("/data-deletion")
@@ -320,8 +378,13 @@ def create_shop(body: ShopCreate, org: Organization = Depends(get_shop_org),
     if len(siblings) >= MAX_SHOPS:
         raise HTTPException(status_code=409, detail=f"Mỗi tài khoản mở được tối đa {MAX_SHOPS} shop")
     name = body.name.strip() or (org.name or "").strip() or "Social business"
-    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free",
-                replies_bought=max((s.replies_bought or 0 for s in siblings), default=0))
+    shop = Shop(org_id=org.id, name=name[:255], preset="custom", plan="free")
+    if not siblings:
+        apply_trial(shop)  # every new org gets a 7-day Pro trial, no card
+    else:  # the plan belongs to the account, so another shop starts on the plan already running
+        best = max(siblings, key=lambda s: list(PLANS).index(effective_plan(s)))
+        if effective_plan(best) != "free":
+            shop.plan, shop.plan_expires_at, shop.is_trial = best.plan, best.plan_expires_at, best.is_trial
     db.add(shop)
     db.commit()
     return {"shop": shop_dict(shop), "created": True}
@@ -335,7 +398,7 @@ def shop_overview(shop_id: int, org: Organization = Depends(get_shop_org),
     pages = db.query(ShopPage).filter(ShopPage.shop_id == shop.id).all()
     return {
         "shop": shop_dict(shop),
-        "plan": {"key": effective_plan(shop), **plan_spec(shop)},
+        "plan": public_plan_dict(effective_plan(shop)),
         "quota": quota_status(db, shop),
         "today_orders": db.query(ShopOrder).filter(
             ShopOrder.shop_id == shop.id, ShopOrder.created_at >= since, ShopOrder.source != "playground").count(),
@@ -632,6 +695,8 @@ def list_posts(shop_id: int, org: Organization = Depends(get_shop_org),
 def create_post(shop_id: int, body: PostCreate, org: Organization = Depends(get_shop_org),
                 db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    if not plan_allows(shop, "posts"):
+        raise HTTPException(status_code=402, detail="Đăng bài mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     return {"post": pages_service.post_dict(pages_service.create_draft(db, shop, body.message, body.page_pk))}
 
 
@@ -654,6 +719,8 @@ def edit_post(shop_id: int, post_id: int, body: PostEdit, org: Organization = De
 def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_shop_org),
                  db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    if not plan_allows(shop, "posts"):
+        raise HTTPException(status_code=402, detail="Đăng bài mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     from .workspace.spec_ops import post_needs_approval
 
     if post_needs_approval(db, shop, post_id):
@@ -665,6 +732,8 @@ def publish_post(shop_id: int, post_id: int, org: Organization = Depends(get_sho
 def schedule_post(shop_id: int, post_id: int, body: PostSchedule, org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
+    if not plan_allows(shop, "posts"):
+        raise HTTPException(status_code=402, detail="Đăng bài mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     from .workspace.spec_ops import post_needs_approval
 
     if post_needs_approval(db, shop, post_id):
@@ -1033,7 +1102,7 @@ def put_addon(shop_id: int, key: str, body: AddonBody, org: Organization = Depen
     except PermissionError as e:
         code = str(e)
         raise HTTPException(status_code=402 if code == "plan_required" else 409,
-                            detail="Tiện ích mở rộng mở sau lần nạp tin nhắn đầu tiên" if code == "plan_required"
+                            detail="Tiện ích mở rộng mở trên gói Pro và Business. Nâng cấp giúp bạn nhé." if code == "plan_required"
                             else "Zalo OA đã chuyển sang mục Kênh bán hàng" if key == "zalo_oa"
                             else "Tiện ích này sắp ra mắt") from None
     except ValueError as e:
@@ -1080,7 +1149,12 @@ def assistant_history(shop_id: int, org: Organization = Depends(get_shop_org),
 
 # --------------------------------------------------------------------------- billing
 class InvoiceBody(BaseModel):
-    plan: str = "topup"
+    plan: str = "pro"
+    period: str = "month"  # month | year | extra
+    pack: str | None = None  # extra-usage pack id; price/units always from server config
+    # Client-sent money fields are accepted for back-compat but ignored by create_invoice.
+    amount_usd_cents: int | None = None
+    extra_micros: int | None = None
     amount: int | None = None
 
 
@@ -1088,7 +1162,11 @@ class InvoiceBody(BaseModel):
 def create_invoice(shop_id: int, body: InvoiceBody, org: Organization = Depends(get_shop_org),
                    db: Session = Depends(get_db)) -> dict[str, Any]:
     shop = _shop(db, org, shop_id)
-    return {"invoice": billing.invoice_dict(billing.create_invoice(db, shop, body.plan, body.amount))}
+    inv = billing.create_invoice(
+        db, shop, body.plan, period=body.period, pack=body.pack,
+        amount_usd_cents=body.amount_usd_cents, extra_micros=body.extra_micros,
+    )
+    return {"invoice": billing.invoice_dict(inv)}
 
 
 @router.get("/shops/{shop_id}/billing/invoices")

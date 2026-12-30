@@ -51,6 +51,18 @@ struct ShopPreset: Codable, Equatable, Identifiable {
 
 struct ShopPresetsResponse: Codable { let presets: [ShopPreset] }
 
+struct ShopQuotaWindow: Codable, Equatable {
+    let percent: Double
+    let resetAt: String
+    let exhausted: Bool
+    let key: String?
+
+    enum CodingKeys: String, CodingKey {
+        case percent, exhausted, key
+        case resetAt = "reset_at"
+    }
+}
+
 struct ShopQuota: Codable, Equatable {
     let period: String
     let used: Int
@@ -58,6 +70,8 @@ struct ShopQuota: Codable, Equatable {
     let remaining: Int
     let percent: Double
     let exhausted: Bool
+    let session: ShopQuotaWindow?
+    let week: ShopQuotaWindow?
 }
 
 struct ShopPlanFeatures: Codable, Equatable {
@@ -68,16 +82,16 @@ struct ShopPlanFeatures: Codable, Equatable {
 struct ShopPlanSpec: Codable, Equatable {
     let key: String
     let name: String
-    let priceVnd: Int
+    let priceUsdMonth: Double
+    let priceUsdYear: Double
     let maxPages: Int
-    let monthlyReplies: Int
     let features: ShopPlanFeatures
 
     enum CodingKeys: String, CodingKey {
         case key, name, features
-        case priceVnd = "price_vnd"
+        case priceUsdMonth = "price_usd_month"
+        case priceUsdYear = "price_usd_year"
         case maxPages = "max_pages"
-        case monthlyReplies = "monthly_replies"
     }
 }
 
@@ -470,17 +484,19 @@ struct ShopAddonEnvelope: Codable { let addon: ShopAddon }
 struct ShopPlan: Codable, Equatable, Identifiable {
     let key: String
     let name: String
-    let priceVnd: Int
+    let priceUsdMonth: Double
+    let priceUsdYear: Double
+    let priceVndMonth: Int?
     let maxPages: Int
-    let monthlyReplies: Int
     let perks: [String]
     var id: String { key }
 
     enum CodingKeys: String, CodingKey {
         case key, name, perks
-        case priceVnd = "price_vnd"
+        case priceUsdMonth = "price_usd_month"
+        case priceUsdYear = "price_usd_year"
+        case priceVndMonth = "price_vnd_month"
         case maxPages = "max_pages"
-        case monthlyReplies = "monthly_replies"
     }
 }
 

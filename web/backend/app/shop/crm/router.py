@@ -266,7 +266,11 @@ def list_reminders(shop_id: int, status: str = Query("open", pattern="^(open|due
 def get_followups(shop_id: int, limit: int = Query(50, ge=1, le=200), org: Organization = Depends(get_shop_org),
                   db: Session = Depends(get_db)) -> dict[str, Any]:
     """Customers worth a message now, with the reason and a suggested text. Sends nothing."""
+    from ..plans import plan_allows
+
     shop = _shop(db, org, shop_id)
+    if not plan_allows(shop, "followups"):
+        raise HTTPException(status_code=402, detail="Hàng chờ follow-up mở trên gói Pro và Business. Nâng cấp giúp bạn nhé.")
     out = followups.list_followups(db, shop, limit=limit)
     planned = autofollow.waiting_jobs(db, shop.id)
     for row in out["followups"]:

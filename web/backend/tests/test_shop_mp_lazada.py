@@ -5,6 +5,7 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from conftest import exhaust_usage
 from mp_support import (  # noqa: F401
     LAZADA_KEY, LAZADA_SECRET, acc_url, connect, lazada_mock, lazada_push, lazada_sign, mp_env,
 )
@@ -15,7 +16,6 @@ from app.shop.channels.marketplace import MarketplaceError, ReauthRequired, regi
 from app.shop.channels.marketplace.models import ShopMpAccount, ShopMpChatMessage, ShopMpChatSession
 from app.shop.knowledge import load_knowledge, save_knowledge
 from app.shop.models import ShopOrder
-from app.shop.usage import get_usage
 
 OID = "260422900198363"
 SESSION = "100094063_2_1011822749_1_103"
@@ -422,13 +422,7 @@ def test_chat_drafts_consume_ai_quota_and_stop_when_exhausted(client, make_shop,
     aid = connect(client, shop, "lazada")
     shop.post(acc_url("lazada", aid, "/chat/sync"))
     sid = shop.get(acc_url("lazada", aid, "/chat/sessions")).json()["sessions"][0]["id"]
-    from app.shop.models import Shop
-    from app.shop.channels.marketplace.service import utcnow
-
-    s = db.get(Shop, shop.id)
-    u = get_usage(db, s, utcnow())
-    u.ai_replies = 10_000
-    db.commit()
+    exhaust_usage(db, shop)
     r = shop.post(acc_url("lazada", aid, f"/chat/sessions/{sid}/draft"))
     assert r.status_code == 402 and r.json()["code"] == "quota_exhausted"
 

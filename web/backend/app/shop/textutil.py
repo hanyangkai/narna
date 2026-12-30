@@ -73,3 +73,17 @@ def parse_price(value: object) -> int | None:
         return sorted(amounts)[0] if len(amounts) == 1 else max(amounts)
     digits = re.sub(r"\D", "", s)
     return int(digits) if digits and re.fullmatch(r"[\d\s.,]+", s) else None
+
+
+def local_time(iso: str | None, tz: str | None = None) -> str:
+    """An ISO time as a shop owner reads it: "14:30 ngày 30/12"."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    if not iso:
+        return ""
+    try:
+        zone = ZoneInfo(tz or "Asia/Ho_Chi_Minh")
+    except Exception:  # noqa: BLE001
+        zone = ZoneInfo("Asia/Ho_Chi_Minh")
+    return datetime.fromisoformat(iso).astimezone(zone).strftime("%H:%M ngày %d/%m")
