@@ -55,6 +55,23 @@ test("a bank transfer turns the plan on, and the bank repeating itself changes n
   await expect(page.getByText("Pro").first()).toBeVisible();
 });
 
+test("a file from the computer opens as a sheet that is saved, and an old Word file says what to do", async ({ page, request }) => {
+  await signIn(page, await newShop(request));
+  await page.goto("/documents");
+  const picker = page.locator('input[type="file"][accept*=".docx"]');
+  const send = async (name: string, text: string) => {
+    await expect(page.getByRole("button", { name: "Tải file lên" })).toBeEnabled();
+    await picker.setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  };
+  await send("hợp đồng cũ.doc", "x");
+  await expect(page.getByRole("alert")).toContainText("lưu thành .docx");
+  await send("Giá sỉ.csv", "Tên;Giá\nÁo thun;1.234,50\n");
+  await expect(page).toHaveURL(/\/documents\/.+/);
+  await page.reload();
+  await expect(page.getByLabel("Tên tài liệu")).toHaveValue("Giá sỉ");
+  await expect(page.getByRole("gridcell", { name: "Áo thun" })).toBeVisible();
+});
+
 test("the owner writes and approves a quote, and the customer opens it without signing in", async ({ page, request, browser }) => {
   await signIn(page, await newShop(request));
   await page.goto("/money");

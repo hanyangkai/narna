@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Calc, type Cell, type SheetData, dateNumber, isFail, movedFormula, readTyped, renamedFormula, shiftedFormula, show } from "./formula";
+import importCode from "../../../../backend/app/live_docs_import.py?raw";
+import { Calc, type Cell, type SheetData, dateNumber, isFail, FUNCTION_NAMES, movedFormula, readTyped, renamedFormula, shiftedFormula, show } from "./formula";
 
 function sheet(name: string, cells: Record<string, string>): SheetData {
   return { name, rows: 100, cols: 26, widths: {}, tick: 0, cells: Object.fromEntries(Object.entries(cells).map(([key, v]) => [key, { v } as Cell])) };
@@ -66,5 +67,16 @@ describe("moving references", () => {
   });
   it("follows a new sheet name", () => {
     expect(renamedFormula('=Sheet1!A1&"Sheet1!A1"', "Sheet1", "Quý 1")).toBe("='Quý 1'!A1&\"Sheet1!A1\"");
+  });
+});
+
+describe("an uploaded Excel file", () => {
+  it("keeps the formulas that the sheet can compute", () => {
+    const listed = importCode.split("FUNCTIONS = set(")[1].split(").split()")[0].match(/[A-Z]{2,}/g) || [];
+    expect([...listed].sort()).toEqual([...FUNCTION_NAMES].sort());
+  });
+  it("reads the numbers as they were in the file", () => {
+    expect(["0.1250", "1234.5", "12000000", "8500000.5", "-0.5"].map((text) => readTyped(text).value)).toEqual([0.125, 1234.5, 12000000, 8500000.5, -0.5]);
+    expect(readTyped("12.5%").value).toBeCloseTo(0.125);
   });
 });

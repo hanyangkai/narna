@@ -170,7 +170,7 @@ def read_changes(answer: str, content: str) -> dict[str, Any]:
                     cells[address][field] = value
     if not cells:
         raise ValueError("no usable cells in the answer")
-    return {"sheet": sheet, "cells": cells, "note": " ".join(str(data.get("note") or "").split())[:400]}
+    return {"sheet": sheet, "cells": cells, "note": " ".join(str(data.get("note") or "").split())[:400], "title": " ".join(str(data.get("title") or "").split())[:80]}
 
 
 def _area(text: str) -> list[str]:

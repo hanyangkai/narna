@@ -130,6 +130,9 @@
 .docs-sums { display: flex; gap: 14px; margin: 0; font-size: 0.82rem; color: var(--app-muted); white-space: nowrap; }
 .docs-sums b { color: var(--app-text); }
 
+.docs-drop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--app-accent-soft); backdrop-filter: blur(4px); border: 3px dashed var(--app-accent); color: var(--app-text); font-size: 1.2rem; font-weight: 650; pointer-events: none; }
+.docs-note button { margin-left: 6px; min-height: 28px; padding: 2px 10px; border: 1px solid var(--app-line-strong); border-radius: 8px; background: transparent; color: var(--app-text); font: inherit; cursor: pointer; }
+
 .docs-list { display: grid; gap: 18px; }
 .docs-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .docs-list-head h2 { margin: 0; }
