@@ -81,7 +81,7 @@ const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth
 function hours(){const v=$('ngay').value;$('gio').replaceChildren();if(!v)return;const d=new Date(v+'T00:00');if(CONFIG.ngayNghi.includes(d.getDay()))return say('Tiệm nghỉ ngày này, bạn chọn ngày khác nhé.');say('');
 const now=new Date();for(let m=CONFIG.moCua*60;m<CONFIG.dongCua*60;m+=CONFIG.moiLichPhut){if(v===iso(now)&&m<=now.getHours()*60+now.getMinutes())continue;$('gio').append(el('option',pad(Math.floor(m/60))+':'+pad(m%60)))}if(!$('gio').options.length)say('Hôm nay đã hết giờ, bạn chọn ngày khác nhé.')}
 $('ngay').onchange=hours;const show=d=>d['Dịch vụ']+', '+d['Giờ']+' ngày '+d['Ngày'].split('-').reverse().join('/');
-$('form').onsubmit=async e=>{e.preventDefault();if(!$('gio').value)return say('Bạn chọn ngày và giờ nhé.');if(!phoneOk($('sdt').value))return say('Số điện thoại cần 10 số, bắt đầu bằng 0.');const d=CONFIG.dichVu[$('dv').value];
+$('form').onsubmit=async e=>{e.preventDefault();if(!$('gio').value)return say('Bạn chọn ngày và giờ nhé.');if(!phoneOk($('sdt').value))return say('Số điện thoại cần 10 số, bắt đầu bằng 0.');const chon=$('dv').value,d=CONFIG.dichVu[chon];
 if(await send('bookings',{'Tên':$('ten').value.trim(),'Số điện thoại':$('sdt').value,'Dịch vụ':d.ten,'Ngày':$('ngay').value,'Giờ':$('gio').value,'Tổng tiền':d.gia,'Ghi chú':$('ghichu').value.trim()},'Tiệm đã nhận lịch và sẽ gọi bạn để xác nhận.'))mine('bookings',show)};
 mine('bookings',show);""",
         ),

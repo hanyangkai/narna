@@ -3891,6 +3891,10 @@ def agent_tools_catalog() -> dict[str, Any]:
     return {"ok": True, "tools": TOOL_SPECS, "count": len(TOOL_SPECS), "standard": "NGS-0029"}
 
 
+# Without this nginx holds the answer back and hands it over in one piece at the end.
+_LIVE = {"X-Accel-Buffering": "no", "Cache-Control": "no-store"}
+
+
 @app.post("/v1/agent/ask/stream")
 def agent_ask_stream(
     body: AgentAskRequest,
@@ -4032,7 +4036,7 @@ def agent_ask_stream(
         yield f"event: result\ndata: {_json.dumps(out)}\n\n"
         yield f"event: done\ndata: {_json.dumps({'ok': True})}\n\n"
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream", headers=_LIVE)
 
 
 @app.get("/v1/agent/jobs")
@@ -4287,7 +4291,7 @@ def guest_ask_stream(body: AgentAskRequest, request: Request):
             yield f"event: done\ndata: {_json.dumps({'ok': True})}\n\n"
             return
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return StreamingResponse(gen(), media_type="text/event-stream", headers=_LIVE)
 
 
 @app.get("/v1/agent/models/catalog")
