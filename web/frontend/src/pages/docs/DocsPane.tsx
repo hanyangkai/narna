@@ -72,7 +72,7 @@ function DocList({ apiKey }: { apiKey: string }) {
   const [reading, setReading] = useState("");
   const [over, setOver] = useState(false);
   const upload = (file?: File) => {
-    if (!file || busy) return;
+    if (!file || reading) return; // not "busy": a file dropped while the list still loads would be lost without a word
     setReading(file.name);
     void run(async () => {
       const { doc, left } = await importDoc(apiKey, file);
