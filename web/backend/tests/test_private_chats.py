@@ -140,7 +140,7 @@ def test_a_member_can_open_the_chat_that_edits_a_shared_app(client, team):
     assert client.get(path, headers=boss).status_code == 404
 
 
-def test_a_file_from_a_private_chat_does_not_open_as_a_document_for_others(client, team):
+def test_a_file_from_a_private_chat_does_not_open_as_a_document_or_slides_for_others(client, team):
     boss, staff = team
     page = "<!doctype html><html><body>x</body></html>"
     made = client.post("/v1/agent/artifacts", json={"title": "Menu", "text": page, "kind": "html"}, headers=staff).json()["artifact"]
@@ -151,6 +151,9 @@ def test_a_file_from_a_private_chat_does_not_open_as_a_document_for_others(clien
     body = {"artifactId": file.json()["artifact"]["artifactId"]}
     assert client.post("/v1/docs", json=body, headers=boss).status_code == 404
     assert client.post("/v1/docs", json=body, headers=staff).status_code == 200
+    board = {**body, "kind": "slides"}
+    assert client.post("/v1/boards", json=board, headers=boss).status_code == 404
+    assert client.post("/v1/boards", json=board, headers=staff).status_code == 200
 
 
 def test_a_member_can_open_the_chat_of_a_finished_app(client, team):
