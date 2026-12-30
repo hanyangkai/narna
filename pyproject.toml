@@ -95,6 +95,7 @@ include = [
 # Only mistakes that break at run time, so that a red lint is always worth reading. Run: ruff check
 [tool.ruff]
 include = ["src/**/*.py", "web/backend/**/*.py"]
+per-file-target-version = { "web/backend/**" = "py312" }  # the server image; src also runs on 3.11
 
 [tool.ruff.lint]
 select = [

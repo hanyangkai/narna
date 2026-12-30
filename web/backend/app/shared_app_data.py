@@ -18,18 +18,23 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from .auth import get_org_optional
 from .database import get_db
 from .models import Organization
 from .rate_limit import build_rate_limiter
-from .shared_app_models import SharedApp, SharedAppPhoto, SharedAppRow
+from . import shared_app_links as links
+from .shared_access import guests, role_for
+from .shared_app_models import SharedApp, SharedAppPass, SharedAppPhoto, SharedAppRow
+
+PASS_COOKIE = "narna_app_pass"
 
 router = APIRouter()
+router.include_router(links.router)
 
 MAX_ROWS = 5000
 MAX_ROW_CHARS = 8000
@@ -64,9 +69,19 @@ def _card_number(text: str) -> bool:
     return False
 
 
-def _app(db: Session, app_id: str, name: str) -> tuple[SharedApp, str]:
+def let_in(db: Session, app: SharedApp, request: Request) -> bool:
+    """Anyone opens a public app. One for invited people needs the pass that their browser got after sign-in."""
+    if not app.invited_only:
+        return True
+    row = db.get(SharedAppPass, hashlib.sha256((request.cookies.get(PASS_COOKIE) or "").encode()).hexdigest())
+    if row is None or row.app_id != app.id or datetime.fromisoformat(_iso(row.expires_at)) < datetime.now(timezone.utc):
+        return False
+    return role_for(db, "app", app.id, app.org_id, row.guest_org_id) is not None
+
+
+def _app(db: Session, app_id: str, name: str, request: Request) -> tuple[SharedApp, str]:
     app = db.get(SharedApp, app_id)
-    if app is None or app.status != "on":
+    if app is None or app.status != "on" or not let_in(db, app, request):
         raise HTTPException(status_code=404, detail="app not found")
     kind = collections(app.html).get(name)
     if kind is None:
@@ -91,7 +106,7 @@ def _iso(moment: datetime) -> str:
 
 @router.get("/a/{app_id}/data/{name}", include_in_schema=False)
 def list_rows(app_id: str, name: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
-    app, kind = _app(db, app_id, name)
+    app, kind = _app(db, app_id, name, request)
     visitor = _visitor(request, app_id)
     query = db.query(SharedAppRow).filter(SharedAppRow.app_id == app.id, SharedAppRow.collection == name, SharedAppRow.cancelled_at.is_(None))
     if kind == "private":
@@ -100,10 +115,12 @@ def list_rows(app_id: str, name: str, request: Request, db: Session = Depends(ge
 
 
 @router.post("/a/{app_id}/data/{name}", include_in_schema=False)
-def add_row(app_id: str, name: str, body: dict[str, Any], request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+def add_row(
+    app_id: str, name: str, body: dict[str, Any], request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)
+) -> dict[str, Any]:
     from .shared_app_api import visitor_address
 
-    app, kind = _app(db, app_id, name)
+    app, kind = _app(db, app_id, name, request)
     visitor = _visitor(request, app_id)
     data = body.get("row")
     if not isinstance(data, dict) or not data:
@@ -128,7 +145,14 @@ def add_row(app_id: str, name: str, body: dict[str, Any], request: Request, db: 
         db.query(SharedAppPhoto).filter(
             SharedAppPhoto.app_id == app.id, SharedAppPhoto.visitor == visitor, SharedAppPhoto.row_id.is_(None), SharedAppPhoto.id.in_(named)
         ).update({"row_id": row.id}, synchronize_session=False)
+    if kind == "private":
+        row.order_id = links.make_order(db, app, row)
+    waiting = links.queue(db, app, row, "new")
     db.commit()
+    if row.order_id:
+        tasks.add_task(links.tell_shop, row.order_id)
+    if waiting:
+        tasks.add_task(links.deliver, app.id)
     if kind == "private":
         _tell_owner(app, last.created_at if last else None, "vừa nhận thông tin mới")
     return {"ok": True, "row": _shown(row, visitor)}
@@ -142,14 +166,17 @@ def _tell_owner(app: SharedApp, last: datetime | None, what: str) -> None:
 
     from .tenants import tenant_workspace
 
-    NotificationStore(tenant_workspace(app.org_id)).add(
-        kind="app", text=f"App “{app.title}” {what}. Xem ở Cài đặt, mục App đã chia sẻ.", ref=app.id
-    )
+    for org_id in (app.org_id, *guests(object_session(app), "app", app.id)):
+        NotificationStore(tenant_workspace(org_id)).add(
+            kind="app", text=f"App “{app.title}” {what}. Xem ở Cài đặt, mục App đã chia sẻ.", ref=app.id
+        )
 
 
 @router.delete("/a/{app_id}/data/{name}/{row_id}", include_in_schema=False)
-def remove_row(app_id: str, name: str, row_id: int, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
-    app, kind = _app(db, app_id, name)
+def remove_row(
+    app_id: str, name: str, row_id: int, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    app, kind = _app(db, app_id, name, request)
     row = db.get(SharedAppRow, row_id)
     if row is None or row.cancelled_at or row.app_id != app.id or row.collection != name or row.visitor != _visitor(request, app_id):
         raise HTTPException(status_code=404, detail="row not found")
@@ -159,7 +186,11 @@ def remove_row(app_id: str, name: str, row_id: int, request: Request, db: Sessio
         return {"ok": True}
     last = db.query(func.max(SharedAppRow.cancelled_at)).filter(SharedAppRow.app_id == app.id).scalar()
     row.cancelled_at = datetime.now(timezone.utc)
+    links.cancel_order(db, row)
+    waiting = links.queue(db, app, row, "cancel")
     db.commit()
+    if waiting:
+        tasks.add_task(links.deliver, app.id)
     _tell_owner(app, last, "có người vừa hủy thông tin đã gửi")
     return {"ok": True}
 
@@ -187,7 +218,7 @@ def add_photo(
 ) -> dict[str, Any]:
     from .shared_app_api import visitor_address
 
-    app, kind = _app(db, app_id, name)
+    app, kind = _app(db, app_id, name, request)
     visitor = _visitor(request, app_id)
     if kind != "private":
         # Everyone would see a stranger's picture on our domain before anyone looked at it.
@@ -221,7 +252,7 @@ def _picture(photo: SharedAppPhoto | None, app_id: str) -> Response:
 def visitor_photo(app_id: str, photo_id: str, request: Request, db: Session = Depends(get_db)) -> Response:
     app = db.get(SharedApp, app_id)
     photo = db.get(SharedAppPhoto, photo_id)
-    if app is None or app.status != "on" or photo is None or photo.visitor != _visitor(request, app_id):
+    if app is None or app.status != "on" or not let_in(db, app, request) or photo is None or photo.visitor != _visitor(request, app_id):
         raise HTTPException(status_code=404, detail="picture not found")
     return _picture(photo, app_id)
 
@@ -230,10 +261,11 @@ def visitor_photo(app_id: str, photo_id: str, request: Request, db: Session = De
 
 
 def _owned(request: Request, org: Organization | None, db: Session, app_id: str, permission: str) -> SharedApp:
-    from .shared_app_api import _account, _mine
+    """The owner, and the people they invited: reading needs view, deleting needs edit."""
+    from .shared_app_api import _account, _allowed
 
     resolved, _ws, _principal = _account(request, org, db, permission)
-    return _mine(db, resolved.id, app_id)
+    return _allowed(db, resolved.id, app_id, "edit" if permission == "workspace.write" else "view")
 
 
 @router.get("/v1/apps/{app_id}/rows")

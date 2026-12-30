@@ -38,6 +38,7 @@ _TOOL_PARAMS = {
     "docs_read": {"document_id": "string"},
     "sheets_search": {"query": "string", "limit": "number"},
     "sheets_read": {"spreadsheet_id": "string", "range": "string"},
+    "sheets_create": {"title": "string"},
     "outlook_search": {"query": "string", "limit": "number"},
     "outlook_read": {"message_id": "string"},
     "outlook_send": {"to": "string", "subject": "string", "body": "string"},
@@ -340,6 +341,7 @@ def execute_action(
 
 _BUSINESS = {
     "sheets.append": business_api.sheets_append,
+    "sheets.create": business_api.sheets_create,
     "sheets.update": business_api.sheets_update,
     "drive.create": business_api.drive_create,
     "notion.create": business_api.notion_create,

@@ -10,6 +10,9 @@ export default [
     languageOptions: { parser: ts.parser },
     linterOptions: { reportUnusedDisableDirectives: "off" },
     plugins: { "react-hooks": hooks, "@typescript-eslint": ts.plugin },
-    rules: Object.fromEntries(Object.keys(hooks.configs.flat.recommended.rules).map((rule) => [rule, "error"])),
+    rules: {
+      ...Object.fromEntries(Object.keys(hooks.configs.flat.recommended.rules).map((rule) => [rule, "error"])),
+      "react-hooks/set-state-in-effect": "off", // loading data when a pane opens is the pattern here, and it works
+    },
   },
 ];
