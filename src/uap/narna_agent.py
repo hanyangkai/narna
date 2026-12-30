@@ -29,6 +29,9 @@ from .stream_gate import StreamGate
 from .tool_select import find_tools, select_tools
 from .untrusted import could_leak, fence_untrusted, mark_untrusted
 
+_PAGE_START = "<!doctype html"
+LONG_ANSWER = 8192
+
 _TOOL_RE = re.compile(
     r"```(?:json)?\s*(\{[\s\S]*?\"tool\"[\s\S]*?\})\s*```|"
     r"(\{\s*\"tool\"\s*:\s*\"[^\"]+\"[\s\S]*?\})",
@@ -283,7 +286,7 @@ class NarnaAgent:
 
     def _fix_math(self, draft: str, *, messages: list[dict[str, Any]], models_used: list[str], usage: dict[str, int]) -> str:
         """Have a wrong calculation corrected once. If that fails, the right numbers are added under the answer."""
-        errors = math_errors(draft)
+        errors = [] if _PAGE_START in draft.lower() else math_errors(draft)
         if not errors:
             return draft
         try:
@@ -406,6 +409,7 @@ class NarnaAgent:
                     task="reason",
                     tools=openai_tools_schema(spec),
                     tool_choice={"type": "function", "function": {"name": "file_create"}},
+                    max_tokens=LONG_ANSWER,
                 )
                 models_used.append(result.model)
                 for key in usage:
@@ -425,6 +429,11 @@ class NarnaAgent:
             return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại.".lstrip()
         saved = any((t.get("result") or {}).get("ok") and t.get("tool") in _SAVING_TOOLS for t in tool_trace)
         page = re.search(r"```html\s*(<!doctype html.*?</html>)\s*```", draft, re.S | re.I) if usable and not machine else None
+        if not page and not saved and not machine and _PAGE_START in draft.lower() and "</html>" not in draft.lower():
+            return (
+                f"{draft[:draft.lower().index(_PAGE_START)].removesuffix('```html' + chr(10)).rstrip()}\n\n"
+                "Trang này dài quá nên em viết chưa xong, chưa dùng được. Anh/chị nhắn \"làm bản gọn hơn\" để em làm lại."
+            ).lstrip()
         if page:
             title = re.search(r"<title>([^<]{1,80})</title>", page[1], re.I)
             out = self.tools.call("file_create", {"title": title[1].strip() if title else "Trang web", "format": "html", "text": page[1]})
@@ -655,7 +664,7 @@ class NarnaAgent:
         from .public_proxy import hosted
         from .service_finder import RULES as SERVICE_RULES, quote_options, results_text, service_request
         from .table_facts import table_facts
-        from .work_guides import guide_lines, needs_live_facts, rule_query, web_query
+        from .work_guides import CHANGE_PAGE, guide_lines, needs_live_facts, rule_query, web_query
 
         guides = [] if machine else guide_lines(msg)
         facts = table_facts(msg, files)
@@ -865,6 +874,8 @@ class NarnaAgent:
             system += " Return only one JSON object. Do not wrap it in markdown."
 
         context_block = "\n".join(file_bits)
+        if not machine and any(_PAGE_START in str(item.get("content") or "").lower() for item in history[:-1]):
+            guides = [*guides, CHANGE_PAGE]
         user_blob = (
             f"Prior Decision Memory:\n"
             f"{chr(10).join(prior_lines) if prior_lines else '(none)'}\n\n"
@@ -890,6 +901,8 @@ class NarnaAgent:
         messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
         messages.extend(history[:-1])  # history already includes latest user; avoid dup
         messages.append({"role": "user", "content": user_blob})
+        # A whole app or file does not fit in the usual answer length and would be cut off in the middle of its code.
+        room = {"max_tokens": LONG_ANSWER} if guides and any("html" in line for line in guides) else {}
         context_trimmed = False
         context_budget = int(caps.get("contextChars") or 24000)
         want_thinking = bool(thinking)
@@ -952,6 +965,7 @@ class NarnaAgent:
                         thinking=want_thinking,
                         tools=openai_tools,
                         sink=sink,
+                        **room,
                     ):
                         if cancel_store.cancelled(turn_id):
                             break
@@ -990,6 +1004,7 @@ class NarnaAgent:
                         tools=openai_tools,
                         response_format="json" if want_json else None,
                         thinking=want_thinking,
+                        **room,
                     )
                 else:
                     result = self.router.complete(
@@ -998,6 +1013,7 @@ class NarnaAgent:
                         tools=openai_tools,
                         response_format="json" if want_json else None,
                         thinking=want_thinking,
+                        **room,
                     )
                 models_used.append(result.model)
                 draft = result.content
@@ -1230,6 +1246,7 @@ class NarnaAgent:
                     }
                 ],
                 task="decide",
+                **room,
             )
             models_used.append(result.model)
             draft = result.content

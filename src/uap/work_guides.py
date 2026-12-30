@@ -101,6 +101,11 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     ),
 )
 
+CHANGE_PAGE = (
+    "- An app or page made earlier in this chat: when the person wants it changed, return the whole changed page again as one complete HTML file "
+    "in a single html code block, from <!doctype html> to </html>. Never send only the changed part. Keep everything else as it was, with its narna-data tag."
+)
+
 
 def guide_lines(message: str) -> list[str]:
     """The working methods that fit this message, best match first."""
