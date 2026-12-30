@@ -257,6 +257,7 @@ class NarnaAgent:
                 use_tools=self._delegate_depth < self.max_delegate_depth,
                 capture_skill=False,
                 challenge=False,
+                principal=getattr(self, "_principal", None),
             )
         finally:
             self._delegate_depth -= 1
@@ -472,9 +473,17 @@ class NarnaAgent:
         if not msg:
             raise ValueError("message is required")
 
+        from .chat_access import ChatAccess, owner_for
+
         session = self.sessions.get_or_create(
-            session_id, channel=channel, external_id=external_id
+            session_id, channel=channel, external_id=external_id, owner=owner_for(principal, channel)
         )
+        # An approval or a retry goes on without naming the person. The chat still knows whose it is.
+        principal = principal or session.get("owner")
+        self._principal = principal
+        access = ChatAccess(self.workspace, principal, self.tenant_id)
+        self.tools.access = access if access.hosted else None
+        self.tools.chat_owner = owner_for(principal, channel)
         sid = str(session["sessionId"])
         self._active_session_id = sid
         self.tools.session_id = sid
@@ -484,7 +493,7 @@ class NarnaAgent:
         runs = RunStore(self.workspace)
         run = runs.get(resume_run_id) if resume_run_id else None
         if run is None:
-            run = runs.create(sessionId=sid, skillId=skill_id, projectId=project_id, goal=msg)
+            run = runs.create(sessionId=sid, skillId=skill_id, projectId=project_id, goal=msg, owner=owner_for(principal, channel))
             run["channel"] = channel
             runs.save(run)
         else:
@@ -499,8 +508,10 @@ class NarnaAgent:
         machine = internal or channel in {"workflow", "workforce", "delegate", "job"}
         if not internal:
             self.fts.index_turn(session_id=sid, role="user", content=msg)
-            self.fts.observe_user_message(msg)
-            self.memory_md.observe_user_message(msg)
+            if access.home:
+                # These notes go into every later chat of the owning account, so they hold only its own words.
+                self.fts.observe_user_message(msg)
+                self.memory_md.observe_user_message(msg)
         try:
             from .knowledge import KnowledgeGraph
 
@@ -517,7 +528,8 @@ class NarnaAgent:
                 file_bits.append(fence_untrusted(f"file:{name}", text))
                 sources.append({"type": "file", "name": name})
 
-        priors = self.memory.query(action=action, limit=8)
+        priors = self.memory.query(action=action, limit=100 if access.hosted else 8)
+        priors = [p for p in priors if access.can_read_id(str((p.get("context") or {}).get("sessionId") or ""))][:8]
         prior_lines = [
             f"- prior dqs={p.get('dqs')} guardian={p.get('guardian')} lesson={p.get('lesson') or ''}"
             for p in priors
@@ -602,6 +614,7 @@ class NarnaAgent:
                         channel="workflow",
                         capture_skill=False,
                         use_tools=True,
+                        principal=principal,
                     ),
                     deliver=False,
                 )
@@ -724,23 +737,23 @@ class NarnaAgent:
         fallback = [item for item in allowed_providers if item != provider_name]
         if fallback:
             self.router.fallback_providers = fallback
-        profile = self.fts.get_profile()
+        profile = self.fts.get_profile() if access.home else {}
         profile_lines = [f"- {k}: {v}" for k, v in list(profile.items())[:8]]
-        fts_hits = self.fts.search(msg, limit=8)
+        fts_hits = self.fts.search(msg, limit=8, allow=access.can_read_id if access.hosted else None, lessons=access.home)
         # What NARNA itself wrote elsewhere is a draft, often about another product. Only the person's own words carry over.
         fts_hits = [hit for hit in fts_hits if hit.get("role") != "assistant" or hit.get("sessionId") == sid]
         fts_lines = [
             f"- [{h.get('role')}] {h.get('snippet')}" for h in fts_hits
         ]
-        recent_lessons = self.fts.recent_lessons(limit=5)
+        recent_lessons = self.fts.recent_lessons(limit=5) if access.home else []
         seen_snippets = {h.get("snippet") for h in fts_hits}
         for les in recent_lessons:
             snip = les.get("snippet")
             if snip and snip not in seen_snippets:
                 fts_lines.append(f"- [lesson dqs={les.get('dqs')}] {snip}")
                 seen_snippets.add(snip)
-        mem_md = self.memory_md.read_memory(max_chars=2400)
-        user_md = self.memory_md.read_user(max_chars=1200)
+        mem_md = self.memory_md.read_memory(max_chars=2400) if access.home else ""
+        user_md = self.memory_md.read_user(max_chars=1200) if access.home else ""
         project_md = self.memory_md.read_project(max_chars=1200)
         kg_lines: list[str] = []
         try:
@@ -1411,7 +1424,7 @@ class NarnaAgent:
 
         skill_saved = None
         hub_published = None
-        if capture_skill:
+        if capture_skill and access.home:
             skill_saved = self.skills.maybe_capture_from_answer(
                 question=msg, answer=draft, dqs=adqa.get("dqs")
             )
@@ -1430,7 +1443,7 @@ class NarnaAgent:
         # Persist high-quality lessons into MEMORY.md + FTS (Honcho-lite v2)
         try:
             dqs_val = int(adqa.get("dqs") or 0)
-            if not internal and dqs_val >= 60:
+            if not internal and access.home and dqs_val >= 60:
                 lesson_line = draft.strip().split("\n")[0][:300]
                 lesson_text = lesson_line or msg[:200]
                 self.memory_md.append_lesson(lesson_text, dqs=dqs_val)
@@ -1708,7 +1721,7 @@ class NarnaAgent:
             results.append({"jobId": job["jobId"], "ask": out, "delivery": delivery})
         return results
 
-    def replay(self, trace_id: str, *, extra_context: str | None = None) -> dict[str, Any]:
+    def replay(self, trace_id: str, *, extra_context: str | None = None, principal: str | None = None) -> dict[str, Any]:
         """Replay a Decision Trace with today's knowledge (NGS-0030)."""
         from .decision_replay import replay_trace
 
@@ -1717,7 +1730,7 @@ class NarnaAgent:
             raise KeyError(f"unknown traceId: {trace_id}")
 
         def ask_fn(message: str, **kwargs: Any) -> dict[str, Any]:
-            return self.ask(message, **kwargs)
+            return self.ask(message, principal=principal, **kwargs)
 
         result = replay_trace(tr, ask_fn=ask_fn, extra_context=extra_context)
         # Mark replay linkage on new trace if present

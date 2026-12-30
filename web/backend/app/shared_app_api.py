@@ -112,10 +112,12 @@ def share_app(
     from uap.agent_artifacts import ArtifactStore
     from uap.artifact_export import export_artifact
 
+    from .agent_os_api import _chats
+
     resolved, ws, principal = _account(request, org, db, "workspace.write")
     artifact_id = str(body.get("artifactId") or "")
     made = ArtifactStore(ws).get(artifact_id)
-    if not made:
+    if not made or not _chats(ws, principal).can_see_file(made):
         raise HTTPException(status_code=404, detail="artifact not found")
     if made.get("kind") != "html":
         raise HTTPException(status_code=400, detail="only a web page can be shared as an app")
@@ -213,18 +215,18 @@ def change_in_chat(
     app = _allowed(db, resolved.id, app_id, "edit")
     if len(app.html) > MAX_CHAT_CHARS:
         raise HTTPException(status_code=400, detail="the app is too large to change in a chat")
-    chat = _chat_with(ws, app.title, app.html, f"Sửa app: {app.title}")
+    chat = _chat_with(ws, principal, app.title, app.html, f"Sửa app: {app.title}")
     _audit(ws, "app.chat", {"appId": app.id, "principal": principal})
     return {"ok": True, "sessionId": chat}
 
 
-def _chat_with(ws: Any, title: str, page: str, name: str) -> str:
+def _chat_with(ws: Any, principal: str, title: str, page: str, name: str) -> str:
     from uap.agent_artifacts import ArtifactStore
     from uap.agent_session import AgentSessionStore
 
     chats = AgentSessionStore(ws)
-    chat = chats.get_or_create()["sessionId"]
-    made = ArtifactStore(ws).save(title=title, text=page, kind="html", session_id=chat)
+    chat = chats.get_or_create(owner=principal)["sessionId"]
+    made = ArtifactStore(ws).save(title=title, text=page, kind="html", session_id=chat, owner=principal)
     file = {"artifactId": made["artifactId"], "title": title, "format": "html", "filename": "app.html"}
     chats.append(chat, role="assistant", content=f"{title}\n\n```html\n{page}\n```", meta={"files": [file]})
     chats.rename(chat, name)
@@ -245,7 +247,7 @@ def use_template(
     row = TEMPLATES.get(template_id)
     if row is None:
         raise HTTPException(status_code=404, detail="template not found")
-    chat = _chat_with(ws, row["title"], row["page"], row["title"])
+    chat = _chat_with(ws, principal, row["title"], row["page"], row["title"])
     _audit(ws, "app.template", {"template": template_id, "principal": principal})
     return {"ok": True, "sessionId": chat}
 

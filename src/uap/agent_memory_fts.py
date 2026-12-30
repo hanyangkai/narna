@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 def _now() -> str:
@@ -105,13 +105,22 @@ class AgentMemoryFTS:
         finally:
             conn.close()
 
-    def search(self, query: str, *, limit: int = 8) -> list[dict[str, Any]]:
+    def search(
+        self,
+        query: str,
+        *,
+        limit: int = 8,
+        allow: Callable[[str], bool] | None = None,
+        lessons: bool = True,
+    ) -> list[dict[str, Any]]:
+        """allow says which chats may be recalled. Without lessons, the answers kept from other chats stay out."""
         q = (query or "").strip()
         if not q:
             return []
         safe = " ".join(tok for tok in q.replace('"', " ").split() if tok)[:200]
         if not safe:
             return []
+        wanted = 200 if allow is not None else limit
         conn = self._conn()
         try:
             results: list[dict[str, Any]] = []
@@ -123,7 +132,7 @@ class AgentMemoryFTS:
                     WHERE turns_fts MATCH ?
                     LIMIT ?
                     """,
-                    (safe, limit),
+                    (safe, wanted),
                 ).fetchall()
             except sqlite3.OperationalError:
                 rows = conn.execute(
@@ -132,8 +141,10 @@ class AgentMemoryFTS:
                     WHERE lower(content) LIKE ?
                     ORDER BY id DESC LIMIT ?
                     """,
-                    (f"%{safe.lower()}%", limit),
+                    (f"%{safe.lower()}%", wanted),
                 ).fetchall()
+            if allow is not None:
+                rows = [r for r in rows if allow(str(r["session_id"] or ""))][:limit]
             results.extend(
                 {
                     "source": "fts",
@@ -143,6 +154,8 @@ class AgentMemoryFTS:
                 }
                 for r in rows
             )
+            if not lessons:
+                return results[:limit]
             # Also search lessons
             try:
                 lesson_rows = conn.execute(

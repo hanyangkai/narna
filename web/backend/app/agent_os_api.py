@@ -70,6 +70,41 @@ def _require(
     return resolved, tenant_workspace(resolved.id), _workspace_principal(request, resolved)
 
 
+def _chats(ws, principal: str):
+    """What this person may open in the workspace. The tenant folder carries the workspace id."""
+    from uap.chat_access import ChatAccess
+
+    return ChatAccess(ws, principal, ws.name)
+
+
+def _own_chat(ws, principal: str, session_id: str, *, write: bool = True) -> dict[str, Any]:
+    row = _chats(ws, principal).open(session_id, write=write)
+    if not row:
+        raise HTTPException(status_code=404, detail="session not found")
+    return row
+
+
+def _new_or_own_chat(ws, principal: str, session_id: Any) -> None:
+    """A message may start a chat under a new id, but may not go into someone else's chat."""
+    from uap.agent_session import AgentSessionStore
+
+    if session_id and AgentSessionStore(ws).get(str(session_id)):
+        _own_chat(ws, principal, str(session_id))
+
+
+def _can_decide(request: Request) -> bool:
+    from uap.org_members import ROLE_PERMISSIONS
+
+    return "approval.decide" in ROLE_PERMISSIONS.get(str(getattr(request.state, "narna_role", "") or ""), set())
+
+
+def _approvals_for(request: Request, access, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The text of a held action comes from a chat. Those who decide see all; others see their own."""
+    if _can_decide(request):
+        return rows
+    return [row for row in rows if not row.get("sessionId") or access.can_read_id(str(row["sessionId"]))]
+
+
 def _average_latency(ws) -> float | None:
     from uap.cost_ledger import CostLedger
 
@@ -128,8 +163,8 @@ def approvals_list(
 ) -> dict[str, Any]:
     from uap.approval_store import ApprovalStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
-    rows = ApprovalStore(ws).list_approvals(status=status)
+    _, ws, principal = _require(request, org, db, "workspace.read")
+    rows = _approvals_for(request, _chats(ws, principal), ApprovalStore(ws).list_approvals(status=status))
     return {"ok": True, "approvals": rows, "count": len(rows)}
 
 
@@ -519,8 +554,9 @@ def artifacts_list(
 ) -> dict[str, Any]:
     from uap.agent_artifacts import ArtifactStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
-    rows = ArtifactStore(ws).list_artifacts()
+    _, ws, principal = _require(request, org, db, "workspace.read")
+    access = _chats(ws, principal)
+    rows = [row for row in ArtifactStore(ws).list_artifacts() if access.can_see_file(row)]
     return {"ok": True, "artifacts": rows, "count": len(rows)}
 
 
@@ -541,6 +577,7 @@ def artifact_create(
             kind=str(body.get("kind") or "note"),
             session_id=str(body.get("sessionId") or "") or None,
             project_id=str(body.get("projectId") or "") or None,
+            owner=principal if body.get("sessionId") else None,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -557,9 +594,9 @@ def artifact_get(
 ) -> dict[str, Any]:
     from uap.agent_artifacts import ArtifactStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    _, ws, principal = _require(request, org, db, "workspace.read")
     row = ArtifactStore(ws).get(artifact_id)
-    if not row:
+    if not row or not _chats(ws, principal).can_see_file(row):
         raise HTTPException(status_code=404, detail="artifact not found")
     return {"ok": True, "artifact": row}
 
@@ -662,8 +699,8 @@ def agent_control(
 ) -> dict[str, Any]:
     from uap.agent_control import AgentControlStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
-    return {"ok": True, **AgentControlStore(ws).dashboard()}
+    _, ws, principal = _require(request, org, db, "workspace.read")
+    return {"ok": True, **AgentControlStore(ws).dashboard(_chats(ws, principal))}
 
 
 @router.patch("/v1/agent/control/{skill_id}")
@@ -709,7 +746,8 @@ def evaluations(
 ) -> dict[str, Any]:
     from uap.decision_trace import DecisionTraceStore
 
-    resolved, ws, _principal_id = _require(request, org, db, "workspace.read")
+    resolved, ws, principal = _require(request, org, db, "workspace.read")
+    access = _chats(ws, principal)
     traces = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).list_traces(limit=100)
     scores = [int(t.get("dqs") or 0) for t in traces if t.get("dqs") is not None]
     guardians: dict[str, int] = {}
@@ -731,7 +769,7 @@ def evaluations(
         "count": len(traces),
         "averageDqs": round(sum(scores) / len(scores), 1) if scores else None,
         "guardians": guardians,
-        "recent": traces[:12],
+        "recent": [row for row in traces if access.can_read_id(str(row.get("sessionId") or ""))][:12],
         "taskCompletionRate": round(len(done) / len(tasks), 3) if tasks else None,
         "taskFailureRate": round(len(failed) / len(tasks), 3) if tasks else None,
         "humanInterventionRate": round(len(decided) / len(approvals), 3) if approvals else None,
@@ -768,11 +806,13 @@ def ask_job_create(
     from .main import _router_for_org
 
     resolved, ws, principal = _require(request, org, db, "workspace.write")
+    _new_or_own_chat(ws, principal, body.get("sessionId"))
     store = AskJobStore(ws)
     try:
         row = store.create(
             message=str(body.get("message") or ""),
             session_id=str(body.get("sessionId") or "") or None,
+            owner=principal,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -800,9 +840,9 @@ def ask_job_get(
 ) -> dict[str, Any]:
     from uap.ask_jobs import AskJobStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    _, ws, principal = _require(request, org, db, "workspace.read")
     row = AskJobStore(ws).get(job_id)
-    if not row:
+    if not row or not _chats(ws, principal).owns(row):
         raise HTTPException(status_code=404, detail="ask job not found")
     return {"ok": True, "job": row}
 
@@ -816,8 +856,9 @@ def ask_job_cancel(
 ) -> dict[str, Any]:
     from uap.ask_jobs import AskJobStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.write")
-    row = AskJobStore(ws).cancel(job_id)
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    found = AskJobStore(ws).get(job_id)
+    row = AskJobStore(ws).cancel(job_id) if found and _chats(ws, principal).owns(found) else None
     if not row:
         raise HTTPException(status_code=404, detail="ask job not found")
     return {"ok": True, "job": row}
@@ -834,7 +875,8 @@ def session_edit_message(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.write")
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    _own_chat(ws, principal, session_id)
     try:
         row = AgentSessionStore(ws).edit_message(session_id, index, str(body.get("content") or ""))
     except ValueError as e:
@@ -854,12 +896,15 @@ def session_branch(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.write")
+    _, ws, principal = _require(request, org, db, "workspace.write")
+    # A shared chat may be copied. The copy is the reader's own.
+    _own_chat(ws, principal, session_id, write=False)
     through = body.get("throughIndex")
     try:
         row = AgentSessionStore(ws).branch(
             session_id,
             through_index=int(through) if through is not None else None,
+            owner=principal,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
@@ -878,11 +923,9 @@ def session_regenerate(
 ) -> dict[str, Any]:
     from uap.agent_session import AgentSessionStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.write")
+    _, ws, principal = _require(request, org, db, "workspace.write")
     store = AgentSessionStore(ws)
-    row = store.get(session_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="session not found")
+    row = _own_chat(ws, principal, session_id)
     messages = list(row.get("messages") or [])
     index = body.get("index")
     if index is None:
@@ -1238,9 +1281,9 @@ def artifact_export(
     from uap.agent_artifacts import ArtifactStore
     from uap.artifact_export import export_artifact
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    _, ws, principal = _require(request, org, db, "workspace.read")
     row = ArtifactStore(ws).get(artifact_id)
-    if not row:
+    if not row or not _chats(ws, principal).can_see_file(row):
         raise HTTPException(status_code=404, detail="artifact not found")
     try:
         payload, media, filename = export_artifact(row, format)
@@ -1262,9 +1305,9 @@ def command_center(
     from uap.cost_ledger import CostLedger
     from uap.workforce import WorkforceStore
 
-    _, ws, _principal_id = _require(request, org, db, "workspace.read")
+    _, ws, principal = _require(request, org, db, "workspace.read")
     tasks = TaskStore(ws).list_tasks()
-    approvals = ApprovalStore(ws).list_approvals(status="pending")
+    approvals = _approvals_for(request, _chats(ws, principal), ApprovalStore(ws).list_approvals(status="pending"))
     workflows = WorkflowStore(ws).list_workflows()
     alerts = []
     if approvals:
@@ -2156,6 +2199,9 @@ def artifact_update(
     from uap.agent_artifacts import ArtifactStore
 
     _, ws, principal = _require(request, org, db, "workspace.write")
+    found = ArtifactStore(ws).get(artifact_id)
+    if not found or not _chats(ws, principal).can_see_file(found):
+        raise HTTPException(status_code=404, detail="artifact not found")
     try:
         row = ArtifactStore(ws).update(
             artifact_id,
@@ -2182,9 +2228,7 @@ def knowledge_from_conversation(
 
     resolved, ws, principal = _require(request, org, db, "knowledge.write")
     session_id = str(body.get("sessionId") or "")
-    session = AgentSessionStore(ws).get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail="session not found")
+    session = _own_chat(ws, principal, session_id, write=False)
     lines = []
     for message in session.get("messages") or []:
         lines.append(f"{message.get('role')}: {message.get('content')}")

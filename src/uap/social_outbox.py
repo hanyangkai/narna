@@ -21,6 +21,9 @@ _TOOLS = {
     "social_reply",
     "social_voucher",
 }
+# Quotes and debts of the business. They only draft and read, so they need no approval.
+MONEY_TOOLS = {"customer_quote_draft", "customer_quote_list", "debt_reminder_draft"}
+_TOOLS |= MONEY_TOOLS
 _WRITE = {"social_schedule", "social_reply", "social_voucher"}
 _SAFE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _PROCESSOR: Callable[[Path, str], dict[str, Any]] | None = None

@@ -1211,12 +1211,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "file_create",
         "description": (
-            "Make a real file the person can download: xlsx, docx, pptx, html, csv, or md. "
-            "Use it whenever they ask for an Excel, Word, or PowerPoint file. "
+            "Make a real file the person can download: xlsx, docx, pptx, pdf, html, csv, or md. "
+            "Use it whenever they ask for an Excel, Word, PowerPoint, or PDF file. "
             "title is a normal title in the person's language, with its accents and spaces. text is the complete content in Markdown. "
             "xlsx: one Markdown table per sheet, with a ## heading as the sheet name. The header is row 1 and the first data row is row 2. "
             "Write live formulas in cells, such as =C2-D2, and a last row that starts with Tổng for totals, such as =SUM(C2:C6). "
-            "docx: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
+            "docx and pdf: # headings, paragraphs, lists, tables. pptx: one ## heading per slide, then short bullets. "
             "html: one complete page from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
             "Use it for a small app, such as a calculator, a quiz, a size chart, or a tracker. The person can share it as a link. "
             "extra_rows adds empty rows with the same formulas to the first sheet, for a tracker the person fills in. "
@@ -1228,6 +1228,31 @@ TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "artifact_list",
         "description": "List saved artifacts.",
+        "parameters": {},
+    },
+    {
+        "name": "customer_quote_draft",
+        "description": (
+            "Draft a quote with a VietQR payment code for a customer of this business. Use it when the person asks for a quote, an invoice to collect, or a payment request. "
+            'items is a JSON list, such as [{"name": "Bánh kem 20cm", "quantity": 2, "unit": "cái", "unitPrice": 350000}]. '
+            "Use only prices the person gave. Leave unitPrice out when you do not know it: the price is taken from their product list, or reported in missingPrice. "
+            "Prices are in VND. Leave vat_percent out unless the person gave a rate. due_on is YYYY-MM-DD. The owner approves and sends it."
+        ),
+        "parameters": {
+            "customer": "string", "items": "string", "title": "string", "phone": "string", "email": "string",
+            "discount": "number", "vat_percent": "number", "due_on": "string", "note": "string",
+        },
+        "optional": ["title", "phone", "email", "discount", "vat_percent", "due_on", "note"],
+    },
+    {
+        "name": "customer_quote_list",
+        "description": "List this business's quotes and who still owes money. filter is all, unpaid, or overdue.",
+        "parameters": {"filter": "string"},
+        "optional": ["filter"],
+    },
+    {
+        "name": "debt_reminder_draft",
+        "description": "Draft a payment reminder for each customer whose quote is past its due date. Nothing is sent before the owner approves.",
         "parameters": {},
     },
     {
@@ -1298,6 +1323,7 @@ class AgentToolbelt:
         self.llm_base_url = llm_base_url
         self.workspace = Path(workspace) if workspace else Path.cwd()
         self._delegate_fn = delegate_fn
+        self.access: Any = None  # ChatAccess of the person who is asking; None in the desktop app
         self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "web_search": tool_web_search,
             "service_search": tool_service_search,
@@ -1361,6 +1387,9 @@ class AgentToolbelt:
             "social_schedule": self._social_tool("social_schedule"),
             "social_reply": self._social_tool("social_reply"),
             "social_voucher": self._social_tool("social_voucher"),
+            "customer_quote_draft": self._social_tool("customer_quote_draft"),
+            "customer_quote_list": self._social_tool("customer_quote_list"),
+            "debt_reminder_draft": self._social_tool("debt_reminder_draft"),
         }
         from .universal_connect.runtime import TOOL_ACTIONS
 
@@ -1828,7 +1857,8 @@ class AgentToolbelt:
         if self.memory is None:
             return {"ok": False, "error": "memory not configured"}
         limit = int(args.get("limit") or 5)
-        rows = self.memory.query(action=args.get("action"), limit=limit)
+        rows = self.memory.query(action=args.get("action"), limit=limit if self.access is None else 100)
+        rows = [r for r in rows if self._may_recall(str((r.get("context") or {}).get("sessionId") or ""))][:limit]
         compact = [
             {
                 "decisionId": r.get("decisionId"),
@@ -1841,6 +1871,9 @@ class AgentToolbelt:
         ]
         return {"ok": True, "records": compact}
 
+    def _may_recall(self, session_id: str) -> bool:
+        return self.access is None or self.access.can_read_id(session_id)
+
     def _memory_search(self, args: dict[str, Any]) -> dict[str, Any]:
         q = str(args.get("query") or "").strip().lower()
         if not q:
@@ -1849,6 +1882,8 @@ class AgentToolbelt:
         hits: list[dict[str, Any]] = []
         if self.memory is not None:
             for r in self.memory.query(limit=50):
+                if not self._may_recall(str((r.get("context") or {}).get("sessionId") or "")):
+                    continue
                 blob = " ".join(
                     [
                         str(r.get("action") or ""),
@@ -1872,10 +1907,12 @@ class AgentToolbelt:
         if self.sessions is not None and len(hits) < limit:
             root = Path(self.workspace) / ".uap" / "agent-sessions"
             if root.exists():
-                for path in sorted(root.glob("*.json"), reverse=True)[:30]:
+                for path in sorted(root.glob("*.json"), reverse=True)[: 30 if self.access is None else 300]:
                     try:
                         row = json.loads(path.read_text(encoding="utf-8"))
                     except Exception:
+                        continue
+                    if not self._may_recall(str(row.get("sessionId") or "")):
                         continue
                     for m in (row.get("messages") or [])[-20:]:
                         content = str(m.get("content") or "")
@@ -1893,7 +1930,12 @@ class AgentToolbelt:
                     if len(hits) >= limit:
                         break
         if self.fts is not None and len(hits) < limit:
-            for h in self.fts.search(q, limit=limit - len(hits)):
+            for h in self.fts.search(
+                q,
+                limit=limit - len(hits),
+                allow=self._may_recall if self.access is not None else None,
+                lessons=self.access is None or self.access.home,
+            ):
                 hits.append(h)
         return {"ok": True, "query": q, "hits": hits[:limit]}
 
@@ -2072,6 +2114,8 @@ class AgentToolbelt:
             row = ArtifactStore(self.workspace).save(
                 title=str(args.get("title") or ""),
                 text=str(args.get("text") or ""),
+                session_id=getattr(self, "session_id", None),
+                owner=getattr(self, "chat_owner", None),
             )
         except ValueError as e:
             return {"ok": False, "error": str(e)}
@@ -2088,7 +2132,7 @@ class AgentToolbelt:
             fmt = "html"
         if fmt not in FORMATS:
             return {"ok": False, "error": f"format must be one of {', '.join(sorted(FORMATS))}"}
-        title = re.sub(r"\.(xlsx|docx|pptx|html|csv|md)$", "", str(args.get("title") or "").strip())
+        title = re.sub(r"\.(xlsx|docx|pptx|pdf|html|csv|md)$", "", str(args.get("title") or "").strip())
         if " " not in title:
             title = title.replace("_", " ")
         try:
@@ -2100,7 +2144,8 @@ class AgentToolbelt:
             # Build it once now, so that a file that cannot be made is reported here and not at the download.
             _payload, _media, filename = export_artifact({"title": title, "text": text, "extraRows": extra}, fmt)
             row = ArtifactStore(self.workspace).save(
-                title=title, text=text, kind=fmt, session_id=getattr(self, "session_id", None), extra_rows=extra
+                title=title, text=text, kind=fmt, session_id=getattr(self, "session_id", None), extra_rows=extra,
+                owner=getattr(self, "chat_owner", None),
             )
         except Exception as e:  # noqa: BLE001 - the model can correct the content and call again
             return {"ok": False, "error": f"could not make the file: {e}"[:300]}
@@ -2118,4 +2163,6 @@ class AgentToolbelt:
         from .agent_artifacts import ArtifactStore
 
         rows = ArtifactStore(self.workspace).list_artifacts()
+        if self.access is not None:
+            rows = [row for row in rows if self.access.can_see_file(row)]
         return {"ok": True, "artifacts": rows, "count": len(rows)}

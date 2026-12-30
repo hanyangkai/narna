@@ -196,12 +196,14 @@ app.include_router(form_router)
 from .network_api import router as network_router
 
 app.include_router(network_router)
+from .customer_quote_api import router as customer_quote_router
 from .shared_app_api import router as shared_app_router, visitor_address
 
 app.include_router(shared_app_router)
 from .live_boards_api import router as live_boards_router
 
 app.include_router(live_boards_router)
+app.include_router(customer_quote_router)
 from .live_docs_api import router as live_docs_router
 
 app.include_router(live_docs_router)
@@ -2118,9 +2120,11 @@ def decision_traces_list(
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
-    rows = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).list_traces(
-        limit=limit
-    )
+    from .agent_os_api import _chats
+
+    access = _chats(ws, _workspace_principal(request, resolved))
+    rows = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).list_traces(limit=200)
+    rows = [row for row in rows if access.can_read_id(str(row.get("sessionId") or ""))][: max(1, limit)]
     return {"ok": True, "traces": rows, "count": len(rows), "standard": "NGS-0030-trace"}
 
 
@@ -2135,8 +2139,10 @@ def decision_trace_get(
 
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
     ws = tenant_workspace(resolved.id)
+    from .agent_os_api import _chats
+
     row = DecisionTraceStore(ws, tenant_id=tenant_id_for_org(resolved.id)).get(trace_id)
-    if not row:
+    if not row or not _chats(ws, _workspace_principal(request, resolved)).can_read_id(str(row.get("sessionId") or "")):
         raise HTTPException(status_code=404, detail="trace not found")
     return {"ok": True, "trace": row}
 
@@ -2155,15 +2161,22 @@ def decision_replay(
     if not trace_id:
         raise HTTPException(status_code=400, detail="traceId required")
     resolved = _authorize_workspace(request, org, db, "workspace.read" if request.method in {"GET", "HEAD"} else "workspace.write")
+    from .agent_os_api import _chats
+
+    principal = _workspace_principal(request, resolved)
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     agent = NarnaAgent(
         workspace=tenant_workspace(resolved.id),
         tenant_id=tenant_id_for_org(resolved.id),
         router=_router_for_org(resolved),
     )
+    found = agent.traces.get(trace_id)
+    if found and not _chats(agent.workspace, principal).can_read_id(str(found.get("sessionId") or "")):
+        raise HTTPException(status_code=404, detail="trace not found")
     try:
         out = agent.replay(
             trace_id,
+            principal=principal,
             extra_context=str(body.get("extraContext") or body.get("extra_context") or "")
             or None,
         )
@@ -2433,6 +2446,9 @@ def agent_ask(
 
         if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
             raise HTTPException(status_code=404, detail="project not found")
+    from .agent_os_api import _new_or_own_chat
+
+    _new_or_own_chat(tenant_workspace(resolved.id), _workspace_principal(request, resolved), body.sessionId)
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -2725,7 +2741,10 @@ def agent_sessions_list(
 
     resolved = _require_agent_permission(request, org, db, "workspace.read")
     store = AgentSessionStore(tenant_workspace(resolved.id))
-    sessions = store.list_sessions(query=q, limit=limit, include_archived=archived, folder=folder)
+    from .agent_os_api import _chats
+
+    access = _chats(store.workspace, _workspace_principal(request, resolved))
+    sessions = store.list_sessions(query=q, limit=limit, include_archived=archived, folder=folder, access=access)
     return {"ok": True, "sessions": sessions, "count": len(sessions), "standard": "NGS-0029"}
 
 
@@ -2736,13 +2755,13 @@ def agent_session_get(
     org: Organization | None = Depends(get_org_optional),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from uap.agent_session import AgentSessionStore
+    from .agent_os_api import _chats, _own_chat
 
     resolved = _require_agent_permission(request, org, db, "workspace.read")
     ws = tenant_workspace(resolved.id)
-    row = AgentSessionStore(ws).get(session_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="session not found")
+    principal = _workspace_principal(request, resolved)
+    row = _own_chat(ws, principal, session_id, write=False)
+    row["mine"] = _chats(ws, principal).owns(row)
     return {"ok": True, "session": row, "standard": "NGS-0029"}
 
 
@@ -2757,19 +2776,23 @@ def agent_session_rename(
     from uap.agent_session import AgentSessionStore
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
+    from .agent_os_api import _own_chat
+
     store = AgentSessionStore(tenant_workspace(resolved.id))
+    _own_chat(store.workspace, _workspace_principal(request, resolved), session_id)
     try:
         row = None
         if "title" in body:
             row = store.rename(session_id, str(body.get("title") or ""))
-        if "archived" in body or "folder" in body:
+        if "archived" in body or "folder" in body or "shared" in body:
             row = store.organize(
                 session_id,
                 archived=bool(body.get("archived")) if "archived" in body else None,
                 folder=str(body.get("folder") or "") if "folder" in body else None,
+                shared=body.get("shared") is True if "shared" in body else None,
             )
-        if row is None and "title" not in body and "archived" not in body and "folder" not in body:
-            raise ValueError("title, archived, or folder is required")
+        if row is None and not {"title", "archived", "folder", "shared"} & set(body):
+            raise ValueError("title, archived, folder, or shared is required")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     if not row:
@@ -2780,7 +2803,9 @@ def agent_session_rename(
 @app.post("/v1/agent/sessions")
 def agent_session_create(
     body: dict[str, Any],
-    org: Organization = Depends(get_org_from_api_key),
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Create an empty conversation the workspace can append to."""
     from uap.agent_session import AgentSessionStore
@@ -2788,8 +2813,9 @@ def agent_session_create(
     channel = str(body.get("channel") or "web").strip() or "web"
     if channel not in {"web", "app", "app-company"}:
         raise HTTPException(status_code=400, detail="unsupported session channel")
-    store = AgentSessionStore(tenant_workspace(org.id))
-    row = store.get_or_create(channel=channel)
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
+    store = AgentSessionStore(tenant_workspace(resolved.id))
+    row = store.get_or_create(channel=channel, owner=_workspace_principal(request, resolved))
     title = str(body.get("title") or "").strip()
     if title:
         row = store.rename(str(row["sessionId"]), title)
@@ -2800,7 +2826,9 @@ def agent_session_create(
 def agent_session_append(
     session_id: str,
     body: dict[str, Any],
-    org: Organization = Depends(get_org_from_api_key),
+    request: Request,
+    org: Organization | None = Depends(get_org_optional),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Append a user or assistant message to a conversation owned by this workspace."""
     from uap.agent_session import AgentSessionStore, valid_session_id
@@ -2814,10 +2842,16 @@ def agent_session_append(
     if not content:
         raise HTTPException(status_code=400, detail="content is required")
     meta = body.get("meta") if isinstance(body.get("meta"), dict) else {}
-    store = AgentSessionStore(tenant_workspace(org.id))
-    existing = store.get(session_id)
-    if existing is None and not body.get("create"):
-        raise HTTPException(status_code=404, detail="session not found")
+    from .agent_os_api import _new_or_own_chat
+
+    resolved = _require_agent_permission(request, org, db, "workspace.write")
+    principal = _workspace_principal(request, resolved)
+    store = AgentSessionStore(tenant_workspace(resolved.id))
+    if store.get(session_id) is None:
+        if not body.get("create"):
+            raise HTTPException(status_code=404, detail="session not found")
+        store.get_or_create(session_id, owner=principal)
+    _new_or_own_chat(store.workspace, principal, session_id)
     row = store.append(session_id, role=role, content=content, meta=meta)
     return {"ok": True, "session": row, "standard": "NGS-0029"}
 
@@ -2832,7 +2866,11 @@ def agent_session_delete(
     from uap.agent_session import AgentSessionStore
 
     resolved = _require_agent_permission(request, org, db, "workspace.write")
-    deleted = AgentSessionStore(tenant_workspace(resolved.id)).delete(session_id)
+    from .agent_os_api import _own_chat
+
+    ws = tenant_workspace(resolved.id)
+    _own_chat(ws, _workspace_principal(request, resolved), session_id)
+    deleted = AgentSessionStore(ws).delete(session_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="session not found")
     return {"ok": True, "sessionId": session_id, "standard": "NGS-0029"}
@@ -3869,6 +3907,9 @@ def agent_ask_stream(
 
         if not ProjectStore(tenant_workspace(resolved.id)).get(body.projectId):
             raise HTTPException(status_code=404, detail="project not found")
+    from .agent_os_api import _new_or_own_chat
+
+    _new_or_own_chat(tenant_workspace(resolved.id), _workspace_principal(request, resolved), body.sessionId)
     warn = enforce_plan_limit(org=resolved, projected_agent_turns=1)
     mode = str(body.mode or "cheap").lower()
     if mode == "quality" and not feature_enabled(resolved.plan, "quality_mode"):
@@ -4513,6 +4554,16 @@ def dmemory_outcome(
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+def _key_chats(
+    request: Request,
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> Any:
+    from .agent_os_api import _chats
+
+    return _chats(tenant_workspace(org.id), _principal_for_record(_credential_record(request, db)))
+
+
 @app.get("/v1/dmemory/query")
 def dmemory_query(
     action: str | None = None,
@@ -4520,21 +4571,20 @@ def dmemory_query(
     limit: int = 20,
     with_outcome: bool = False,
     org: Organization = Depends(get_org_from_api_key),
+    access: Any = Depends(_key_chats),
 ) -> dict[str, Any]:
     from uap.decision_memory import DecisionMemory
 
     tid = tenant_id_for_org(org.id)
-    return {
-        "ok": True,
-        "tenantId": tid,
-        "records": DecisionMemory(tenant_workspace(org.id)).query(
-            action=action,
-            customer=customer,
-            tenant_id=tid,
-            limit=limit,
-            with_outcome_only=with_outcome,
-        ),
-    }
+    rows = DecisionMemory(tenant_workspace(org.id)).query(
+        action=action,
+        customer=customer,
+        tenant_id=tid,
+        limit=limit if access.home else 500,
+        with_outcome_only=with_outcome,
+    )
+    rows = [row for row in rows if access.can_read_id(str((row.get("context") or {}).get("sessionId") or ""))]
+    return {"ok": True, "tenantId": tid, "records": rows[:limit]}
 
 
 @app.get("/v1/dmemory/lessons")
@@ -4542,6 +4592,7 @@ def dmemory_lessons(
     action: str | None = None,
     limit: int = 5,
     org: Organization = Depends(get_org_from_api_key),
+    access: Any = Depends(_key_chats),
 ) -> dict[str, Any]:
     from uap.decision_memory import DecisionMemory
 
@@ -4549,9 +4600,12 @@ def dmemory_lessons(
     return {
         "ok": True,
         "tenantId": tid,
+        # A lesson is written from the chats of the owning account.
         "lessons": DecisionMemory(tenant_workspace(org.id)).lessons_for(
             action=action, limit=limit
-        ),
+        )
+        if access.home
+        else [],
     }
 
 
