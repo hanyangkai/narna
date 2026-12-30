@@ -169,7 +169,9 @@ def test_catalog_requires_key_and_does_not_fake_connection(client, owner, monkey
     docs = next(row for row in catalog["connectors"] if row["id"] == "docs")
     assert gmail["status"] == "needs_operator_credentials"
     assert docs["status"] == "needs_operator_credentials"
-    assert slack["status"] == "needs_operator_credentials"
+    # Slack opens with a token the person made, also before NARNA has a Slack app of its own.
+    assert slack["status"] == "disconnected"
+    assert slack["signIn"] is False
     assert outlook["status"] == "needs_operator_credentials"
     assert slack["implemented"] is True
     assert catalog["accounts"] == []
@@ -347,16 +349,16 @@ def test_catalog_lists_external_apps_without_faking_them(client, owner, other_ow
     assert by_id["gmail"]["status"] == "needs_operator_credentials"
     assert by_id["instagram"]["status"] == "managed_in_shop"
     assert by_id["instagram"]["implemented"] is True
-    assert by_id["whatsapp"]["implemented"] is False
-    assert by_id["whatsapp"]["status"] == "not_available"
-    assert by_id["whatsapp"]["actions"] == []
+    assert by_id["linkedin"]["implemented"] is False
+    assert by_id["linkedin"]["status"] == "not_available"
+    assert by_id["linkedin"]["actions"] == []
     assert by_id["stripe"]["implemented"] is True
     assert by_id["stripe"]["status"] == "disconnected"
     assert by_id["telegram"]["implemented"] is True
     assert by_id["discord"]["implemented"] is True
     assert "accessToken" not in json.dumps(catalog)
     assert catalog["callbackUrl"].endswith("/v1/connect/oauth/callback")
-    blocked = client.post("/v1/connect/whatsapp/authorize", headers=owner["headers"], json={"access": "read"})
+    blocked = client.post("/v1/connect/linkedin/authorize", headers=owner["headers"], json={"access": "read"})
     assert blocked.status_code == 409
     missing = client.post("/v1/connect/telegram/credentials", headers=owner["headers"], json={})
     assert missing.status_code == 400
@@ -365,5 +367,5 @@ def test_catalog_lists_external_apps_without_faking_them(client, owner, other_ow
     other = client.get("/v1/connect/catalog", headers=other_owner["headers"]).json()
     assert other["accounts"] == []
     tools = client.get("/v1/connect/tools", headers=owner["headers"]).json()["tools"]
-    assert all(row["connectorId"] != "whatsapp" for row in tools)
+    assert all(row["connectorId"] != "linkedin" for row in tools)
     assert any(row["connectorId"] == "gmail" for row in tools)

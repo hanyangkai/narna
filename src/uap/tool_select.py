@@ -67,6 +67,10 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("giao viec", "bang cong viec", "tien do", "deadline", "han chot"),
      ("asana_tasks", "asana_projects", "asana_create", "clickup_tasks", "clickup_lists", "clickup_create", "trello_boards", "trello_lists",
       "trello_create")),
+    (("luot truy cap", "truy cap web", "traffic", "analytics", "ga4", "luong khach", "khach vao web"), ("ga4_report", "ga4_properties")),
+    (("tu khoa", "seo", "search console", "thu hang", "len top"), ("search_console_report", "search_console_sites")),
+    (("google form*", "bieu mau", "khao sat", "form dang ky"), ("forms_responses",)),
+    (("danh ba", "so dien thoai cua", "google contacts"), ("contacts_search", "contacts_create")),
     (("ky nang", "skill*"), ("skill_list", "skill_get", "skill_save", "skill_hub_list", "skill_hub_install")),
     (("nghien cuu", "doi thu", "research", "competitor*", "so sanh"), ("web_search", "web_fetch", "parallel_delegate")),
     (("dich vu", "tho sua", "gia su", "giup viec", "bao mau", "thue nguoi", "tim nguoi", "babysitter", "plumber", "cleaner", "repair*"),
@@ -78,7 +82,7 @@ _PRODUCTS = {
     "slack": "slack_", "teams": "teams_", "notion": "notion_", "linear": "linear_", "asana": "asana_",
     "hubspot": "hubspot_", "salesforce": "salesforce_", "trello": "trello_", "shopify": "shopify_",
     "woocommerce": "woocommerce_", "telegram": "telegram_", "stripe": "stripe_", "discord": "discord_",
-    "clickup": "clickup_", "pipedrive": "pipedrive_", "airtable": "airtable_",
+    "clickup": "clickup_", "pipedrive": "pipedrive_", "airtable": "airtable_", "whatsapp": "whatsapp_",
     "sharepoint": "sharepoint_", "onedrive": "onedrive_", "gmail": "gmail_", "outlook": "outlook_",
 }
 

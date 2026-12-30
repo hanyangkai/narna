@@ -2474,6 +2474,10 @@ export type ConnectConnector = {
   description: string;
   implemented: boolean;
   authType: string;
+  /** The app has a sign-in page, but a token made in the app works too. */
+  ownToken?: boolean;
+  /** The sign-in page is open. */
+  signIn?: boolean;
   status: string;
   permissions: string[];
   missing?: string[];

@@ -114,8 +114,16 @@ def connector_ready(connector_id: str, workspace: str | None = None) -> tuple[bo
             # A caller may still paste a key with the token. The operator key is optional.
             return True, []
         return True, []
-    _client_id, _secret, missing = oauth_credentials(spec["provider"], workspace)
+    missing = sign_in_missing(connector_id, workspace)
+    if missing and spec.get("ownToken"):
+        return True, []
     return not missing, missing
+
+
+def sign_in_missing(connector_id: str, workspace: str | None = None) -> list[str]:
+    """What is still not set for the provider's own sign-in page to open."""
+    _client_id, _secret, missing = oauth_credentials(CONNECTORS[connector_id]["provider"], workspace)
+    return missing
 
 
 def endpoint(provider: str, kind: str) -> str:
