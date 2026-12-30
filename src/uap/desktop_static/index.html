@@ -1119,6 +1119,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3l7-2.8z"/><path d="M9 12l2.2 2.2L15.2 10"/></svg>
           Quyền trên máy
         </button>
+        <button type="button" data-tab="apps">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/></svg>
+          App đã cài
+        </button>
         <div class="nav-group">Account</div>
         <button type="button" data-tab="cloud">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7.5 17H17a4 4 0 0 0 .3-8 5.5 5.5 0 0 0-10.6 1.5A3.5 3.5 0 0 0 7.5 17z"/></svg>
@@ -1570,6 +1574,30 @@ Sales</textarea></div>
           </div>
         </section>
 
+        <!-- SHARED APPS -->
+        <section class="tab" id="tab-apps">
+          <div class="panel-scroll">
+            <div class="panel-inner">
+              <div class="card">
+                <h3>Cài app từ link NARNA</h3>
+                <p class="card-desc">App mở trong cửa sổ riêng và có biểu tượng riêng trên máy. App không đọc được file, khóa hay công cụ của NARNA trên máy này. Đừng nhập mật khẩu, mã OTP hay số thẻ vào app người khác gửi.</p>
+                <form id="appAddForm">
+                  <div class="field">
+                    <label for="appLink">Link app</label>
+                    <input id="appLink" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://narna.org/a/…">
+                  </div>
+                  <button type="submit" class="btn btn-primary" id="appAdd">Cài app</button>
+                </form>
+                <p class="status-text" id="appStatus" role="status" style="margin:10px 0 0"></p>
+              </div>
+              <div class="card">
+                <h3>App trên máy này</h3>
+                <ul class="list" id="appList"><li class="empty-list">Chưa có app nào.</li></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- CLOUD -->
         <section class="tab" id="tab-cloud">
           <div class="panel-scroll">
@@ -1759,6 +1787,7 @@ Sales</textarea></div>
       memory: "Memory",
       tools: "Tools & Skills",
       computer: "Quyền trên máy",
+      apps: "App đã cài",
       cloud: "Cloud",
       settings: "Settings",
     };
@@ -2265,6 +2294,63 @@ Sales</textarea></div>
     document.getElementById("computerBrowser").onchange = (e) => changeComputer((api) => api.computer_set_option("browser", e.target.value));
     window.addEventListener("pywebviewready", () => { if (state.tab === "computer") loadComputer(); });
 
+    /* —— Shared apps in their own windows —— */
+    function appsBridge() {
+      const api = window.pywebview && window.pywebview.api;
+      return api && api.shared_app_add ? api : null;
+    }
+
+    function showApps(j) {
+      const status = document.getElementById("appStatus");
+      status.className = "status-text" + (j.ok ? "" : " err");
+      status.textContent = j.ok ? (j.note || "") : (j.error || "Chưa làm được bước này.");
+      if (!j.ok) return;
+      renderList("appList", (j.apps || []).map((a) =>
+        '<li class="perm-row"><div><strong>' + escapeHtml(a.title) + "</strong><span>" + escapeHtml(a.url) + "</span></div>" +
+        '<button type="button" class="btn btn-ghost btn-sm" data-shared-open="' + escapeHtml(a.id) + '">Mở</button>' +
+        '<button type="button" class="btn btn-danger-ghost btn-sm" data-shared-remove="' + escapeHtml(a.id) + '">Gỡ</button></li>'
+      ), "Chưa có app nào.");
+      document.querySelectorAll("[data-shared-open]").forEach((el) => {
+        el.onclick = () => changeApps(el, (api) => api.shared_app_open(el.dataset.sharedOpen));
+      });
+      document.querySelectorAll("[data-shared-remove]").forEach((el) => {
+        el.onclick = () => changeApps(el, (api) => api.shared_app_remove(el.dataset.sharedRemove));
+      });
+    }
+
+    async function changeApps(button, run) {
+      const api = appsBridge();
+      if (!api) return null;
+      button.disabled = true;
+      try {
+        const j = await run(api);
+        showApps(j);
+        return j;
+      } catch {
+        showApps({ ok: false });
+        return null;
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function loadApps() {
+      const api = appsBridge();
+      document.getElementById("appAdd").disabled = !api;
+      if (api) showApps(await api.shared_apps());
+      else document.getElementById("appStatus").textContent = "Mở bằng app NARNA để cài app. Trang trong trình duyệt chưa làm được phần này.";
+    }
+
+    document.getElementById("appAddForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const link = document.getElementById("appLink");
+      document.getElementById("appStatus").className = "status-text";
+      document.getElementById("appStatus").textContent = "Đang cài…";
+      const j = await changeApps(document.getElementById("appAdd"), (api) => api.shared_app_add(link.value));
+      if (j && j.ok) link.value = "";
+    };
+    window.addEventListener("pywebviewready", () => { if (state.tab === "apps") loadApps(); });
+
     function showTab(name) {
       state.tab = name;
       document.querySelectorAll(".tab").forEach((el) => el.classList.remove("active"));
@@ -2282,6 +2368,7 @@ Sales</textarea></div>
       if (name === "jobs") loadJobs();
       if (name === "channels") loadChannels();
       if (name === "computer") loadComputer();
+      if (name === "apps") loadApps();
       if (name === "cloud") loadCloud();
       if (name === "memory") loadMemory();
       if (name === "settings") checkUpdate(false);

@@ -229,5 +229,44 @@ class DesktopBridge:
             return self._computer()
         return self._computer(lambda _access: local_tools.set_mode(self.workspace, str(server_id), tool, str(mode)))
 
+    # Shared apps in windows of their own. The rules are in desktop_apps.
+
+    def _apps(self, change: Any = None) -> dict[str, Any]:
+        from . import desktop_apps
+
+        if not self._on_local_page():
+            return {"ok": False, "error": "Chỉ đổi được danh sách app trong trang của app NARNA."}
+        try:
+            note = change(desktop_apps) if change else None
+        except desktop_apps.AppError as exc:
+            return {"ok": False, "error": str(exc)}
+        except OSError:
+            return {"ok": False, "error": "Máy không cho NARNA làm bước này. Hãy đóng cửa sổ của app đó rồi thử lại."}
+        return {"ok": True, "note": note if isinstance(note, str) else "", "apps": desktop_apps.state(self.workspace)}
+
+    def shared_apps(self) -> dict[str, Any]:
+        return self._apps()
+
+    def shared_app_add(self, link: str) -> dict[str, Any]:
+        def add(tools: Any) -> str:
+            row = tools.add(self.workspace, str(link))
+            tools.open_app(self.workspace, row["id"])
+            if not row["shortcuts"]:
+                return "Đã thêm app, nhưng chưa tạo được biểu tượng. Trên Mac, hãy kéo NARNA vào Applications, mở lại rồi thêm link lần nữa."
+            place = "thư mục Applications của anh/chị" if sys.platform == "darwin" else "màn hình và menu Start" if sys.platform.startswith("win") else "danh sách ứng dụng"
+            return f"Đã thêm {row['title']}. Biểu tượng nằm ở {place}."
+
+        return self._apps(add)
+
+    def shared_app_open(self, app_id: str) -> dict[str, Any]:
+        return self._apps(lambda tools: tools.open_app(self.workspace, str(app_id)))
+
+    def shared_app_remove(self, app_id: str) -> dict[str, Any]:
+        if self._on_local_page() and not self._sure(
+            "Gỡ app này khỏi máy? Những gì app đã lưu trên máy cũng bị xóa. Link của app vẫn mở được trong trình duyệt."
+        ):
+            return self._apps()
+        return self._apps(lambda tools: tools.remove(self.workspace, str(app_id)))
+
     def computer_undo(self, change_id: str) -> dict[str, Any]:
         return self._computer(lambda access: access.undo(self.workspace, str(change_id)))
