@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { appRowsCsv, listAppRows, listSharedApps, removeAppRow, shareApp, switchSharedApp, type MadeFile, type SharedApp, type SharedAppRow } from "../api";
+import { appPhoto, appRowsCsv, listAppRows, listAppVersions, listSharedApps, removeAppRow, restoreApp, shareApp, switchSharedApp, type MadeFile, type SharedApp, type SharedAppRow, type SharedAppVersion } from "../api";
 import { useLang } from "../i18n";
 import type { TranslationKey } from "../i18n/en";
 
@@ -14,6 +14,56 @@ export function shareErrorKey(error: unknown): TranslationKey {
 }
 
 const cell = (value: unknown) => (typeof value === "string" ? value : value == null ? "" : JSON.stringify(value));
+
+function RowPhoto({ app, name, value, apiKey }: { app: SharedApp; name: string; value: string; apiKey: string }) {
+  const { t } = useLang();
+  const [url, setUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let made = "";
+    let gone = false;
+    appPhoto(app.id, value, apiKey).then((blob) => { if (!gone) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => { if (!gone) setFailed(true); });
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [app.id, value, apiKey]);
+  if (failed) return <>{t("share.rows.noPhoto")}</>;
+  return url ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={name} /></a> : <>{t("share.rows.loading")}</>;
+}
+
+/** Earlier versions of the page behind the link. The link stays the same. */
+function AppVersions({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; onChange: (app: SharedApp) => void }) {
+  const { t } = useLang();
+  const [versions, setVersions] = useState<SharedAppVersion[] | null>(null);
+  const [error, setError] = useState<TranslationKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { listAppVersions(app.id, apiKey).then(setVersions).catch(() => setError("share.versions.failed")); }, [app.id, app.updatedAt, apiKey]);
+  const back = async (version: SharedAppVersion) => {
+    if (!window.confirm(t("share.versions.confirm"))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await restoreApp(app.id, version.id, apiKey));
+    } catch (err) {
+      setError(shareErrorKey(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (error) return <p role="alert">{t(error)}</p>;
+  if (!versions) return <p aria-live="polite">{t("share.rows.loading")}</p>;
+  if (!versions.length) return <p>{t("share.versions.empty")}</p>;
+  return (
+    <div className="share-app-rows">
+      <ul>
+        {versions.map((version) => (
+          <li key={version.id}>
+            <strong>{version.title}</strong> <small>{new Date(version.at).toLocaleString()}</small>{" "}
+            <button type="button" disabled={busy} onClick={() => void back(version)}>{t("share.versions.back")}</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** What visitors sent through the app: orders, bookings, votes. */
 function AppRows({ app, apiKey }: { app: SharedApp; apiKey: string }) {
@@ -52,8 +102,8 @@ function AppRows({ app, apiKey }: { app: SharedApp; apiKey: string }) {
       <ul>
         {rows.map((row) => (
           <li key={row.id}>
-            <small>{new Date(row.at).toLocaleString()} · {row.list}</small>
-            <dl>{Object.entries(row.data).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{cell(value)}</dd></div>)}</dl>
+            <small>{new Date(row.at).toLocaleString()} · {row.list}{row.cancelled && <strong> · {t("share.rows.cancelled")}</strong>}</small>
+            <dl>{Object.entries(row.data).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{typeof value === "string" && /^photo:[\w-]{16,32}$/.test(value) ? <RowPhoto app={app} name={key} value={value} apiKey={apiKey} /> : cell(value)}</dd></div>)}</dl>
             <button type="button" onClick={() => drop(row)}>{t("share.rows.remove")}</button>
           </li>
         ))}
@@ -68,7 +118,7 @@ function AppLink({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; on
   const { t } = useLang();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [rows, setRows] = useState(false);
+  const [shown, setShown] = useState<"rows" | "versions" | null>(null);
   const [error, setError] = useState<TranslationKey | null>(null);
 
   const copy = async () => {
@@ -100,9 +150,11 @@ function AppLink({ app, apiKey, onChange }: { app: SharedApp; apiKey: string; on
         {app.status === "on" && <button type="button" className="is-main" onClick={() => void copy()}>{copied ? t("share.copied") : t("share.copy")}</button>}
         {app.status === "on" && <a href={app.url} target="_blank" rel="noreferrer">{t("share.open")}</a>}
         {app.status !== "blocked" && <button type="button" disabled={busy} onClick={() => void flip()}>{t(app.status === "on" ? "share.turnOff" : "share.turnOn")}</button>}
-        <button type="button" aria-expanded={rows} onClick={() => setRows(!rows)}>{t("share.rows.title")}</button>
+        <button type="button" aria-expanded={shown === "rows"} onClick={() => setShown(shown === "rows" ? null : "rows")}>{t("share.rows.title")}</button>
+        {app.status !== "blocked" && <button type="button" aria-expanded={shown === "versions"} onClick={() => setShown(shown === "versions" ? null : "versions")}>{t("share.versions.title")}</button>}
       </div>
-      {rows && <AppRows app={app} apiKey={apiKey} />}
+      {shown === "rows" && <AppRows app={app} apiKey={apiKey} />}
+      {shown === "versions" && <AppVersions app={app} apiKey={apiKey} onChange={onChange} />}
       {error && <p role="alert">{t(error)}</p>}
     </div>
   );

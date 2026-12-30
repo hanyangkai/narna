@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
+from PIL import Image
 
 from uap.agent_artifacts import ArtifactStore
 from uap.workspace_ops import NotificationStore
@@ -88,3 +91,59 @@ def test_a_closed_link_takes_nothing_and_the_account_takes_its_rows_away(client,
     assert client.get(f"/v1/apps/{app_id}/rows", headers=owner["headers"]).json()["total"] == 1
     client.delete("/v1/auth/account", headers=owner["headers"])
     assert db.query(shared_app_data.SharedAppRow).count() == 0
+
+
+def _picture(width=2000, height=1000, kind="PNG"):
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "red").save(out, kind)
+    return out.getvalue()
+
+
+def _send_photo(client, app_id, name="orders", who=LAN, data=None):
+    return client.post(f"/a/{app_id}/photo/{name}", content=data or _picture(), headers={**who, "Content-Type": "image/jpeg"})
+
+
+def test_the_owner_still_sees_a_cancelled_order(client, app_id, owner):
+    row_id = _add(client, app_id, "orders", {"tên": "Lan"}).json()["row"]["id"]
+    assert client.delete(f"/a/{app_id}/data/orders/{row_id}", headers=LAN).status_code == 200
+    assert client.delete(f"/a/{app_id}/data/orders/{row_id}", headers=LAN).status_code == 404
+    assert client.get(f"/a/{app_id}/data/orders", headers=LAN).json()["rows"] == []
+    assert client.get(f"/v1/apps/{app_id}/rows", headers=owner["headers"]).json()["rows"][0]["cancelled"] is True
+    notes = NotificationStore(tenant_workspace(owner["org_id"])).list_notifications()
+    assert any("hủy" in note["text"] for note in notes)
+
+
+def test_a_picture_is_for_its_sender_and_the_owner(client, app_id, owner, other_owner, db):
+    ref = _send_photo(client, app_id).json()["photo"]
+    photo_id = ref.removeprefix("photo:")
+    row_id = _add(client, app_id, "orders", {"tên": "Lan", "ảnh": ref}).json()["row"]["id"]
+    seen = client.get(f"/a/{app_id}/photo/{photo_id}", headers=LAN)
+    assert seen.headers["content-type"] == "image/jpeg" and Image.open(io.BytesIO(seen.content)).size == (1280, 640)
+    assert client.get(f"/a/{app_id}/photo/{photo_id}", headers=MINH).status_code == 404
+    path = f"/v1/apps/{app_id}/photos/{photo_id}"
+    assert [client.get(path, headers=who["headers"]).status_code for who in (owner, other_owner)] == [200, 404]
+    assert client.get(path).status_code == 401
+    client.delete(f"/v1/apps/{app_id}/rows/{row_id}", headers=owner["headers"])
+    assert db.query(shared_app_data.SharedAppPhoto).count() == 0
+
+
+def test_refuses_other_pictures(client, app_id, monkeypatch):
+    assert _send_photo(client, app_id, "votes").status_code == 400
+    assert _send_photo(client, app_id, data=b"<svg onload=alert(1)>").status_code == 400
+    assert _send_photo(client, app_id, data=_picture(5000, 5000)).status_code == 400
+    monkeypatch.setattr(shared_app_data, "MAX_PHOTOS", 1)
+    assert [_send_photo(client, app_id).status_code for _ in range(2)] == [200, 409]
+
+
+def test_goes_back_to_an_earlier_version(client, app_id, owner, other_owner):
+    store = ArtifactStore(tenant_workspace(owner["org_id"]))
+    new = store.save(title="Bản hai", text=PAGE.replace(">x<", ">hai<"), kind="html")["artifactId"]
+    client.post("/v1/apps", json={"artifactId": new, "appId": app_id}, headers=owner["headers"])
+    path = f"/v1/apps/{app_id}/versions"
+    versions = client.get(path, headers=owner["headers"]).json()["versions"]
+    assert [row["title"] for row in versions] == ["Đặt bánh"]
+    assert client.get(path, headers=other_owner["headers"]).status_code == 404
+    back = client.post(f"/v1/apps/{app_id}/restore", json={"version": versions[0]["id"]}, headers=owner["headers"])
+    assert back.json()["app"]["title"] == "Đặt bánh" and ">hai<" not in client.get(f"/a/{app_id}/content").text
+    assert [row["title"] for row in client.get(path, headers=owner["headers"]).json()["versions"]] == ["Bản hai", "Đặt bánh"]
+    assert client.post(f"/v1/apps/{app_id}/restore", json={"version": 999}, headers=owner["headers"]).status_code == 404

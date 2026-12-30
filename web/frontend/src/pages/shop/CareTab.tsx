@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { minutesLabel, type ButtonStyle, type CareButton, type QuickReply } from "./care";
 import { PriceWarning, ReplyButtons } from "./CareButtons";
 import { channelLabel } from "./crmApi";
@@ -205,6 +205,7 @@ function Rules({ shop, lang }: Props) {
         </ul>
       </Card>
       <LeadReply shop={shop} lang={lang} />
+      <AgentMode shop={shop} lang={lang} />
     </div>
   );
 }
@@ -233,6 +234,84 @@ function LeadReply({ shop, lang }: Props) {
         <Check on={conf.data.settings.lead_confirm_reply} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { lead_confirm_reply: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
           {s("Thêm một câu vào tin trả lời: “Dạ shop đã nhận được số điện thoại của mình rồi ạ.”", "Add one line to the reply saying the shop has received the number")}
         </Check>
+      )}
+    </Card>
+  );
+}
+
+function AgentMode({ shop, lang }: Props) {
+  const s = say(lang);
+  const conf = useAsync(() => api<SettingsAnswer>(`/shops/${shop.id}/care/settings`), [shop.id]);
+  const { act, busy, notice } = useAct();
+  const [bankId, setBankId] = useState("");
+  const [accountNo, setAccountNo] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [shipFee, setShipFee] = useState("");
+  const [freeShipOver, setFreeShipOver] = useState("");
+  useEffect(() => {
+    const p = conf.data?.settings.payout;
+    if (!p) return;
+    setBankId(p.bank_id || "");
+    setAccountNo(p.account_no || "");
+    setAccountName(p.account_name || "");
+    setShipFee(p.shipping_fee == null ? "" : String(p.shipping_fee));
+    setFreeShipOver(p.free_ship_over == null ? "" : String(p.free_ship_over));
+  }, [
+    conf.data?.settings.payout?.bank_id, conf.data?.settings.payout?.account_no,
+    conf.data?.settings.payout?.account_name, conf.data?.settings.payout?.shipping_fee,
+    conf.data?.settings.payout?.free_ship_over,
+  ]);
+  return (
+    <Card title={s("Agent AI (gọi tool)", "AI agent (tool calling)")}>
+      {notice}
+      {conf.error && <Notice kind="error">{conf.error}</Notice>}
+      <p className="shop-muted">{s(
+        "Khi bật, NARNA dùng vòng lặp gọi tool (tra giá, lên đơn, voucher…) thay vì một lần gọi LLM. Tắt = cách cũ. Có thể ép bằng biến môi trường NANA_AGENT_MODE.",
+        "When on, NARNA runs a tool-calling loop (lookup price, create order, vouchers…) instead of one LLM call. Off = legacy path. Override with NANA_AGENT_MODE.",
+      )}</p>
+      {conf.data && (
+        <Check on={!!conf.data.settings.agent_mode} set={(on) => { if (!busy) void act(() => api(`/shops/${shop.id}/care/settings`, { method: "PUT", json: { agent_mode: on } }), s("Đã lưu.", "Saved.")).then(conf.reload); }}>
+          {s("Bật agent gọi tool cho chat khách của shop này", "Enable tool-calling agent for this shop’s customer chat")}
+        </Check>
+      )}
+      <h4 className="shop-muted" style={{ marginTop: "1rem" }}>{s("Tài khoản nhận VietQR của shop", "Shop VietQR payout account")}</h4>
+      <p className="shop-muted">{s(
+        "QR thanh toán đơn hàng dùng tài khoản này — không dùng tài khoản nạp tin NARNA. Chỉ chủ shop được đổi. Mã BIN và số TK chỉ gồm chữ số (không khoảng trắng). QR lấy đúng tổng đơn đã lưu; phí ship chỉ dùng số đã khai bên dưới, không đọc từ chính sách chữ.",
+        "Order payment QR uses this account — never NARNA top-up. Owner-only. BIN and account must be digits only. QR amount equals the stored order total; shipping fee is the numeric field below, never parsed from free-text policy.",
+      )}</p>
+      {conf.data && (
+        <form className="care-form" onSubmit={(e) => {
+          e.preventDefault();
+          const fee = shipFee.trim() === "" ? null : Number(shipFee);
+          const freeOver = freeShipOver.trim() === "" ? null : Number(freeShipOver);
+          void act(() => api(`/shops/${shop.id}/care/settings`, {
+            method: "PUT",
+            json: {
+              payout: {
+                bank_id: bankId, account_no: accountNo, account_name: accountName,
+                shipping_fee: Number.isFinite(fee as number) ? fee : null,
+                free_ship_over: Number.isFinite(freeOver as number) ? freeOver : null,
+              },
+            },
+          }), s("Đã lưu.", "Saved.")).then((ok) => { if (ok) conf.reload(); });
+        }}>
+          <Field label={s("Mã ngân hàng (BIN 6–8 số)", "Bank BIN (6–8 digits)")}>
+            <input value={bankId} onChange={(e) => setBankId(e.target.value)} placeholder="970422" maxLength={16} inputMode="numeric" />
+          </Field>
+          <Field label={s("Số tài khoản (chỉ số)", "Account number (digits only)")}>
+            <input value={accountNo} onChange={(e) => setAccountNo(e.target.value)} maxLength={32} inputMode="numeric" />
+          </Field>
+          <Field label={s("Tên chủ tài khoản", "Account name")}>
+            <input value={accountName} onChange={(e) => setAccountName(e.target.value)} maxLength={120} />
+          </Field>
+          <Field label={s("Phí ship (VND, để trống = chưa gồm phí ship trên QR)", "Shipping fee (VND; blank = QR states shipping excluded)")}>
+            <input value={shipFee} onChange={(e) => setShipFee(e.target.value)} placeholder="30000" inputMode="numeric" />
+          </Field>
+          <Field label={s("Miễn ship từ (VND, tùy chọn)", "Free ship over (VND, optional)")}>
+            <input value={freeShipOver} onChange={(e) => setFreeShipOver(e.target.value)} placeholder="500000" inputMode="numeric" />
+          </Field>
+          <button type="submit" className="btn btn-secondary" disabled={busy}>{s("Lưu tài khoản", "Save account")}</button>
+        </form>
       )}
     </Card>
   );
@@ -286,6 +365,11 @@ type Settings = {
   orders: Record<"confirmed" | "shipping" | "completed" | "canceled", Msg>;
   appointments: { confirm: Msg; remind: Msg & { before_minutes: number[] } };
   lead_confirm_reply: boolean;
+  agent_mode?: boolean;
+  payout?: {
+    bank_id: string; account_no: string; account_name: string;
+    shipping_fee?: number | null; free_ship_over?: number | null;
+  };
 };
 type SettingsAnswer = { settings: Settings; variables: Record<string, string[]> };
 

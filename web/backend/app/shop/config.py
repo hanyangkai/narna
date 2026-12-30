@@ -168,6 +168,11 @@ def usd_vnd_rate_env() -> int | None:
     return rate if rate > 0 else None
 
 
+def agent_mode_env() -> str:
+    """Per-shop tool-calling agent. Empty = off unless care settings.agent_mode; see agent.flags."""
+    return env("NANA_AGENT_MODE")
+
+
 # --------------------------------------------------------------------------- channels waiting for the operator
 CHANNEL_SOON = "Kênh này sắp ra mắt."  # what a shop reads; which settings are missing is for the server log only
 _reported: dict[str, set[str]] = {}

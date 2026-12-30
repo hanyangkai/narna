@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -61,4 +61,36 @@ class SharedAppRow(Base):
     # A hash of the key that this visitor's browser keeps. It lets them see and remove what they sent.
     visitor: Mapped[str] = mapped_column(String(64))
     data: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    # The visitor took it back. The owner still sees it, because a cancelled booking is news too.
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SharedAppPhoto(Base):
+    """A picture that a visitor added to a private list. Only they and the owner can open it."""
+
+    __tablename__ = "shared_app_photos"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(32), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    # Empty until a row names the picture. One that no row names is thrown away.
+    row_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    visitor: Mapped[str] = mapped_column(String(64))
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class SharedAppVersion(Base):
+    """What a link showed before its owner sent a new version."""
+
+    __tablename__ = "shared_app_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    app_id: Mapped[str] = mapped_column(String(32), index=True)
+    org_id: Mapped[int] = mapped_column(Integer, index=True)
+    title: Mapped[str] = mapped_column(String(80))
+    html: Mapped[str] = mapped_column(Text)
+    artifact_id: Mapped[str] = mapped_column(String(80), default="")
+    # When this version went live.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
