@@ -23,6 +23,7 @@ from .answer_check import math_errors
 from .decision_memory import DecisionMemory
 from .decision_trace import DecisionTraceStore
 from .file_maker import claims_file, has_table, wanted_format
+from .page_check import script_error
 from .model_router import ModelRouter, default_router_from_env, split_for_stream
 from .skill_hub import SkillHub
 from .stream_gate import StreamGate
@@ -30,6 +31,7 @@ from .tool_select import find_tools, select_tools
 from .untrusted import could_leak, fence_untrusted, mark_untrusted
 
 _PAGE_START = "<!doctype html"
+_PAGE = re.compile(r"```html\s*(<!doctype html.*?</html>)\s*```", re.S | re.I)
 LONG_ANSWER = 8192
 
 _TOOL_RE = re.compile(
@@ -428,12 +430,45 @@ class NarnaAgent:
                 return f"{out.get('summary') or 'Em làm xong file rồi ạ.'}\n\nBấm nút bên dưới để tải **{name}**."
             return f"{draft.rstrip()}\n\nEm chưa tạo được file ở lượt này. Anh/chị nhắn lại \"tạo file\" để em làm lại.".lstrip()
         saved = any((t.get("result") or {}).get("ok") and t.get("tool") in _SAVING_TOOLS for t in tool_trace)
-        page = re.search(r"```html\s*(<!doctype html.*?</html>)\s*```", draft, re.S | re.I) if usable and not machine else None
+        page = _PAGE.search(draft) if usable and not machine else None
         if not page and not saved and not machine and _PAGE_START in draft.lower() and "</html>" not in draft.lower():
             return (
                 f"{draft[:draft.lower().index(_PAGE_START)].removesuffix('```html' + chr(10)).rstrip()}\n\n"
                 "Trang này dài quá nên em viết chưa xong, chưa dùng được. Anh/chị nhắn \"làm bản gọn hơn\" để em làm lại."
             ).lstrip()
+        wrong = script_error(page[1]) if page else ""
+        if page and wrong:
+            notify("step", tool="file_create")
+            fixed = None
+            try:
+                result = self.router.complete(
+                    messages=[
+                        *messages,
+                        {"role": "assistant", "content": draft},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"The page does not run: this line of its script is not valid JavaScript:\n{wrong}\n"
+                                "Return the whole page again with that corrected and nothing else changed, as one complete HTML file in a single html code block."
+                            ),
+                        },
+                    ],
+                    task="reason",
+                    max_tokens=LONG_ANSWER,
+                )
+                models_used.append(result.model)
+                for key in usage:
+                    usage[key] += int((getattr(result, "usage", None) or {}).get(key) or 0)
+                fixed = _PAGE.search(str(result.content or ""))
+            except Exception:  # noqa: BLE001 - the person is told below that the page does not work
+                fixed = None
+            if fixed is None or script_error(fixed[1]):
+                return (
+                    f"{draft[: page.start()].rstrip()}\n\n"
+                    "Trang em vừa viết còn lỗi nên chưa dùng được, em không đưa ra để tránh gửi nhầm cho khách. Anh/chị nhắn lại yêu cầu để em làm lại."
+                ).lstrip()
+            draft = draft[: page.start()] + fixed[0] + draft[page.end() :]
+            page = fixed
         if page:
             title = re.search(r"<title>([^<]{1,80})</title>", page[1], re.I)
             out = self.tools.call("file_create", {"title": title[1].strip() if title else "Trang web", "format": "html", "text": page[1]})
@@ -664,7 +699,7 @@ class NarnaAgent:
         from .public_proxy import hosted
         from .service_finder import RULES as SERVICE_RULES, quote_options, results_text, service_request
         from .table_facts import table_facts
-        from .work_guides import CHANGE_PAGE, guide_lines, needs_live_facts, rule_query, web_query
+        from .work_guides import change_lines, guide_lines, needs_live_facts, rule_query, web_query
 
         guides = [] if machine else guide_lines(msg)
         facts = table_facts(msg, files)
@@ -875,7 +910,7 @@ class NarnaAgent:
 
         context_block = "\n".join(file_bits)
         if not machine and any(_PAGE_START in str(item.get("content") or "").lower() for item in history[:-1]):
-            guides = [*guides, CHANGE_PAGE]
+            guides = change_lines(guides)
         user_blob = (
             f"Prior Decision Memory:\n"
             f"{chr(10).join(prior_lines) if prior_lines else '(none)'}\n\n"
