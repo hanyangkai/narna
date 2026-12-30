@@ -36,7 +36,7 @@ TEXT = {
                        "Trên iPhone: mở bằng Safari, bấm Chia sẻ rồi chọn Thêm vào MH chính.",
         "reportTitle": "App này có gì không ổn?", "reportHint": "Ví dụ: giả mạo, lừa đảo, nội dung xấu",
         "reported": "Đã nhận báo cáo. Cảm ơn bạn.", "reportFailed": "Chưa gửi được, bạn thử lại sau nhé.",
-        "leave": "App muốn mở liên kết này", "make": "Tạo app của bạn với NARNA",
+        "leave": "App muốn mở liên kết này", "saveTitle": "App muốn lưu file này", "save": "Lưu file", "make": "Tạo app của bạn với NARNA",
         "goneTitle": "Link này không còn mở được", "gone": "Người tạo đã tắt link, hoặc app đang bị tạm dừng để kiểm tra.",
         "description": "Mở là dùng ngay, không cần tài khoản.",
         "keeps": "Người tạo app xem được những gì bạn gửi.",
@@ -49,7 +49,7 @@ TEXT = {
                        "On iPhone: open it in Safari, tap Share, then Add to Home Screen.",
         "reportTitle": "What is wrong with this app?", "reportHint": "For example: fake, scam, harmful content",
         "reported": "Report received. Thank you.", "reportFailed": "The report was not sent. Please try again later.",
-        "leave": "The app wants to open this link", "make": "Make your own app with NARNA",
+        "leave": "The app wants to open this link", "saveTitle": "The app wants to save this file", "save": "Save", "make": "Make your own app with NARNA",
         "goneTitle": "This link no longer opens", "gone": "The person who made it turned it off, or it is paused for a check.",
         "description": "Opens right away, no account needed.",
         "keeps": "The person who made this app sees what you send.",
@@ -98,7 +98,7 @@ window.addEventListener("message",function(e){
   var m=e.data;if(e.source!==parent||!m||m[KEY]!==1||m.type!=="answer"||!waiting[m.id])return;
   var w=waiting[m.id];delete waiting[m.id];if(m.error)w[1](new Error(m.error));else w[0](m.value);
 });
-window.narna={data:{
+window.narna={save:function(blob,name){return ask("file",name,blob)},data:{
   add:function(name,row){return ask("add",name,row)},
   list:function(name){return ask("list",name)},
   remove:function(name,id){return ask("remove",name,id)},
@@ -172,6 +172,7 @@ var visitor="";
 try{visitor=localStorage.getItem("narna-app-visitor:"+app.id)||""}catch(e){}
 if(!visitor){visitor=Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return b.toString(16).padStart(2,"0")}).join("");try{localStorage.setItem("narna-app-visitor:"+app.id,visitor)}catch(e){}}
 function data(m){
+  if(m.op==="file"){file(m,answer);return}
   if(m.op==="photo"||m.op==="photoUrl"){picture(m,answer);return}
   function answer(x){x[KEY]=1;x.type="answer";x.id=m.id;frame.contentWindow.postMessage(x,"*")}
   var url=app.data+"/"+encodeURIComponent(String(m.name)),o={headers:{"X-Narna-Visitor":visitor}};
@@ -180,6 +181,20 @@ function data(m){
   else if(m.op!=="list"){answer({error:"unknown call"});return}
   fetch(url,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(typeof j.detail==="string"?j.detail:"failed");answer({value:m.op==="list"?j.rows:m.op==="add"?j.row:true})})})
     .catch(function(x){answer({error:String(x&&x.message||"failed").slice(0,200)})});
+}
+// An app cannot download by itself. The person sees the name and presses Save. Nothing that can run is allowed.
+var FILES={mp4:"video/mp4",webm:"video/webm",gif:"image/gif",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",stl:"model/stl","3mf":"model/3mf",obj:"text/plain",glb:"model/gltf-binary",csv:"text/csv",txt:"text/plain",json:"application/json",pdf:"application/pdf",mp3:"audio/mpeg",wav:"audio/wav",ics:"text/calendar"};
+function file(m,answer){
+  var name=String(m.name).replace(/[^\p{L}\p{N}\p{M} ._()-]/gu,"_").replace(/^[. ]+/,"").slice(-100),type=FILES[(name.split(".").pop()||"").toLowerCase()];
+  if(!(m.value instanceof Blob)||name.indexOf(".")<1||!type){answer({error:"this kind of file cannot be saved"});return}
+  if(m.value.size>157286400){answer({error:"the file is too large"});return}
+  if(document.querySelector("dialog[open]")){answer({error:"busy"});return}
+  var url=URL.createObjectURL(new Blob([m.value],{type:type})),done=false,go=$("save-go"),box=$("save");
+  $("save-name").textContent=name+" ("+Math.max(1,Math.round(m.value.size/1024)).toLocaleString()+" KB)";
+  go.href=url;go.download=name;
+  go.onclick=function(){done=true;setTimeout(function(){box.close()},0)};
+  box.onclose=function(){setTimeout(function(){URL.revokeObjectURL(url)},60000);answer(done?{value:true}:{error:"cancelled"})};
+  box.showModal();
 }
 // Pictures are made small here, and only a small copy leaves the device.
 function picture(m,answer){
@@ -253,6 +268,7 @@ def page(*, app_id: str, title: str, site: str, lang: str, nonce: str, keeps_dat
 <footer>{t["keeps"] + " " if keeps_data else ""}{t["warn"]} <a href="/" target="_blank" rel="noopener">{t["make"]}</a></footer>
 <dialog id="how" aria-labelledby="how-t"><h2 id="how-t">{t["installTitle"]}</h2><p>{t["installHelp"]}</p><div class="row"><button type="button" data-close>{t["close"]}</button></div></dialog>
 <dialog id="leave" aria-labelledby="leave-t"><h2 id="leave-t">{t["leave"]}</h2><p id="leave-url"></p><div class="row"><button type="button" data-close>{t["close"]}</button><a id="leave-go" class="go main" target="_blank" rel="noopener noreferrer">{t["open"]}</a></div></dialog>
+<dialog id="save" aria-labelledby="save-t"><h2 id="save-t">{t["saveTitle"]}</h2><p id="save-name"></p><div class="row"><button type="button" data-close>{t["close"]}</button><a id="save-go" class="go main">{t["save"]}</a></div></dialog>
 <dialog id="bad" aria-labelledby="bad-t"><h2 id="bad-t">{t["reportTitle"]}</h2><textarea id="reason" maxlength="300" aria-labelledby="bad-t" placeholder="{t["reportHint"]}"></textarea><p id="report-note" role="status"></p><div class="row"><button type="button" data-close>{t["close"]}</button><button id="report-send" type="button" class="main">{t["send"]}</button></div></dialog>
 <script id="app" type="application/json" nonce="{nonce}">{data}</script><script nonce="{nonce}">{_SCRIPT}</script>"""
     return _document(lang, nonce, title, head, body)

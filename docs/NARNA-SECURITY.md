@@ -42,5 +42,6 @@ A page made in the chat can be shared by link. The code is untrusted, so:
 - The page around the app shows who made it, a warning about passwords, and a report button. A link out of the app needs a confirmation.
 - An app that collects rows (`narna.data`) names its lists in a `narna-data` meta tag. Rows in a private list are shown only to their sender and the owner. The page then says that the owner sees what is sent. Rows that name a password or one-time code, or hold a card number, are refused.
 - A row that a visitor takes back from a private list stays visible to the owner, marked as cancelled.
+- An app cannot start a download. `narna.save` shows the name and size, and the person presses Save. Only media, data, and model files are allowed, no pages, scripts, or programs.
 - Pictures go to private lists only. The page makes them small, and the server draws them again, so no location data is left. Only the visitor who sent one and the owner can open it. One that no row names is deleted when a later picture arrives more than an hour after it. An account holds up to 300.
 - Reports from five different addresses pause an app. The operator lists them with `GET /v1/apps/admin/reported` and decides with `POST /v1/apps/admin/<id>` `{"block": true|false}` (`X-Admin-Token`). Set `NARNA_REPORT_EMAIL` to get each report by mail.

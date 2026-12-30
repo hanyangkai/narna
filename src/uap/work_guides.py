@@ -25,6 +25,7 @@ _GUIDES: tuple[tuple[str, str], ...] = (
         "Then use await narna.data.add('orders', {'Tên': name}), await narna.data.list('votes') (newest first, each {id, data, at, mine}), and await narna.data.remove('orders', id). "
         "For a picture from a visitor, use a file input with accept image/*, and in a private list only: const ref = await narna.data.photo('orders', file), "
         "put ref in a field of the row, and show it with img.src = await narna.data.photoUrl(ref). "
+        "To give the visitor a file, such as a csv or a picture, call await narna.save(blob, 'name.csv'); download links do not work in the shared link. "
         "When add fails, say that it was not sent, show the error, and keep what was typed. Never save it on the device instead, because the owner would not get it. "
         "Use the person's language for the field names, because the owner reads them in a table. These calls work only in the shared link: when window.narna is missing, show a line that says to open the app by its link. "
         "Never ask for passwords, one-time codes, or card numbers. After the code, say in one or two sentences what the app does and where the owner sees the data (Cài đặt, App đã chia sẻ, Dữ liệu nhận được). Do not explain the code.",
