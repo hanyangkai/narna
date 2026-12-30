@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 from .http import request_json
-from .provider_api import _fail, _get, _limit, _origin
+from .provider_api import _fail, _get, _limit, _origin, asana_identity, hubspot_identity, linear_identity, notion_identity, slack_identity
 
 _NUMBER = re.compile(r"-?(0|[1-9]\d{0,14})(\.\d{1,10})?")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -447,5 +447,70 @@ def airtable_create(token: str, args: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "source": "airtable", "recordsAdded": len(payload.get("records") or [])}
 
 
+# --- WhatsApp ---
+
+def _graph(path: str) -> str:
+    import os
+
+    version = (os.environ.get("NARNA_WHATSAPP_GRAPH_VERSION") or "v27.0").strip()
+    return f"{_origin('https://graph.facebook.com')}/{version}/{path}"
+
+
+def whatsapp_identity(token: str, meta: dict[str, Any]) -> dict[str, Any]:
+    phone_id, account_id = str(meta.get("phoneNumberId") or ""), str(meta.get("businessAccountId") or "")
+    if not phone_id.isdigit() or not account_id.isdigit():
+        return _bad("Phone number ID and WhatsApp Business Account ID are numbers")
+    status, payload = _get(_graph(f"{phone_id}?fields=display_phone_number,verified_name"), token)
+    if status != 200 or not isinstance(payload, dict) or not payload.get("id"):
+        return _fail(status, payload, "WhatsApp token could not be verified")
+    checked = whatsapp_templates(token, meta)
+    if not checked.get("ok"):
+        return checked
+    label = " ".join(str(payload.get(key) or "") for key in ("verified_name", "display_phone_number")).strip()
+    return {"ok": True, "accountId": phone_id, "accountLabel": label or phone_id}
+
+
+def whatsapp_templates(token: str, meta: dict[str, Any]) -> dict[str, Any]:
+    fields = "name,language,status,components"
+    status, payload = _get(_graph(f"{_id(meta.get('businessAccountId'))}/message_templates?status=APPROVED&limit=50&fields={fields}"), token)
+    if status != 200 or not isinstance(payload, dict):
+        return _fail(status, payload, "WhatsApp templates could not be listed")
+    rows = [
+        {
+            "name": row.get("name"), "language": row.get("language"),
+            "text": next((part.get("text") for part in row.get("components") or [] if part.get("type") == "BODY"), ""),
+        }
+        for row in payload.get("data") or []
+    ]
+    return {"ok": True, "source": "whatsapp", "templates": rows}
+
+
+def whatsapp_send(token: str, meta: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
+    to = re.sub(r"[\s().+-]", "", str(args.get("to") or ""))
+    text, template = str(args.get("text") or "").strip(), str(args.get("template") or "").strip()
+    if not re.fullmatch(r"[1-9]\d{7,14}", to):
+        return _bad("to must be a phone number with its country code, for example 84912345678")
+    if bool(text) == bool(template):
+        return _bad("Give either text or a template")
+    body: dict[str, Any] = {"messaging_product": "whatsapp", "to": to}
+    if template:
+        values = args.get("values") if isinstance(args.get("values"), list) else []
+        part: dict[str, Any] = {"name": template, "language": {"code": str(args.get("language") or "vi")}}
+        if values:
+            part["components"] = [{"type": "body", "parameters": [{"type": "text", "text": str(value)} for value in values]}]
+        body.update({"type": "template", "template": part})
+    else:
+        body.update({"type": "text", "text": {"body": text[:4096]}})
+    status, payload = _send("POST", _graph(f"{_id(meta.get('phoneNumberId'))}/messages"), token, body)
+    sent = payload.get("messages") if isinstance(payload, dict) else None
+    if status != 200 or not sent:
+        return _fail(status, payload, "WhatsApp did not accept the message")
+    # Meta answers before the message arrives, so this is not yet a delivery.
+    return {"ok": True, "source": "whatsapp", "messageId": sent[0].get("id"), "state": "accepted, delivery not confirmed"}
+
+
 # Apps that connect with one pasted token.
-TOKEN_IDENTITY = {"clickup": clickup_identity, "pipedrive": pipedrive_identity, "airtable": airtable_identity}
+TOKEN_IDENTITY = {
+    "clickup": clickup_identity, "pipedrive": pipedrive_identity, "airtable": airtable_identity,
+    "slack": slack_identity, "notion": notion_identity, "linear": linear_identity, "asana": asana_identity, "hubspot": hubspot_identity,
+}

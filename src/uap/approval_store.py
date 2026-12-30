@@ -28,7 +28,7 @@ _DETAIL_KEYS = (
 
 
 _SHOW_ALL = (
-    "mcp_", "sheets_", "drive_", "docs_", "notion_", "trello_", "asana_", "clickup_", "hubspot_", "pipedrive_", "airtable_",
+    "mcp_", "sheets_", "drive_", "docs_", "notion_", "trello_", "asana_", "clickup_", "hubspot_", "pipedrive_", "airtable_", "whatsapp_", "contacts_",
 )
 _LABELS = {
     "title": "Tiêu đề", "name": "Tên", "text": "Nội dung", "notes": "Ghi chú", "rows": "Các dòng", "range": "Vùng ô",
@@ -36,7 +36,7 @@ _LABELS = {
     "project_id": "Mã dự án", "due_on": "Hạn", "email": "Email", "phone": "Điện thoại", "company": "Công ty",
     "contact_id": "Mã khách hàng", "person_id": "Mã khách hàng", "value": "Giá trị", "currency": "Tiền tệ",
     "base_id": "Mã cơ sở dữ liệu", "table": "Bảng", "records": "Bản ghi", "arguments": "Dữ liệu",
-    "first_name": "Tên", "last_name": "Họ", "google_doc": "Tạo dạng Google Docs", "folder_id": "Mã thư mục", "in_database": "Đặt trong cơ sở dữ liệu",
+    "to": "Người nhận", "template": "Mẫu tin", "language": "Ngôn ngữ", "values": "Nội dung điền vào mẫu", "first_name": "Tên", "last_name": "Họ", "google_doc": "Tạo dạng Google Docs", "folder_id": "Mã thư mục", "in_database": "Đặt trong cơ sở dữ liệu",
 }
 
 

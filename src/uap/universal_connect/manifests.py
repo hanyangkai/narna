@@ -25,7 +25,14 @@ def _connector(
     read_scopes: list[str],
     write_scopes: list[str] | None = None,
     credential_fields: list[dict[str, Any]] | None = None,
+    own_token: str = "",
 ) -> dict[str, Any]:
+    """``own_token`` names the token a person can make in the app itself, for an app that also has a sign-in page.
+
+    The sign-in page needs an app that NARNA registered with the provider. The token works without one.
+    """
+    if own_token:
+        credential_fields = [{"id": "token", "label": own_token, "secret": True}]
     writes = write_scopes or []
     return {
         "id": connector_id,
@@ -41,6 +48,7 @@ def _connector(
         "actions": actions,
         "permissions": ["read"] + (["write"] if writes or any(item["access"] == "write" for item in actions) else []),
         "credentialFields": credential_fields or [],
+        "ownToken": bool(own_token),
         "managedIn": "",
         "setupNote": "",
         "popular": False,
@@ -221,6 +229,7 @@ _add(_connector(
     "slack", "Slack", "productivity",
     "List channels and read history. Posting a message requires approval.",
     auth_type="oauth2", provider="slack",
+    own_token="Slack bot token (xoxb-...)",
     read_scopes=["channels:read", "channels:history", "users:read"],
     write_scopes=["chat:write"],
     actions=[
@@ -233,6 +242,7 @@ _add(_connector(
     "notion", "Notion", "productivity",
     "Search pages the Notion integration can access and read page text. Creating a page or adding text requires approval.",
     auth_type="oauth2", provider="notion",
+    own_token="Notion integration secret (ntn_...)",
     read_scopes=["read"],
     write_scopes=["write"],
     actions=[
@@ -246,6 +256,7 @@ _add(_connector(
     "linear", "Linear", "productivity",
     "List issues in the connected Linear workspace.",
     auth_type="oauth2", provider="linear",
+    own_token="Linear API key (lin_api_...)",
     read_scopes=["read"],
     actions=[_action("linear.issues", "linear_issues", "read", "List issues", "read")],
 ))
@@ -253,6 +264,7 @@ _add(_connector(
     "asana", "Asana", "productivity",
     "List tasks assigned to the connected Asana user. Creating a task requires approval.",
     auth_type="oauth2", provider="asana",
+    own_token="Asana personal access token",
     read_scopes=["default"],
     write_scopes=["default"],
     actions=[
@@ -265,6 +277,7 @@ _add(_connector(
     "hubspot", "HubSpot", "business",
     "Read CRM contacts. Adding or updating a contact requires approval.",
     auth_type="oauth2", provider="hubspot",
+    own_token="HubSpot service key or private app token (pat-...)",
     read_scopes=["crm.objects.contacts.read"],
     write_scopes=["crm.objects.contacts.write"],
     actions=[
@@ -401,6 +414,60 @@ _add(_connector(
     ],
 ))
 _add(_connector(
+    "ga4", "Google Analytics", "analytics",
+    "Read visitors, traffic sources, pages and revenue of a website.",
+    auth_type="oauth2", provider="google",
+    read_scopes=["https://www.googleapis.com/auth/analytics.readonly"],
+    actions=[
+        _action("ga4.properties", "ga4_properties", "read", "List websites and apps", "https://www.googleapis.com/auth/analytics.readonly"),
+        _action("ga4.report", "ga4_report", "read", "Read the traffic report", "https://www.googleapis.com/auth/analytics.readonly"),
+    ],
+))
+_add(_connector(
+    "search_console", "Google Search Console", "analytics",
+    "Read which searches and pages bring people from Google.",
+    auth_type="oauth2", provider="google",
+    read_scopes=["https://www.googleapis.com/auth/webmasters.readonly"],
+    actions=[
+        _action("search_console.sites", "search_console_sites", "read", "List websites", "https://www.googleapis.com/auth/webmasters.readonly"),
+        _action("search_console.report", "search_console_report", "read", "Read the Google search report", "https://www.googleapis.com/auth/webmasters.readonly"),
+    ],
+))
+_add(_connector(
+    "google_forms", "Google Forms", "google",
+    "Read the answers people sent in a form.",
+    auth_type="oauth2", provider="google",
+    read_scopes=["https://www.googleapis.com/auth/forms.body.readonly", "https://www.googleapis.com/auth/forms.responses.readonly"],
+    actions=[_action("forms.responses", "forms_responses", "read", "Read the answers of a form", "https://www.googleapis.com/auth/forms.responses.readonly")],
+))
+_add(_connector(
+    "google_contacts", "Google Contacts", "google",
+    "Find contacts. Adding a contact requires approval.",
+    auth_type="oauth2", provider="google",
+    read_scopes=["https://www.googleapis.com/auth/contacts.readonly"],
+    write_scopes=["https://www.googleapis.com/auth/contacts"],
+    actions=[
+        _action("contacts.search", "contacts_search", "read", "Find contacts", "https://www.googleapis.com/auth/contacts.readonly"),
+        _action("contacts.create", "contacts_create", "write", "Add a contact after approval", "https://www.googleapis.com/auth/contacts"),
+    ],
+))
+_add(_connector(
+    "whatsapp", "WhatsApp Business", "social",
+    "Connect with a WhatsApp Cloud API token to list message templates. Sending a message requires approval.",
+    auth_type="api_key", provider="whatsapp",
+    read_scopes=["whatsapp.read"],
+    write_scopes=["whatsapp.write"],
+    credential_fields=[
+        {"id": "token", "label": "Permanent access token", "secret": True},
+        {"id": "phoneNumberId", "label": "Phone number ID", "secret": False},
+        {"id": "businessAccountId", "label": "WhatsApp Business Account ID", "secret": False},
+    ],
+    actions=[
+        _action("whatsapp.templates", "whatsapp_templates", "read", "List approved message templates", "whatsapp.read"),
+        _action("whatsapp.send", "whatsapp_send", "write", "Send a WhatsApp message after approval", "whatsapp.write"),
+    ],
+))
+_add(_connector(
     "meta", "Facebook Pages", "social",
     "Facebook Page connection stays in Social business. This row reports the connected Page, and never copies its token.",
     auth_type="shop", provider="meta",
@@ -427,17 +494,12 @@ for _row in (
     _directory("tiktok_shop", "TikTok Shop", "commerce", "TikTok Shop seller connection stays in Social business.", auth_type="shop", provider="tiktok_shop", implemented=True, managed_in=_SHOP),
     _directory("ghn", "GHN", "shipping", "GHN carrier accounts are connected in Social business shipping.", auth_type="shop", provider="ghn", implemented=True, managed_in=_SHIP),
     _directory("ghtk", "GHTK", "shipping", "GHTK carrier accounts are connected in Social business shipping.", auth_type="shop", provider="ghtk", implemented=True, managed_in=_SHIP),
-    _directory("google_contacts", "Google Contacts", "google", "Contact search is not implemented. Gmail, Drive, Calendar, Docs, and Sheets are the Google connectors that can run.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Contacts adapter is registered."),
-    _directory("google_forms", "Google Forms", "google", "Google Forms is listed for the catalog and has no execution handler.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Forms adapter is registered."),
     _directory("microsoft_word", "Microsoft Word", "microsoft", "Word documents are not a Universal Connect adapter. OneDrive can already find files.", auth_type="oauth2", provider="microsoft", implemented=False, setup_note="No Microsoft Word adapter is registered."),
-    _directory("whatsapp", "WhatsApp Business", "social", "WhatsApp Business is not a workspace connector. It is not connected from this page.", auth_type="none", provider="whatsapp", implemented=False, setup_note="Requires a Meta WhatsApp Business setup that is not registered in Universal Connect."),
     _directory("tiktok", "TikTok", "social", "TikTok creator publishing is separate from TikTok Shop and is not implemented.", auth_type="oauth2", provider="tiktok", implemented=False, setup_note="Requires TikTok developer approval. No adapter is registered."),
     _directory("linkedin", "LinkedIn", "social", "LinkedIn posting and messaging are not implemented.", auth_type="oauth2", provider="linkedin", implemented=False, setup_note="Requires LinkedIn product approval. No adapter is registered."),
     _directory("x", "X", "social", "X posting and messages are not a Universal Connect adapter.", auth_type="oauth2", provider="x", implemented=False, setup_note="No X adapter is registered."),
     _directory("amazon", "Amazon Seller Central", "commerce", "Amazon Seller Central is not implemented.", auth_type="oauth2", provider="amazon", implemented=False, setup_note="Requires Amazon SP-API approval. No adapter is registered."),
     _directory("zoho", "Zoho CRM", "business", "Zoho CRM is not implemented.", auth_type="oauth2", provider="zoho", implemented=False, setup_note="No Zoho CRM adapter is registered."),
-    _directory("ga4", "Google Analytics 4", "analytics", "Analytics reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Google Analytics adapter is registered."),
-    _directory("search_console", "Google Search Console", "analytics", "Search Console reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="No Search Console adapter is registered."),
     _directory("google_ads", "Google Ads", "analytics", "Google Ads reads are not implemented.", auth_type="oauth2", provider="google", implemented=False, setup_note="Requires a Google Ads developer token. No adapter is registered."),
     _directory("meta_ads", "Meta Ads", "analytics", "Meta Ads reporting stays in Sales after an ad account is connected. This catalog row does not copy the ad token.", auth_type="shop", provider="meta", implemented=False, managed_in="channels", setup_note="Connect the ad account in Sales. Universal Connect does not run Meta Ads actions."),
     _directory("tiktok_ads", "TikTok Ads", "analytics", "TikTok Ads reads are not implemented.", auth_type="oauth2", provider="tiktok", implemented=False, setup_note="No TikTok Ads adapter is registered."),
@@ -507,6 +569,7 @@ def catalog() -> dict[str, Any]:
                     for action in spec.get("actions") or []
                 ],
                 "credentialFields": spec.get("credentialFields") or [],
+                "ownToken": bool(spec.get("ownToken")),
                 "managedIn": spec.get("managedIn") or "",
                 "setupNote": spec.get("setupNote") or "",
                 "popular": bool(spec.get("popular")),

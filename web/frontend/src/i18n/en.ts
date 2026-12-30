@@ -552,6 +552,7 @@ export const en = {
   "conn.opSetup": "Operator setup",
   "conn.oauthProvider": "OAuth provider",
   "conn.opOk": "Operator credentials are present or not required",
+  "conn.getToken": "Open the page that makes it",
   "conn.mcp": "MCP servers",
   "conn.mcpLead": "A server is stored only after it answers. Every tool asks you before it runs, except reading tools that you let run on their own.",
   "conn.mcpChanged": "This server changed or added tools. Read what they say before the agent uses them again.",

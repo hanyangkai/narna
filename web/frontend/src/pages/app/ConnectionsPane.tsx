@@ -22,7 +22,7 @@ import {
 import { ProviderLogo } from "./ProviderLogo";
 import { useLang, type TranslationKey } from "../../i18n";
 import { agentName } from "../../lib/agentText";
-import { actionSummary, connectorDescription } from "../../lib/connectorText";
+import { actionSummary, connectorDescription, pastesToken, tokenHelp } from "../../lib/connectorText";
 
 const CATEGORY_LABEL: Record<string, TranslationKey> = {
   google: "conn.cat.google",
@@ -244,17 +244,41 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
     }
   }
 
+  function tokenFields(row: ConnectConnector) {
+    const help = tokenHelp(row.id, lang);
+    return (
+      <>
+        {help ? (
+          <p className="app-muted">
+            {help.text} <a href={help.url} target="_blank" rel="noreferrer">{t("conn.getToken")}</a>
+          </p>
+        ) : null}
+        {(row.credentialFields || []).map((field) => (
+          <input
+            key={field.id}
+            type={field.secret ? "password" : "text"}
+            autoComplete="off"
+            placeholder={field.label}
+            aria-label={`${row.name} ${field.label}`}
+            value={fields[`${row.id}.${field.id}`] || ""}
+            onChange={(event) => setFields((prev) => ({ ...prev, [`${row.id}.${field.id}`]: event.target.value }))}
+          />
+        ))}
+      </>
+    );
+  }
+
   function cardActions(row: ConnectConnector, compact: boolean) {
     return (
       <div className="app-card-actions app-connect-actions">
         {detailId !== row.id ? <Link className="app-card-action" to={`/connections/${row.id}`}>{t("conn.details")}</Link> : null}
         {row.authType === "shop" ? <Link className="app-card-action" to={shopHref(row)}>{t("conn.openSales")}</Link> : null}
-        {row.implemented && row.authType === "oauth2" && row.status !== "connected" ? (
+        {row.implemented && !pastesToken(row) && row.authType === "oauth2" && row.status !== "connected" ? (
           <button type="button" className="app-card-action" disabled={Boolean(busy) || row.status === "needs_operator_credentials"} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
             {t("connections.connect")}
           </button>
         ) : null}
-        {row.implemented && row.authType === "api_key" && compact ? (
+        {row.implemented && pastesToken(row) && compact ? (
           <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setWizard({ id: row.id, step: 1, access: "read" })}>
             {row.status === "connected" ? t("conn.replace") : t("connections.connect")}
           </button>
@@ -267,7 +291,7 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
             ) : (
               <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => setConfirmDisconnect(row.id)}>{t("connections.disconnect")}</button>
             )}
-            {row.authType === "oauth2" ? (
+            {row.authType === "oauth2" && !pastesToken(row) ? (
               <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connect(row, row.account?.access === "read_write" ? "read_write" : "read")}>
                 {t("conn.reauthorize")}
               </button>
@@ -294,18 +318,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
         {row.actions.length ? <p className="app-connect-caps">{row.actions.map((action) => actionSummary(action.summary, lang)).join(" · ")}</p> : <p className="app-connect-caps">{t("conn.noActions")}</p>}
         {row.missing?.length ? <p className="app-muted">{t("conn.notOpenLead")}</p> : null}
         {row.setupNote && !row.implemented && lang !== "vi" ? <p className="app-muted">{row.setupNote}</p> : null}
-        {!compact && row.authType === "api_key" && row.implemented ? (
+        {!compact && pastesToken(row) && row.implemented ? (
           <div className="app-connect-fields">
-            {(row.credentialFields || []).map((field) => (
-              <input
-                key={field.id}
-                type={field.secret ? "password" : "text"}
-                placeholder={field.label}
-                aria-label={`${row.name} ${field.label}`}
-                value={fields[`${row.id}.${field.id}`] || ""}
-                onChange={(event) => setFields((prev) => ({ ...prev, [`${row.id}.${field.id}`]: event.target.value }))}
-              />
-            ))}
+            {tokenFields(row)}
             <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connectCredentials(row)}>
               {t("conn.verify")}
             </button>
@@ -386,18 +401,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                 ))}
               </ul>
             )}
-            {detail.authType === "api_key" && detail.implemented ? (
+            {pastesToken(detail) && detail.implemented ? (
               <div className="app-connect-fields">
-                {(detail.credentialFields || []).map((field) => (
-                  <input
-                    key={field.id}
-                    type={field.secret ? "password" : "text"}
-                    placeholder={field.label}
-                    aria-label={`${detail.name} ${field.label}`}
-                    value={fields[`${detail.id}.${field.id}`] || ""}
-                    onChange={(event) => setFields((prev) => ({ ...prev, [`${detail.id}.${field.id}`]: event.target.value }))}
-                  />
-                ))}
+                {tokenFields(detail)}
                 <button type="button" className="app-card-action" disabled={Boolean(busy)} onClick={() => void connectCredentials(detail)}>{t("conn.verify")}</button>
               </div>
             ) : null}
@@ -686,18 +692,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
               {wizard.step === 3 ? (
                 wizardRow.status === "needs_operator_credentials" ? (
                   <p>{t("conn.notOpenLead")}</p>
-                ) : wizardRow.authType === "api_key" ? (
+                ) : pastesToken(wizardRow) ? (
                   <div className="app-connect-fields">
-                    {(wizardRow.credentialFields || []).map((field) => (
-                      <input
-                        key={field.id}
-                        type={field.secret ? "password" : "text"}
-                        placeholder={field.label}
-                        aria-label={`${wizardRow.name} ${field.label}`}
-                        value={fields[`${wizardRow.id}.${field.id}`] || ""}
-                        onChange={(event) => setFields((prev) => ({ ...prev, [`${wizardRow.id}.${field.id}`]: event.target.value }))}
-                      />
-                    ))}
+                    {tokenFields(wizardRow)}
                   </div>
                 ) : (
                   <label>
@@ -713,9 +710,9 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                 <p>
                   {wizardRow.status === "needs_operator_credentials"
                     ? t("conn.notOpenLead")
-                    : wizardRow.authType === "oauth2"
-                    ? t("conn.goOauth")
-                    : t("conn.goKey")}
+                    : pastesToken(wizardRow)
+                    ? t("conn.goKey")
+                    : t("conn.goOauth")}
                 </p>
               ) : null}
               <div className="app-card-actions">
@@ -728,11 +725,11 @@ export function ConnectionsPane({ apiKey, skills = [] }: { apiKey: string; skill
                     className="app-card-action"
                     disabled={Boolean(busy)}
                     onClick={() => {
-                      if (wizardRow.authType === "api_key") void connectCredentials(wizardRow);
+                      if (pastesToken(wizardRow)) void connectCredentials(wizardRow);
                       else void connect(wizardRow, wizard.access);
                     }}
                   >
-                    {wizardRow.authType === "oauth2" ? t("conn.openAuth") : t("conn.verify")}
+                    {pastesToken(wizardRow) ? t("conn.verify") : t("conn.openAuth")}
                   </button>
                 ) : null}
               </div>
