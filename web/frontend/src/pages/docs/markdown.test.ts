@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 import { Editor } from "@tiptap/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import importTest from "../../../../backend/tests/test_live_docs_import.py?raw";
 import { applyMarkdown, chosenRange, extensions, mergeMarkdown, parse, putMarkdown, rangeMarkdown, spaced } from "./markdown";
 
+// An editor left open looks at the page a moment later, when the test's page is already gone.
+const open: Editor[] = [];
+afterEach(() => { open.splice(0).forEach((editor) => editor.destroy()); });
+
 const make = (markdown = "") => {
   const editor = new Editor({ extensions: extensions() });
+  open.push(editor);
   if (markdown) applyMarkdown(editor, markdown);
   return editor;
 };
