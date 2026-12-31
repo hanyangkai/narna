@@ -1283,10 +1283,10 @@ TOOL_SPECS: list[dict[str, Any]] = [
             "kind is in or out. amount is in VND: 500k is 500000, 1 triệu 2 is 1200000. "
             "category for in: sales, other_in, owner_in (the owner adds capital), loan_in. "
             "category for out: goods, payroll, rent, utilities, ads, shipping, fees, tax, equipment, other_out, owner_out (the owner takes money for private use), loan_out. "
-            "date is YYYY-MM-DD, empty for today. method is cash or bank, empty when the person did not say. Money paid on a quote is written by itself."
+            "date is the day the money moved, as YYYY-MM-DD: work out hôm qua, hôm kia, or a weekday from the date of today above. method is cash or bank, empty when the person did not say. Money paid on a quote is written by itself."
         ),
         "parameters": {"kind": "string", "amount": "number", "category": "string", "note": "string", "date": "string", "method": "string"},
-        "optional": ["note", "date", "method"],
+        "optional": ["note", "method"],
     },
     {
         "name": "cash_book_read",
@@ -1474,6 +1474,8 @@ class AgentToolbelt:
         def _run(args: dict[str, Any]) -> dict[str, Any]:
             from .social_outbox import write_request
 
+            if tool_name == "cash_entry_add" and not args.get("date"):
+                args = {**args, "date": getattr(self, "said_day", "")}
             # Who is asking comes from the chat, never from the model: staff may not read the totals, and a page is private like a chat.
             return write_request(self.workspace, tool_name, {**args, "principal": getattr(self, "chat_owner", None) or ""})
 

@@ -126,6 +126,12 @@ def test_background_ask_job(client):
             break
         time.sleep(0.1)
     assert status == "done", got.text
+    from uap.agent_skills import SkillStore
+
+    from app.tenants import tenant_workspace
+
+    org_id = client.get("/v1/auth/me", headers=headers).json()["orgId"]
+    assert SkillStore(tenant_workspace(org_id)).get("biz-tin-tuyen")
 
 
 def test_builder_policy_insights_and_workspace_delete(client):
