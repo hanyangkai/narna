@@ -45,7 +45,7 @@ ICON = "📄"
 _TAG = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']narna-space[\"'][^>]*>", re.I)
 _CONTENT = re.compile(r"\bcontent\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
 _writes = build_rate_limiter(limit_per_min=120)
-LIVE = ("tasks", "approvals", "schedules", "goals", "sales", "orders", "quotes")
+LIVE = ("tasks", "approvals", "schedules", "goals", "sales", "orders", "quotes", "cash")
 
 
 def _icon(value: Any) -> str:
@@ -269,9 +269,10 @@ def space_page(space_id: str, token: str, request: Request, db: Session = Depend
 
 
 def _kind(app: SharedApp, name: str) -> str:
-    kind = collections(app.html).get(name)
+    lists = collections(app.html)
+    kind = lists.get(name)
     if kind is None:
-        raise HTTPException(status_code=404, detail="this page has no list with that name")
+        raise HTTPException(status_code=404, detail=f"this page has no list with that name; its lists: {', '.join(lists) or 'none'}")
     return kind
 
 
@@ -314,6 +315,7 @@ def space_rows(
     space_id: str, name: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     app, _account, _ws, who = _open(request, org, db, space_id, "workspace.read")
+    name = name.lower()
     _kind(app, name)
     return {"ok": True, "rows": [_shown(row, _hand(app, who)) for row in _live_rows(db, app, name).order_by(SharedAppRow.id.desc()).limit(SHOWN)]}
 
@@ -324,6 +326,7 @@ def space_add(
     org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     app, _account, _ws, who = _open(request, org, db, space_id, "workspace.write")
+    name = name.lower()
     _slow_down(app, who)
     row = insert_row(db, app, _kind(app, name), name, _hand(app, who), row_text(body.get("row")), tasks)
     return {"ok": True, "row": _shown(row, _hand(app, who))}
@@ -335,6 +338,7 @@ def space_update(
     org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     app, _account, _ws, who = _open(request, org, db, space_id, "workspace.write")
+    name = name.lower()
     _slow_down(app, who)
     row = _find_row(db, app, name, row_id)
     _merge(row, body.get("row"))
@@ -347,6 +351,7 @@ def space_remove(
     space_id: str, name: str, row_id: int, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     app, _account, _ws, _who = _open(request, org, db, space_id, "workspace.write")
+    name = name.lower()
     _take_back(db, _find_row(db, app, name, row_id))
     return {"ok": True}
 
@@ -371,15 +376,26 @@ def space_live(
     space_id: str, what: str, request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)
 ) -> dict[str, Any]:
     """What the person who is looking may see anyway. The page cannot send it out, and gets nothing once outsiders can open it."""
-    app, account, ws, _who = _open(request, org, db, space_id, "workspace.read")
+    app, account, ws, who = _open(request, org, db, space_id, "workspace.read")
     if what not in LIVE:
         raise HTTPException(status_code=404, detail=f"read one of: {', '.join(LIVE)}")
     if _outsiders(db, app):
         raise HTTPException(status_code=403, detail="the page is shared outside, so it cannot read the work of the business")
-    return {"ok": True, "value": _read(db, request, account, ws, what)}
+    return {"ok": True, "value": _read(db, request, account, ws, what, who)}
 
 
-def _read(db: Session, request: Request, account: Organization, ws: Path, what: str) -> Any:
+def _read(db: Session, request: Request, account: Organization, ws: Path, what: str, who: str) -> Any:
+    if what == "cash":
+        from .cash_book import run_tool as book
+
+        found = book(db, account.id, ws, "cash_book_read", {"principal": who})
+        if not found["ok"]:
+            raise HTTPException(status_code=403, detail=found["error"])
+        month = found["thisMonth"]
+        return {
+            **{key: month[key] for key in ("month", "entries", "moneyIn", "moneyOut", "left")},
+            "latest": [{"date": row["date"], "kind": row["kind"], "amount": row["amount"], "group": row["name"], "note": row["note"]} for row in found["latest"]],
+        }
     if what == "tasks":
         from uap.agent_tasks import TaskStore
 

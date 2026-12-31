@@ -29,7 +29,7 @@ from .model_router import FallbackRouter, ModelRouter, default_router_from_env, 
 from .skill_hub import SkillHub
 from .social_outbox import SPACE_TOOLS
 from .stream_gate import StreamGate
-from .tool_select import claims_cash_entry, find_tools, has_money, said_day, select_tools
+from .tool_select import claims_cash_entry, claims_row, find_tools, has_money, may_claim_cash_entry, said_day, select_tools
 from .untrusted import could_leak, fence_untrusted, mark_untrusted
 
 _PAGE_START = "<!doctype html"
@@ -104,6 +104,8 @@ def _merge_tool_calls(
     return parsed
 
 
+# Tools that write something other than the cash book, which "đã ghi nhận" may be about.
+_ROW_TOOLS = {"space_write", "customer_quote_draft", "debt_reminder_draft", "file_create", "artifact_save", "workspace_write", "task_create"}
 _SAVING_TOOLS = {"artifact_save", "workspace_write", "knowledge_ingest", "file_create"}
 
 
@@ -479,7 +481,12 @@ class NarnaAgent:
     ) -> str:
         """An answer that says money was written in the book is true, or says that it was not."""
         name = "cash_entry_add"
-        if machine or not claims_cash_entry(draft) or any(t.get("tool") in {name, "cash_book_read"} for t in tool_trace):
+        done = {t.get("tool") for t in tool_trace if (t.get("result") or {}).get("ok")}
+        if machine or done & {name, "cash_book_read"}:
+            return draft
+        sure = claims_cash_entry(draft)
+        # "Đã ghi nhận" can also be about a quote, a page or a file that was really saved.
+        if not sure and (done & _ROW_TOOLS or not may_claim_cash_entry(asked, draft)):
             return draft
         if re.search(r"(?:\?|\bchưa(?: em| ạ| vậy| nhỉ)?)\s*$", asked.strip().lower()):
             return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này em chưa mở sổ để kiểm. Anh/chị xem ở mục Báo giá và thu chi."
@@ -493,11 +500,12 @@ class NarnaAgent:
                     messages=[
                         *messages,
                         {"role": "assistant", "content": draft},
-                        {"role": "user", "content": f"Nothing is in the book yet. Call {name} now, once for each amount I said was paid or received in my last message."},
+                        {"role": "user", "content": f"Nothing is in the book yet. Call {name} now, once for each amount I said was paid or received in my last message."
+                         + ("" if sure else " If my message only gave a price, a plan or a regular cost, call nothing and answer OK.")},
                     ],
                     task="reason",
                     tools=openai_tools_schema([spec for spec in TOOL_SPECS if spec["name"] == name]),
-                    tool_choice={"type": "function", "function": {"name": name}},
+                    tool_choice={"type": "function", "function": {"name": name}} if sure else None,
                 )
                 models_used.append(result.model)
                 for key in usage:
@@ -516,7 +524,17 @@ class NarnaAgent:
                     saved.append(f"- {'Thu' if row['kind'] == 'in' else 'Chi'} {row['amount']}, {row['category']}, ngày {'/'.join(reversed(row['date'].split('-')))}")
         if saved:
             return "Em đã ghi vào sổ thu chi:\n\n" + "\n".join(saved)
+        if not sure:
+            return f"{draft.rstrip()}\n\n**Lưu ý:** ở lượt này chưa có khoản nào được ghi vào sổ thu chi. Muốn ghi, anh/chị nhắn ví dụ: chi 500k tiền điện."
         return "Em chưa ghi được khoản này vào sổ thu chi. Anh/chị nhắn lại số tiền và nội dung, ví dụ: chi 500k tiền điện, hoặc ghi ở mục Báo giá và thu chi."
+
+    @staticmethod
+    def _finish_page_row(draft: str, tool_trace: list[dict[str, Any]]) -> str:
+        """When every try to change a page failed, the answer never says that it was done."""
+        tries = [t.get("result") or {} for t in tool_trace if t.get("tool") == "space_write"]
+        if not tries or any(row.get("ok") for row in tries) or not claims_row(draft):
+            return draft
+        return "Em chưa lưu được vào trang này, dữ liệu trên trang chưa có gì thay đổi. Anh/chị nhắn lại để em thử lần nữa, hoặc thêm ngay trên trang."
 
     def _mend_page(
         self, messages: list[dict[str, Any]], draft: str, page: re.Match, wrong: str, models_used: list[str], usage: dict[str, int]
@@ -1409,6 +1427,7 @@ class NarnaAgent:
                 draft, asked=msg, messages=messages, tool_trace=tool_trace, allowed=allowed_tools, blocked=blocked_tools,
                 models_used=models_used, usage=usage, notify=_notify, machine=machine,
             )
+            draft = self._finish_page_row(draft, tool_trace)
             draft = self._finish_file(
                 draft,
                 wanted=wanted_file,

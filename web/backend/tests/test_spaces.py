@@ -296,3 +296,34 @@ def test_the_icon_is_an_emoji_and_nothing_else():
     assert spaces._wanted(page(tag="new 📦")) == (True, "📦") and spaces._wanted(page(tag="&lt;b&gt;")) == (False, spaces.ICON)
     assert spaces._wanted("<html></html>") is None
     assert script_error(answer(page())) == ""
+
+
+@pytest.mark.parametrize("tag", ["don_may:Tên khách, Số áo, Ngày giao", "don_may:Đơn may, tho:Thợ may", ""])
+def test_a_page_whose_tag_names_no_list_still_saves(client, owner, say, tag):
+    """Seen live on 2026-12-31: the tag held titles or column names, every add was refused, and the page showed nothing."""
+    html = page("<script>narna.data.list('don_may'); narna.data.add(\"don_may\", {}); narna.data.list('tho')</script>").replace("viec:team, dat:private, vote:shared", tag)
+    who, space = owner["headers"], say("Làm trang quản lý đơn may", answer(html))["space"]["id"]
+    path = f"/v1/spaces/{space}/data/don_may"
+    assert client.post(path, json={"row": {"Tên khách": "Lan"}}, headers=who).status_code == 200
+    assert client.get(path, headers=who).json()["rows"][0]["data"] == {"Tên khách": "Lan"}
+    assert client.get(f"/v1/spaces/{space}/data/tho", headers=who).status_code == 200
+    # A list nobody declared is for the team, so the public link never opens it.
+    client.patch(f"/v1/apps/{space}", json={"on": True}, headers=who)
+    assert client.get(f"/a/{space}/data/don_may", headers={"X-Narna-Visitor": "a" * 32}).status_code == 403
+
+
+def test_a_row_that_was_not_saved_is_not_called_saved(client, owner, say):
+    space = say("Làm trang văn phòng", answer(page()))["space"]["id"]
+    call = {"tool": "space_write", "args": {"space": space, "list": "khong_co", "action": "add", "row": '{"Tên": "Lan"}'}, "id": "1"}
+    out = say("Thêm khách Lan", call, "Dạ, em đã thêm khách Lan vào trang.", spaceId=space)
+    assert "chưa lưu được" in out["answer"] and "đã thêm" not in out["answer"]
+
+
+def test_a_page_reads_the_cash_book_that_its_reader_may_see(client, team, owner, say):
+    boss, staff = team
+    space = say("Làm trang tổng quan", answer(page()))["space"]["id"]
+    client.post("/v1/cash-book", json={"kind": "in", "amount": 800000, "category": "sales"}, headers=boss)
+    cash = client.get(f"/v1/spaces/{space}/live/cash", headers=boss).json()["value"]
+    assert "800.000" in cash["moneyIn"] and len(cash["latest"]) == 1
+    client.patch(f"/v1/spaces/{space}", json={"team": True}, headers=boss)
+    assert client.get(f"/v1/spaces/{space}/live/cash", headers=staff).status_code == 403

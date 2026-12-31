@@ -705,6 +705,7 @@ export const en = {
   "plan.teamSeats": "Team seats",
   "plan.network": "Network",
   "plan.invoice": "This invoice upgrades the signed-in account.",
+  "app.offline": "Could not reach NARNA. Check your connection and try again in a moment.",
   "app.tooMany": "Too many requests. Wait a moment and try again.",
   "connections.loading": "Loading connections…",
   "connections.connect": "Connect",

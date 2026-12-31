@@ -1,3 +1,6 @@
+import { en } from "./i18n/en";
+import { vi } from "./i18n/vi";
+
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
 export type RunSummary = {
@@ -1434,6 +1437,16 @@ export async function fetchPartnerCerts(): Promise<Record<string, unknown>> {
   const res = await fetch(`${API_BASE}/v1/guardian/isolation/certs`);
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+/** The browser says "Failed to fetch" in English when no answer came. People get a sentence they can act on. */
+async function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await globalThis.fetch(input, init);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error(document.documentElement.lang === "en" ? en["app.offline"] : vi["app.offline"]);
+  }
 }
 
 /** The server asked for a pause. retryAfterMs says how long. */

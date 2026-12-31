@@ -44,7 +44,7 @@ _GROUPS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("bao gia", "thu tien", "vietqr", "chuyen khoan", "con no", "cong no", "khach no", "no tien", "chua tra", "nhac no", "doi no", "qua han", "thanh toan",
       "quote", "quotes", "invoice*", "owe*", "unpaid", "overdue", "payment*"), ("customer_quote_draft", "customer_quote_list", "debt_reminder_draft")),
     (("thu chi", "so quy", "so tien mat", "ghi so", "vua chi", "da chi", "chi tien", "chi phi", "khoan chi", "khoan thu", "vua tra", "tra tien", "tien dien", "tien nuoc",
-      "tien nha", "tien hang", "tien mat", "mat bang", "nhap hang", "tra luong", "vua thu", "thu duoc", "da thu", "doanh thu", "lai lo", "lai hay lo", "loi nhuan", "dong tien", "con bao nhieu tien",
+      "tien nha", "tien hang", "tien mat", "mat bang", "nhap hang", "tra luong", "vua thu", "thu duoc", "da thu", "doanh thu", "lai lo", "lai hay lo", "loi nhuan", "dong tien", "con bao nhieu tien", "thu bao nhieu", "chi bao nhieu", "lai bao nhieu", "con lai bao nhieu",
       "expense*", "spent", "paid", "income", "profit*", "cash book", "cash flow"), ("cash_entry_add", "cash_book_read")),
     (("voucher*", "vouch*", "coupon*", "ma giam", "giam gia", "tich diem", "diem thuong", "khach cu", "khach quen", "loyalty"), ("social_voucher",)),
     (("dang bai", "bai dang", "bai viet", "caption", "content", "post", "len lich"),
@@ -96,13 +96,18 @@ _PRODUCTS = {
 }
 
 
-# An amount of money, in folded text: 500k, 2 trieu 3, 1.200.000d.
-_MONEY = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)*\s*(?:k|nghin|ngan|trieu|tr|cu|ty|ti|d|dong|vnd)(?:\d+)?(?!\w)|(?<![\w.,])\d{1,3}(?:[.,]000)+(?!\w)")
+# An amount of money, in folded text: 500k, 2 trieu 3, 1.200.000d, 4.500.000, 4500000.
+_AMOUNT = r"(?<![\w.,])(?:\d+(?:[.,]\d+)*\s*(?:k|nghin|ngan|trieu|tr|cu|ty|ti|d|dong|vnd)(?:\d+)?|\d{1,3}(?:[.,]\d{3})*[.,]000|\d{1,3}(?:[.,]\d{3}){2,}|[1-9]\d{1,8}000)(?!\w)"
+_MONEY = re.compile(_AMOUNT)
 # Read with tone marks: without them "sổ" (book) and "số" (number) are the same word.
 _WROTE = re.compile(
     r"\b(?:đã|vừa)\s+(?:\w+\s+){0,2}?(?:ghi|lưu|cập nhật|nhập|thêm)\b(?:[^.!?\n]|\.(?=\d)){0,90}(?:\bsổ\b|\bkhoản (?:thu|chi|rút|tiền))"
     r"|\b(?:recorded|added|logged|saved)\b[^.!?\n]{0,80}\b(?:cash )?book\b"
 )
+
+# Folded text of the person: money that moved, such as "thu 4.500.000" or "tra luong tho 600 nghin".
+_MOVED = re.compile(rf"(?<!\w)(?:thu|chi|ban|tra|mua|nhap|rut|nop|nhan|dong|coc|paid|spent|received|bought)(?:\s+(?!gia\b)[^\W\d]+){{0,4}}\s+{_AMOUNT}")
+_NOTED = re.compile(r"\b(?:đã|vừa)\s+(?:\w+\s+){0,2}?(?:ghi(?! nhớ)|lưu|cập nhật|nhập)\b|\b(?:recorded|logged|saved)\b")
 
 
 def said_day(message: str, today: str) -> str:
@@ -121,6 +126,20 @@ def has_money(message: str) -> bool:
 def claims_cash_entry(answer: str) -> bool:
     """True when the answer says that an amount was written in the book of the business."""
     return bool(_WROTE.search(unicodedata.normalize("NFC", answer).lower()))
+
+
+def may_claim_cash_entry(asked: str, answer: str) -> bool:
+    """The person told of money that moved, and the answer says that it was noted without naming the book."""
+    text = unicodedata.normalize("NFC", answer).lower()
+    return bool(_MOVED.search(fold(asked)) and _NOTED.search(text) and has_money(answer))
+
+
+# Read with tone marks. A new row on a page, or a change to one.
+_ROW = re.compile(r"\b(?:đã|vừa)\s+(?:\w+\s+){0,2}?(?:thêm|lưu|ghi|cập nhật|sửa|xóa|xoá|đổi|chuyển)\b|\b(?:added|saved|updated|removed)\b")
+
+
+def claims_row(answer: str) -> bool:
+    return bool(_ROW.search(unicodedata.normalize("NFC", answer).lower()))
 
 
 def _hit(text: str, word: str) -> bool:

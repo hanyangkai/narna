@@ -44,6 +44,8 @@ SHOWN = 500
 _META = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']narna-data[\"'][^>]*>", re.I)
 _CONTENT = re.compile(r"\bcontent\s*=\s*(\"[^\"]*\"|'[^']*')", re.I)
 _LIST = re.compile(r"\s*([a-z][a-z0-9_-]{0,39})\s*:\s*(private|shared|team)\s*", re.I)
+_SPACE = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']narna-space[\"']", re.I)
+_USED = re.compile(r"\bnarna\.data\.(?:list|add|update|remove|photo)\(\s*([\"'`])([^\W\d_][\w -]{0,39})\1")
 _SECRET_NAME = re.compile(r"passw|mật khẩu|mat ?khau|mat_khau|\botp\b|\bcvv\b|\bcvc\b|\bpin\b", re.I)
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _adds = build_rate_limiter(limit_per_min=20)
@@ -54,6 +56,17 @@ _PHOTO = re.compile(r"photo:([A-Za-z0-9_-]{16,32})")
 
 
 def collections(app_html: str) -> dict[str, str]:
+    """The lists a page keeps, and who sees each. A page inside NARNA also keeps the lists that its code uses, for the team only:
+    models often write a title or the column names in the tag where team belongs, and then nothing the person typed was saved."""
+    found = _declared(app_html)
+    if _SPACE.search(app_html):
+        for _quote, name in _USED.findall(app_html):
+            if len(found) < MAX_LISTS:
+                found.setdefault(name.lower(), "team")
+    return found
+
+
+def _declared(app_html: str) -> dict[str, str]:
     tag = _META.search(app_html)
     content = _CONTENT.search(tag[0]) if tag else None
     if not content:
