@@ -12,7 +12,8 @@ from unittest import mock
 from uap.model_router import FallbackRouter, ModelRouter, RouterResult, _messages_for, tool_call_message
 from uap.narna_agent import NarnaAgent
 from uap.reliability import provider_breaker
-from uap.tool_select import claims_cash_entry, has_money, said_day
+from uap.agent_tools import TOOL_SPECS
+from uap.tool_select import claims_cash_entry, has_money, said_day, select_tools
 
 SIGNED = {"google": {"thought_signature": "sig-1"}}
 
@@ -87,6 +88,34 @@ class ToolRoundTest(unittest.TestCase):
         wrote.assert_not_called()
         self.assertIn("chưa mở sổ", answer)
 
+    def test_noted_without_naming_the_book_is_written_too(self):
+        """Seen live on 2026-12-31: this answer came twice and the book stayed empty."""
+        said = "Hôm nay thu 4.500.000 tiền bán áo cho lớp 12A, chi 1.200.000 mua vải"
+        lie = "Dạ, em đã ghi nhận giao dịch hôm nay của anh/chị:\n\n- **Doanh thu bán áo:** 4.500.000đ\n- **Chi phí mua vải:** 1.200.000đ"
+        calls = [{"tool": "cash_entry_add", "args": {"kind": kind, "amount": amount, "category": category}, "id": str(amount)} for kind, amount, category in (("in", 4500000, "sales"), ("out", 1200000, "goods"))]
+        answer, wrote = self.ask(said, (lie, None), ("", calls))
+        self.assertEqual(2, wrote.call_count)
+        self.assertIn("đã ghi vào sổ thu chi", answer)
+        answer, wrote = self.ask(said, (lie, None), ("OK", None))
+        wrote.assert_not_called()
+        self.assertIn("chưa có khoản nào được ghi vào sổ", answer)
+        # A price is not money that moved: the answer stays as it is and nothing is asked again.
+        answer, wrote = self.ask("nhớ giúp anh giá áo thun là 150k một cái", ("Em đã ghi nhận giá áo thun 150.000đ.", None))
+        wrote.assert_not_called()
+        self.assertNotIn("Lưu ý", answer)
+
+    def test_an_entry_that_the_tool_refused_is_not_called_saved(self):
+        call = [{"tool": "cash_entry_add", "args": {"kind": "out", "amount": 500000, "category": "x"}, "id": "1"}]
+        router = ModelRouter(api_key=None, provider="mock")
+        replies = [RouterResult(content=text, model="m", provider="mock", task="reason", usage={}, tool_calls=calls) for text, calls in (("", call), ("Đã ghi 500.000đ vào sổ thu chi.", None), ("", call))]
+        with mock.patch.object(router, "complete", side_effect=replies), mock.patch("uap.social_outbox.write_request", return_value={"ok": False, "error": "no"}):
+            answer = NarnaAgent(workspace=self.folder, router=router).ask("chi 500k tiền điện")["answer"]
+        self.assertIn("chưa ghi được", answer)
+
+    def test_asking_what_came_in_offers_the_book(self):
+        for asked in ("Tháng này xưởng thu bao nhiêu, chi bao nhiêu, còn lại bao nhiêu?", "tháng này lãi bao nhiêu"):
+            self.assertIn("cash_book_read", {row["name"] for row in select_tools(TOOL_SPECS, asked)}, asked)
+
     def test_a_day_that_the_model_left_out_is_not_today(self):
         call = [{"tool": "cash_entry_add", "args": {"kind": "out", "amount": 1000000, "category": "owner_out"}, "id": "1"}]
         with mock.patch("uap.narna_agent._today", return_value="2026-12-31 (Thursday)"):
@@ -97,9 +126,9 @@ class ToolRoundTest(unittest.TestCase):
             self.assertEqual(day, said_day(asked, "2027-01-01"), asked)
 
     def test_which_words_count(self):
-        for yes in ("rút 1 triệu", "đổ xăng 100k", "thu 2 triệu 3", "chi 500.000", "mua 1tr2 cà phê"):
+        for yes in ("rút 1 triệu", "đổ xăng 100k", "thu 2 triệu 3", "chi 500.000", "mua 1tr2 cà phê", "thu 4.500.000 tiền bán áo", "chi 1.200.000 mua vải", "thu 4500000", "thu 1.234.567"):
             self.assertTrue(has_money(yes), yes)
-        for no in ("tháng 12 bán sao", "tuyển 2 bạn", "ngày 30/12/2026", "gọi 0901234567"):
+        for no in ("tháng 12 bán sao", "tuyển 2 bạn", "ngày 30/12/2026", "gọi 0901234567", "gọi 0901234000", "gọi 0901.234.000"):
             self.assertFalse(has_money(no), no)
         for yes in ("Đã ghi 500.000đ vào sổ thu chi.", "Em vừa lưu khoản chi 1 triệu."):
             self.assertTrue(claims_cash_entry(yes), yes)

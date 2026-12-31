@@ -124,3 +124,19 @@ def test_the_chat_writes_for_the_person_and_hides_totals_from_staff(client, boss
         assert not refused["ok"] and "thisMonth" not in refused
     assert not write_request(ws, "cash_entry_add", {**said, "principal": ""})["ok"]
     assert _read(client, boss)["total"] == 2
+
+
+def test_the_chat_knows_the_book_and_only_for_those_who_may_see_it(client, boss, staff, db):
+    """Seen live on 2026-12-31: with 0 shop orders the chat said 0 income while the book held 2.8 million."""
+    from app.business_context import ask_files_for_org
+    from app.models import Organization
+
+    _add(client, boss, "in", 2_800_000, "sales")
+    org = db.query(Organization).filter(Organization.email == "book-boss@example.com").one()
+    other = db.query(Organization).filter(Organization.email == "book-staff@example.com").one()
+
+    def told(principal):
+        return [row["text"] for row in ask_files_for_org(db, org.id, None, principal=principal) if row["name"].startswith("cash-book")]
+
+    assert "2.800.000" in told(f"owner:{org.id}")[0]
+    assert told(f"owner:{other.id}") == [] and told(None) == []

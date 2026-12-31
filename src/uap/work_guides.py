@@ -17,14 +17,14 @@ _SPACE = (
     "Return one complete HTML file in a single html code block, from <!doctype html> to </html>, with its CSS and JavaScript inside and no pictures from other sites. "
     'In the head put a <title> with the name of the page, <meta name="viewport" content="width=device-width, initial-scale=1">, '
     '<meta name="narna-space" content="🗄️"> with one emoji that fits (write content="new 🗄️" when a page is already open or was made in this chat and this is a different one), '
-    'and <meta name="narna-data" content="viec:team, lich:team"> with the lists it keeps. team is seen only inside NARNA. private is what visitors send in when the person later shares the page by link. '
+    'and <meta name="narna-data" content="viec:team, lich:team"> with the lists it keeps, each written as its name in plain letters, a colon, and one of the words team, private or shared. Never put a title or column names after the colon. team is seen only inside NARNA. private is what visitors send in when the person later shares the page by link. '
     "shared is open to everyone with that link. "
     "Rows: await narna.data.list('viec') gives the newest first, each {id, data, at}; await narna.data.add('viec', {'Tên việc': name, 'Hạn': '2026-01-31'}); "
     "await narna.data.update('viec', id, {'Xong': true}) changes only the fields it names; await narna.data.remove('viec', id). Keep everything there and nothing in localStorage. "
     "Set narna.onchange = load, so that the page draws again after you change rows from the chat. "
     "The real work of the business, to read only: await narna.read('tasks') ({title, status, due, assignee}), 'approvals' ({title}), 'schedules' ({title, next}), 'goals' ({title, target, status}), "
-    "'sales' ({available, orders, revenue, currency, days}), 'orders' ({customer, phone, total, status, at}), 'quotes' ({code, customer, total, owed, status, dueOn}). All but sales are lists. "
-    "These already exist in NARNA. When the page shows approvals, orders, sales, quotes, routines or goals, read them this way and never keep a list of its own with a form for them: "
+    "'sales' ({available, orders, revenue, currency, days}), 'orders' ({customer, phone, total, status, at}), 'quotes' ({code, customer, total, owed, status, dueOn}), 'cash' (the cash book this month: {month, entries, moneyIn, moneyOut, left, latest: [{date, kind: 'in' or 'out', amount, group, note}]}, amounts are text ready to show). All but sales and cash are lists. "
+    "These already exist in NARNA. When the page shows approvals, orders, sales, quotes, income and expenses, routines or goals, read them this way and never keep a list of its own with a form for them: "
     "the person would type everything twice. Put a button that opens the screen where they are handled, /runs for approvals, named in the words of the person and never by its path. "
     "It fails once the page is shared outside: catch that and show a short line there. "
     "narna.tell('...') puts a request to you in the chat box for the person to send, for buttons such as Giao việc. "
@@ -39,7 +39,7 @@ _SPACE = (
 # Words are compared without tone marks. The first match that fits best comes first.
 _GUIDES: tuple[tuple[str, str], ...] = (
     (
-        r"(?:lam|tao|viet|dung|xay|mo|lap|build|make|create|set up)(?: \w+){0,6} (?:(?<!thue )van phong(?! pham)|khong gian|workspace|office|trang (?:quan ly|theo doi|lam viec)|"
+        r"(?:lam|tao|viet|dung|xay|mo|lap|build|make|create|set up)(?: \w+){0,6} (?:(?<!thue )van phong(?! pham)|khong gian|workspace|office|trang (?:quan ly|theo doi|lam viec|tong quan)|"
         r"bang dieu khien|control panel|crm|so (?:kho|quy|khach hang|thu chi|cong no)|"
         r"(?:app|ung dung|cong cu|phan mem|page|tool)(?: \w+){0,3} (?:quan ly|theo doi|ghi chep|noi bo|manage|manager|track|tracker))",
         _SPACE,

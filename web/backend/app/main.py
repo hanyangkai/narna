@@ -223,17 +223,7 @@ from .shop.commerce.access import install_shop_access
 install_shop_access(app)
 install_tiktok_shop(app)
 
-app.add_middleware(
-    CORSMiddleware,
-    # comma-separated, e.g. "https://narna.org,https://shop.narna.org"
-    allow_origins=[o.strip() for o in os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*").split(",") if o.strip()],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["Retry-After", "Content-Disposition"],
-)
-
-RATE_LIMIT_PER_MIN = int(os.environ.get("UAP_RATE_LIMIT_PER_MIN", "120"))
+RATE_LIMIT_PER_MIN = int(os.environ.get("UAP_RATE_LIMIT_PER_MIN", "300"))
 limiter = build_rate_limiter(limit_per_min=RATE_LIMIT_PER_MIN)
 
 
@@ -291,6 +281,19 @@ async def rate_limit_middleware(request: Request, call_next):
         },
     )
     return response
+
+
+# Added after the limit, so that it goes around it: a browser hides an answer without these headers, and the
+# person read "Failed to fetch" instead of being asked to wait.
+app.add_middleware(
+    CORSMiddleware,
+    # comma-separated, e.g. "https://narna.org,https://shop.narna.org"
+    allow_origins=[o.strip() for o in os.environ.get("UAP_CLOUD_CORS_ORIGIN", "*").split(",") if o.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["Retry-After", "Content-Disposition"],
+)
 
 
 @app.on_event("startup")

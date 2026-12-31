@@ -219,7 +219,7 @@ def run_tool(db: Session, org_id: int, workspace: Path, tool: str, args: dict[st
             return {
                 "ok": True, "saved": {"kind": row.kind, "amount": money(row.amount), "category": CATEGORIES[row.kind][row.category], "date": row.happened_on, "note": row.note},
                 "sameAmountSameDay": twins.count(), "openAt": where,
-                "note": "It is in the book now, called sổ thu chi in Vietnamese. Say what was saved in one line. Ask nothing more. If sameAmountSameDay is above 0, say that it may be written twice and that one can be removed at openAt.",
+                "note": "It is in the book now, called sổ thu chi in Vietnamese. Say what was saved in one line, with no total, profit or difference of your own. Ask nothing more. If sameAmountSameDay is above 0, say that it may be written twice and that one can be removed at openAt.",
             }
         if tool == "cash_book_read":
             if not decides:

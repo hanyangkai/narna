@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from .shop.knowledge import load_knowledge
 from .shop.models import Shop
+
+logger = logging.getLogger(__name__)
 
 
 def business_context_files(db: Session, org_id: int) -> list[dict[str, str]]:
@@ -75,6 +78,7 @@ def ask_files_for_org(
         extra.append({"name": "shop-30-day.json", "text": json.dumps(company_sales(db, org_id), ensure_ascii=False)})
     except Exception:
         pass
+    extra.extend(_cash_book_files(db, org_id, principal))
     try:
         from .shop_routines import refresh_shop_work
         from .tenants import tenant_workspace
@@ -89,6 +93,23 @@ def ask_files_for_org(
     except Exception:
         db.rollback()
     return merge_ask_files(existing, extra)
+
+
+def _cash_book_files(db: Session, org_id: int, principal: str | None) -> list[dict[str, str]]:
+    """The month in the cash book, for those who may see it. Without it the chat took 0 shop orders for 0 income."""
+    from .cash_book import run_tool
+    from .tenants import tenant_workspace
+
+    try:
+        found = run_tool(db, org_id, tenant_workspace(org_id), "cash_book_read", {"principal": principal})
+    except Exception:
+        logger.exception("cash book was not read for the chat")
+        return []
+    if not found["ok"] or not found["thisMonth"]["entries"]:
+        return []
+    month = {key: found["thisMonth"][key] for key in ("month", "entries", "moneyIn", "moneyOut", "left")}
+    note = "The cash book (sổ thu chi) of this month as it is now. Use it for money in, money out and what is left. cash_book_read gives the entries and other months."
+    return [{"name": "cash-book-this-month.json", "text": json.dumps({**month, "note": note}, ensure_ascii=False)}]
 
 
 def company_sales(db: Session, org_id: int) -> dict[str, Any]:
@@ -122,6 +143,7 @@ def company_sales(db: Session, org_id: int) -> dict[str, Any]:
         currency = currency or str(dashboard.get("currency") or "")
     return {
         "available": True,
+        "note": "Orders stored in the shop only. Money in the cash book is not in it, so 0 here never means no income.",
         "shopCount": len(shops),
         "orders": orders,
         "revenue": revenue,

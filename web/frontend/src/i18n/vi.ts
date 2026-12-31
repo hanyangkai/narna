@@ -707,6 +707,7 @@ export const vi: Record<TranslationKey, string> = {
   "plan.teamSeats": "Số người trong đội",
   "plan.network": "Mạng",
   "plan.invoice": "Hoá đơn này nâng cấp tài khoản đang đăng nhập.",
+  "app.offline": "Chưa kết nối được với NARNA. Kiểm tra mạng rồi thử lại sau ít phút.",
   "app.tooMany": "Anh/chị thao tác hơi nhanh. Chờ một chút rồi thử lại.",
   "connections.loading": "Đang tải kết nối…",
   "connections.connect": "Kết nối",
