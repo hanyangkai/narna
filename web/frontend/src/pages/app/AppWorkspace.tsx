@@ -162,11 +162,15 @@ function saveGuestThread(id: string, title: string, items: ChatItem[]) {
 
 const BUSY_TEXT = { en: en["app.tooMany"], vi: vi["app.tooMany"] };
 
+/** The two ways the server says that the saved sign-in no longer works. */
+const KEY_ENDED = /invalid API key|authentication required/;
+
 function errorText(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   if (raw.includes("rate_limited") || raw.includes("Quá nhiều yêu cầu")) {
     return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
   }
+  if (KEY_ENDED.test(raw)) return (document.documentElement.lang === "vi" ? vi : en)["app.keyEnded"];
   try {
     const parsed = JSON.parse(raw) as { detail?: unknown; error?: unknown };
     if (parsed.error === "rate_limited") return BUSY_TEXT[document.documentElement.lang === "vi" ? "vi" : "en"];
@@ -425,7 +429,7 @@ export default function AppWorkspace() {
     }
     listAgentSessions(apiKey, search || undefined)
       .then((rows) => setSessions(rows.filter((session) => session.channel !== "company-ceo")))
-      .catch((err) => setError(errorText(err)));
+      .catch((err) => { if (KEY_ENDED.test(String(err))) sessionExpired(); else setError(errorText(err)); });
   };
 
   useEffect(() => {

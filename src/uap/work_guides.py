@@ -41,7 +41,8 @@ _GUIDES: tuple[tuple[str, str], ...] = (
     (
         r"(?:lam|tao|viet|dung|xay|mo|lap|build|make|create|set up)(?: \w+){0,6} (?:(?<!thue )van phong(?! pham)|khong gian|workspace|office|trang (?:quan ly|theo doi|lam viec|tong quan)|"
         r"bang dieu khien|control panel|crm|so (?:kho|quy|khach hang|thu chi|cong no)|"
-        r"(?:app|ung dung|cong cu|phan mem|page|tool)(?: \w+){0,3} (?:quan ly|theo doi|ghi chep|noi bo|manage|manager|track|tracker))",
+        r"(?:app|ung dung|cong cu|phan mem|page|tool)(?: \w+){0,3} (?:quan ly|theo doi|ghi chep|noi bo|manage|manager|track|tracker))|"
+        r"(?:lam|tao|lap|dung|xay|make|create)(?: \w+){0,3} trang (?:danh sach|viec|cong viec|cham cong|giao viec|phan cong|diem danh|lich|ghi|bao cao|kho|don hang|khach hang)",
         _SPACE,
     ),
     (

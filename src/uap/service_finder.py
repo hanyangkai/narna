@@ -80,6 +80,7 @@ _ASK_EN = re.compile(
     r"photographer|mechanic|driver|mover|locksmith|gardener|repair(?:man)?|technician|lawyer|accountant|translator)\b"
 )
 _OTHER_WORK = re.compile(
+    r"\bviec (?:can )?lam\b|\b(?:tao|lap|them)\b[^.!?\n]{0,20}\b(?:trang|bang|danh sach|viec|app|ung dung)\b|"
     r"\b(?:tuyen|viet|soan|dang bai|bai dang|bai viet|kich ban|ke hoach|quang cao|hop dong|slide|dich vu khach hang|tim khach|"
     r"kiem khach|khach (?:cho|den|moi)|dich vu cua (?:anh|chi|em|minh|toi|shop)|write|draft|job post)\b"
 )
@@ -228,7 +229,7 @@ def _provider(hit: dict[str, str], page: str, service: str, area: str) -> dict[s
         "url": hit["url"],
         "prices": prices,
         "phones": _phones(body),
-        "emails": [mail for mail in dict.fromkeys(match.lower() for match in _EMAIL.findall(html.unescape(page) or body)) if not _NOT_A_CONTACT.search(mail)][:1],
+        "emails": [mail for mail in dict.fromkeys(match.lower() for match in _EMAIL.findall(re.sub(r"\\u00[0-9a-f]{2}", " ", html.unescape(page)) or body)) if not _NOT_A_CONTACT.search(mail)][:1],
         "about": hit["snippet"][:240],
         "form": page_has_form(page),
         "from": "web",

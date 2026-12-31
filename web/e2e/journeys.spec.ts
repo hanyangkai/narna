@@ -224,3 +224,10 @@ test("the owner sends a file in chat, a broken one is refused in plain words, an
   await page.reload();
   await expect(page.locator(".app-msg.user")).toContainText("doanh-thu.csv");
 });
+
+test("a sign-in that no longer works asks for a new one, without the server's own words", async ({ page }) => {
+  await signIn(page, { key: "uap_live_gone", id: 1, email: "x@example.com" });
+  await page.goto("/");
+  await expect(page.locator('input[type="password"]')).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/invalid API key|authentication required/);
+});

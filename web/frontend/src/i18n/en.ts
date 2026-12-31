@@ -726,6 +726,7 @@ export const en = {
   "plan.network": "Network",
   "plan.invoice": "This invoice upgrades the signed-in account.",
   "app.offline": "Could not reach NARNA. Check your connection and try again in a moment.",
+  "app.keyEnded": "Your sign-in has ended. Please sign in again.",
   "app.tooMany": "Too many requests. Wait a moment and try again.",
   "connections.loading": "Loading connections…",
   "connections.connect": "Connect",
