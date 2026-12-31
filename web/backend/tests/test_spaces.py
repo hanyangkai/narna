@@ -94,6 +94,7 @@ def test_a_page_from_the_chat_opens_inside_narna_and_not_for_the_public(client, 
     assert "một" in shown.text and "narna.inside=true" in shown.text
     policy = shown.headers["content-security-policy"]
     assert "sandbox allow-scripts" in policy and "allow-same-origin" not in policy and "connect-src 'none'" in policy
+    assert "input:where([type=checkbox]" in shown.text  # "input{width:100%}" in a page must not stretch its checkboxes
     assert client.get(opened["frame"] + "x").status_code == 404
     assert client.get(opened["frame"], headers={"Sec-Fetch-Dest": "document"}).status_code == 404
 

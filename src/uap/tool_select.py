@@ -119,6 +119,35 @@ def said_day(message: str, today: str) -> str:
     return (date.fromisoformat(today) - timedelta(days=back.pop())).isoformat()
 
 
+def nearest_year(message: str, today: str, value: Any) -> Any:
+    """Dates in value that the person gave as day and month only, moved to the year that lies nearest to today."""
+    if isinstance(value, dict):
+        return {key: nearest_year(message, today, item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [nearest_year(message, today, item) for item in value]
+    if not isinstance(value, str):
+        return value
+    named = {
+        (int(month), int(day))
+        for day, month in re.findall(r"(?<![\d/.-])(\d{1,2})(?:[/-]| thang )(\d{1,2})(?![\d/-]| nam \d)", fold(message))
+    }
+    now = date.fromisoformat(today)
+
+    def _move(match: re.Match[str]) -> str:
+        month, day = int(match[2]), int(match[3])
+        if (month, day) not in named:
+            return match[0]
+        near = []
+        for year in (now.year - 1, now.year, now.year + 1):
+            try:
+                near.append(date(year, month, day))
+            except ValueError:  # 29 February
+                return match[0]
+        return min(near, key=lambda item: abs(item - now)).isoformat()
+
+    return re.sub(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", _move, value)
+
+
 def has_money(message: str) -> bool:
     return bool(_MONEY.search(fold(message)))
 

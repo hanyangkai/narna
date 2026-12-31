@@ -650,6 +650,7 @@ class NarnaAgent:
         self.tools.session_id = sid
         self.tools.user_zone = user_zone
         self.tools.said_day = said_day(msg, _today(user_zone)[:10])
+        self.tools.asked, self.tools.today = msg, _today(user_zone)[:10]
         from .run_store import RunStore
 
         runs = RunStore(self.workspace)
@@ -1036,7 +1037,7 @@ class NarnaAgent:
             "Reply in the language of the person's message. In Vietnamese, call yourself 'em' and address the person "
             "as 'anh/chị'. If they call themselves 'anh', 'chị', or 'mình', use only that word. Never use 'tôi' or 'bạn'. "
             "Lead with the answer or the finished work, without an opening such as 'Dạ, để em'. "
-            f"Today is {_today(user_zone)}. "
+            f"Today is {_today(user_zone)}. A day and month without a year means the nearest one, also across New Year. "
             "Keep it short and concrete, in clean Markdown with a blank line between blocks. "
             "Never show tool names, IDs, JSON, file paths, or your internal steps to the person. "
             "Use tools when you need facts, files, connected apps, math, or saved work. "
