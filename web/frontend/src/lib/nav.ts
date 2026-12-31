@@ -7,7 +7,8 @@ export type NavItem = {
   icon: "chat" | "runs" | "agents" | "shop" | "settings";
   /** Guests can open it without an account. */
   guest?: boolean;
-  tabs: Array<{ path: string; label: TranslationKey }>;
+  /** pages are close relatives that share one tab, the first of them being the tab itself. */
+  tabs: Array<{ path: string; label: TranslationKey; pages?: Array<{ path: string; label: TranslationKey }> }>;
 };
 
 /** The whole menu. Every page that used to be a menu item is a tab here, at its old address. */
@@ -22,10 +23,8 @@ export const NAV: NavItem[] = [
       { path: "/runs", label: "nav.tabProgress" },
       { path: "/spaces", label: "nav.spaces" },
       { path: "/workflows", label: "nav.workflows" },
-      { path: "/documents", label: "nav.documents" },
-      { path: "/projects", label: "nav.projects" },
-      { path: "/boards", label: "nav.boards" },
-      { path: "/desk", label: "nav.tabGoals" },
+      { path: "/documents", label: "nav.documents", pages: [{ path: "/documents", label: "nav.docsOnly" }, { path: "/boards", label: "nav.boards" }] },
+      { path: "/projects", label: "nav.tabPlans", pages: [{ path: "/projects", label: "nav.projects" }, { path: "/desk", label: "nav.goals" }] },
     ],
   },
   {
@@ -72,13 +71,14 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 /** The menu item that owns a page. Unknown pages belong to Chat. */
 export function navItemFor(pathname: string): NavItem {
   const path = clean(pathname);
-  return NAV.find((item) => item.id !== "chat" && [item.path, ...item.tabs.map((tab) => tab.path)].some((base) => under(path, base))) || NAV[0];
+  return NAV.find((item) => item.id !== "chat" && [item.path, ...item.tabs.flatMap((tab) => [tab.path, ...(tab.pages || []).map((page) => page.path)])].some((base) => under(path, base))) || NAV[0];
 }
 
 /** The open tab, or null inside a detail page that has its own tabs. */
 export function navTabFor(pathname: string): string | null {
   const path = clean(pathname);
-  const tab = navItemFor(pathname).tabs.find((row) => under(path, row.path));
+  const tab = navItemFor(pathname).tabs.find((row) => under(path, row.path) || row.pages?.some((page) => under(path, page.path)));
   if (!tab) return null;
+  if (tab.pages?.some((page) => page.path === path)) return tab.path;
   return path === tab.path || tab.path === "/connections" ? tab.path : null;
 }

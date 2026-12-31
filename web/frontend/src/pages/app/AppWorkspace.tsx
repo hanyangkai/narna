@@ -37,7 +37,6 @@ import {
   organizeAgentSession,
   renameAgentSession,
   signupAccount,
-  uploadKnowledgeFile,
   type AgentAskResponse,
   type RunsBoard,
   type AgentModelChoice,
@@ -55,7 +54,9 @@ import SpotlightCard from "../../components/fx/SpotlightCard";
 import { EASE, scrollToEnd, SPRING } from "../../components/fx/easing";
 import { usePolling } from "../../hooks/usePolling";
 import { copyText } from "../../lib/copyText";
+import { CHAT_FILE_TYPES, type ChatFile, MAX_CHAT_FILES, readChatFile } from "../../lib/chatFiles";
 import { NAV, navItemFor, navTabFor } from "../../lib/nav";
+import { TodayTiles } from "./TodayTiles";
 import { MobileNav } from "./MobileNav";
 import { agentName } from "../../lib/agentText";
 import { findMention, insertMention, mentionQuery, suggestTargets, type MentionTarget } from "../../lib/mentions";
@@ -107,19 +108,17 @@ function readStoredTheme(): "light" | "dark" {
   if (typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
   return "light";
 }
-const MAX_FILES = 3;
-const MAX_FILE_BYTES = 200_000;
-const TEXT_EXT = /\.(txt|md|csv|json|ya?ml)$/i;
 
 const RISE = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [...EASE] } } } as const;
 
 const NO_TARGETS: MentionTarget[] = [];
 
 type Mode = "chat" | "agent" | "company";
-type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: string; status?: string };
+type ChatMeta = AgentAskResponse & { mode?: string; companyId?: string; runId?: string; status?: string; attached?: Array<{ name: string; docId?: string }> };
 type ChatItem = { role: "user" | "assistant"; text: string; meta?: ChatMeta };
 type Skill = { skillId: string; name: string; tags?: string[] };
 
+const OWNER_STARTERS = ["chat.starterQuote", "chat.starterCash", "chat.starterFile", "chat.starterReport"] as const;
 const STARTERS = ["chat.starterService", "chat.starterReport", "chat.starterMorning", "chat.starterReview"] as const;
 
 function storedKey(): string {
@@ -349,7 +348,8 @@ export default function AppWorkspace() {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [runBoard, setRunBoard] = useState<RunsBoard | null>(null);
   const [input, setInput] = useState("");
-  const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
+  const [files, setFiles] = useState<ChatFile[]>([]);
+  const [reading, setReading] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [streamText, setStreamText] = useState("");
@@ -639,7 +639,7 @@ export default function AppWorkspace() {
     setStatus("");
   };
 
-  const onFiles = async (list: FileList | null) => {
+  const onFiles = async (list: FileList | File[] | null) => {
     if (!list?.length) return;
     const incoming = [...list];
     const videos = incoming.filter(isVideoFile);
@@ -650,31 +650,22 @@ export default function AppWorkspace() {
       navigate("/social-business?tab=videos");
       return;
     }
-    if (files.length + incoming.length > MAX_FILES) {
-      setError(`${t("chat.errorFileCount")} ${MAX_FILES}.`);
+    if (files.length + reading.length + incoming.length > MAX_CHAT_FILES) {
+      setError(`${t("chat.errorFileCount")} ${MAX_CHAT_FILES}.`);
       return;
     }
-    try {
-      const next: Array<{ name: string; text: string }> = [];
-      for (const file of incoming) {
-        if (!TEXT_EXT.test(file.name)) {
-          setError(t("chat.errorFileType"));
-          return;
-        }
-        if (file.size > MAX_FILE_BYTES) {
-          setError(`${file.name}: ${t("chat.errorFileSize")}`);
-          return;
-        }
-        const text = (await file.text()).slice(0, 12000);
-        next.push({ name: file.name, text });
-        if (apiKey) await uploadKnowledgeFile({ filename: file.name, text, visibility: "private" }, apiKey).catch(() => undefined);
-      }
-      setFiles((prev) => [...prev, ...next]);
-      setError(null);
-    } catch (err) {
-      setError(errorText(err));
-    }
+    setError(null);
+    const names = incoming.map((file) => file.name);
+    setReading((prev) => [...prev, ...names]);
+    // One that cannot be read must not cost the person the others.
+    const done = await Promise.allSettled(incoming.map((file) => readChatFile(file, apiKey)));
+    setReading((prev) => prev.slice(names.length));
+    setFiles((prev) => [...prev, ...done.flatMap((row) => (row.status === "fulfilled" ? [row.value] : []))]);
+    const failed = done.flatMap((row) => (row.status === "rejected" ? [errorText(row.reason)] : []));
+    if (failed.length) setError(failed.join(" "));
   };
+
+  const sentItem = (text: string): ChatItem => ({ role: "user", text, meta: files.length ? ({ attached: files.map(({ name }) => ({ name })) } as ChatMeta) : undefined });
 
   const runAsk = async (message: string, skill?: string) => {
     // A signed-in message goes out even when the model list did not load: the server picks the model.
@@ -691,7 +682,7 @@ export default function AppWorkspace() {
     setBusy(true);
     setError(null);
     setLastUser(message);
-    setItems((prev) => [...prev, { role: "user", text: message }]);
+    setItems((prev) => [...prev, sentItem(message)]);
     setInput("");
     setStreamText("");
     setStatus(t("step.reading"));
@@ -829,7 +820,7 @@ export default function AppWorkspace() {
     setBusy(true);
     setError(null);
     setLastUser(message);
-    setItems((prev) => [...prev, { role: "user", text: message }]);
+    setItems((prev) => [...prev, sentItem(message)]);
     setInput("");
     setRunStatus("");
     setRunProgress([]);
@@ -840,10 +831,11 @@ export default function AppWorkspace() {
         const created = await createAgentSession(apiKey, { channel: "app-company", title: goal.slice(0, 80) });
         sessionId = created.sessionId;
       }
-      await appendAgentSessionMessage(sessionId, { role: "user", content: message, meta: { mode: "company", companyId: company.companyId } }, apiKey);
+      await appendAgentSessionMessage(sessionId, { role: "user", content: message, meta: { mode: "company", companyId: company.companyId, ...(files.length ? { attached: files.map(({ name, docId }) => ({ name, docId })) } : {}) } }, apiKey);
       const objective = await createCompanyObjective(company.companyId, { title: goal.slice(0, 160), detail: goal }, apiKey);
       setRunStatus("delegated");
-      const delegated = await delegateCompanyObjective(company.companyId, { objectiveId: objective.objectiveId, runWorkforce: true }, apiKey);
+      const delegated = await delegateCompanyObjective(company.companyId, { objectiveId: objective.objectiveId, runWorkforce: true, files }, apiKey);
+      setFiles([]);
       const delegationId = delegated.delegation?.delegationId || delegated.company.delegations?.[0]?.delegationId;
       setRunStatus(delegationId ? "running" : "");
       const accepted = delegationId
@@ -887,7 +879,7 @@ export default function AppWorkspace() {
 
   const submit = () => {
     const message = input.trim();
-    if (!message || busy) return;
+    if (!message || busy || reading.length) return;
     if (!apiKey && (mode !== "chat" || spaceId)) {
       setLoginOpen(true);
       return;
@@ -997,6 +989,7 @@ export default function AppWorkspace() {
 
   const navItem = navItemFor(location.pathname);
   const navTab = navTabFor(location.pathname);
+  const navPages = navItem.tabs.find((tab) => tab.path === navTab)?.pages || [];
   const waitingCount = (runBoard?.groups.decide || []).length;
   const needsAccount = !apiKey && page !== "chat" && page !== "settings";
   const openSpace = Boolean(apiKey) && page === "space";
@@ -1040,6 +1033,7 @@ export default function AppWorkspace() {
       setInput={setInput}
       files={files}
       setFiles={setFiles}
+      reading={reading}
       liveAvailable={liveAvailable}
       signedIn={Boolean(apiKey)}
       catalogStatus={catalogStatus}
@@ -1065,7 +1059,7 @@ export default function AppWorkspace() {
       board={spaceId ? null : runBoard}
       logRef={logRef}
       theme={theme}
-      starters={STARTERS}
+      starters={apiKey ? OWNER_STARTERS : STARTERS}
       guestLocked={!apiKey && guestRemaining === 0}
       apiKey={apiKey}
     />
@@ -1218,6 +1212,11 @@ export default function AppWorkspace() {
             {navItem.tabs.map((tab) => (
               <Link key={tab.path} to={tab.path} ref={navTab === tab.path ? showTab : undefined} className={navTab === tab.path ? "active" : undefined} aria-current={navTab === tab.path ? "page" : undefined}>{t(tab.label)}{navTab === tab.path ? <motion.span layoutId={`app-tab-${navItem.id}`} className="app-tab-line" transition={SPRING} /> : null}</Link>
             ))}
+          </nav>
+        )}
+        {apiKey && navPages.length > 0 && (
+          <nav className="app-subtabs" aria-label={t(navItem.tabs.find((tab) => tab.path === navTab)!.label)}>
+            {navPages.map((row) => <Link key={row.path} to={row.path} aria-current={location.pathname.startsWith(row.path) ? "page" : undefined}>{t(row.label)}</Link>)}
           </nav>
         )}
 
@@ -1511,7 +1510,7 @@ function LoginScreen({ onReady, onCancel, theme, expired }: { onReady: (key: str
   );
 }
 
-function ChatPane(props: {
+function ChatPane({ logRef, ...props }: {
   page: string;
   spaceId?: string;
   loading: boolean;
@@ -1527,8 +1526,9 @@ function ChatPane(props: {
   busy: boolean;
   input: string;
   setInput: (value: string) => void;
-  files: Array<{ name: string; text: string }>;
-  setFiles: (files: Array<{ name: string; text: string }>) => void;
+  files: ChatFile[];
+  setFiles: (files: ChatFile[]) => void;
+  reading: string[];
   liveAvailable: boolean;
   signedIn: boolean;
   catalogStatus: "loading" | "ready" | "error";
@@ -1543,7 +1543,7 @@ function ChatPane(props: {
   selectedSkill?: Skill;
   skillMarkdown: string;
   selectedCompany?: CompanySnapshot;
-  onFiles: (list: FileList | null) => void;
+  onFiles: (list: FileList | File[] | null) => void;
   onSubmit: () => void;
   onStop: () => void;
   onCopy: (text: string) => Promise<boolean>;
@@ -1568,9 +1568,10 @@ function ChatPane(props: {
   const lastTop = useRef(0);
   const shown = useRef<{ session?: string; count: number }>({ count: 0 });
   const [away, setAway] = useState(false);
+  const [dropping, setDropping] = useState(false);
 
   const onScroll = () => {
-    const log = props.logRef.current;
+    const log = logRef.current;
     if (!log) return;
     const left = log.scrollHeight - log.scrollTop - log.clientHeight;
     if (left < 80) pinned.current = true;
@@ -1581,7 +1582,7 @@ function ChatPane(props: {
 
   // New text keeps the end in view, unless the person scrolled up to read.
   useEffect(() => {
-    const log = props.logRef.current;
+    const log = logRef.current;
     if (!log) return;
     const last = shown.current;
     const added = props.items.length - last.count;
@@ -1626,13 +1627,14 @@ function ChatPane(props: {
   };
   return (
     <div className={`app-chat ${empty ? "is-empty" : ""}`} onMouseDown={keepTyping}>
-      <div className="app-log" ref={props.logRef} onScroll={onScroll}>
+      <div className="app-log" ref={logRef} onScroll={onScroll}>
         {props.loading && <p className="app-muted">{t("chat.loadingConversation")}</p>}
         {empty && props.page !== "company" && (
           <motion.div className="app-welcome" initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }}>
             <motion.img variants={RISE} className="app-welcome-mark" src="/favicon-192.png" alt="" width={64} height={64} />
             <motion.h2 variants={RISE}>{props.page === "agent" && props.selectedSkill ? t("chat.agentTitle").replace("{name}", props.selectedSkill.name) : props.page === "company" && props.selectedCompany ? t("chat.companyTitle").replace("{name}", props.selectedCompany.name) : props.page === "space" ? w.chatEmpty : t("chat.welcomeTitle")}</motion.h2>
             <motion.p variants={RISE}>{props.page === "agent" ? t("chat.agentLead") : props.page === "company" ? t("chat.companyLead") : props.page === "space" ? w.chatLead : t("chat.welcomeLead")}</motion.p>
+            {props.page === "chat" && props.apiKey ? <motion.div variants={RISE}><TodayTiles apiKey={props.apiKey} waiting={props.board?.groups.decide.length ?? 0} /></motion.div> : null}
             {props.page === "chat" && (
               <motion.div className="app-starters" variants={RISE}>
                 {props.starters.map((starter) => (
@@ -1659,6 +1661,7 @@ function ChatPane(props: {
             ) : null}
             <div className="app-msg-body">{item.role === "assistant" ? <AssistantBody text={item.meta?.space ? withoutPageCode(item.text) : item.text} /> : <AskMarkdown source={item.text} />}</div>
             {item.role === "assistant" && (item.meta?.spaceProblem || (item.meta?.space && item.meta.space.id !== props.spaceId)) ? <SpaceCard space={item.meta.space || undefined} problem={item.meta.spaceProblem} /> : null}
+            {item.role === "user" && item.meta?.attached?.length ? <ul className="app-files">{item.meta.attached.map((file, at) => <li key={at}><span>{file.name}</span></li>)}</ul> : null}
             <FileDownloads files={item.meta?.space ? item.meta.files?.filter((file) => file.format !== "html") : item.meta?.files} apiKey={props.apiKey} />
             {item.role === "assistant" && item.meta?.serviceQuote ? (
               <>
@@ -1725,12 +1728,15 @@ function ChatPane(props: {
           <button type="button" className="app-send" onClick={onCopyShared}>{t("nav.copyChat")}</button>
         </div>
       ) : (
-      <form className="app-composer" onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}>
+      <form className={`app-composer ${dropping ? "is-dropping" : ""}`} data-drop={t("attach.drop")} onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }}
+        onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDropping(true); } }}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
+        onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); setDropping(false); props.onFiles([...event.dataTransfer.files]); }}>
         <AnimatePresence>
           {away ? (
             <motion.div className="app-to-latest" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} transition={{ duration: 0.2, ease: [...EASE] }}>
               <Suspense fallback={null}>
-                <GlassButton label={t("chat.toLatest")} light={props.theme === "light"} onClick={() => { pinned.current = true; setAway(false); if (props.logRef.current) scrollToEnd(props.logRef.current, 620); }}>
+                <GlassButton label={t("chat.toLatest")} light={props.theme === "light"} onClick={() => { pinned.current = true; setAway(false); if (logRef.current) scrollToEnd(logRef.current, 620); }}>
                   <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
                 </GlassButton>
               </Suspense>
@@ -1780,11 +1786,12 @@ function ChatPane(props: {
         {props.signedIn && props.page !== "company" && !props.liveAvailable && props.catalogStatus === "ready" && (
           <p className="app-muted app-composer-note">{t("chat.noLiveNote")}</p>
         )}
-        {props.files.length > 0 && (
+        {props.files.length + props.reading.length > 0 && (
           <ul className="app-files">
             {props.files.map((file) => (
-              <li key={file.name}>{file.name}<button type="button" onClick={() => props.setFiles(props.files.filter((row) => row.name !== file.name))}>{t("chat.remove")}</button></li>
+              <li key={file.docId || file.name}><span>{file.name}</span><button type="button" onClick={() => props.setFiles(props.files.filter((row) => row !== file))}>{t("chat.remove")}</button></li>
             ))}
+            {props.reading.map((name, index) => <li key={`${name}-${index}`} className="is-reading" role="status"><span>{t("attach.reading")} {name}</span></li>)}
           </ul>
         )}
         <textarea
@@ -1797,6 +1804,12 @@ function ChatPane(props: {
           }}
           placeholder={props.page === "company" && props.selectedCompany ? t("chat.assignTo").replace("{name}", props.selectedCompany.name) : props.mode === "company" || props.liveAvailable || props.signedIn ? t("chat.assign") : props.catalogStatus === "loading" ? t("chat.loadingModels") : t("chat.noModelTask")}
           rows={1}
+          onPaste={(event) => {
+            // Text copied from Excel also carries a picture of the cells. The text is what the person wants.
+            if (!event.clipboardData.files.length || event.clipboardData.getData("text/plain")) return;
+            event.preventDefault();
+            props.onFiles([...event.clipboardData.files]);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -1811,10 +1824,10 @@ function ChatPane(props: {
         <div className="app-composer-actions">
           <label className="app-attach">
             {t("chat.attach")}
-            <input type="file" multiple accept=".txt,.md,.csv,.json,.yaml,.yml,video/*" onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
+            <input type="file" multiple accept={`${CHAT_FILE_TYPES},video/*`} onChange={(event) => { props.onFiles(event.target.files); event.target.value = ""; }} />
           </label>
           {props.signedIn && props.page === "chat" ? <button type="button" className="app-attach" aria-expanded={toolsOpen} onClick={() => setToolsOpen((value) => !value)}>{t("chat.advanced")}</button> : null}
-          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" onMouseDown={(event) => event.preventDefault()} disabled={props.guestLocked || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
+          {props.busy ? <button type="button" className="app-send" onClick={props.onStop}>{t("chat.stop")}</button> : <button type="submit" className="app-send" onMouseDown={(event) => event.preventDefault()} disabled={props.guestLocked || props.reading.length > 0 || (props.mode !== "company" && !props.liveAvailable && !props.signedIn)}>{t("chat.send")}</button>}
         </div>
         </div>
       </form>

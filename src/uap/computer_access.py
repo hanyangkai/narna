@@ -590,71 +590,21 @@ def _find(workspace: Path, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _sheet_text(path: Path) -> str:
-    from openpyxl import load_workbook
-
-    book = load_workbook(path, read_only=True, data_only=True)
-    try:
-        parts: list[str] = []
-        for sheet in book.worksheets:
-            parts.append(f"## Sheet {sheet.title}")
-            for number, row in enumerate(sheet.iter_rows(values_only=True), 1):
-                cells = ["" if cell is None else str(cell) for cell in row]
-                if any(cells):
-                    parts.append(f"{number}: " + " | ".join(cells).rstrip(" |"))
-        return "\n".join(parts)
-    finally:
-        book.close()
-
-
-def _doc_text(path: Path) -> str:
-    from docx import Document
-    from docx.table import Table
-
-    parts: list[str] = []
-    for block in Document(str(path)).iter_inner_content():
-        if isinstance(block, Table):
-            parts.extend(" | ".join(cell.text.strip() for cell in row.cells) for row in block.rows)
-        elif block.text.strip():
-            parts.append(block.text)
-    return "\n".join(parts)
-
-
-def _slides_text(path: Path) -> str:
-    from pptx import Presentation
-
-    parts: list[str] = []
-    for number, slide in enumerate(Presentation(str(path)).slides, 1):
-        parts.append(f"## Slide {number}")
-        for shape in slide.shapes:
-            if shape.has_text_frame and shape.text_frame.text.strip():
-                parts.append(shape.text_frame.text)
-            if getattr(shape, "has_table", False) and shape.has_table:
-                parts.extend(" | ".join(cell.text for cell in row.cells) for row in shape.table.rows)
-    return "\n".join(parts)
-
-
-def _pdf_text(path: Path) -> str:
-    from pypdf import PdfReader
-
-    reader = PdfReader(str(path))
-    if reader.is_encrypted and not reader.decrypt(""):
-        raise AccessError("The PDF has a password.")
-    parts = [f"## Page {number}\n{page.extract_text() or ''}" for number, page in enumerate(reader.pages, 1)]
-    if not any(part.partition("\n")[2].strip() for part in parts):
-        raise AccessError("The PDF holds only pictures of pages, so there is no text to read.")
-    return "\n".join(parts)
-
-
 def file_text(path: Path) -> str:
     kind = path.suffix.lower().lstrip(".")
     if kind not in _READ_SUFFIXES:
         raise AccessError(f"Files of type .{kind} cannot be read. Readable: Excel, Word, PowerPoint, PDF, CSV, text.")
     if path.stat().st_size > _MAX_FILE_BYTES:
         raise AccessError("The file is larger than 25 MB.")
-    special = {"xlsx": _sheet_text, "xlsm": _sheet_text, "docx": _doc_text, "pptx": _slides_text, "pdf": _pdf_text}
-    if kind in special:
-        return special[kind](path)
+    from .knowledge_files import READERS, sheet_text
+
+    try:
+        if kind in {"xlsx", "xlsm"}:
+            return sheet_text(path, numbered=True)
+        if kind in READERS:
+            return READERS[kind](path)
+    except ValueError as exc:
+        raise AccessError(str(exc)) from exc
     if kind in {"html", "htm"}:
         from .knowledge_files import extract_text
 

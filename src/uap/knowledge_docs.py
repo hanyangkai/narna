@@ -89,7 +89,9 @@ class KnowledgeDocStore:
         department_id: str | None = None,
         source: str | None = None,
         credentials: dict[str, Any] | None = None,
+        apart: bool = False,
     ) -> dict[str, Any]:
+        """A document with the same title is replaced, unless apart is set: two pasted pictures are both "image.png"."""
         cleaned_title = " ".join(str(title or "").split())[:160]
         body = str(text or "").strip()
         if not cleaned_title or not body:
@@ -109,7 +111,7 @@ class KnowledgeDocStore:
             (
                 item
                 for item in self.list_docs()
-                if item.get("title") == cleaned_title and item.get("owner") == (owner or None)
+                if not apart and item.get("title") == cleaned_title and item.get("owner") == (owner or None)
             ),
             None,
         )

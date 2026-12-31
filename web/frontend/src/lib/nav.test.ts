@@ -4,8 +4,9 @@ import { NAV, navItemFor, navTabFor } from "./nav";
 describe("menu", () => {
   it("has five items and keeps every former page", () => {
     expect(NAV.map((item) => item.id)).toEqual(["chat", "work", "team", "sales", "settings"]);
-    const reachable = NAV.flatMap((item) => [item.path, ...item.tabs.map((tab) => tab.path)]);
-    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/documents", "/spaces", "/social-business", "/money", "/connections", "/network", "/learn", "/settings"]) {
+    const reachable = NAV.flatMap((item) => [item.path, ...item.tabs.flatMap((tab) => [tab.path, ...(tab.pages || []).map((page) => page.path)])]);
+    expect(Math.max(...NAV.map((item) => item.tabs.length))).toBeLessThanOrEqual(6);
+    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/documents", "/boards", "/spaces", "/social-business", "/money", "/connections", "/network", "/learn", "/settings"]) {
       expect(reachable).toContain(old);
     }
   });
@@ -22,6 +23,10 @@ describe("menu", () => {
   it("hides the tabs inside a page that has its own", () => {
     expect(navTabFor("/companies/co_1")).toBeNull();
     expect(navTabFor("/spaces/abc")).toBeNull();
+    expect(navTabFor("/boards/abc")).toBeNull();
+    expect(navTabFor("/boards")).toBe("/documents");
+    expect(navTabFor("/desk")).toBe("/projects");
+    expect(navItemFor("/desk").id).toBe("work");
     expect(navTabFor("/agents")).toBe("/agents");
     expect(navTabFor("/connections/gmail")).toBe("/connections");
     expect(navTabFor("/")).toBeNull();

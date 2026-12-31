@@ -10,11 +10,11 @@ import {
   listAgentSessions,
   listAgentSkills,
   listCompanies,
-  uploadKnowledgeFile,
   type AgentAskResponse,
   type AgentSessionSummary,
   type CompanySnapshot,
 } from "../../api";
+import { CHAT_FILE_TYPES, type ChatFile, MAX_CHAT_FILES, readChatFile } from "../../lib/chatFiles";
 import { AskMarkdown } from "../../components/AskMarkdown";
 import { FileDownloads } from "../../components/FileDownloads";
 import { errMsg, Notice } from "./ui";
@@ -45,15 +45,6 @@ function apiKey(): string | undefined {
   return localStorage.getItem("uap_api_key") || undefined;
 }
 
-function readFile(file: File): Promise<{ name: string; text: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error);
-    reader.onload = () => resolve({ name: file.name, text: String(reader.result || "").slice(0, 12000) });
-    reader.readAsText(file);
-  });
-}
-
 function workLike(text: string): boolean {
   const value = text.trim();
   return value.length >= 40 || /nghiên cứu|chiến lược|kế hoạch|marketing|đối thủ|90 ngày/i.test(value);
@@ -64,7 +55,7 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
   const [sessionId, setSessionId] = useState<string | undefined>(() => localStorage.getItem(SESSION_KEY) || undefined);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
-  const [files, setFiles] = useState<Array<{ name: string; text: string }>>([]);
+  const [files, setFiles] = useState<ChatFile[]>([]);
   const [skills, setSkills] = useState<Array<{ skillId: string; name: string }>>([]);
   const [skillId, setSkillId] = useState("");
   const [mode, setMode] = useState(() => localStorage.getItem("narna_ask_mode") || "auto");
@@ -152,11 +143,9 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
   const onFiles = async (list: FileList | null) => {
     if (!list?.length) return;
     try {
-      const next = await Promise.all([...list].map(readFile));
-      setFiles((prev) => [...prev, ...next]);
-      for (const file of next) {
-        await uploadKnowledgeFile({ filename: file.name, text: file.text, visibility: "private" }, apiKey()).catch(() => undefined);
-      }
+      const next = await Promise.all([...list].map((file) => readChatFile(file, apiKey() || "")));
+      setFiles((prev) => [...prev, ...next].slice(-MAX_CHAT_FILES));
+      setError(null);
     } catch (e) {
       setError(errMsg(e));
     }
@@ -419,7 +408,7 @@ export function WorkspaceChat({ goto }: { goto: Goto }) {
           <div className="shop-workspace-bar">
             <label className="btn btn-secondary">
               File
-              <input type="file" hidden multiple accept=".txt,.md,.csv,.json,.yaml,.yml" onChange={(event) => void onFiles(event.target.files)} />
+              <input type="file" hidden multiple accept={CHAT_FILE_TYPES} onChange={(event) => { void onFiles(event.target.files); event.target.value = ""; }} />
             </label>
             <select aria-label="Agent" value={skillId} onChange={(event) => setSkillId(event.target.value)}>
               <option value="">Auto</option>

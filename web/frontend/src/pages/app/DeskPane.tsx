@@ -7,7 +7,6 @@ import {
   forgetScopedMemory,
   listGoals,
   listScopedMemory,
-  loadMachine,
   loadOwnerChannels,
   loadRunNotifyPrefs,
   runShopReview,
@@ -18,7 +17,6 @@ import {
   updateScopedMemory,
   watchBrowser,
   type BrowserWatch,
-  type MachineStatus,
   type OwnerChannels,
   type WorkspaceGoal,
 } from "../../api";
@@ -43,7 +41,6 @@ export function DeskPane({ apiKey, part }: { apiKey: string; part: DeskPart }) {
   const [goals, setGoals] = useState<WorkspaceGoal[]>([]);
   const [memories, setMemories] = useState<Array<{ memoryId: string; category: string; text: string }>>([]);
   const [browser, setBrowser] = useState<BrowserWatch | null>(null);
-  const [machine, setMachine] = useState<MachineStatus | null>(null);
   const [channels, setChannels] = useState<OwnerChannels | null>(null);
   const [channel, setChannel] = useState("");
   const [deliverTo, setDeliverTo] = useState("");
@@ -71,7 +68,6 @@ export function DeskPane({ apiKey, part }: { apiKey: string; part: DeskPart }) {
             setProgress(Object.fromEntries(rows.map((goal) => [goal.goalId, goal.progress || ""])));
           }),
           watchBrowser(apiKey).then(setBrowser),
-          loadMachine(apiKey).then(setMachine),
         ]
       : part === "memory"
         ? [listScopedMemory(apiKey).then(setMemories)]
@@ -124,7 +120,7 @@ export function DeskPane({ apiKey, part }: { apiKey: string; part: DeskPart }) {
   return (
     <div className="app-panel">
       <div className="app-panel-inner app-panel-wide">
-        <h2>{t(part === "goals" ? "nav.tabGoals" : part === "memory" ? "nav.memory" : "nav.notifications")}</h2>
+        <h2>{t(part === "goals" ? "nav.goals" : part === "memory" ? "nav.memory" : "nav.notifications")}</h2>
         <button type="button" className="app-card-action" onClick={() => load()}>{t("desk.refresh")}</button>
         {error && <p className="app-error-inline" role="alert">{error}</p>}
         {notice && <p className="app-muted" role="status">{notice}</p>}
@@ -228,11 +224,6 @@ export function DeskPane({ apiKey, part }: { apiKey: string; part: DeskPart }) {
           {review ? <pre className="app-muted">{review}</pre> : null}
         </section>
 
-        <section>
-          <h3>{t("desk.machine")}</h3>
-          <p>{t("desk.machineNote")}</p>
-          <p className="app-muted">{t("desk.sandbox")}: {machine?.sandbox.mode || "—"} · {machine?.sandbox.memory || "—"} · {machine?.sandbox.cpus || "—"} · {t("desk.sandboxMax")}: {machine?.sandbox.max ?? "—"}</p>
-        </section>
           </>
         )}
 

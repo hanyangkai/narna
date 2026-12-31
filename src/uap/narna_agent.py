@@ -106,6 +106,9 @@ def _merge_tool_calls(
 
 # Tools that write something other than the cash book, which "đã ghi nhận" may be about.
 _ROW_TOOLS = {"space_write", "customer_quote_draft", "debt_reminder_draft", "file_create", "artifact_save", "workspace_write", "task_create"}
+MAX_ATTACHED = 5
+ATTACHED_CHARS = 40000  # for all attached files together
+
 _SAVING_TOOLS = {"artifact_save", "workspace_write", "knowledge_ingest", "file_create"}
 
 
@@ -579,6 +582,23 @@ class NarnaAgent:
                 return fixed
         return None
 
+    def _with_earlier_files(self, session_id: str, files: list[dict[str, Any]], principal: str | None) -> list[dict[str, Any]]:
+        """"And the second page?" means the file sent a few messages ago, so it comes along until the talk has moved on."""
+        if any(f.get("attached") for f in files):
+            return files
+        from .agent_departments import DepartmentStore
+        from .knowledge_docs import KnowledgeDocStore
+
+        recent = ((self.sessions.get(session_id) or {}).get("messages") or [])[-8:]
+        sent = next((found for item in reversed(recent) if (found := (item.get("meta") or {}).get("attached")) and item.get("role") == "user"), [])
+        docs, who = KnowledgeDocStore(self.workspace), principal or self.tenant_id
+        found = []
+        for ref in sent if isinstance(sent, list) else []:
+            row = docs.get(str(ref.get("docId") or ""))
+            if row and docs.can_read(row, principal=who, departments=DepartmentStore(self.workspace).departments_for(who)):
+                found.append({"name": row.get("title"), "text": row.get("text"), "docId": row["docId"], "attached": True, "earlier": True})
+        return found + files
+
     def ask(
         self,
         message: str,
@@ -635,8 +655,10 @@ class NarnaAgent:
         else:
             run["status"] = "running"
             runs.save(run)
+        files = self._with_earlier_files(sid, list(files or []), principal)
         if not resume_run_id:
-            self.sessions.append(sid, role="user", content=msg)
+            sent = [{"docId": str(f["docId"]), "name": str(f.get("name") or "")[:160]} for f in files if f.get("attached") and f.get("docId") and not f.get("earlier")]
+            self.sessions.append(sid, role="user", content=msg, meta={"attached": sent[:MAX_ATTACHED]} if sent else None)
         # A company run sends its own long instructions here. They are not something the person said,
         # and recalling them in chat made the chat answer in the company's format.
         internal = channel.startswith("company")
@@ -657,10 +679,19 @@ class NarnaAgent:
 
         file_bits: list[str] = []
         sources: list[dict[str, str]] = []
-        for f in files or []:
+        attached = [f for f in files if f.get("attached")][:MAX_ATTACHED]
+        attached_chars = 0
+        for f in attached + [f for f in files if not f.get("attached")]:
             name = str(f.get("name") or "file")
-            text = str(f.get("text") or "")[:12000]
+            whole = str(f.get("text") or "")
+            text = whole[: ATTACHED_CHARS // len(attached) if f.get("attached") else 12000]
             if text:
+                if f.get("attached"):
+                    attached_chars += len(text)
+                    if len(text) < len(whole):
+                        text += "\n[The file goes on. Use knowledge_search with its name for the rest, and say so if the answer may be in a part you have not read.]"
+                    if f.get("earlier"):
+                        name += " (attached earlier in this chat)"
                 file_bits.append(fence_untrusted(f"file:{name}", text))
                 sources.append({"type": "file", "name": name})
 
@@ -1074,7 +1105,7 @@ class NarnaAgent:
         # A whole app or file does not fit in the usual answer length and would be cut off in the middle of its code.
         room = {"max_tokens": LONG_ANSWER} if guides and any("html" in line for line in guides) else {}
         context_trimmed = False
-        context_budget = int(caps.get("contextChars") or 24000) + len(page_note)
+        context_budget = int(caps.get("contextChars") or 24000) + len(page_note) + attached_chars
         want_thinking = bool(thinking)
         while (
             sum(len(str(item.get("content") or "")) for item in messages) > context_budget

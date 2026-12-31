@@ -11,6 +11,7 @@ from collections import defaultdict
 from typing import Any
 
 from .file_maker import _cells, _number, _RULE
+from .knowledge_files import CUT
 from .text_fold import fold
 
 _QTY = r"(so luong|sl|qty|quantity|so don|da ban|units?)"
@@ -156,6 +157,8 @@ def table_facts(message: str, files: list[dict[str, Any]] | None = None) -> str:
     texts = [("the message", message), *[(str(item.get("name") or "file"), str(item.get("text") or "")) for item in files or []]]
     out: list[str] = []
     for source, text in texts:
+        if text.startswith(CUT):
+            continue  # It carries the totals of the whole file. A sum over the rows that are left would be wrong.
         for rows in tables(text)[:3]:
             lines = _describe(rows)
             if lines:

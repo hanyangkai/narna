@@ -1995,16 +1995,6 @@ export async function runShopReview(apiKey: string): Promise<{ report: { text: s
   return osJson("/v1/agent/shop-review", apiKey, { method: "POST", body: "{}" });
 }
 
-export type MachineStatus = {
-  filesPersist: boolean;
-  note: string;
-  sandbox: { mode?: string; max?: number; memory?: string; cpus?: string; ready?: boolean; running?: number };
-};
-
-export async function loadMachine(apiKey?: string): Promise<MachineStatus> {
-  return osJson("/v1/agent/machine", apiKey);
-}
-
 export type OwnerChannels = {
   telegramConfigured: boolean;
   telegramMissing?: string[];
@@ -2636,7 +2626,7 @@ export async function fetchConnectActivity(apiKey: string): Promise<Array<{ at: 
 
 export async function delegateCompanyObjective(
   companyId: string,
-  body: { objectiveId?: string; title?: string; detail?: string; runWorkforce?: boolean; background?: boolean },
+  body: { objectiveId?: string; title?: string; detail?: string; runWorkforce?: boolean; background?: boolean; files?: Array<{ name: string; text: string }> },
   apiKey?: string
 ): Promise<{ company: CompanySnapshot; delegation?: { delegationId: string; status?: string } }> {
   return osJson(`/v1/companies/${encodeURIComponent(companyId)}/delegate`, apiKey, {

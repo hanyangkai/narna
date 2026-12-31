@@ -16,6 +16,7 @@ from openpyxl.styles import Font, PatternFill
 
 from app import live_docs_api, live_docs_import
 from app.live_docs_import import ImportProblem, read_file
+from uap import knowledge_files
 
 
 def _bytes(file) -> bytes:
@@ -166,7 +167,7 @@ def _zip(**parts: bytes) -> bytes:
     ("a.doc", b"x", "old or locked"), ("a.docx", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"x" * 99, "old or locked"), ("a.exe", b"MZ", "unknown kind"),
     ("a.docx", b"not a zip", "could not be read"), ("a.xlsx", _zip(a=b"<a/>"), "could not be read"),
     ("a.xlsx", _zip(a=b'<!DOCTYPE a [<!ENTITY b "c">]><a/>'), "could not be read"), ("a.docx", _zip(a='<!DOCTYPE a><a/>'.encode("utf-16")), "could not be read"),
-    ("a.docx", _zip(a=b"\0" * (live_docs_import.MAX_UNPACKED + 1)), "too large"),
+    ("a.docx", _zip(a=b"\0" * (knowledge_files.MAX_UNPACKED + 1)), "too large"),
 ], ids=["old-word", "locked", "unknown-kind", "not-a-zip", "empty-sheet", "entity", "utf16-doctype", "zip-bomb"])  # zip bytes hold the time, so a name made from them differs between workers
 def test_a_file_that_cannot_be_used_says_why(name, raw, words):
     with pytest.raises(ImportProblem, match=words):

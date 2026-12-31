@@ -27,7 +27,8 @@ def business_context_files(db: Session, org_id: int) -> list[dict[str, str]]:
 
 
 def merge_ask_files(existing: list[dict[str, Any]] | None, extra: list[dict[str, str]]) -> list[dict[str, Any]]:
-    merged = list(existing or [])
+    """The person's own files come first and are marked, so that they are read before the facts about the business."""
+    merged = [{"name": item.get("name"), "text": item.get("text"), "docId": item.get("docId"), "attached": True} for item in existing or []]
     merged.extend(extra)
     return merged
 
