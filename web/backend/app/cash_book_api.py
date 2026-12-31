@@ -12,7 +12,7 @@ from . import cash_book as book
 from .agent_os_api import _audit, _can_decide
 from .auth import get_org_optional
 from .customer_quote_api import _in
-from .customer_quotes import QuoteError
+from .customer_quotes import CustomerQuote, QuoteError, days_overdue, today
 from .database import get_db
 from .models import Organization
 
@@ -71,3 +71,23 @@ def export_book(request: Request, month: str = "", org: Organization | None = De
         book.sheet(db, resolved.id, month), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="thu-chi-{month}.xlsx"', "Cache-Control": "no-store"},
     )
+
+
+@router.get("/v1/business-today")
+def business_today(request: Request, org: Organization | None = Depends(get_org_optional), db: Session = Depends(get_db)) -> dict[str, Any]:
+    """The few numbers on the first screen. The money is only for those who may see the totals."""
+    resolved, _ws, _principal = _in(request, org, db, "workspace.read")
+    money = None
+    if _can_decide(request):
+        day = today().isoformat()
+        month = book.summary(db, resolved.id, day[:7])
+        rows = book.entries(db, resolved.id, day[:7]).filter(book.CashEntry.happened_on == day).all()
+        money = {
+            "in": sum(row.amount for row in rows if row.kind == "in"), "out": sum(row.amount for row in rows if row.kind == "out"),
+            "monthLeft": month["left"], "monthCount": month["count"],
+        }
+    owing = db.query(CustomerQuote).filter(CustomerQuote.org_id == resolved.id, CustomerQuote.status == "sent").all()
+    return {
+        "ok": True, "money": money, "owed": sum(row.total - row.paid for row in owing),
+        "overdue": sum(row.total - row.paid for row in owing if days_overdue(row)),
+    }

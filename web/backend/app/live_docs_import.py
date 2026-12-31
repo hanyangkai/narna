@@ -14,7 +14,6 @@ from urllib.parse import unquote
 from .live_docs_sheet import MAX_CELL_CHARS, MAX_CELLS, MAX_COLS, MAX_ROWS, MAX_SHEETS, clean, column_name, position
 
 MAX_FILE = 10_000_000
-MAX_UNPACKED = 60_000_000
 _MAX_TEXT = 800_000
 
 
@@ -23,20 +22,13 @@ class ImportProblem(ValueError):
 
 
 def _open_zip(raw: bytes) -> zipfile.ZipFile:
-    """Office files are zip files. Refuses one that unpacks to too much, or that defines XML entities."""
-    if raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        raise ImportProblem("old or locked file")  # .doc, .xls, or a file with a password
+    from uap.knowledge_files import check_office_file
+
     try:
-        archive = zipfile.ZipFile(io.BytesIO(raw))
-        parts = archive.infolist()
-        if len(parts) > 5000 or sum(part.file_size for part in parts) > MAX_UNPACKED:
-            raise ImportProblem("the file is too large")
-        for part in parts:
-            if part.filename.lower().endswith((".xml", ".rels")) and b"<!DOCTYPE" in archive.read(part).replace(b"\0", b"").upper():
-                raise ImportProblem("the file could not be read")
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError) as exc:
-        raise ImportProblem("the file could not be read") from exc
-    return archive
+        check_office_file(raw)
+    except ValueError as exc:
+        raise ImportProblem(str(exc)) from exc
+    return zipfile.ZipFile(io.BytesIO(raw))
 
 
 def _decode(raw: bytes) -> str:

@@ -212,6 +212,9 @@ app.include_router(cash_book_router)
 from .live_docs_api import router as live_docs_router
 
 app.include_router(live_docs_router)
+from .chat_files import router as chat_files_router
+
+app.include_router(chat_files_router)
 from .shop_routines import router as shop_routines_router
 
 app.include_router(shop_routines_router)

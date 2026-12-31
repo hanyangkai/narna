@@ -268,6 +268,19 @@ def _messages_for(provider: str, messages: list[dict[str, Any]]) -> list[dict[st
     return out
 
 
+def _anthropic_parts(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Text and data: pictures, as Anthropic wants them."""
+    out: list[dict[str, Any]] = []
+    for part in parts:
+        if part.get("type") == "image_url":
+            head, _comma, data = str(part["image_url"]["url"]).partition(",")
+            kind = head.removeprefix("data:").partition(";")[0]
+            out.append({"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}})
+        else:
+            out.append({"type": "text", "text": str(part.get("text") or "")})
+    return out
+
+
 class ModelHTTPError(RuntimeError):
     """A refusal from a provider. retry_after is in seconds, when the same provider says it answers again soon."""
 
@@ -741,7 +754,7 @@ class ModelRouter:
                 continue
             if role not in {"user", "assistant"}:
                 role = "user"
-            converted.append({"role": role, "content": str(content or "")})
+            converted.append({"role": role, "content": _anthropic_parts(content) if isinstance(content, list) else str(content or "")})
         if not converted:
             converted = [{"role": "user", "content": ""}]
         return "\n".join(part for part in system_parts if part), converted

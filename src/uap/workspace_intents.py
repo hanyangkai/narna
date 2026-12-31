@@ -55,8 +55,8 @@ def apply_workspace_intents(
             "kind": "linked_tasks",
             "record": [marketing, finance],
             "summary": (
-                f"Đã tạo việc liên kết: {marketing['title']} ({marketing['taskId']}) "
-                f"và {finance['title']} ({finance['taskId']}) phụ thuộc việc trước."
+                f"Đã tạo việc liên kết: {marketing['title']} "
+                f"và {finance['title']} phụ thuộc việc trước."
             ),
         }
     task_match = _CREATE_TASK.match(text)
@@ -66,7 +66,7 @@ def apply_workspace_intents(
         return {
             "kind": "task",
             "record": row,
-            "summary": f"Đã tạo việc: {row['title']} ({row['taskId']}).",
+            "summary": f"Đã tạo việc: {row['title']}.",
         }
     project_match = _CREATE_PROJECT.match(text)
     if project_match:
@@ -75,7 +75,7 @@ def apply_workspace_intents(
         return {
             "kind": "project",
             "record": row,
-            "summary": f"Đã tạo dự án: {row['name']} ({row['projectId']}).",
+            "summary": f"Đã tạo dự án: {row['name']}.",
         }
     if _LIST_TASKS.match(text):
         tasks = TaskStore(workspace).list_tasks()

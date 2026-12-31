@@ -386,7 +386,8 @@ def company_delegate(
         from uap.company_jobs import touch_lease
 
         touch_lease(ws, str(delegation["delegationId"]))
-        files = ask_files_for_org(db, resolved.id, account_name=str(resolved.name or ""), principal=principal)
+        sent = [item for item in body.get("files") or [] if isinstance(item, dict)][:5]
+        files = ask_files_for_org(db, resolved.id, sent, account_name=str(resolved.name or ""), principal=principal)
         files.extend(marketing_files(db, resolved.id))
         router = _router_for_org(resolved)
         resolved_id = int(resolved.id)  # The request's session is closed when the run ends.

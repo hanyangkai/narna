@@ -62,10 +62,7 @@
       "count": 4
     },
     "react-hooks/immutability": {
-      "count": 5
-    },
-    "react-hooks/refs": {
-      "count": 89
+      "count": 3
     }
   },
   "src/pages/app/CompanyCenter.tsx": {

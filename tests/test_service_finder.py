@@ -63,7 +63,7 @@ class ServiceFinderTest(unittest.TestCase):
 
     def test_leaves_other_work_alone(self):
         for text in (
-            "viết bài đăng cho dịch vụ vệ sinh máy lạnh của anh", "tuyển người trông quán buổi tối", "tìm bài thơ về mẹ",
+            "viết bài đăng cho dịch vụ vệ sinh máy lạnh của anh", "Tạo trang danh sách việc cần làm của xưởng, có người làm và hạn", "tạo bảng việc, cần người làm ký tên", "tuyển người trông quán buổi tối", "tìm bài thơ về mẹ",
             "tìm khách cho dịch vụ sửa nhà của anh", "giá vàng hôm nay bao nhiêu", "soạn hợp đồng thuê dịch vụ kế toán",
             "áo thun này bán giá bao nhiêu thì lời", "phí bán hàng trên Shopee là bao nhiêu",
             "spa của anh cần khách mới ở quận 3", "salon cần thêm nhân viên", "anh cần viết bài cho spa ở Hà Nội",

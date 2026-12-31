@@ -24,6 +24,7 @@ import {
   type CompanyTemplate,
 } from "../../api";
 import { WorkflowBoard } from "./WorkflowBoard";
+import { fileProblem, MAX_BYTES } from "../../lib/chatFiles";
 import { useLang, useT } from "../../i18n";
 import { agentName, agentSummary } from "../../lib/agentText";
 
@@ -567,19 +568,19 @@ export function KnowledgePane({ apiKey }: { apiKey: string }) {
       </form>
       <label className="app-file-pick">
         {t("knowledge.upload")}
-        <input type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.md,.markdown,.html,.htm,.json" onChange={(event) => {
+        <input type="file" accept=".pdf,.docx,.xlsx,.xlsm,.pptx,.csv,.tsv,.txt,.md,.markdown,.html,.htm,.json" onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
           if (!file) return;
-          if (file.size > 2_000_000) {
-            setError(t("knowledge.tooBig"));
+          if (file.size > MAX_BYTES) {
+            setError(`${file.name}: ${fileProblem("too large")}`);
             return;
           }
           setBusy(true);
           setError(null);
           void fileBase64(file)
             .then((contentBase64) => uploadKnowledgeFile({ filename: file.name, contentBase64, visibility: "tenant" }, apiKey))
-            .then(() => reload(query.trim() || undefined))
+            .then(() => reload(query.trim() || undefined), (err) => { throw new Error(`${file.name}: ${fileProblem(paneError(err))}`); })
             .catch((err) => setError(paneError(err)))
             .finally(() => setBusy(false));
         }} />

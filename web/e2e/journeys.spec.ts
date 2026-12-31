@@ -203,3 +203,31 @@ test("a page made in a chat opens inside NARNA, keeps its data and is managed fr
   await expect(page.getByText("Chưa có trang nào.")).toBeVisible();
   expect((await request.get(`/v1/spaces/${id}`, { headers })).status()).toBe(404);
 });
+
+test("the owner sends a file in chat, a broken one is refused in plain words, and the first screen shows the day's money", async ({ page, request }) => {
+  const shop = await newShop(request);
+  const headers = { Authorization: `Bearer ${shop.key}` };
+  expect((await request.post("/v1/cash-book", { data: { kind: "in", amount: 4_500_000, category: "sales" }, headers })).ok()).toBe(true);
+  await signIn(page, shop);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: /Thu hôm nay/ })).toContainText("4.500.000đ");
+
+  await page.locator(".app-composer input[type=file]").setInputFiles([
+    { name: "doanh-thu.csv", mimeType: "text/csv", buffer: Buffer.from("Món,Doanh thu\nÁo thun,1500000\nQuần jean,2500000\n") },
+    { name: "hong.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") },
+  ]);
+  await expect(page.getByRole("alert")).toContainText("hong.pdf: tệp bị hỏng");
+  await expect(page.locator(".app-composer .app-files li")).toHaveText([/doanh-thu\.csv/]);
+  await page.getByPlaceholder(/Giao việc/).fill("Món nào bán tốt nhất?");
+  await page.getByRole("button", { name: "Gửi", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat\//);
+  await page.reload();
+  await expect(page.locator(".app-msg.user")).toContainText("doanh-thu.csv");
+});
+
+test("a sign-in that no longer works asks for a new one, without the server's own words", async ({ page }) => {
+  await signIn(page, { key: "uap_live_gone", id: 1, email: "x@example.com" });
+  await page.goto("/");
+  await expect(page.locator('input[type="password"]')).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/invalid API key|authentication required/);
+});

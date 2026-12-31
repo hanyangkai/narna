@@ -140,3 +140,15 @@ def test_the_chat_knows_the_book_and_only_for_those_who_may_see_it(client, boss,
 
     assert "2.800.000" in told(f"owner:{org.id}")[0]
     assert told(f"owner:{other.id}") == [] and told(None) == []
+
+
+def test_the_first_screen_has_todays_money_and_debts_but_staff_do_not_see_the_totals(client, boss, staff):
+    _add(client, boss, "in", 2_500_000, "sales")
+    _add(client, boss, "out", 400_000)
+    quote = _make(client, boss)
+    _step(client, boss, quote, "approve")
+    _step(client, boss, quote, "sent")
+    seen = client.get("/v1/business-today", headers=boss).json()
+    assert seen["money"] == {"in": 2_500_000, "out": 400_000, "monthLeft": 2_100_000, "monthCount": 2}
+    assert seen["owed"] == quote["total"] and seen["overdue"] == 0
+    assert client.get("/v1/business-today", headers=staff).json()["money"] is None

@@ -95,9 +95,11 @@ class RemainingOsTests(unittest.TestCase):
 
             parsed = decode_upload(filename="brief.md", text="# Brief\nChiến dịch tháng ba")
             self.assertIn("tháng ba", parsed["text"])
+            from uap.artifact_export import text_pdf
+
             pdf = decode_upload(
                 filename="note.pdf",
-                content_base64=base64.b64encode(b"%PDF-1.4\nBT (Hello PDF text) Tj ET").decode(),
+                content_base64=base64.b64encode(text_pdf("Note", "Hello PDF text")).decode(),
             )
             self.assertIn("Hello PDF", pdf["text"])
 
