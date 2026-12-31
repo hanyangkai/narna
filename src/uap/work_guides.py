@@ -24,12 +24,15 @@ _SPACE = (
     "Set narna.onchange = load, so that the page draws again after you change rows from the chat. "
     "The real work of the business, to read only: await narna.read('tasks') ({title, status, due, assignee}), 'approvals' ({title}), 'schedules' ({title, next}), 'goals' ({title, target, status}), "
     "'sales' ({available, orders, revenue, currency, days}), 'orders' ({customer, phone, total, status, at}), 'quotes' ({code, customer, total, owed, status, dueOn}). All but sales are lists. "
+    "These already exist in NARNA. When the page shows approvals, orders, sales, quotes, routines or goals, read them this way and never keep a list of its own with a form for them: "
+    "the person would type everything twice. Put a button that opens the screen where they are handled, /runs for approvals, named in the words of the person and never by its path. "
     "It fails once the page is shared outside: catch that and show a short line there. "
     "narna.tell('...') puts a request to you in the chat box for the person to send, for buttons such as Giao việc. "
     "narna.go('/runs') opens a NARNA screen: /runs (progress and approvals), /workflows, /money, /social-business, /documents. "
     "Design: a calm working screen that fits 360 px wide and a desktop, white background, system font, the few numbers that matter on top, then the lists, tabs when there is more than one area, "
     "a short form to add, and a way to edit, finish and delete each row. Do not make up rows, names or numbers: an empty list says what to do first. "
     "Put what people typed into the page with textContent. Show a failure in words and keep what was typed. Confirm before deleting. Never ask for passwords, one-time codes, or card numbers. "
+    "The page opens by itself next to the chat, so never call it a file or say to open it. "
     "After the code, say in one or two sentences what the page does and one useful thing to ask you to add. Do not explain the code."
 )
 

@@ -190,9 +190,13 @@ class WorkflowMuseGapTests(unittest.TestCase):
             "Viết bài giới thiệu kem chống nắng dùng mỗi sáng",
             "Ngày mai họp với khách, tóm tắt giúp anh file này",
             "Mỗi ngày khách hỏi nhiều, viết giúp anh câu trả lời",
+            # A page about routines or upcoming work is still a page.
+            "Create an office for me: tasks with due dates, upcoming appointments, what waits for my approval, and notes",
+            "Create a page in NARNA to manage: orders, and remind me when stock is low",
+            "Tạo trang quản lý trong NARNA: quy trình tuyển dụng",
         ):
             self.assertFalse(looks_like_routine_command(text), text)
-        for text in ("Mỗi sáng 7:30 gửi báo cáo", "Gửi báo cáo doanh số lúc 7:30 mỗi sáng", "Every morning at 8:00 send me a report"):
+        for text in ("Tạo quy trình gửi báo cáo", "Mỗi sáng 7:30 gửi báo cáo", "Gửi báo cáo doanh số lúc 7:30 mỗi sáng", "Every morning at 8:00 send me a report"):
             self.assertTrue(looks_like_routine_command(text), text)
 
     def test_browser_zone_is_used_until_a_profile_is_saved(self):
