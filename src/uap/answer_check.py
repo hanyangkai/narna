@@ -9,7 +9,7 @@ from .file_maker import _number
 
 _UNITS = {"k": 1e3, "nghìn": 1e3, "ngàn": 1e3, "tr": 1e6, "triệu": 1e6, "tỷ": 1e9, "tỉ": 1e9}
 _NUM = r"\d[\d.,]*\d|\d"
-_TOKEN = re.compile(rf"(?P<num>{_NUM})\s*(?P<unit>k|nghìn|ngàn|triệu|tr|tỷ|tỉ|%)?(?!\w)|(?P<op>[+\-−–×*/÷=≈]|\bx\b)", re.I)
+_TOKEN = re.compile(rf"(?P<num>{_NUM})\s*(?P<unit>k|nghìn|ngàn|triệu|tr|tỷ|tỉ|%|vnđ|vnd|đồng|đ)?(?!\w|[.,]\d)|(?P<op>[+\-−–×*/÷=≈]|\bx\b)", re.I)
 
 
 def _show(value: float) -> str:

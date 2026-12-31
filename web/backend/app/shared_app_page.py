@@ -144,9 +144,14 @@ _HTML = re.compile(r"<html(?:\s[^>]*)?>", re.I)
 _DOCTYPE = re.compile(r"^\s*<!doctype[^>]*>", re.I)
 
 
+# Pages often write "input{width:100%}", which also stretches a checkbox. This is stronger than that rule and weaker than any class.
+_TICKS = "<style>html body input:where([type=checkbox],[type=radio]){width:auto;flex:none}</style>"
+
+
 def content(app_html: str, *, inside: bool = False) -> str:
     """inside: opened by a signed-in person inside NARNA, where the page may read and change what its owner may."""
     shim = _SHIM + ("<script>window.narna.inside=true</script>" if inside else "")
+    shim += _TICKS
     for pattern in (_HEAD, _HTML, _DOCTYPE):
         found = pattern.search(app_html)
         if found:

@@ -166,6 +166,10 @@ class MathTest(unittest.TestCase):
             "120.000 - 45.000 = 75.000đ/áo", "Giá sỉ 80.000 - 90.000 đ, lãi = 10", "Ngày 12/12/2026", "5 triệu / 3 ≈ 1,67 triệu",
         ):
             self.assertEqual(math_errors(good), [], good)
+        # "đ" written against the number once cut 3.500đ down to 3, and a right bill was "corrected".
+        for good in ("Khóa kéo: 40 cái x 3.500đ = 140.000đ", "12 cuộn x 15.000đ = 180.000đ", "2 x 3.500kg = 7.000kg", "3 x 2.500vnđ = 7.500 VNĐ"):
+            self.assertEqual(math_errors(good), [], good)
+        self.assertEqual(math_errors("40 cái x 3.500đ = 120.000đ"), ["40 cái x 3.500đ = 140.000, not 120.000"])
         self.assertEqual(math_errors("8 x 75.000 = 60.000"), ["8 x 75.000 = 600.000, not 60.000"])
         self.assertEqual(math_errors("41,67 (làm tròn lên thành **43 ly**)"), ["41,67 rounded up is 42, not 43"])
 

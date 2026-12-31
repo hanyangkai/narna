@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .tool_select import nearest_year
+
 
 def _http_get(url: str, *, timeout: int = 20, max_bytes: int = 200_000) -> str:
     req = urllib.request.Request(
@@ -1476,6 +1478,8 @@ class AgentToolbelt:
 
             if tool_name == "cash_entry_add" and not args.get("date"):
                 args = {**args, "date": getattr(self, "said_day", "")}
+            if today := getattr(self, "today", ""):
+                args = nearest_year(self.asked, today, args)
             # Who is asking comes from the chat, never from the model: staff may not read the totals, and a page is private like a chat.
             return write_request(self.workspace, tool_name, {**args, "principal": getattr(self, "chat_owner", None) or ""})
 
