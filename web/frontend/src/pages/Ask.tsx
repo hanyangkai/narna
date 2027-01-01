@@ -834,7 +834,7 @@ export default function Ask() {
               rows={items.length === 0 ? 2 : 3}
               aria-label="Message"
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                   e.preventDefault();
                   void onSend();
                 }
