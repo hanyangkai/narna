@@ -28,6 +28,8 @@ class DesktopServerTests(unittest.TestCase):
             page = client.get("/")
             self.assertEqual(page.status_code, 200)
             self.assertIn("NARNA Desktop", page.text)
+            self.assertIn("Update", page.text)
+            self.assertIn("/v1/desktop/update/apply", page.text)
             ask = client.post("/v1/agent/ask", json={"message": "Should I proceed?"})
             self.assertEqual(ask.status_code, 200)
             body = ask.json()

@@ -75,6 +75,7 @@ class UpdateCheckTests(unittest.TestCase):
             out = check_update(current="0.2.6")
         self.assertTrue(out.get("ok"))
         self.assertTrue(out.get("updateAvailable"))
+        self.assertEqual(out.get("source"), "github")
 
     def test_download_update_saves_package_without_installing(self):
         class Resp:
@@ -98,7 +99,8 @@ class UpdateCheckTests(unittest.TestCase):
 
         def fake_urlopen(req, timeout=12):
             calls["n"] += 1
-            if calls["n"] == 1:
+            url = getattr(req, "full_url", None) or getattr(req, "get_full_url", lambda: "")()
+            if "api.github.com" in str(url) or calls["n"] == 1:
                 return Resp(release)
             return Resp(b"PK\x03\x04")
 

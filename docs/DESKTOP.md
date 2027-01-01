@@ -19,6 +19,11 @@ Quit from the tray fully exits. Requires `pystray` + `Pillow` (included in the
 
 Windows signing runs only when `NARNA_WINDOWS_CERT` is set. macOS signing and notarization run only when `NARNA_MACOS_SIGN_IDENTITY` and `NARNA_MACOS_NOTARY_PROFILE` are set. Without those credentials the build stays unsigned or ad-hoc signed.
 
+The desktop window has an **Update** button. It reads the published build from
+[`https://narna.org/dl/latest.json`](https://narna.org/dl/latest.json), the same
+zips as the download page. When a newer version is on narna.org, Update downloads
+that zip and restarts NARNA with the new build.
+
 ### macOS — first launch
 
 The app is ad-hoc signed but not Apple-notarized yet, so macOS may block the
