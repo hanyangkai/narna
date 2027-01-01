@@ -692,6 +692,19 @@ function deviceId(): string {
   return id;
 }
 
+
+async function readApiError(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text) as { detail?: unknown; error?: unknown };
+    if (typeof parsed.detail === "string" && parsed.detail) return parsed.detail;
+    if (typeof parsed.error === "string" && parsed.error) return parsed.error;
+  } catch {
+    // Keep the raw body when the server did not return JSON.
+  }
+  return text || res.statusText || "Request failed";
+}
+
 export async function askNarna(
   message: string,
   opts?: {
@@ -777,7 +790,7 @@ export async function askNarna(
       }
       if (!res.ok && res.status !== 404 && res.status !== 405) {
         accepted = true;
-        throw new Error(await res.text());
+        throw new Error(await readApiError(res));
       }
       if (res.ok && res.body) {
         accepted = true;
@@ -843,7 +856,7 @@ export async function askNarna(
       if (opts?.signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
         throw err;
       }
-      // fall through to non-stream Ask
+      // Stream endpoint missing or unreachable — use the plain Ask request.
     }
   }
 
@@ -853,7 +866,7 @@ export async function askNarna(
     body: JSON.stringify(payload),
     signal: opts?.signal,
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await readApiError(res));
   return res.json();
 }
 
