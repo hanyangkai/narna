@@ -75,6 +75,15 @@ class BusinessSkillsTest(unittest.TestCase):
             with self.subTest(message):
                 self.assertFalse(set(self.loaded(message)) & set(self.names.values()))
 
+    def test_reading_one_bill_is_not_sorting_many(self):
+        """The method for many bills ends in an Excel file, and a person who only asked what a bill says got one."""
+        name = self.names["biz-chung-tu-vao"]
+        for message in ("Đọc hóa đơn này, tổng bao nhiêu và gồm những gì?", "đọc giúp chị hóa đơn này", "em đọc cái biên lai này xem ngày nào"):
+            self.assertNotIn(name, self.loaded(message), message)
+            self.assertNotIn("file_create", business_tools(message), message)
+        for message in ("đọc mấy hóa đơn này giúp chị", "đọc 12 hóa đơn trong tệp", "đọc hết các biên lai này", "nhập hóa đơn này ra excel"):
+            self.assertIn(name, self.loaded(message), message)
+
     def test_own_vietnamese_skill_is_found_without_its_name(self):
         self.store.save(name="Bảo hành máy", body="Xin số máy.", when_to_use="Khi khách hỏi bảo hành điện thoại")
         self.assertIn("Bảo hành máy", self.loaded("khách hỏi bảo hành thì trả lời sao"))

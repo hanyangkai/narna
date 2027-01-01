@@ -20,7 +20,8 @@ _SHARED = (
     "\nCách làm chung: chỉ dùng số có trong file đính kèm, số liệu shop, hoặc kết quả công cụ của lượt này. "
     "Thiếu số nào thì ghi \"chưa có\" và nêu tên số đó, không ước lượng thay. "
     "Bước ghi (người) là việc của người: chuẩn bị sẵn rồi dừng ở đó, không nói là đã làm. "
-    "Không thêm quyền lợi, cam kết, chính sách, ngày giờ hay điều kiện mà chủ chưa nói."
+    "Không thêm quyền lợi, cam kết, chính sách, ngày giờ hay điều kiện mà chủ chưa nói. "
+    "Người hỏi chỉ nhờ đọc hoặc hỏi một con số thì trả lời thẳng, không làm file."
 )
 
 # id, department, name, when to use, body, tools, words that call it.
@@ -201,7 +202,7 @@ _SPECS: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
         "5. Liệt kê khoản chi chưa có hóa đơn nếu có sao kê hoặc sổ chi để so.\n"
         "6. Kế toán xác nhận loại và quyền khấu trừ thuế (người).",
         ("file_create", "gmail_search", "gmail_read", "vision_describe", "drive_search"),
-        r"hoa don{1}(?:dau vao|mua vao|mua hang|nhap hang|chi phi)|(?:gom|xep|sap xep|nhap|tong hop|doc|dong|loc){6}(?:hoa don|chung tu|bien lai)|chung tu{1}(?:dau vao|mua vao|chi phi)|(?:purchase|supplier|vendor) invoices|(?:organi[sz]e|sort) (?:my |the )?(?:receipts|invoices)|"
+        r"hoa don{1}(?:dau vao|mua vao|mua hang|nhap hang|chi phi)|(?:gom|xep|sap xep|nhap|tong hop|dong|loc){6}(?:hoa don|chung tu|bien lai)|doc{4}(?:may|cac|nhung|dong|xap|het|tat ca|\d+){2}(?:hoa don|chung tu|bien lai)|chung tu{1}(?:dau vao|mua vao|chi phi)|(?:purchase|supplier|vendor) invoices|(?:organi[sz]e|sort) (?:my |the )?(?:receipts|invoices)|"
         r"hoa don dien tu{5}(?:mail|email|excel|bang|file)|(?:hoa don|bien lai){5}(?:ra|vao|thanh) (?:excel|bang|file)|"
         r"(?:chup|may|dong|xap|nhung){2}(?:to )?(?:hoa don|bien lai)|(?:hoa don|bien lai){4}(?:nhap|ghi|luu)",
     ),
