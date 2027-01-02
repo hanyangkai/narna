@@ -120,14 +120,14 @@ export default function App() {
             <Route path="/app/*" element={<LegacyAppRedirect />} />
             <Route path="/join" element={<Join />} />
             <Route path="/signup" element={<Signup />} />
-            <Route path="/checkout" element={<Navigate to="/settings" replace />} />
-            <Route path="/upgrade" element={<Navigate to="/settings" replace />} />
+            <Route path="/checkout" element={<Navigate to="/billing" replace />} />
+            <Route path="/upgrade" element={<Navigate to="/billing" replace />} />
             <Route path="/account" element={<Account />} />
             <Route path="/account/recover" element={<Recover />} />
             <Route path="/recover" element={<Recover />} />
             <Route path="/settings/models" element={<ModelsSettings />} />
-            <Route path="/pricing" element={<Navigate to="/settings" replace />} />
-            <Route path="/billing" element={<Navigate to="/settings" replace />} />
+            <Route path="/pricing" element={<Navigate to="/billing" replace />} />
+            <Route path="/billing" element={<AppWorkspace />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/data-deletion" element={<DataDeletion />} />

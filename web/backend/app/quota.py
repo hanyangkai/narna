@@ -38,6 +38,8 @@ def _downgrade_if_plan_expired(org: Organization) -> None:
         org.plan = "free"
         org.seat_count = 1
         org.plan_expires_at = None
+        if hasattr(org, "plan_cancel_at_period_end"):
+            org.plan_cancel_at_period_end = 0
         org.period_start_at = now
         org.events_in_period = 0
         org.gu_in_period = 0

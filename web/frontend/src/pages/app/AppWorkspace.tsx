@@ -63,7 +63,7 @@ import { findMention, insertMention, mentionQuery, suggestTargets, type MentionT
 import { approvalText, blockedWords, statusWord, stepKey, summarizeSteps } from "../../lib/steps";
 import SocialLoginButtons from "../../components/SocialLoginButtons";
 import { ConnectionsPane } from "./ConnectionsPane";
-import { PlanPane } from "./PlanPane";
+import { UsageBillingPane } from "./UsageBillingPane";
 import { AgentProfile, AgentsPane, KnowledgePane, WorkflowsPane } from "./ModulePanes";
 import { EmployeeCustomize } from "./EmployeeCustomize";
 import { CompanyCustomize } from "./CompanyCustomize";
@@ -308,7 +308,7 @@ function routeMode(pathname: string): "chat" | "agents" | "agent" | "companies" 
   if (pathname.startsWith("/workflows") || pathname.startsWith("/app/workflows")) return "workflows";
   if (pathname.startsWith("/knowledge") || pathname.startsWith("/app/knowledge")) return "knowledge";
   if (pathname.startsWith("/connections") || pathname.startsWith("/integrations") || pathname.startsWith("/admin/integrations") || pathname.startsWith("/app/connections") || pathname.startsWith("/app/integrations") || pathname.startsWith("/app/admin/integrations")) return "connections";
-  if (pathname.startsWith("/settings") || pathname.startsWith("/app/settings")) return "settings";
+  if (pathname.startsWith("/settings") || pathname.startsWith("/app/settings") || pathname.startsWith("/billing") || pathname.startsWith("/app/billing")) return "settings";
   return "chat";
 }
 
@@ -1317,15 +1317,28 @@ export default function AppWorkspace() {
         {apiKey && (page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
         {apiKey && page === "social" && <div className="app-social"><ShopApp key={apiKey} embedded onSignedOut={sessionExpired} /></div>}
         {page === "settings" && (
-          <div className="app-panel"><div className="app-panel-inner">
-            {apiKey ? <PlanPane apiKey={apiKey} onPlan={setPlanName} /> : (
+          <div className="app-panel"><div className={`app-panel-inner${location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing") ? " app-panel-wide" : ""}`}>
+            {location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing") ? (
+              apiKey ? <UsageBillingPane apiKey={apiKey} onPlan={setPlanName} /> : (
+                <div className="app-settings-card">
+                  <h1>{t("billing.title")}</h1>
+                  <p className="app-muted">{t("settings.signInUpgrade")}</p>
+                  <button type="button" className="app-signin-btn" onClick={openAccount}>{t("settings.signInToUpgrade")}</button>
+                </div>
+              )
+            ) : apiKey ? (
+              <div className="app-settings-card">
+                <p><strong>{t("settings.accountPlan")}</strong> {planName === "cloud" || planName === "pro" ? "Pro" : planName === "team" ? "Team" : planName === "business" ? "Business" : "Free"}</p>
+                <p><Link to="/billing">{t("billing.title")}</Link></p>
+              </div>
+            ) : (
               <div className="app-settings-card">
                 <p><strong>{t("settings.plans")}</strong></p>
                 <p className="app-muted">{t("settings.signInUpgrade")}</p>
                 <button type="button" className="app-signin-btn" onClick={openAccount}>{t("settings.signInToUpgrade")}</button>
               </div>
             )}
-            <div className="app-settings-card">
+            {!(location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing")) && <div className="app-settings-card">
               <label className="app-setting">
                 {t("settings.theme")}
                 <select value={theme} onChange={(event) => setTheme(event.target.value === "dark" ? "dark" : "light")}>
@@ -1344,7 +1357,7 @@ export default function AppWorkspace() {
               {apiKey && <SettingsExtras apiKey={apiKey} />}
               {apiKey && <p className="app-muted">{t("settings.modelsNote")}</p>}
               <p><Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
-            </div>
+            </div>}
           </div></div>
         )}
         <MobileNav
@@ -1390,7 +1403,8 @@ export default function AppWorkspace() {
               setItems([]);
               setActiveSessionId("");
               if (page === "social") markShopEntry();
-              navigate(homeAfterSignIn());
+              const billingPath = location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing");
+              navigate(billingPath ? "/billing" : homeAfterSignIn());
             }}
           />
         </motion.div>
@@ -1508,7 +1522,7 @@ function LoginScreen({ onReady, onCancel, theme, expired }: { onReady: (key: str
           : <button type="button" className="app-login-switch" disabled={busy} onClick={() => void sendLink()}>{t("auth.sendLink")}</button>)}
         <button type="button" className="app-login-switch" disabled={busy} onClick={() => { setMember((value) => !value); setError(null); }}>{member ? t("auth.ownerSignIn") : t("auth.teamMember")}</button>
         {onCancel && <button type="button" onClick={onCancel}>{t("auth.continueGuest")}</button>}
-        <p className="app-muted"><Link to="/settings">{t("settings.plans")}</Link> · <Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
+        <p className="app-muted"><Link to="/billing">{t("settings.plans")}</Link> · <Link to="/terms">{t("settings.terms")}</Link> · <Link to="/privacy">{t("settings.privacy")}</Link></p>
       </form>
     </div>
   );

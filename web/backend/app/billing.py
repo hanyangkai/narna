@@ -206,3 +206,64 @@ def plan_duration_days() -> int:
 def add_plan_period(start: datetime | None = None) -> datetime:
     base = start or now_utc()
     return base + timedelta(days=plan_duration_days())
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def plan_is_canceling(org: Any) -> bool:
+    return bool(int(getattr(org, "plan_cancel_at_period_end", 0) or 0))
+
+
+def activate_paid_plan(org: Any, plan: str, *, seats: int | None = None, now: datetime | None = None) -> None:
+    """Start or extend a paid plan after payment.
+
+    Paying again for the same plan before it ends adds another period and keeps
+    this month's usage. A different plan starts a new period.
+    """
+    now = now or now_utc()
+    plan = normalize_plan(plan)
+    current = normalize_plan(getattr(org, "plan", "free"))
+    expires = _aware(getattr(org, "plan_expires_at", None))
+    renewing = current == plan and plan != "free" and expires is not None and expires > now
+    org.plan = plan
+    org.plan_cancel_at_period_end = 0
+    if renewing:
+        org.plan_expires_at = expires + timedelta(days=plan_duration_days())
+    else:
+        org.period_start_at = now
+        org.plan_expires_at = add_plan_period(now)
+        org.events_in_period = 0
+        org.gu_in_period = 0
+        if hasattr(org, "adqa_checks_in_period"):
+            org.adqa_checks_in_period = 0
+        if hasattr(org, "agent_turns_in_period"):
+            org.agent_turns_in_period = 0
+    if seats and seats > 0:
+        org.seat_count = seats
+    elif plan == "team" and int(getattr(org, "seat_count", 1) or 1) < 3:
+        org.seat_count = 3
+
+
+def schedule_plan_cancel(org: Any, now: datetime | None = None) -> None:
+    """Keep the paid plan until plan_expires_at, then let expiry drop it to free."""
+    now = now or now_utc()
+    plan = normalize_plan(getattr(org, "plan", "free"))
+    expires = _aware(getattr(org, "plan_expires_at", None))
+    if plan == "free" or expires is None or expires <= now:
+        raise ValueError("only an active paid plan can be canceled")
+    org.plan_cancel_at_period_end = 1
+
+
+def resume_paid_plan(org: Any, now: datetime | None = None) -> None:
+    now = now or now_utc()
+    plan = normalize_plan(getattr(org, "plan", "free"))
+    expires = _aware(getattr(org, "plan_expires_at", None))
+    if plan == "free" or expires is None or expires <= now:
+        raise ValueError("only an active paid plan can be kept")
+    org.plan_cancel_at_period_end = 0

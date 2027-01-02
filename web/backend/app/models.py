@@ -31,6 +31,13 @@ class Organization(Base):
     plan_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 1 = paid plan stays until plan_expires_at, then drops to free. No further charge.
+    plan_cancel_at_period_end: Mapped[int] = mapped_column(Integer, default=0)
+    billing_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    billing_address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    billing_tax_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pay_asset: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    pay_network: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # BYO LLM (Personal+) — JSON: provider, apiKey, baseUrl, models
     llm_config_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Stripe optional (legacy; card rails removed)

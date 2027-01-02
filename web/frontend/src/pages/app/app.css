@@ -494,6 +494,101 @@
 .app-plan-card h3, .app-plan-price { margin: 0; }
 .app-plan-price { font-size: 1.2rem; }
 .app-plan-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 520px; }
+.app-usage-billing { display: grid; gap: 20px; max-width: 760px; }
+.app-usage-head h1 { margin: 0 0 6px; font-size: 1.7rem; letter-spacing: -0.03em; }
+.app-usage-head p { margin: 0; }
+.app-usage-tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--app-line); }
+.app-usage-tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--app-muted);
+  padding: 8px 0 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.app-usage-tabs button.active { color: var(--app-text); border-bottom-color: var(--app-text); }
+.app-usage-overview, .app-usage-pay { display: grid; gap: 14px; }
+.app-usage-card {
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: 16px;
+  padding: 18px 18px 16px;
+  display: grid;
+  gap: 10px;
+}
+.app-usage-card h2 { margin: 0; font-size: 1rem; letter-spacing: -0.02em; }
+.app-usage-card-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.app-usage-card-head p { margin: 0; }
+.app-usage-plan { gap: 8px; }
+.app-usage-plan-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.app-usage-kicker { margin: 0 0 4px; color: var(--app-muted); font-size: 0.82rem; }
+.app-usage-plan-name { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -0.03em; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.app-usage-plan-name span { color: var(--app-muted); font-size: 0.95rem; font-weight: 500; }
+.app-usage-plan p { margin: 0; }
+.app-usage-badge {
+  border: 1px solid color-mix(in srgb, var(--app-warning) 35%, var(--app-line));
+  background: color-mix(in srgb, var(--app-warning) 12%, transparent);
+  color: var(--app-warning);
+  border-radius: 99px;
+  padding: 3px 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.app-usage-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.app-usage-note { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--app-hover); color: var(--app-muted); font-size: 0.9rem; }
+.app-usage-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.app-usage-filters button {
+  border: 1px solid var(--app-line);
+  background: transparent;
+  color: var(--app-muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.app-usage-filters button.active { color: var(--app-text); border-color: var(--app-line-strong); background: var(--app-hover); }
+.app-usage-invoice-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--app-line); }
+.app-usage-invoice-row > span { display: grid; gap: 2px; }
+.app-usage-details { max-width: none; }
+.app-usage-details .app-setting, .app-usage-billing .app-plan-pane .app-setting { max-width: none; }
+.app-usage-billing .app-setting input,
+.app-usage-billing .app-setting select,
+.app-usage-billing .app-plan-pay select,
+.app-usage-billing .app-plan-pane input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--app-line);
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: var(--app-elevated);
+  color: var(--app-text);
+  font: inherit;
+}
+.app-usage-pay-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.app-usage-meters { display: grid; gap: 16px; }
+.app-usage-meter { display: grid; gap: 7px; }
+.app-usage-meter-row { display: flex; justify-content: space-between; gap: 12px; font-size: 0.95rem; }
+.app-usage-bar { height: 6px; border-radius: 99px; background: var(--app-hover); overflow: hidden; }
+.app-usage-bar span { display: block; height: 100%; background: var(--app-primary); border-radius: inherit; }
+.app-usage-facts { margin: 0; display: grid; gap: 12px; }
+.app-usage-facts div { display: grid; gap: 2px; }
+.app-usage-facts dt { color: var(--app-muted); font-size: 0.82rem; }
+.app-usage-facts dd { margin: 0; }
+.app-usage-invoices { max-width: none; }
+.app-usage-invoices ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.app-usage-billing .app-plan-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.app-usage-billing .app-plan-card { min-height: 168px; align-content: start; }
+.app-usage-billing .app-plan-card .app-card-action { width: 100%; justify-self: stretch; margin-top: auto; }
+.app-plan-current { margin: auto 0 0; color: var(--app-muted); font-size: 0.9rem; }
+@media (max-width: 720px) {
+  .app-usage-billing .app-plan-grid, .app-usage-pay-row { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 520px) {
+  .app-usage-billing .app-plan-grid, .app-usage-pay-row { grid-template-columns: 1fr; }
+  .app-usage-invoice-row { align-items: start; flex-direction: column; }
+}
 .app-guest-limit { display: grid; gap: 8px; }
 .app-account-actions { display: grid; gap: 8px; }
 .app-empty-panel {

@@ -6,7 +6,7 @@ describe("menu", () => {
     expect(NAV.map((item) => item.id)).toEqual(["chat", "work", "team", "sales", "settings"]);
     const reachable = NAV.flatMap((item) => [item.path, ...item.tabs.flatMap((tab) => [tab.path, ...(tab.pages || []).map((page) => page.path)])]);
     expect(Math.max(...NAV.map((item) => item.tabs.length))).toBeLessThanOrEqual(6);
-    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/documents", "/boards", "/spaces", "/social-business", "/money", "/connections", "/network", "/learn", "/settings"]) {
+    for (const old of ["/", "/workflows", "/runs", "/desk", "/companies", "/agents", "/projects", "/documents", "/boards", "/spaces", "/social-business", "/money", "/connections", "/network", "/learn", "/settings", "/billing"]) {
       expect(reachable).toContain(old);
     }
   });
@@ -29,6 +29,8 @@ describe("menu", () => {
     expect(navItemFor("/desk").id).toBe("work");
     expect(navTabFor("/agents")).toBe("/agents");
     expect(navTabFor("/connections/gmail")).toBe("/connections");
+    expect(navTabFor("/billing")).toBe("/settings");
+    expect(navItemFor("/billing").id).toBe("settings");
     expect(navTabFor("/")).toBeNull();
   });
 });

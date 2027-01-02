@@ -71,6 +71,18 @@ def _migrate_schema() -> None:
             alterations.append("ADD COLUMN email VARCHAR(255)")
         if "password_hash" not in cols:
             alterations.append("ADD COLUMN password_hash VARCHAR(255)")
+        if "plan_cancel_at_period_end" not in cols:
+            alterations.append("ADD COLUMN plan_cancel_at_period_end INTEGER DEFAULT 0")
+        if "billing_name" not in cols:
+            alterations.append("ADD COLUMN billing_name VARCHAR(255)")
+        if "billing_address" not in cols:
+            alterations.append("ADD COLUMN billing_address TEXT")
+        if "billing_tax_id" not in cols:
+            alterations.append("ADD COLUMN billing_tax_id VARCHAR(64)")
+        if "pay_asset" not in cols:
+            alterations.append("ADD COLUMN pay_asset VARCHAR(16)")
+        if "pay_network" not in cols:
+            alterations.append("ADD COLUMN pay_network VARCHAR(32)")
         if alterations:
             with engine.begin() as conn:
                 for clause in alterations:

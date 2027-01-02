@@ -58,6 +58,15 @@ export type BillingStatus = {
   cryptoMode?: string;
   mockPlanAllowed?: boolean;
   planExpiresAt?: string | null;
+  cancelAtPeriodEnd?: boolean;
+  billingName?: string | null;
+  billingAddress?: string | null;
+  billingTaxId?: string | null;
+  payAsset?: string | null;
+  payNetwork?: string | null;
+  lastPaymentAsset?: string | null;
+  lastPaymentNetwork?: string | null;
+  lastPaymentTx?: string | null;
   adqaChecksInPeriod?: number;
   adqaSoftCap?: number | null;
   adqaHardCap?: number | null;
@@ -450,6 +459,51 @@ export async function setBillingPlanMock(apiKey: string, plan: string): Promise<
     body: JSON.stringify({ plan }),
   });
   if (!res.ok) throw new Error(await res.text());
+}
+
+export async function cancelBillingPlan(apiKey: string): Promise<BillingStatus> {
+  const res = await fetch(`${API_BASE}/v1/billing/cancel`, {
+    method: "POST",
+    headers: authHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function resumeBillingPlan(apiKey: string): Promise<BillingStatus> {
+  const res = await fetch(`${API_BASE}/v1/billing/resume`, {
+    method: "POST",
+    headers: authHeaders(apiKey),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function saveBillingProfile(
+  apiKey: string,
+  body: {
+    billingName: string;
+    billingAddress: string;
+    billingTaxId: string;
+    payAsset: "usdc" | "usdt";
+    payNetwork: string;
+  },
+): Promise<BillingStatus> {
+  const res = await fetch(`${API_BASE}/v1/billing/profile`, {
+    method: "PUT",
+    headers: authHeaders(apiKey),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function downloadInvoiceReceipt(apiKey: string, invoiceId: string): Promise<string> {
+  const res = await fetch(`${API_BASE}/v1/billing/crypto/invoices/${encodeURIComponent(invoiceId)}/receipt`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.text();
 }
 
 export async function checkoutCrypto(
