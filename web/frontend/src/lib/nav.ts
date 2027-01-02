@@ -49,7 +49,7 @@ export const NAV: NavItem[] = [
     icon: "settings",
     guest: true,
     tabs: [
-      { path: "/settings", label: "nav.tabAccount" },
+      { path: "/settings", label: "nav.tabAccount", pages: [{ path: "/settings", label: "nav.tabAccount" }, { path: "/billing", label: "nav.usageBilling" }] },
       { path: "/connections", label: "nav.connections" },
       { path: "/knowledge", label: "nav.knowledge" },
       { path: "/memory", label: "nav.memory" },

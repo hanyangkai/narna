@@ -494,6 +494,29 @@
 .app-plan-card h3, .app-plan-price { margin: 0; }
 .app-plan-price { font-size: 1.2rem; }
 .app-plan-pay { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 520px; }
+.app-usage-billing { display: grid; gap: 18px; max-width: 760px; }
+.app-usage-head h1 { margin: 0 0 6px; font-size: 1.6rem; }
+.app-usage-head p { margin: 0; }
+.app-usage-tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--app-line); }
+.app-usage-tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--app-muted);
+  padding: 8px 0;
+  cursor: pointer;
+}
+.app-usage-tabs button.active { color: inherit; border-bottom-color: currentColor; }
+.app-usage-overview, .app-usage-pay { display: grid; gap: 16px; }
+.app-usage-plan { display: grid; gap: 4px; }
+.app-usage-meters { display: grid; gap: 14px; }
+.app-usage-meter { display: grid; gap: 6px; }
+.app-usage-meter-row { display: flex; justify-content: space-between; gap: 12px; }
+.app-usage-bar { height: 8px; border-radius: 99px; background: var(--app-line); overflow: hidden; }
+.app-usage-bar span { display: block; height: 100%; background: var(--app-primary); }
+.app-usage-invoices { max-width: none; }
+.app-usage-invoices ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.app-usage-invoices li { display: grid; gap: 2px; }
 .app-guest-limit { display: grid; gap: 8px; }
 .app-account-actions { display: grid; gap: 8px; }
 .app-empty-panel {
