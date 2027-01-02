@@ -1317,7 +1317,7 @@ export default function AppWorkspace() {
         {apiKey && (page === "connections" || page === "integrations") && <ConnectionsPane apiKey={apiKey} skills={skills} />}
         {apiKey && page === "social" && <div className="app-social"><ShopApp key={apiKey} embedded onSignedOut={sessionExpired} /></div>}
         {page === "settings" && (
-          <div className="app-panel"><div className="app-panel-inner">
+          <div className="app-panel"><div className={`app-panel-inner${location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing") ? " app-panel-wide" : ""}`}>
             {location.pathname.startsWith("/billing") || location.pathname.startsWith("/app/billing") ? (
               apiKey ? <UsageBillingPane apiKey={apiKey} onPlan={setPlanName} /> : (
                 <div className="app-settings-card">

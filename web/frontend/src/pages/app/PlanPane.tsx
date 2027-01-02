@@ -26,11 +26,13 @@ export function PlanPane({
   onPlan,
   initialNetwork,
   initialAsset,
+  embedded = false,
 }: {
   apiKey: string;
   onPlan: (plan: string) => void;
   initialNetwork?: string | null;
   initialAsset?: string | null;
+  embedded?: boolean;
 }) {
   const { lang, t } = useLang();
   const [status, setStatus] = useState<BillingStatus | null>(null);
@@ -97,15 +99,17 @@ export function PlanPane({
 
   return (
     <div className="app-plan-pane">
-      <div className="app-settings-card">
-        <p><strong>{t("settings.accountPlan")}</strong> {planLabel(current)}</p>
-        {status?.email && <p className="app-muted">{status.email}</p>}
-        {status?.planExpiresAt && <p className="app-muted">{t("plan.ends")} {new Date(status.planExpiresAt).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")}</p>}
-        {status?.agentTurnsHardCap != null && (
-          <p className="app-muted">{status.agentTurnsInPeriod || 0} / {status.agentTurnsHardCap} {t("plan.turns")}</p>
-        )}
-        <p className="app-muted">{t("settings.upgradeNote")}</p>
-      </div>
+      {!embedded && (
+        <div className="app-settings-card">
+          <p><strong>{t("settings.accountPlan")}</strong> {planLabel(current)}</p>
+          {status?.email && <p className="app-muted">{status.email}</p>}
+          {status?.planExpiresAt && <p className="app-muted">{t("plan.ends")} {new Date(status.planExpiresAt).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")}</p>}
+          {status?.agentTurnsHardCap != null && (
+            <p className="app-muted">{status.agentTurnsInPeriod || 0} / {status.agentTurnsHardCap} {t("plan.turns")}</p>
+          )}
+          <p className="app-muted">{t("settings.upgradeNote")}</p>
+        </div>
+      )}
       {error && <p className="app-error">{error}</p>}
       <div className="app-plan-grid">
         {rows.map((plan) => {
@@ -117,11 +121,11 @@ export function PlanPane({
               <p className="app-plan-price">{plan.usd === 0 ? t("plan.free") : `$${plan.usd}${t(plan.plan === "team" ? "plan.perSeat" : "plan.perMonth")}`}</p>
               <p className="app-muted">{plan.seats || 1} {t((plan.seats || 1) === 1 ? "plan.seat" : "plan.seats")}</p>
               {active && payable ? (
-                <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
+                <button type="button" className="app-card-action" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
                   {t("billing.renew")}
                 </button>
-              ) : active ? <p><strong>{t("settings.currentPlan")}</strong></p> : payable ? (
-                <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
+              ) : active ? <p className="app-plan-current">{t("settings.currentPlan")}</p> : payable ? (
+                <button type="button" className="app-card-action app-card-action-primary" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
                   {t("settings.upgrade")}
                 </button>
               ) : null}
@@ -135,7 +139,7 @@ export function PlanPane({
           <input type="number" min={3} max={50} value={seats} onChange={(event) => setSeats(Math.max(3, Math.min(50, Number(event.target.value) || 3)))} />
         </label>
       )}
-      {!checkout && (
+      {!checkout && !embedded && (
         <div className="app-plan-pay">
           <label className="app-setting">
             {t("plan.network")}

@@ -40,6 +40,14 @@ function formatDay(value: Date | string, lang: string): string {
   return date.toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+function formatCount(value: number, lang: string): string {
+  return value.toLocaleString(lang === "vi" ? "vi-VN" : "en-US");
+}
+
+function shortTx(hash: string): string {
+  return hash.length > 14 ? `${hash.slice(0, 6)}…${hash.slice(-4)}` : hash;
+}
+
 export function UsageBillingPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: string) => void }) {
   const { lang, t } = useLang();
   const [tab, setTab] = useState<"overview" | "billing">("overview");
@@ -118,6 +126,7 @@ export function UsageBillingPane({ apiKey, onPlan }: { apiKey: string; onPlan: (
   const price = planPriceUsd(plan, seats, prices);
   const resetAt = nextUsageReset();
   const visibleInvoices = invoices.filter((invoice) => filter === "all" || invoice.status === filter);
+  const networkName = (id: string | null | undefined) => networks.find((row) => row.id === id)?.name || id || "Base";
 
   const meters = [
     { id: "turns" as const, label: t("billing.turns"), used: status?.agentTurnsInPeriod || 0, limit: status?.agentTurnsHardCap ?? null },
@@ -186,9 +195,12 @@ export function UsageBillingPane({ apiKey, onPlan }: { apiKey: string; onPlan: (
       {tab === "overview" && !status && !error && <p className="app-muted">{t("billing.loading")}</p>}
       {tab === "overview" && status && (
         <section className="app-usage-overview">
-          <div className="app-usage-plan">
+          <div className="app-usage-card app-usage-plan">
             <div className="app-usage-plan-row">
-              <p><strong>{planLabel(plan)}</strong>{price > 0 ? ` · $${price}${t("plan.perMonth")}` : ` · ${t("plan.free")}`}</p>
+              <div>
+                <p className="app-usage-kicker">{t("settings.accountPlan")}</p>
+                <p className="app-usage-plan-name">{planLabel(plan)}<span>{price > 0 ? `$${price}${t("plan.perMonth")}` : t("plan.free")}</span></p>
+              </div>
               {status.cancelAtPeriodEnd && <span className="app-usage-badge">{t("billing.canceling")}</span>}
             </div>
             {status.email && <p className="app-muted">{status.email}</p>}
@@ -202,52 +214,61 @@ export function UsageBillingPane({ apiKey, onPlan }: { apiKey: string; onPlan: (
             {paid && (
               <div className="app-usage-actions">
                 {status.cancelAtPeriodEnd ? (
-                  <button type="button" disabled={busy} onClick={() => void run(() => resumeBillingPlan(apiKey))}>{t("billing.keep")}</button>
+                  <button type="button" className="app-card-action app-card-action-primary" disabled={busy} onClick={() => void run(() => resumeBillingPlan(apiKey))}>{t("billing.keep")}</button>
                 ) : confirmCancel ? (
                   <>
-                    <button type="button" disabled={busy} onClick={() => void run(() => cancelBillingPlan(apiKey))}>{t("billing.cancel")}</button>
-                    <button type="button" disabled={busy} onClick={() => setConfirmCancel(false)}>{t("billing.keep")}</button>
+                    <button type="button" className="app-card-action" disabled={busy} onClick={() => void run(() => cancelBillingPlan(apiKey))}>{t("billing.cancel")}</button>
+                    <button type="button" className="app-card-action app-card-action-primary" disabled={busy} onClick={() => setConfirmCancel(false)}>{t("billing.keep")}</button>
                   </>
                 ) : (
-                  <button type="button" disabled={busy} onClick={() => setConfirmCancel(true)}>{t("billing.cancel")}</button>
+                  <button type="button" className="app-card-action" disabled={busy} onClick={() => setConfirmCancel(true)}>{t("billing.cancel")}</button>
                 )}
-                <button type="button" onClick={() => { setTab("billing"); reload(); }}>{t("billing.renew")}</button>
+                <button type="button" className="app-card-action app-card-action-primary" onClick={() => { setTab("billing"); reload(); }}>{t("billing.renew")}</button>
               </div>
             )}
-            {confirmCancel && !status.cancelAtPeriodEnd && <p className="app-muted">{t("billing.cancelConfirm")}</p>}
+            {confirmCancel && !status.cancelAtPeriodEnd && <p className="app-usage-note">{t("billing.cancelConfirm")}</p>}
           </div>
-          <div className="app-usage-meters">
-            {meters.map((meter) => {
-              const percent = usagePercent(meter.used, meter.limit);
-              return (
-                <div key={meter.id} className="app-usage-meter">
-                  <div className="app-usage-meter-row">
-                    <span>{percent == null ? `${t("billing.unlimited")} · ${meter.label}` : `${percent}% ${meter.label}`}</span>
-                    <span className="app-muted">{meter.limit == null ? `${meter.used}` : `${meter.used} / ${meter.limit}`}</span>
+          <div className="app-usage-card">
+            <div className="app-usage-card-head">
+              <h2>{t("billing.overview")}</h2>
+              <p className="app-muted">{t("billing.resets")} {formatDay(resetAt, lang)} (UTC)</p>
+            </div>
+            <div className="app-usage-meters">
+              {meters.map((meter) => {
+                const percent = usagePercent(meter.used, meter.limit);
+                return (
+                  <div key={meter.id} className="app-usage-meter">
+                    <div className="app-usage-meter-row">
+                      <span>{percent == null ? meter.label : `${percent}% ${meter.label}`}</span>
+                      <span className="app-muted">{meter.limit == null ? `${formatCount(meter.used, lang)} · ${t("billing.unlimited")}` : `${formatCount(meter.used, lang)} / ${formatCount(meter.limit, lang)}`}</span>
+                    </div>
+                    <div className="app-usage-bar" aria-hidden="true">
+                      <span style={{ width: `${percent ?? 0}%` }} />
+                    </div>
                   </div>
-                  <div className="app-usage-bar" aria-hidden="true">
-                    <span style={{ width: `${percent ?? 0}%` }} />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-          <p className="app-muted">{t("billing.resets")} {formatDay(resetAt, lang)} (UTC)</p>
-          <div className="app-settings-card">
-            <p><strong>{t("billing.payment")}</strong></p>
-            <p>{t("billing.paymentMethod")}: {(status.payAsset || "usdc").toUpperCase()} · {status.payNetwork || "base"}</p>
-            <p className="app-muted">
-              {status.lastPaymentTx
-                ? `${t("billing.lastPayment")}: ${(status.lastPaymentAsset || "").toUpperCase()} · ${status.lastPaymentNetwork || ""} · ${status.lastPaymentTx}`
-                : t("billing.noPayment")}
-            </p>
+          <div className="app-usage-card">
+            <h2>{t("billing.payment")}</h2>
+            <dl className="app-usage-facts">
+              <div>
+                <dt>{t("billing.paymentMethod")}</dt>
+                <dd>{(status.payAsset || "usdc").toUpperCase()} · {networkName(status.payNetwork)}</dd>
+              </div>
+              <div>
+                <dt>{t("billing.lastPayment")}</dt>
+                <dd>{status.lastPaymentTx ? `${(status.lastPaymentAsset || "").toUpperCase()} · ${networkName(status.lastPaymentNetwork)} · ${shortTx(status.lastPaymentTx)}` : t("billing.noPayment")}</dd>
+              </div>
+            </dl>
           </div>
         </section>
       )}
       {tab === "billing" && (
         <section className="app-usage-pay">
-          <div className="app-settings-card app-usage-details">
-            <p><strong>{t("billing.payment")}</strong></p>
+          <div className="app-usage-card app-usage-details">
+            <h2>{t("billing.payment")}</h2>
             <p className="app-muted">{t("billing.paymentLead")}</p>
             <label className="app-setting">
               {t("billing.billingName")}
@@ -261,49 +282,54 @@ export function UsageBillingPane({ apiKey, onPlan }: { apiKey: string; onPlan: (
               {t("billing.taxId")}
               <input value={billingTaxId} onChange={(event) => setBillingTaxId(event.target.value)} />
             </label>
-            <label className="app-setting">
-              Token
-              <select value={payAsset} onChange={(event) => setPayAsset(event.target.value === "usdt" ? "usdt" : "usdc")}>
-                <option value="usdc">USDC</option>
-                <option value="usdt">USDT</option>
-              </select>
-            </label>
-            <label className="app-setting">
-              {t("plan.network")}
-              <select value={payNetwork} onChange={(event) => setPayNetwork(event.target.value)}>
-                {(networks.length ? networks : [{ id: "base", name: "Base" }]).map((row) => (
-                  <option key={row.id} value={row.id}>{row.name}</option>
-                ))}
-              </select>
-            </label>
-            <button type="button" disabled={busy} onClick={() => void saveDetails()}>{t("billing.saveDetails")}</button>
+            <div className="app-usage-pay-row">
+              <label className="app-setting">
+                Token
+                <select value={payAsset} onChange={(event) => setPayAsset(event.target.value === "usdt" ? "usdt" : "usdc")}>
+                  <option value="usdc">USDC</option>
+                  <option value="usdt">USDT</option>
+                </select>
+              </label>
+              <label className="app-setting">
+                {t("plan.network")}
+                <select value={payNetwork} onChange={(event) => setPayNetwork(event.target.value)}>
+                  {(networks.length ? networks : [{ id: "base", name: "Base" }]).map((row) => (
+                    <option key={row.id} value={row.id}>{row.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button type="button" className="app-card-action app-card-action-primary" disabled={busy} onClick={() => void saveDetails()}>{t("billing.saveDetails")}</button>
             {saved && <p className="app-muted">{t("billing.saved")}</p>}
           </div>
           <PlanPane
             key={`${status?.payAsset || "usdc"}-${status?.payNetwork || "base"}`}
             apiKey={apiKey}
+            embedded
             initialNetwork={status?.payNetwork}
             initialAsset={status?.payAsset}
             onPlan={onPlanChanged}
           />
-          <div className="app-settings-card app-usage-invoices">
-            <p><strong>{t("billing.invoices")}</strong></p>
-            <div className="app-usage-filters">
-              {(["all", "paid", "pending", "expired"] as const).map((value) => (
-                <button key={value} type="button" className={filter === value ? "active" : undefined} onClick={() => setFilter(value)}>
-                  {t(value === "all" ? "billing.filterAll" : value === "paid" ? "billing.filterPaid" : value === "pending" ? "billing.filterPending" : "billing.filterExpired")}
-                </button>
-              ))}
+          <div className="app-usage-card app-usage-invoices">
+            <div className="app-usage-card-head">
+              <h2>{t("billing.invoices")}</h2>
+              <div className="app-usage-filters">
+                {(["all", "paid", "pending", "expired"] as const).map((value) => (
+                  <button key={value} type="button" className={filter === value ? "active" : undefined} onClick={() => setFilter(value)}>
+                    {t(value === "all" ? "billing.filterAll" : value === "paid" ? "billing.filterPaid" : value === "pending" ? "billing.filterPending" : "billing.filterExpired")}
+                  </button>
+                ))}
+              </div>
             </div>
             {visibleInvoices.length === 0 ? <p className="app-muted">{t("billing.noInvoices")}</p> : (
               <ul>
                 {visibleInvoices.map((invoice) => (
                   <li key={invoice.invoiceId} className="app-usage-invoice-row">
                     <span>
-                      <span>{planLabel(invoice.plan)} · {invoice.expectedAmount} {invoice.asset.toUpperCase()} · {invoice.network}</span>
+                      <span>{planLabel(invoice.plan)} · {invoice.expectedAmount} {invoice.asset.toUpperCase()} · {networkName(invoice.network)}</span>
                       <span className="app-muted">{invoiceStatus(invoice.status, lang)}{invoice.createdAt ? ` · ${formatDay(invoice.createdAt, lang)}` : ""}</span>
                     </span>
-                    <button type="button" onClick={() => void download(invoice.invoiceId)}>{t("billing.download")}</button>
+                    <button type="button" className="app-card-action" onClick={() => void download(invoice.invoiceId)}>{t("billing.download")}</button>
                   </li>
                 ))}
               </ul>
