@@ -193,6 +193,15 @@ class BillingStatusResponse(BaseModel):
     cryptoMode: str = "mock"
     mockPlanAllowed: bool = False
     planExpiresAt: str | None = None
+    cancelAtPeriodEnd: bool = False
+    billingName: str | None = None
+    billingAddress: str | None = None
+    billingTaxId: str | None = None
+    payAsset: str | None = None
+    payNetwork: str | None = None
+    lastPaymentAsset: str | None = None
+    lastPaymentNetwork: str | None = None
+    lastPaymentTx: str | None = None
     adqaChecksInPeriod: int = 0
     adqaSoftCap: int | None = None
     adqaHardCap: int | None = None
@@ -361,6 +370,14 @@ class BillingCryptoCheckoutResponse(BaseModel):
     expiresAt: str
     qrPayload: str
     seatCount: int = 1
+
+
+class BillingProfileRequest(BaseModel):
+    billingName: str = ""
+    billingAddress: str = ""
+    billingTaxId: str = ""
+    payAsset: str = "usdc"
+    payNetwork: str = "base"
 
 
 class BillingInvoiceResponse(BaseModel):

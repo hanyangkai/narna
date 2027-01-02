@@ -509,6 +509,13 @@
 .app-usage-tabs button.active { color: inherit; border-bottom-color: currentColor; }
 .app-usage-overview, .app-usage-pay { display: grid; gap: 16px; }
 .app-usage-plan { display: grid; gap: 4px; }
+.app-usage-plan-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.app-usage-badge { border: 1px solid var(--app-line-strong); border-radius: 99px; padding: 1px 8px; font-size: 0.85rem; }
+.app-usage-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.app-usage-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.app-usage-invoice-row { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
+.app-usage-invoice-row > span { display: grid; gap: 2px; }
+.app-usage-details { display: grid; gap: 10px; max-width: 520px; }
 .app-usage-meters { display: grid; gap: 14px; }
 .app-usage-meter { display: grid; gap: 6px; }
 .app-usage-meter-row { display: flex; justify-content: space-between; gap: 12px; }

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from .billing import add_plan_period, normalize_plan, now_utc
+from .billing import normalize_plan, now_utc
 from .crypto_chains import TRANSFER_TOPIC, get_rpc_url, get_token
 from .database import SessionLocal
 from .invoice_utils import expire_pending_invoices
@@ -73,19 +73,13 @@ def _mark_invoice_paid(
 
     org = db.query(Organization).filter(Organization.id == inv.org_id).first()
     if org is not None:
-        org.plan = normalize_plan(inv.plan)
+        from .billing import activate_paid_plan
+
         now = now_utc()
-        org.period_start_at = now
-        org.plan_expires_at = add_plan_period(now)
-        org.events_in_period = 0
-        org.gu_in_period = 0
-        if hasattr(org, "adqa_checks_in_period"):
-            org.adqa_checks_in_period = 0
         seats = int(getattr(inv, "seat_count", 0) or 0)
-        if seats > 0:
-            org.seat_count = seats
-        elif org.plan == "team" and int(getattr(org, "seat_count", 1) or 1) < 3:
-            org.seat_count = 3
+        activate_paid_plan(org, inv.plan, seats=seats or None, now=now)
+        org.pay_asset = str(inv.asset or "usdc")
+        org.pay_network = str(inv.network or "base")
         if getattr(org, "email", None):
             try:
                 from .mail import send_payment_confirmed_email

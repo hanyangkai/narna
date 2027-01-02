@@ -33,7 +33,7 @@ _load_dotenv()
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from .account import (
@@ -48,8 +48,12 @@ from .account_deletion import delete_account
 from .cloud_sync import sync_pull, sync_push, sync_status
 from .auth import get_org_from_api_key, get_org_optional
 from .billing import (
+    activate_paid_plan,
     add_plan_period,
     checkout_usd_amount,
+    plan_is_canceling,
+    resume_paid_plan,
+    schedule_plan_cancel,
     count_governance_units,
     normalize_plan,
     now_utc,
@@ -112,6 +116,7 @@ from .schemas import (
     AgentSkillMarkdownImportRequest,
     BillingCheckoutRequest,
     BillingCheckoutResponse,
+    BillingProfileRequest,
     BillingCryptoCheckoutRequest,
     BillingCryptoCheckoutResponse,
     BillingCryptoNetworkResponse,
@@ -1194,15 +1199,18 @@ def mock_set_plan(
                 "Pay with USDC/USDT via /v1/billing/crypto/checkout-session"
             ),
         )
-    org.plan = normalize_plan(body.plan)
+    plan = normalize_plan(body.plan)
     now = now_utc()
-    org.period_start_at = now
-    org.plan_expires_at = add_plan_period(now) if org.plan != "free" else None
-    org.events_in_period = 0
-    org.gu_in_period = 0
-    org.adqa_checks_in_period = 0
-    if org.plan == "team" and int(getattr(org, "seat_count", 1) or 1) < 3:
-        org.seat_count = 3
+    if plan == "free":
+        org.plan = "free"
+        org.plan_expires_at = None
+        org.plan_cancel_at_period_end = 0
+        org.period_start_at = now
+        org.events_in_period = 0
+        org.gu_in_period = 0
+        org.adqa_checks_in_period = 0
+    else:
+        activate_paid_plan(org, plan, now=now)
     db.commit()
     return BillingCheckoutResponse(ok=True, url="mock://plan-changed", mode="mock")
 
@@ -1242,6 +1250,12 @@ def billing_status(
     db.commit()
     db.refresh(org)
     expires = getattr(org, "plan_expires_at", None)
+    last_paid = (
+        db.query(PaymentInvoice)
+        .filter(PaymentInvoice.org_id == org.id, PaymentInvoice.status == "paid")
+        .order_by(PaymentInvoice.paid_at.desc())
+        .first()
+    )
     return BillingStatusResponse(
         plan=normalize_plan(org.plan),
         periodStartAt=org.period_start_at.isoformat() if org.period_start_at else "",
@@ -1253,6 +1267,15 @@ def billing_status(
         cryptoMode=get_crypto_mode(),
         mockPlanAllowed=_mock_plan_allowed(),
         planExpiresAt=expires.isoformat() if expires else None,
+        cancelAtPeriodEnd=plan_is_canceling(org) and normalize_plan(org.plan) != "free",
+        billingName=getattr(org, "billing_name", None),
+        billingAddress=getattr(org, "billing_address", None),
+        billingTaxId=getattr(org, "billing_tax_id", None),
+        payAsset=getattr(org, "pay_asset", None) or "usdc",
+        payNetwork=getattr(org, "pay_network", None) or "base",
+        lastPaymentAsset=last_paid.asset if last_paid else None,
+        lastPaymentNetwork=last_paid.network if last_paid else None,
+        lastPaymentTx=last_paid.tx_hash if last_paid else None,
         adqaChecksInPeriod=int(getattr(org, "adqa_checks_in_period", 0) or 0),
         adqaSoftCap=plan_adqa_soft_cap(org.plan),
         adqaHardCap=plan_adqa_hard_cap(org.plan),
@@ -1311,13 +1334,14 @@ def checkout_session(
     """Card / Stripe / Paddle checkout disabled — pay with USDC/USDT only."""
     # Dev-only instant plan flip (blocked when live crypto)
     if _mock_plan_allowed() and get_billing_mode() == "mock":
-        org.plan = normalize_plan(body.plan)
+        plan = normalize_plan(body.plan)
         now = now_utc()
-        org.period_start_at = now
-        org.plan_expires_at = add_plan_period(now) if org.plan != "free" else None
-        org.events_in_period = 0
-        org.gu_in_period = 0
-        org.adqa_checks_in_period = 0
+        if plan == "free":
+            org.plan = "free"
+            org.plan_expires_at = None
+            org.plan_cancel_at_period_end = 0
+        else:
+            activate_paid_plan(org, plan, now=now)
         db.commit()
         return BillingCheckoutResponse(
             ok=True, url="mock://checkout/success", mode="mock"
@@ -1455,13 +1479,9 @@ def crypto_checkout_session(
     if mode == "mock" and not mock_pending:
         # In mock mode we simulate an on-chain payment: switch plan immediately.
         now = now_utc()
-        org.plan = plan
-        org.period_start_at = now
-        org.plan_expires_at = add_plan_period(now)
-        org.seat_count = seat_count
-        org.events_in_period = 0
-        org.gu_in_period = 0
-        org.adqa_checks_in_period = 0
+        activate_paid_plan(org, plan, seats=seat_count, now=now)
+        org.pay_asset = asset
+        org.pay_network = network
         invoice.status = "paid"
         invoice.tx_hash = "0xmock"
         invoice.paid_at = now
@@ -1531,6 +1551,94 @@ def list_crypto_invoices(
         .all()
     )
     return [_invoice_response(r) for r in rows]
+
+
+def _require_paid_plan_action(action, org: Organization) -> None:
+    try:
+        action(org)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/v1/billing/cancel", response_model=BillingStatusResponse)
+def cancel_billing_plan(
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> BillingStatusResponse:
+    """Stop the paid plan at plan_expires_at. Access stays until that date."""
+    _require_paid_plan_action(schedule_plan_cancel, org)
+    db.add(org)
+    db.commit()
+    return billing_status(org, db)
+
+
+@app.post("/v1/billing/resume", response_model=BillingStatusResponse)
+def resume_billing_plan(
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> BillingStatusResponse:
+    """Undo a scheduled cancel while the paid plan is still active."""
+    _require_paid_plan_action(resume_paid_plan, org)
+    db.add(org)
+    db.commit()
+    return billing_status(org, db)
+
+
+@app.put("/v1/billing/profile", response_model=BillingStatusResponse)
+def save_billing_profile(
+    body: BillingProfileRequest,
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> BillingStatusResponse:
+    asset = str(body.payAsset or "usdc").lower()
+    network = str(body.payNetwork or "base").lower()
+    try:
+        validate_crypto_payment(network=network, asset=asset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    org.billing_name = (body.billingName or "").strip()[:255] or None
+    org.billing_address = (body.billingAddress or "").strip()[:1000] or None
+    org.billing_tax_id = (body.billingTaxId or "").strip()[:64] or None
+    org.pay_asset = asset
+    org.pay_network = network
+    db.add(org)
+    db.commit()
+    return billing_status(org, db)
+
+
+@app.get("/v1/billing/crypto/invoices/{invoice_id}/receipt")
+def invoice_receipt(
+    invoice_id: str,
+    org: Organization = Depends(get_org_from_api_key),
+    db: Session = Depends(get_db),
+) -> PlainTextResponse:
+    row = (
+        db.query(PaymentInvoice)
+        .filter(PaymentInvoice.org_id == org.id, PaymentInvoice.invoice_id == invoice_id)
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="invoice not found")
+    lines = [
+        "NARNA invoice",
+        f"Invoice: {row.invoice_id}",
+        f"Account: {org.email or org.name}",
+        f"Billing name: {getattr(org, 'billing_name', None) or ''}",
+        f"Billing address: {getattr(org, 'billing_address', None) or ''}",
+        f"Tax ID: {getattr(org, 'billing_tax_id', None) or ''}",
+        f"Plan: {row.plan}",
+        f"Seats: {int(getattr(row, 'seat_count', 1) or 1)}",
+        f"Amount: {row.expected_amount} {str(row.asset or '').upper()}",
+        f"Network: {row.network}",
+        f"Status: {row.status}",
+        f"Created: {row.created_at.isoformat() if row.created_at else ''}",
+        f"Paid: {row.paid_at.isoformat() if row.paid_at else ''}",
+        f"Transaction: {row.tx_hash or ''}",
+    ]
+    return PlainTextResponse(
+        "\n".join(lines) + "\n",
+        headers={"Content-Disposition": f'attachment; filename="{row.invoice_id}.txt"'},
+    )
 
 
 @app.post("/v1/billing/stripe/webhook")

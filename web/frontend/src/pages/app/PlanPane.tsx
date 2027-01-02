@@ -21,14 +21,24 @@ function planLabel(plan: string): string {
   return "Free";
 }
 
-export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: string) => void }) {
+export function PlanPane({
+  apiKey,
+  onPlan,
+  initialNetwork,
+  initialAsset,
+}: {
+  apiKey: string;
+  onPlan: (plan: string) => void;
+  initialNetwork?: string | null;
+  initialAsset?: string | null;
+}) {
   const { lang, t } = useLang();
   const [status, setStatus] = useState<BillingStatus | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [target, setTarget] = useState<"cloud" | "team" | "business" | "">("");
   const [networks, setNetworks] = useState<BillingCryptoNetwork[]>([]);
-  const [network, setNetwork] = useState("base");
-  const [asset, setAsset] = useState<"usdc" | "usdt">("usdc");
+  const [network, setNetwork] = useState(initialNetwork || "base");
+  const [asset, setAsset] = useState<"usdc" | "usdt">(initialAsset === "usdt" ? "usdt" : "usdc");
   const [seats, setSeats] = useState(3);
   const [checkout, setCheckout] = useState<BillingCryptoCheckoutResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +48,7 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
     fetchBillingStatus(apiKey).then((row) => {
       setStatus(row);
       onPlan(row.plan);
+      if (row.seatCount && row.seatCount >= 3) setSeats(row.seatCount);
     }).catch((err) => setError(err instanceof Error ? err.message : String(err)));
   };
 
@@ -69,8 +80,11 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
     setTarget(plan);
     try {
       const invoice = await checkoutCrypto(apiKey, plan, asset, network, plan === "team" ? seats : undefined);
-      setCheckout(invoice);
-      refresh();
+      const row = await fetchBillingStatus(apiKey);
+      setStatus(row);
+      onPlan(row.plan);
+      const active = row.plan === "pro" ? "cloud" : row.plan;
+      setCheckout(active === plan ? null : invoice);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -102,7 +116,11 @@ export function PlanPane({ apiKey, onPlan }: { apiKey: string; onPlan: (plan: st
               <h3>{planLabel(plan.plan)}</h3>
               <p className="app-plan-price">{plan.usd === 0 ? t("plan.free") : `$${plan.usd}${t(plan.plan === "team" ? "plan.perSeat" : "plan.perMonth")}`}</p>
               <p className="app-muted">{plan.seats || 1} {t((plan.seats || 1) === 1 ? "plan.seat" : "plan.seats")}</p>
-              {active ? <p><strong>{t("settings.currentPlan")}</strong></p> : payable ? (
+              {active && payable ? (
+                <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
+                  {t("billing.renew")}
+                </button>
+              ) : active ? <p><strong>{t("settings.currentPlan")}</strong></p> : payable ? (
                 <button type="button" disabled={busy} onClick={() => void startPay(plan.plan as "cloud" | "team" | "business")}>
                   {t("settings.upgrade")}
                 </button>
